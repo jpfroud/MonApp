@@ -2,7 +2,7 @@
 
 **But.** Relire ensemble les lots réunis pour la 1.0.6, corriger, éprouver, puis geler avec la rigueur de la [1.0.5](132-version-1-0-5.md). La fusion et le bouton restent au pilotage et au propriétaire.
 
-**État.** En cours. Sur la branche : lots 122, 125, 127, 128, 130, 133, 134, 135, 136 et 137, grands gestes du 125 compris.
+**État.** En cours. Sur la branche : lots 122, 125, 127, 128, 130, 133, 134, 135, 136 et 137, grands gestes du 125 compris, et 131.
 
 **Règle d’arrêt.** Bloque un défaut nouveau par rapport à la 1.0.5, ou une perte par un geste ordinaire. Le reste va dans les limites connues.
 
@@ -104,7 +104,7 @@ Deux agents neufs. **Deux bloquants**, nouveaux ; aucun critique, élevé ni moy
 | Corrigé | Essai rouge sans le correctif |
 |---|---|
 | Bloquant. « Précédent » changeait la page de l’accueil sous une fenêtre ouverte : l’emplacement d’un tableau en création suivait, sans le dire | `home-share-finish`, H97 |
-| Bloquant. Même geste : une fenêtre ouverte depuis une tuile se fermait sans question. « Précédent » vaut maintenant Échap pour la fenêtre, et la page dessous reste | `home-share-finish`, H97 |
+| Bloquant. Même geste : une fenêtre ouverte depuis une tuile se fermait sans question. « Précédent » vaut maintenant Échap pour la fenêtre, et la page dessous reste. Une page qui a son adresse, comme une rubrique de l’administration, se quitte toujours avec sa boîte, comme en 1.0.5 | `home-share-finish`, H97 |
 | Ouvrir un objet pour y écrire déplaçait la vue même quand il se voyait bien, et sur téléphone sans la rendre. Vu aussi par la CI. La vue ne bouge que si l’objet est surtout caché, jamais sur téléphone | `area-in-place`, `composed-typing`, `workshop-ends` |
 | Liens d’invitation préparés et pas encore copiés : fermer demande d’abord | `home-share-finish`, K51 |
 | Déconnexion refusée deux fois : « Réessayer » ne la refaisait plus | Sans essai |
@@ -122,6 +122,20 @@ Point 10 : lu, sans défaut. Grands gestes, deux agents neufs : **un bloquant**,
 | Important. Groupe écrit, accusé perdu, page reprise par l’autre version : le geste s’annonçait refusé alors qu’il était fait. Les deux versions partagent maintenant le même reçu | `group-batch` |
 
 Laissé : « Grouper » manque au clic droit entre 201 et 600 objets, le raccourci et la palette y suffisent ; au-delà de 200 objets, une page qui passe d’un pod 1.0.6 à un pod 1.0.5 juste après l’écriture se croit refusée ; deux grands groupes par seconde passent, comme pour les zones.
+
+### Dixième passage : lot 131, sécurité deux fois, code et rencontres
+
+Trois agents neufs. **Un bloquant**, d’effet modéré ; côté sécurité, rien de bloquant ni d’élevé.
+
+| Corrigé, nouveau | Essai |
+|---|---|
+| Bloquant. Visiteur en lecture, animateurs montrés : « +N » n’ouvrait rien, et au téléphone certains animateurs restaient hors d’atteinte | `visitor-animators`, rouge sans le correctif |
+| Vue « Tableau » ajoutée : dates sous leur forme brute, à l’écran, à la lecture et dans un export | `table-column-views`, rouge sans le correctif |
+| Sauvegarde préparée pendant qu’un masque ou un droit change : elle ne part plus | `covered-elsewhere` |
+| Sauvegardes de plusieurs tableaux : la règle des étapes masquées vaut déjà au serveur ; un essai la garde, et la page dit combien manquent | `covered-elsewhere` |
+| Hors connexion, qui anime ne pouvait plus exporter un tableau à étapes masquées ; le fichier part, avec un avis | Sans essai |
+
+Laissé, au choix d’une personne : les droits d’inviter et de créer un salon s’ouvrent dès la mise à jour, comme le propriétaire l’a accepté, et les nouveautés le disent ; l’export CSV du journal ne signale pas une ligne retenue ; changer les règles des membres s’inscrit sans dire laquelle. L’aperçu d’un déplacement ne dit pas encore qu’un espace conserve le tableau : le refus vient à la confirmation, sans rien modifier. Une date dont un mot est mis en forme reste brute.
 
 ### Trouvé par la CI, nouveau, corrigé
 
@@ -158,6 +172,7 @@ Laissé : « Grouper » manque au clic droit entre 201 et 600 objets, le raccour
 | `workshop-interruptions:229`, WebKit, une fois | L’essai, trop court. La trace montre la page du membre figée environ trois secondes, puis « Temps écoulé » affiché, une demi-seconde avant la fin de l’attente. La cause de cet arrêt n’est pas établie ; 24 verts sur 24 ici. L’attente couvre maintenant les dix secondes d’affichage |
 | `focus-table:121`, vues « Colonnes » | Voulu, lot 134 : un menu remplace les boutons. L’essai y passe et vérifie toujours où va le clavier |
 | `private-workshop:592`, une fois | Le hasard. La place d’un texte repris sans auteurs se tire au sort sans regarder l’objet d’origine : elle tombe à moins de 60 de son bord 0,28 % du temps, mesuré sur 200 000 tirages. L’écarter trahirait l’auteur. Code inchangé depuis la 1.0.5 ; l’essai refuse maintenant la place exacte du bord |
+| `focus-table:140` et `administration:62`, trois moteurs, passe de `b825e9b3` | Un défaut, apporté par la première version de la correction de « Précédent », jamais publié : elle retenait aussi une adresse tapée et les rubriques de l’administration. Corrigé ; essais inchangés |
 | `home:194`, Firefox, une fois | Un défaut, ancien : 7 fois sur 25 sous charge, 6 sur 25 avec la vraie 1.0.5. À la création du premier salon, le clavier allait par moments sur « Accès et réglages » et non sur le titre. L’accueil donnait le clavier au titre après l’affichage, parfois plus tard que `keep-focus` ; il le fait maintenant avec. 25 sur 25 ensuite |
 | `visitor-workshop:23`, WebKit, une fois au lot 130 et une ici | Un défaut. « Fermer la visite » pouvait afficher « Visite indisponible » : la liaison coupée relançait une lecture, refusée, qui remplaçait le départ. Un essai rejoue cette suite de réponses : rouge sans le correctif sous WebKit seul |
 | `library-import-menu:50`, WebKit, une fois | Un défaut. WebKit refuse parfois le clavier à l’instant où une fenêtre se ferme ; la seconde demande arrivait après que `keep-focus` eut choisi un voisin. Elle part maintenant aussitôt. Sous charge : 7 rouges sur 70 avant, 40 verts sur 40 après |
@@ -175,9 +190,26 @@ Laissé : « Grouper » manque au clic droit entre 201 et 600 objets, le raccour
 | Gestes au hasard, 0 et 30 objets | 16031 à 16033 | 16031 rouge, par moments ; la vraie 1.0.5 aussi. Corrigé, voir le deuxième passage : 6 rouges sur 12 avant, 8 verts sur 8 après |
 | Deux pods de versions différentes, avec la vraie 1.0.5 (lot 133 compris) | 16041 à 16043 | Sans défaut |
 
+Ensemble réuni, tous les lots de la 1.0.6. Une correction du groupement est venue ensuite (`b825e9b3`), avec ses propres essais.
+
+| Banc, `231b1384` | Graines | Résultat |
+|---|---|---|
+| Annuler sans cesse, avec pannes, deux pods | 17001 à 17003 | Sans défaut |
+| Croquis | 17021 et 17022 | Sans défaut |
+| Gestes au hasard, 0 et 30 objets | 17031 à 17036 | 12 verts sur 12 |
+| Deux pods de versions différentes, avec la vraie 1.0.5 | 17041 à 17043 | Sans défaut |
+
+120 personnes, 5 000 objets, `b825e9b3` face à la vraie 1.0.5, trois passages chacune en alternance :
+
+| | 1.0.5 | Tête |
+|---|---|---|
+| Accusé médian | 104 à 105 ms | 102 à 105 ms |
+| Accusé, 95ᵉ centile | 169 à 199 ms | 156 à 181 ms |
+| Arrivée, 95ᵉ centile | 1 245 à 1 252 ms | 887 à 979 ms |
+
 ## Page d’une version, serveur de l’autre
 
-- Vraie 1.0.5 (`1fe58579`) et tête (`724aca30`), lots 122, 125 et 136 : cinq parcours sur cinq, dans les deux sens. À rejouer sur l’ensemble.
+- Vraie 1.0.5 (`1fe58579`) et tête (`724aca30`), lots 122, 125 et 136 : cinq parcours sur cinq, dans les deux sens. Rejoué sur l’ensemble (`231b1384`) : cinq sur cinq.
 
 ## Failles, relevé du 29 décembre 2026, à refaire au gel
 

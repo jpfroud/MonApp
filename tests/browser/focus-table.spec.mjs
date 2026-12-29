@@ -186,6 +186,8 @@ test('H118 membre ajouté à un salon', async ({ page }) => {
   const organization = await (await page.request.post('/api/organizations', { headers, data: { name: 'Studio' } })).json();
   const room = await page.request.post(`/api/organizations/${organization.organization?.id ?? organization.id}/spaces`, { headers, data: { name: 'Conception' } });
   expect(room.ok(), await room.text()).toBe(true);
+  // Qui crée un salon y est déjà : l’ajout se vérifie sur une personne qui n’y est pas.
+  expect((await page.request.delete(`/api/spaces/${(await room.json()).space.id}/members/${user.id}`, { headers })).ok()).toBe(true);
   await page.goto('/');
   await button(page, 'Conception').click();
   await button(page, 'Accès et réglages').click();

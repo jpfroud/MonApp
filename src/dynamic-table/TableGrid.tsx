@@ -8,6 +8,7 @@ import { followCell, type TableStyle } from '../table-style';
 import { wholeDay } from '../typed-day.ts';
 import { checkedCell, choiceOf, columnOptions, isCheckValue, multiValues, numberOf, viewGroup } from './dynamic-table';
 import type { ColumnKind, ColumnOption, DynamicColumn, TableView } from './dynamic-table-style';
+import { shownDate } from './shown-date';
 import { groupLimit, shownColumns, viewGroups } from './table-views';
 import { t } from '../i18n/text.ts';
 import type { BoardLabelTextFormat } from '../../server/board-rich-text.mjs';
@@ -89,13 +90,14 @@ function GridCell({ words, setting, options, text, label, editable, tab, open, w
   const [opened, setOpened] = useState(false), kind = setting?.kind ?? 'text';
   const shown = kind === 'choice' && text ? <Chip name={choiceOf(text)} options={options}/> : kind === 'multi' && text ? multiValues(text).map(name => <Chip key={name} {...{ name, options }}/>)
     : words && words.label.basis === normalizeBoardRichTextLines(text) ? <WordedText text={text} words={words} tab={tab}/>
+    : kind === 'date' ? shownDate(text)
     : splitWebAddresses(text).map(({ text: part, href }, index) => href ? <a key={index} href={href} target="_blank" rel="noopener noreferrer" tabIndex={tab}>{part}</a> : part);
   if (!editable) return <>{shown}</>;
   if (kind === 'check' && isCheckValue(text)) return <input type="checkbox" tabIndex={tab} aria-label={label} checked={text === checkedCell} onChange={() => write(text === checkedCell ? '' : checkedCell)}/>;
   if (kind === 'choice') return <select tabIndex={tab} aria-label={label} value={choiceOf(text)} style={{ background: options.find(({ name }) => name === choiceOf(text))?.color || undefined }} onChange={event => write(event.currentTarget.value)}>
     <option value=""/>{options.map(({ name }) => <option key={name}>{name}</option>)}</select>;
   if (kind === 'multi') return <details onToggle={event => setOpened(event.currentTarget.open)}><summary tabIndex={tab} aria-label={`${label} : ${text || t('vide')}`}>{shown || null}</summary>{opened && <OptionBoxes {...{ text, options, write, label }}/>}</details>;
-  return <div className="table-rows__cell" role="button" tabIndex={tab} aria-label={`${label} : ${text || t('vide')}`} data-wrong={kind === 'number' && text.trim() && numberOf(text) === undefined || undefined}
+  return <div className="table-rows__cell" role="button" tabIndex={tab} aria-label={`${label} : ${(kind === 'date' ? shownDate(text) : text) || t('vide')}`} data-wrong={kind === 'number' && text.trim() && numberOf(text) === undefined || undefined}
     onClick={event => { if (!(event.target instanceof HTMLAnchorElement)) open(); }} onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === 'F2')) { event.preventDefault(); open(); } }}>{shown}</div>;
 }
 

@@ -611,7 +611,9 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     setPeopleOpen(false);
     focusCanvas();
   };
-  const peopleShown = peopleOpen && presence.available;
+  /** Un lien en lecture qui voit les animateurs a sa liste, elle aussi : lui-même et eux. */
+  const listsPeople = presence.available || presence.watching;
+  const peopleShown = peopleOpen && listsPeople;
   const status = !liveLink ? undefined : connection ? 'live' : 'connecting';
   const focused = focusMode && !paused && !presenting;
   /** Le tableau se range avant une présentation, la sienne ou celle que l’on rejoint. */
@@ -726,7 +728,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         {!compact && votes.available && <BarButton label={t('Vote')} icon={<Vote size={20} aria-hidden="true"/>} popup="menu" expanded={barMenu?.id === 'vote'}
           onClick={event => { votes.refresh(); openBarMenu('vote')(event); }}/>}
         {!compact && canPresent && <BarButton id="present-board" label={t('Présenter')} icon={<PresentationIcon size={20} aria-hidden="true"/>} disabled={paused} onClick={presentAlone}/>}
-        {!compact && presence.available && <BarButton label={t('Personnes')} icon={<UsersRound size={20} aria-hidden="true"/>} active={peopleShown} onClick={togglePeople}/>}
+        {!compact && listsPeople && <BarButton label={t('Personnes')} icon={<UsersRound size={20} aria-hidden="true"/>} active={peopleShown} onClick={togglePeople}/>}
         {!compact && <BarButton label={t('Aide')} icon={<CircleQuestionMark size={20} aria-hidden="true"/>} popup="menu" expanded={barMenu?.id === 'help'} onClick={openBarMenu('help')}/>}
         <BarButton label={t('Votre visite : {ownName}', { ownName })} hint={ownName} className="account-button" icon={<VisitorAvatar animal={identity.animal} color={presence.ownColor}/>}
           popup="menu" expanded={barMenu?.id === 'visitor'} onClick={event => { if (compact) votes.refresh(); openBarMenu('visitor')(event); }}/>
@@ -735,7 +737,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         actions={barMenu.id === 'help' ? helpActions : barMenu.id === 'vote' ? voteActions() : compact ? [
           ...(votes.available ? [{ label: t('Vote'), icon: <Vote size={16}/>, submenu: voteActions() }] : []),
           ...(canPresent ? [{ label: t('Présenter'), icon: <PresentationIcon size={16}/>, disabled: paused, run: presentAlone }] : []),
-          ...(presence.available ? [{ label: t('Personnes'), icon: <UsersRound size={16}/>, run: togglePeople }] : []),
+          ...(listsPeople ? [{ label: t('Personnes'), icon: <UsersRound size={16}/>, run: togglePeople }] : []),
           ...visitorActions, ...helpActions] : visitorActions}
         close={restoreFocus => { if (restoreFocus) barMenu.anchor.focus({ preventScroll: true }); setBarMenu(undefined); }}/>}
     </header>
@@ -827,8 +829,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         history={{ undo: editing.undo, redo: editing.redo, canUndo: editing.canUndo, canRedo: editing.canRedo, awaited: editing.settling }}
         done={() => { setTool('select'); focusCanvas(); }}/>}
       <div className="board-bottom" ref={bottom}>
-        <PresenceBar people={[ownPerson, ...others]} total={presence.available ? presence.total : Math.max(1, connection?.participants ?? 1)} limit={compact ? 2 : 6}
-          showAll={presence.available || presence.watching ? togglePeople : undefined} allShown={peopleShown}
+        <PresenceBar people={[ownPerson, ...others]} total={presence.available ? presence.total : Math.max(1, connection?.participants ?? 1) + others.length} limit={compact ? 2 : 6}
+          showAll={listsPeople ? togglePeople : undefined} allShown={peopleShown}
           reactions={contributes && presence.available ? { disabled: !react, closed: stage.reactionsMuted, error: stage.reactionError || undefined, send: stage.react } : undefined}>
           {connection && !presence.available && connection.participants > 1 && <span className="presence-visitors">{t('{participants} visiteurs', { participants: connection.participants })}</span>}
         </PresenceBar>

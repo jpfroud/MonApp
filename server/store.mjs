@@ -8291,6 +8291,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return readNativeArchiveScene(board, userId, version, { links, shapeLabels, cellFormats, highlights });
       }, 'DEFERRED');
     },
+    /** Étapes masquées que cette personne ne peut pas emporter dans ces sauvegardes. */
+    omittedSteps: (boardIds, userId) => boardIds.reduce((sum, id) => sum + (archivedCovers(id, userId).omittedSteps ?? 0), 0),
     /** Relu juste avant l’envoi quand un poste a préparé le fichier. */
     requireNativeArchiveBatch: (boardIds, principal, hasActiveBreakout) => { transaction(() => nativeArchiveBatchBoards(boardIds, principal, hasActiveBreakout), 'DEFERRED'); },
     nativeArchiveBatch(boardIds, principal, hasActiveBreakout, mode) {

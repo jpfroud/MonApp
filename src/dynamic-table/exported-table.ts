@@ -8,6 +8,7 @@ import { plainCanvasLines } from '../plain-text-lines.ts';
 import { layoutTable, type TableStyle } from '../table-style.ts';
 import type { TableRows } from '../table.ts';
 import { dynamicStyleOf, overlayView, shownTableName, viewGroup } from './dynamic-table.ts';
+import { shownDate } from './shown-date.ts';
 import { shownColumns, viewGroups } from './table-views.ts';
 import type { ColumnKind, TableView } from './dynamic-table-style.ts';
 import { tableLanes } from './table-lanes.ts';
@@ -157,7 +158,7 @@ function rowMarks({ x, y, w, h }: BoardObject, rows: TableRows, style: TableStyl
   line(columns.map(column => rows[0][column]), 650, '#f6f7fb');
   for (const { label, rows: lines } of viewGroups(rows, style, view, group)) {
     if (group !== undefined) line([`${label} (${lines.length})`], 650, '#e9ebf3');
-    for (const row of lines) line(columns.map(column => rows[row][column]), 400);
+    for (const row of lines) line(columns.map(column => style.dynamic?.columns[column]?.kind === 'date' ? shownDate(rows[row][column]) : rows[row][column]), 400);
   }
   const area = { x, y, w, h: Math.max(h, top * scale) };
   return { box: area, marks: [{ kind: 'rect', ...area, radius: 0, fill: '#ffffff', stroke: '#c9ccd8' }, ...marks] };

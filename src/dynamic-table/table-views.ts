@@ -1,3 +1,4 @@
+import { shownDate } from './shown-date.ts';
 import { hiddenRanks } from '../table-view.ts';
 import type { TableRows } from '../table.ts';
 import type { TableStyle } from '../table-style.ts';
@@ -41,7 +42,7 @@ export function viewGroups(rows: TableRows, style: TableStyle, view: TableView, 
     for (const value of values.length ? values : ['']) found.set(value, [...found.get(value) ?? [], row]);
   }
   const named = columnChoices(rows, group, kind).filter(value => found.has(value)), shown = named.slice(0, groupLimit);
-  const groups = [...shown, ''].map(value => ({ value, label: kind?.kind === 'check' && value === checkedCell ? t('Coché') : value || (kind?.kind === 'check' ? t('Non coché') : t('Sans valeur')), rows: found.get(value) ?? [] }));
+  const groups = [...shown, ''].map(value => ({ value, label: kind?.kind === 'check' && value === checkedCell ? t('Coché') : kind?.kind === 'date' && value ? shownDate(value) : value || (kind?.kind === 'check' ? t('Non coché') : t('Sans valeur')), rows: found.get(value) ?? [] }));
   // Une colonne de phrases aurait des centaines de groupes : le reste tient ensemble, et se voit.
   const rest = named.length > groupLimit ? [{ value: '', rest: true as const, label: t('Autres valeurs ({count})', { count: named.length - groupLimit }), rows: order.filter(row => named.slice(groupLimit).some(value => found.get(value)!.includes(row))) }] : [];
   return [...groups, ...rest].filter(({ rows }) => rows.length);

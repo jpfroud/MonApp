@@ -125,7 +125,7 @@ import { createPodRelay, podBoard } from './pod-relay.mjs';
 import { openPods, podSettings } from './pods.mjs';
 import { createPodRights } from './pod-rights.mjs';
 import { createLastingAnswers } from './lasting-answers.mjs';
-import { createBoardReads } from './board-reads.mjs';
+import { confirmArchives, createBoardReads } from './board-reads.mjs';
 import { createBoardRequests } from './board-requests.mjs';
 import { noteClusters } from './desk-work.mjs';
 import { configuredDatabase, databaseLinkLost, databaseTaken, isLeaseLost, openShared } from './database.mjs';
@@ -2155,20 +2155,24 @@ export function createCanevifServer({
       if (request.aborted || response.destroyed) return;
       // La place se prend avant la préparation, qu’un poste peut faire pendant que d’autres demandes arrivent.
       const place = nativeArchivePlaces(user.id);
-      let zip;
+      let zip, omitted = 0;
       try {
         // Des sous-groupes ouverts dans un autre pod se lisent en base ; la dernière lecture voit ceux qui ont commencé pendant la préparation.
         const busy = id => live.hasActiveBreakout(id);
-        zip = (await readBoard('archives', reader, () => ({ boardIds, principal, busy: boardIds.filter(busy) })))?.body;
-        if (zip && (pods || desks.parallel)) store.requireNativeArchiveBatch(boardIds, principal, busy);
-        // L’inscription au journal a pu attendre : les droits se relisent avant l’envoi.
-        if (zip && !response.destroyed && recordExport(boardIds, user.id)) store.requireNativeArchiveBatch(boardIds, principal, busy);
+        const packed = await readBoard('archives', reader, () => ({ boardIds, principal, busy: boardIds.filter(busy) }));
+        const confirm = () => confirmArchives(store, { boardIds, userId: user.id, principal, busy }, packed);
+        if (packed && (pods || desks.parallel)) confirm();
+        // L’inscription au journal a pu attendre : les droits et les étapes masquées se relisent avant l’envoi.
+        if (packed && !response.destroyed && recordExport(boardIds, user.id)) confirm();
+        zip = packed?.body;
+        omitted = packed?.omitted ?? 0;
       } catch (error) { place(); throw error; }
       if (!zip || response.destroyed) return place();
       response.writeHead(200, {
         'Content-Type': 'application/zip',
         'Content-Length': zip.byteLength,
         'Content-Disposition': `attachment; filename="${nativeArchiveBatchFilename}"`,
+        ...(omitted && { 'X-Canevif-Omitted-Steps': omitted }),
         'Cache-Control': 'private, no-store, no-transform',
       });
       return sendSteadily(response, zip, place);
@@ -2319,9 +2323,11 @@ export function createCanevifServer({
           throw new RequestError(403, 'native_archive_account_changed', 'Rouvrez le tableau avec le compte actif.');
         }
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: version >= 2 });
-        const archive = await readBoard('archive', reader, { boardId, principal, version, options: { links: Boolean(links), shapeLabels, cellFormats,
+        const readArchive = () => readBoard('archive', reader, { boardId, principal, version, options: { links: Boolean(links), shapeLabels, cellFormats,
           highlights: readsHighlights(request) } });
-        if (archive && recordExport([boardId], user.id)) store.confirmRead({ userId: user.id, sessionHash: hash, boardId, principal, right: 'replicate' });
+        let archive = await readArchive();
+        // L’inscription au journal a pu attendre : les droits et les étapes masquées se relisent avant l’envoi.
+        if (archive && recordExport([boardId], user.id)) archive = await readArchive();
         return sendWritten(response, archive);
       }
       case 'object-lock': {

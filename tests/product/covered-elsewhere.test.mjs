@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { strFromU8, unzipSync } from 'fflate';
+import { confirmArchives, reads } from '../../server/board-reads.mjs';
 import { createStore } from '../../server/store.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
@@ -217,4 +219,39 @@ test('an archive names neither the hidden parent of a node nor a tag only hidden
   assert.deepEqual(archive.objects.map(({ id }) => id).sort(), [child.id, other.id].sort());
   assert.deepEqual(archive.stickyTags.map(({ label }) => label), ['Commune']);
   for (const secret of [zone.id, root.id, words.id, note.id, 'Secrète']) assert.equal(JSON.stringify(archive).includes(secret), false, secret);
+});
+
+test('the archive of several boards leaves hidden steps behind for who cannot show them, and says how many', async t => {
+  const zone = object('frame', 'Zone', { x: 2000, w: 900, h: 700 });
+  const inside = object('sticky', 'Réponse rangée', { x: 2050, y: 100, frameParentId: zone.id });
+  const step = object('sticky', 'Réponse attendue'), shown = object('sticky', 'Énoncé', { x: 600 });
+  const f = await fixture(t, [step, shown, zone, inside]);
+  for (const item of [step, zone]) { await f.pin(item); await f.cover('hide', item); }
+  const { board: { id: other } } = await f.call(f.owner, '/api/boards/import', { method: 'POST', status: 201, body: { name: 'Autre', objects: [object('sticky', 'Libre')] } });
+  await f.call(f.owner, `/api/boards/${other}/share`, { method: 'POST', body: { email: f.editor.email, role: 'editor' } });
+  const pack = async actor => {
+    const response = await fetch(`${f.app.url}/api/boards/native-archive-batch`, { method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: actor.cookie, 'X-Canevif-Account': actor.id }, body: JSON.stringify({ boardIds: [f.source, other] }) });
+    assert.equal(response.status, 200);
+    const files = Object.values(unzipSync(new Uint8Array(await response.arrayBuffer()))).map(file => JSON.parse(strFromU8(file)));
+    return { omitted: response.headers.get('x-canevif-omitted-steps'), files };
+  };
+  const mine = await pack(f.owner);
+  assert.deepEqual([mine.omitted, mine.files[0].scene.objects.length, mine.files[0].scene.hiddenSteps.length], [null, 4, 2]);
+  const theirs = await pack(f.editor);
+  assert.deepEqual([theirs.omitted, theirs.files[0].scene.objects.map(({ id }) => id), theirs.files[1].scene.objects.length], ['2', [shown.id], 1]);
+  for (const secret of ['Réponse', step.id, zone.id, inside.id]) assert.equal(JSON.stringify(theirs.files).includes(secret), false, secret);
+  // Le fichier reçu s’importe encore.
+  await f.call(f.editor, '/api/boards/import', { method: 'POST', status: 201, body: theirs.files[0] });
+});
+
+test('an archive prepared before a cover, or a right, changed is not sent', () => {
+  let veil = 'avant';
+  const store = { exportVeil: () => veil, requireNativeArchiveBatch: () => {} };
+  const asked = { boardIds: ['a', 'b'], boardId: 'a', userId: 'lou' };
+  reads.archive.confirm(store, asked, { veil });
+  confirmArchives(store, asked, { veils: [veil, veil] });
+  veil = 'après';
+  assert.throws(() => reads.archive.confirm(store, asked, { veil: 'avant' }), { code: 'read_interrupted' });
+  assert.throws(() => confirmArchives(store, asked, { veils: ['après', 'avant'] }), { code: 'read_interrupted' });
 });

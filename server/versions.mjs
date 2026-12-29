@@ -509,7 +509,7 @@ export function createVersions(db, {
           thumbnailColor: version.thumbnail_color, organizationId: source.organization_id, auditType: 'board.version_restored',
           classificationSourceId: boardId, columnLayouts, richTextFormats, richCellFormats, gridAreas: nativeGridAreasFromObjects(objects),
           stickyTags: readTags(boardId), textBackgrounds: extras.textBackgrounds, background: extras.background ?? earlierBackground(version),
-          // Ce qui est masqué aujourd’hui le reste dans la copie, même si la version date d’avant.
+          // Une étape masquée aujourd’hui le reste dans la copie, même si la version date d’avant.
           hiddenSteps: covered,
         }];
       }, after(board) {

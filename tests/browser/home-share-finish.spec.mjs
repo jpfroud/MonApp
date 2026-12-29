@@ -104,6 +104,14 @@ test('H97 · une fenêtre ouverte reçoit « Précédent » : la page dessous ne
   await question.getByRole('button', { name: /^(Fermer sans enregistrer|Abandonner|Ne pas enregistrer)/u }).click();
   await expect(details).toHaveCount(0);
   await heading(page, 'Tableaux');
+  // Une adresse tapée pendant qu’une fenêtre est ouverte mène à sa page.
+  await page.getByRole('button', { name: 'Actions de « Feuille de route »', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Informations', exact: true }).click();
+  await expect(details).toBeVisible();
+  await page.evaluate(() => { location.hash = '#compte=sessions'; });
+  await expect(page.getByRole('button', { name: 'Actualiser', exact: true })).toBeVisible();
+  await page.evaluate(() => history.back());
+  await heading(page, 'Tableaux');
   // Sans fenêtre, « Précédent » reprend son chemin.
   await page.evaluate(() => history.back());
   await heading(page, 'Ateliers');

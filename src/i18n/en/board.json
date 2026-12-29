@@ -932,5 +932,6 @@
     "one": "One hidden step wasn’t copied: a facilitator can take it.",
     "other": "{count} hidden steps weren’t copied: a facilitator can take them."
   },
+  "Hors connexion, ce fichier ne garde pas les masques : importé, il montrerait les étapes masquées.": "Offline, this file does not keep the covers: once imported, it would show the hidden steps.",
   "Reconnectez-vous pour exporter un tableau qui a des étapes masquées.": "Reconnect to export a board that has hidden steps."
 }

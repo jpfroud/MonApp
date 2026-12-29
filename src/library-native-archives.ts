@@ -46,4 +46,6 @@ export async function downloadLibraryNativeArchives(boardIds: string[], accountI
   if (received !== length) throw invalid();
   signal.throwIfAborted();
   downloadFile(new Blob(chunks, { type: 'application/zip' }), t('sauvegardes-canevif.zip'));
+  // Étapes masquées que cette personne ne peut pas révéler : elles n’y sont pas.
+  return Number(response.headers.get('x-canevif-omitted-steps')) || 0;
 }

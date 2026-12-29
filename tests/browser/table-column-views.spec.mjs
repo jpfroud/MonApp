@@ -312,3 +312,14 @@ test('un choix ajouté ou renommé, puis un clic hors du volet : rien de tapé n
   await page.waitForTimeout(500);
   expect((await rows(page, id))[1][1]).toBe('Terminé');
 });
+
+test('une vue « Tableau » ajoutée dit les dates dans la langue de la personne, et garde la valeur enregistrée', async ({ page }) => {
+  const dated = [['Salle', '2027-03-02', '', ''], ['Traiteur', '2027-04-15', '', '']];
+  const id = await openBoard(page, dated);
+  await button(page, 'Type de État : Choix').click();
+  await page.getByRole('menuitemradio', { name: 'Date', exact: true }).click();
+  await addView(page, 'Tableau');
+  await expect(grid(page).locator('tr[data-row="1"] td[data-column="1"]')).toHaveText('2 mars 2027');
+  await expect(grid(page).getByRole('button', { name: /État, ligne 1 : 2 mars 2027/u })).toBeVisible();
+  expect((await rows(page, id))[1][1]).toBe('2027-03-02');
+});

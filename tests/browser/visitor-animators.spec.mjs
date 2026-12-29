@@ -37,3 +37,26 @@ for (const [name, context] of [['1440', undefined], ['390', phoneContext]]) test
     await expect(owner.locator('.board-presence').getByText(/visiteur\)/u)).toHaveCount(0);
   } finally { await board.close(); }
 });
+
+test('a view-only visitor among others opens the list of people and finds every facilitator there', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const board = await visitorBoard(browser, { objects: [{ id: 'note', type: 'sticky', text: 'Bienvenue', x: -80, y: -80, w: 160, h: 160 }] });
+  try {
+    const { address } = await board.link({ role: 'read' });
+    const { owner } = board;
+    await owner.goto(`/?board=${board.boardId}`);
+    await expect(owner.locator('#connection-status')).toContainText('En direct');
+    const { draftScope } = await (await owner.request.get(`${board.boardPath}?metadata=1`, { headers: board.headers })).json();
+    expect((await owner.request.patch(`${board.boardPath}/appearance/settings`, { headers: board.headers, data: { animatorsShown: true, expectedVersion: 0, draftScope } })).status()).toBe(200);
+    const guest = await board.open(phoneContext), others = [];
+    await enterVisit(guest, address);
+    for (let at = 0; at < 3; at++) { const other = await board.open(); await enterVisit(other, address); others.push(other); }
+    const more = guest.locator('.board-presence').getByRole('button', { name: /^(\+|Voir|Afficher|Tou)/u }).or(guest.locator('.board-presence').getByText(/^\+\d+$/u)).first();
+    await expect(more).toHaveText(/\+3/u);
+    await more.click();
+    const people = guest.getByRole('complementary', { name: 'Personnes', exact: true }).or(guest.getByRole('region', { name: 'Personnes', exact: true })).or(guest.getByRole('dialog', { name: 'Personnes', exact: true })).first();
+    await expect(people).toBeVisible();
+    await expect(people).toContainText('Lou Atelier');
+    await expect(people).toContainText('Anime la séance');
+  } finally { await board.close(); }
+});

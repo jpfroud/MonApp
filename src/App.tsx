@@ -2226,10 +2226,11 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
     setArchiveProgress({});
     const signal = AbortSignal.any([batch.signal, AbortSignal.timeout(30_000)]);
     try {
-      await downloadLibraryNativeArchives(selectedBoards.map(({ id }) => id), user.id, signal, value => {
+      const omitted = await downloadLibraryNativeArchives(selectedBoards.map(({ id }) => id), user.id, signal, value => {
         if (archiveBatch.current === batch) setArchiveProgress(previous => previous?.value === value ? previous : { value });
       });
-      if (archiveBatch.current === batch) setArchiveNotice(t('{count} sauvegardes prêtes.', { count: selectedBoards.length }));
+      if (archiveBatch.current === batch) setArchiveNotice([t('{count} sauvegardes prêtes.', { count: selectedBoards.length }),
+        omitted > 0 && plural(omitted, 'Une étape masquée n’a pas été copiée : une personne qui anime peut l’emporter.', '{count} étapes masquées n’ont pas été copiées : une personne qui anime peut les emporter.', { count: omitted })].filter(Boolean).join(' '));
     } catch (error) {
       if (archiveBatch.current === batch) setArchiveNotice(batch.signal.aborted ? t('Téléchargement annulé.')
         : signal.aborted ? t('Le téléchargement a expiré. Réessayez.') : errorText(error));
@@ -17752,7 +17753,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const knownCellFormats = Boolean(sync.tableTextFormats.size || scene.tableTextFormats?.size || sync.richCellWrite);
       const cellFormatsUnavailable = t('Reconnectez-vous pour exporter la mise en forme confirmée des cellules.');
       if (knownCellFormats && !cellFormats) throw new Error(cellFormatsUnavailable);
-      if (!online && outlineCovers?.length) throw new Error(t('Reconnectez-vous pour exporter un tableau qui a des étapes masquées.'));
+      if (!online && outlineCovers?.length && !mayExportCovered) throw new Error(t('Reconnectez-vous pour exporter un tableau qui a des étapes masquées.'));
       const richArchive = online && (sync.richTextTypes.length > 0 || knownRichText || cellFormats);
       const gridArchive = online && sync.nativeGridAreaArchive;
       const shapeLabels = online && supportsShapeLabels(sync);
@@ -17840,6 +17841,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       downloadBoardContent(epoch, data, `${board.name}.canevif.json`);
       const files = new Set(objects.flatMap(({ attachmentId }) => attachmentId ? [attachmentId] : [])).size;
       const warnings = [
+        !online && Boolean(outlineCovers?.length) && t('Hors connexion, ce fichier ne garde pas les masques : importé, il montrerait les étapes masquées.'),
         archiveScene?.omittedSteps && plural(archiveScene.omittedSteps, 'Une étape masquée n’a pas été copiée : une personne qui anime peut l’emporter.', '{count} étapes masquées n’ont pas été copiées : une personne qui anime peut les emporter.', { count: archiveScene.omittedSteps }),
         data.size > nativeBoardFileLimit && t('Ce fichier fait {size} Mo : Canevif n’importe que 15 Mo au plus. Gardez aussi une version de ce tableau, ou allégez ses images avant de l’exporter.',
           { size: (Math.ceil(data.size / 1024 / 1024 * 10) / 10).toLocaleString(locale) }),

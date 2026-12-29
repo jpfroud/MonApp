@@ -70,9 +70,9 @@ Demande de la session parente du même jour, sans schéma : un tableau que la pe
 ## Limites gardées
 
 - Un champ de texte encore ouvert pendant une manche anonyme manquée se valide ensuite sous le nom de son auteur (TM-067).
-- L’archive ZIP de la bibliothèque écarte les étapes masquées sans le dire (TM-059).
+- Une version rouverte garde les masques d’aujourd’hui sur les étapes qu’elle contient ; une zone masquée créée depuis n’y est pas.
 - L’administration de l’espace quitté ne peut pas retenir un tableau, sauf par la classification ou la conservation (TM-098).
-- Pendant une mise à jour, une 1.0.4 encore en service n’applique aucun des contrôles nouveaux.
+- Pendant une mise à jour, une 1.0.4 ou une 1.0.5 encore en service n’applique aucun des contrôles nouveaux.
 
 ## Contrôles, 29 décembre 2026
 

@@ -37,14 +37,14 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 
 ### Changé
 
-- **Étapes masquées du plan** : elles restent masquées dans une copie, une archive JSON ou une version rouverte. Qui ne peut pas les révéler reçoit l’archive sans elles ; la fenêtre le dit avant.
+- **Étapes masquées du plan** : elles restent masquées dans une copie, une archive JSON ou une version rouverte. Qui ne peut pas les révéler reçoit l’archive sans elles ; la fenêtre le dit avant, et l’archive de plusieurs tableaux dit combien manquent.
 - **Mode privé** : pas de réactions pendant une manche ; un visiteur y relit les totaux d’un vote terminé.
 - **Confidentialité et comptes d’un espace** : plusieurs contrôles renforcés.
 
 ### Corrigé
 
 - **Post-it écrit hors ligne avant une manche anonyme manquée** : il revient à son auteur au lieu de paraître sous son nom.
-- **Tableau dynamique** : les dates suivent la langue de la personne.
+- **Tableau dynamique** : les dates suivent la langue de la personne, dans ses vues ajoutées aussi.
 - **Mots mis en forme dans un tableau** : ils se voient aussi sur le tableau blanc et dans les images, PDF, SVG et PowerPoint en image, et non plus dans les seules propriétés.
 - **Atelier avec une centaine de visiteurs** : quand tous écrivent, un geste s’enregistre le plus souvent en moins d’une seconde, au lieu de cinq.
 - **Commentaires suivis par beaucoup de personnes** : une rafale de commentaires ne bloque plus le service.

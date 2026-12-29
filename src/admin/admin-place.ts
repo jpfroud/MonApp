@@ -111,7 +111,9 @@ export function useAdminAddress<P extends Place>(accountId: string, place: P, go
       const kept = keptPlace<P>(accountId);
       const { href } = new URL(hash || window.location.pathname + window.location.search, window.location.href);
       const shown = [...document.querySelectorAll('dialog:modal')].at(-1);
-      if (shown) {
+      // Une étape déjà vue, et non une adresse tapée ou un lien suivi : ceux-là mènent toujours à leur page. Une page qui a son adresse,
+      // comme une rubrique de l’administration, se quitte avec sa boîte.
+      if (shown && kept && !hash) {
         // Une fenêtre est ouverte : « Précédent » s’adresse à elle, comme Échap. Elle se ferme, ou demande avant de perdre une saisie ; la page dessous reste.
         if (window.location.href === href && samePlace(kept, place)) return;
         keepPlace(accountId, place, href, false);
