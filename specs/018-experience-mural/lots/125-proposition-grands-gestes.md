@@ -43,3 +43,14 @@ Aucun changement de schéma ne paraît nécessaire ; à confirmer au premier ess
 - **Grouper et dissocier : fait**, de 201 à 600 objets (`op-batch-group`, `server/group-batch.mjs`), sans changement de schéma.
 - **Borne à 600 et non 2 000, choix à revoir.** Pendant qu’un autre compte écrit, 600 objets arrêtent le service 0,2 s et 2 000 l’arrêtent 0,7 s, au-delà du but du lot. Le reste tient surtout aux déclencheurs et aux index, joués ligne par ligne. Une seule valeur à changer de chaque côté : `groupBatchLimit` et `groupMemberLimit`.
 - **Pose par ensembles et copie enrichie au-delà de 200 : non commencées.**
+
+### Relecture de sécurité de « Grouper »
+
+Aucun bloquant. Un important corrigé, avec son essai : une zone qui a une étape préparée pouvait être groupée par le nouveau lot, alors que l’ancien la refuse. Le contenu préparé n’était pas montré.
+
+Laissés :
+
+- **Jusqu’à 200 objets, l’ancien lot reste.** Comme avant ce lot, il ne compare pas le groupe que la personne voyait : un groupe fait entre-temps par quelqu’un d’autre peut encore être remplacé, surtout au retour d’une coupure. Piste : y joindre aussi le groupe attendu.
+- Le débit se compte par liaison, pas par compte, comme pour les zones.
+- Six cents objets inclinés s’écrivent un par un : durée non mesurée.
+- Un objet supprimé puis recréé sous le même identifiant, dans le même groupe, est accepté, comme par l’ancien lot.

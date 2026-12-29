@@ -143,6 +143,14 @@ test('prepared frames reject movement, deletion and transfer and stay private ac
   for (const patch of [{ x: 200 }, { w: 140 }, { groupId: 'ensemble' }]) {
     assert.equal((await send(collaborator, { kind: 'update', objectId: frame.id, patch })).code, 'frame_stage_protected');
   }
+  // Le lot qui groupe des centaines d’objets garde le même refus, renvoi compris.
+  const grouping = { id: randomUUID(), kind: 'update', objectId: frame.id, patch: { groupId: 'ensemble' }, expectedGroupId: null };
+  const { draftScope: editorScope } = await f.snapshot(board, editor);
+  for (let round = 0; round < 2; round++) {
+    const answered = collaborator.next(event => event.type === 'batch-error' && event.id === grouping.id);
+    collaborator.send({ type: 'op-batch-group', id: grouping.id, draftScope: editorScope, operations: [grouping] });
+    assert.equal((await answered).code, 'frame_stage_protected');
+  }
   assert.equal((await send(ownerSocket, { kind: 'delete', objectId: frame.id })).code, 'frame_stage_protected');
   const path = pathOf(board.id);
   const transfer = () => f.call(f.owner, `${path}/ownership`, 'POST', { userId: editor.id });

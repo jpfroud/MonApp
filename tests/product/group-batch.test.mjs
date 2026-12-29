@@ -47,7 +47,7 @@ test('un grand groupe décrit chaque objet une fois, avec le groupe que la page 
     Array.from({ length: groupBatchLimit + 1 }, (_, at) => regroup(note(at), group))]) assert.throws(() => groupBatchOperations(input), { code: 'invalid_request' });
 });
 
-test('deux mille objets se groupent, se dissocient et une demande renvoyée ne s’écrit qu’une fois', { timeout: 60_000 }, async t => {
+test('six cents objets se groupent, se dissocient et une demande renvoyée ne s’écrit qu’une fois', { timeout: 60_000 }, async t => {
   const objects = Array.from({ length: groupBatchLimit }, (_, at) => note(at, at === 7 ? { rotation: 30, rotationActive: true, type: 'rect' } : {}));
   const f = await workshop(t, objects);
   assert.equal(f.mine.snapshot.groupBatches, true);

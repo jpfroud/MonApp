@@ -154,7 +154,7 @@ import { decodeBoardDocument } from './board-document.mjs';
 import { createFrameStages, frameStageSchema } from './frame-stages.mjs';
 import { createFrameHierarchy, frameHierarchyRejection, frameHierarchySchema, frameRootFrames, isFrameHierarchyRejection, validateFrameHierarchyArchive } from './frame-hierarchy.mjs';
 import { relinksOf, tableWriteOf } from './area-batch.mjs';
-import { createGroupBatch } from './group-batch.mjs';
+import { createGroupBatch, groupChanged } from './group-batch.mjs';
 import { followsTable, relinksTo } from './table-followers.mjs';
 import { createLibrarySearch, librarySearchSchema } from './library-search.mjs';
 import { normalizeMindMapArchive, validateMindMapCreation } from './mind-map.mjs';
@@ -1341,6 +1341,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (code === 'text_background_changed') return new RequestError(409, code, 'L’arrière-plan du texte a changé.');
     if (code === 'sticky_sketch_changed') return stickySketchChanged();
     if (code === 'sticky_sketch_private_workshop') return stickySketchWorkshop();
+    if (code === 'group_changed') return groupChanged();
     if (code === 'grid_area_managed') return gridAreaManaged();
     if (code === 'grid_area_full') return gridAreaFull();
     if (code === 'grid_area_too_large') return gridAreaTooLarge();
@@ -5764,7 +5765,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return lost && JSON.parse(lost.payload);
   };
   const writeGroupBatch = createGroupBatch(db, {
-    requireSeen, linkedCopies: boardSyncedCopies.links, isPlannerPart: object => isPlanner(object) || isPlannerColumn(object),
+    requireSeen, hasPreparedFrame: (...frame) => frameStages.hasPreparedFrame(...frame), frameProtected: frameStageProtected, linkedCopies: boardSyncedCopies.links, isPlannerPart: object => isPlanner(object) || isPlannerColumn(object),
     coverGuard: presentationOutline.coverGuard, curtain: presentationOutline.curtain, revisionTime, updateRevision: statement.updateRevision,
     writeOperation, settlePlanners, watchPlanner: (...change) => plannerWrites.watch(...change), displaceThreads: (...change) => objectThreads.displace(...change),
     threads: { mark: () => objectThreads.mark(), rewind: mark => objectThreads.rewind(mark) }, isTerminalFailure, previousRejection,

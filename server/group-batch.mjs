@@ -17,7 +17,7 @@ export const groupBatchLimit = 600;
 // Un objet tourné entre dans un groupe avec l’écriture de son angle que les groupes acceptent, et la reprend en sortant.
 const angleFields = new Set(['rotation', 'rotationActive', 'turned']);
 
-const groupChanged = () => new RequestError(409, 'group_changed', 'Une autre personne a changé le groupe d’un de ces objets. Rien n’a été modifié.');
+export const groupChanged = () => new RequestError(409, 'group_changed', 'Une autre personne a changé le groupe d’un de ces objets. Rien n’a été modifié.');
 const covered = () => new RequestError(409, 'presentation_outline_step_hidden',
   'Un objet de la sélection est sous une étape masquée. Une personne qui anime le tableau doit d’abord révéler l’étape.');
 const locked = () => new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
@@ -41,7 +41,7 @@ export function groupBatchOperations(input) {
   });
 }
 
-export function createGroupBatch(db, { requireSeen, linkedCopies, isPlannerPart, coverGuard, curtain, revisionTime, updateRevision, writeOperation, watchPlanner, displaceThreads,
+export function createGroupBatch(db, { requireSeen, hasPreparedFrame, frameProtected, linkedCopies, isPlannerPart, coverGuard, curtain, revisionTime, updateRevision, writeOperation, watchPlanner, displaceThreads,
   settlePlanners, threads, isTerminalFailure, previousRejection, objectNotFound, linkedCopy, gridManaged }) {
   const receipts = db.prepare(`SELECT /* board ?0 */ operation_id AS id, revision, payload FROM board_operations
     WHERE board_id = ? AND user_id = ? AND operation_id IN (SELECT value FROM json_each(?))`);
@@ -79,6 +79,7 @@ export function createGroupBatch(db, { requireSeen, linkedCopies, isPlannerPart,
       if (object.locked) throw locked();
       if ((object.groupId ?? null) !== operation.expectedGroupId) throw groupChanged();
       if (object.gridArea) throw gridManaged();
+      if (object.type === 'frame' && hasPreparedFrame(boardId, object.id)) throw frameProtected();
       if (linked.get(object.id) === row.generation) throw linkedCopy();
       return { operation, object };
     });
