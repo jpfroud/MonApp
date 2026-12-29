@@ -38,7 +38,7 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Date d’un tableau dynamique dont un mot est mis en forme** : elle s’affiche comme les autres dates.
 - **Étiquettes et noms de tableau en arabe ou en hébreu, export SVG** : la ponctuation est à sa place.
 - **Commentaires** : modifier, déplacer, résoudre ou supprimer est refusé si un autre compte est entré dans le même navigateur.
-- **Liens d’invitation copiés à la main** : fermer la fenêtre ne demande plus rien.
+- **Liens d’invitation copiés à la main** : fermer la fenêtre ne demande plus rien. Une fois les liens prêts, le clavier est toujours sur « Copier le lien ».
 - **Rétablir un contenu retiré** : 180 objets reviennent trois fois plus vite, et les autres attendent moins.
 - **Grands gestes et regroupements de post-it** : le service répond mieux quand plusieurs personnes en font en même temps.
 - **Étapes masquées, classification automatique** : plusieurs contrôles renforcés.

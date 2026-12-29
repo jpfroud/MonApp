@@ -36,7 +36,8 @@ Seconde relecture, un agent neuf, sur ces corrections : **aucun bloquant**. Un i
 | Rouge | Cause |
 |---|---|
 | `home-share-finish:405`, Chromium, une fois, `659e5b7d` | L’essai. Il copiait le lien avant que la page donne le clavier à « Copier le lien », une image plus tard. Même rouge en retardant l’image de 25 ms ; l’essai attend maintenant ce passage, vert avec 25 et 60 ms de retard |
-| Le même, Firefox, une fois, `589fd3a2` | Un petit défaut, déjà en 1.0.6, que la première correction de l’essai a rendu visible. Un lien préparé, la page donne le clavier à « Copier le lien » à l’image suivante ; si le bouton n’est pas encore là, le clavier n’y va pas. Lu dans le code. L’essai n’en dépend plus : vert avec une image immédiate ou retardée. Le défaut reste, sans perte, pour la version suivante |
+| Le même, Firefox, une fois, `589fd3a2` | Un défaut, déjà en 1.0.6. Un lien préparé à la souris, « Copier le lien » pouvait rester sans le clavier : la page le lui donnait à l’image suivante, parfois avant qu’il existe. Elle attend maintenant qu’il soit affiché (`use-focus-once-drawn`, lot 130). L’essai neuf retient la réponse et avance l’image : rouge à coup sûr sans le correctif, vert avec, trois moteurs |
+| `administration:601`, WebKit chargé, ici : 2 passages sur 10, jamais en CI | Une course ancienne, dans un code inchangé depuis la 1.0.6 ; 0 sur 5 avec la vraie 1.0.6, moins chargée. Un autre compte entré pendant l’administration : l’accueil s’ouvre sur « Salons » au lieu d’« Accueil ». Rien de l’ancien compte ne s’y voit. Laissé pour la version suivante |
 
 `dd635753`, sans les corrections de cette fiche : passe entière verte.
 

@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { Organization } from '../home/home-data';
 import { ApiError, organizationsPath, request } from '../home/workspace-api';
 import { invitationMessage, isAddress, mailTo, typedAddresses } from '../sharing/access';
+import { useFocusOnceDrawn } from '../keyboard/use-focus-once-drawn';
 import { Dialog } from '../ui';
 import { useUnsavedWriting } from '../unsaved-writing';
 import { useHeldAddress } from './admin-place';
@@ -39,6 +40,7 @@ export default function InviteDialog({ organization, accountId, restoreFocus, cl
   const input = useRef<HTMLInputElement>(null);
   const create = useRef<HTMLButtonElement>(null);
   const copy = useRef<HTMLButtonElement>(null);
+  const focusOnceDrawn = useFocusOnceDrawn();
   const [addresses, setAddresses] = useState('');
   const [message, setMessage] = useState('');
   const [prepared, setPrepared] = useState<Prepared[]>([]);
@@ -74,7 +76,7 @@ export default function InviteDialog({ organization, accountId, restoreFocus, cl
     }, ({ left, reason }) => {
       setAddresses(left.join(', '));
       setRefusal(reason);
-      if (!left.length) requestAnimationFrame(() => copy.current?.focus());
+      if (!left.length) focusOnceDrawn(() => copy.current);
     });
   }
 

@@ -412,13 +412,33 @@ test('K51 · un lien copié à la main ne retient plus la fenêtre', async ({ pa
   await field.fill('ana@example.test');
   await dialog.getByRole('button', { name: 'Préparer 1 lien', exact: true }).click();
   const link = dialog.getByRole('list', { name: 'Liens préparés', exact: true }).getByRole('textbox');
-  // Les liens prêts, la page demande le clavier pour « Copier le lien » à l’image suivante : une copie faite avant le perdrait.
-  await expect(field).toHaveValue('');
-  await page.evaluate(() => new Promise(done => { requestAnimationFrame(() => requestAnimationFrame(done)); }));
+  // La page y met le clavier dès que les liens sont prêts : une copie faite avant le perdrait.
+  await expect(dialog.getByRole('button', { name: 'Copier le lien', exact: true })).toBeFocused();
   await link.focus();
   await link.selectText();
   await expect.poll(() => link.evaluate(input => input.selectionEnd - input.selectionStart)).toBeGreaterThan(20);
   await page.keyboard.press('ControlOrMeta+c');
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
+});
+
+test('K51 · un lien préparé, le clavier arrive sur « Copier le lien », même si l’image suivante devance l’affichage', async ({ page }) => {
+  await registerByApi(page, 'Noé Clavier');
+  const s = await space(page, 'Studio Horizon', 'Ateliers');
+  await page.goto(`/#administration=${s.organization.id}&rubrique=membres`);
+  await page.getByRole('button', { name: 'Inviter', exact: true }).first().click();
+  const dialog = page.getByRole('dialog', { name: 'Inviter dans Studio Horizon', exact: true });
+  await dialog.getByRole('textbox', { name: 'Adresses e-mail (facultatif)', exact: true }).fill('ana@example.test');
+  // L’image suivante tombe parfois avant que le bouton existe : ici, toujours.
+  await page.evaluate(() => { window.requestAnimationFrame = call => { queueMicrotask(() => call(performance.now())); return 0; }; });
+  let answer;
+  const held = new Promise(resolve => { answer = resolve; });
+  await page.route('**/invites', async route => { await held; await route.continue(); });
+  // À la souris : validé au clavier, `keep-focus` le rattrape.
+  await dialog.getByRole('button', { name: 'Préparer 1 lien', exact: true }).click();
+  // Éteint pendant l’envoi, le bouton laisse le clavier à la page : aussitôt sous Chromium, par moments ailleurs.
+  await expect(dialog.getByRole('button', { name: 'Préparation…', exact: true })).toBeDisabled();
+  await page.evaluate(() => document.activeElement.blur());
+  answer();
+  await expect(dialog.getByRole('button', { name: 'Copier le lien', exact: true })).toBeFocused();
 });
