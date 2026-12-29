@@ -447,3 +447,35 @@ for (const ends of [false, true]) test(`appareil sans stockage, texte en gras sa
     } else await expect.poll(() => board.text(), { timeout: 20_000 }).toBe('Idées un');
   } finally { await board.close(); }
 });
+
+test('texte gardé sans liaison, page fermée, puis déconnexion depuis l’accueil : il attend le retour de son auteur, et part', async ({ page, browser, baseURL }) => {
+  const board = await shared(page, browser, baseURL, [{ text: 'Idées' }]);
+  try {
+    await offline(board, page);
+    await board.open();
+    await boldThenType(page, ' un');
+    await page.keyboard.press('Escape');
+    await expect(field(page)).toHaveCount(0);
+    await expect.poll(() => kept(page)).toBe(1);
+    // Une page 1.0.5 du même navigateur efface toute ligne datée de plus de deux heures : celle-ci n’en a pas l’air avant quatorze jours.
+    const savedAt = await page.evaluate(() => new Promise(resolve => {
+      const request = indexedDB.open('canevif-typing');
+      request.onsuccess = () => { const all = request.result.transaction('texts').objectStore('texts').getAll(); all.onsuccess = () => { request.result.close(); resolve(all.result[0].savedAt); }; };
+    }));
+    expect(savedAt - Date.now()).toBeGreaterThan(13.8 * 24 * 3_600_000);
+    page.on('dialog', dialog => dialog.accept());
+    await page.goto('about:blank');
+    board.network.up();
+    await page.goto('/');
+    await page.getByRole('button', { name: /^Compte|Mon compte|Anne Écrit/u }).first().click();
+    await page.getByRole('menuitem', { name: 'Se déconnecter' }).or(page.getByRole('button', { name: 'Se déconnecter' })).first().click();
+    await expect(page.getByRole('heading', { name: 'Ouvrez votre espace' })).toBeVisible();
+    await expect(page.locator('body')).not.toContainText('Idées un');
+    await page.waitForTimeout(500);
+    expect(await kept(page)).toBe(1);
+    expect((await page.request.post('/api/auth/login', { data: board.credentials })).ok()).toBe(true);
+    await page.goto(`/?board=${board.id}`);
+    await expect.poll(() => board.text(0), { timeout: 20_000 }).toBe('Idées un');
+    await expect.poll(() => kept(page), { timeout: 10_000 }).toBe(0);
+  } finally { await board.close(); }
+});

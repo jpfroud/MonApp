@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { planBoard } from './planned-board.mjs';
+import { enterVisit, leaveVisit, visitorBoard, visitorCertificates } from './visitor-board.mjs';
 import { acknowledgePrivateMode, armTool, chooseContextCommand, grantByApi, openAtStartView, presentationOutlinePanel, registerByApi } from './support.mjs';
 
 // La fin du chantier des ateliers : ce qui se ferme, se rétrécit ou se coupe pendant qu’une personne écrit ou réagit.
@@ -219,4 +220,60 @@ test('K10 · plusieurs objets rejoignent le plan en un geste, une étape chacun,
     await host.keyboard.press('Enter');
     await expect(names(plan)).toHaveText(['Deuxième', 'Troisième', 'Première', 'Seule', 'Tour de table']);
   } finally { await close(); }
+});
+
+test('K10 · la liaison tombe pendant l’ajout de plusieurs étapes : le tableau dit où il s’est arrêté', async ({ browser, baseURL }) => {
+  const notes = [0, 1, 2].map(rank => object('sticky', `Note ${rank}`, -400 + rank * 220, -100));
+  const { host, at, close } = await room(browser, baseURL, notes);
+  try {
+    let live;
+    await host.routeWebSocket(url => url.pathname.endsWith('/live'), socket => { if (live === null) return void socket.close(); live = socket; socket.connectToServer(); });
+    await host.reload();
+    await expect(host.locator('#connection-status')).toContainText('En direct');
+    let count = 0, held;
+    const waits = new Promise(resolve => { held = resolve; });
+    await host.route('**/presentation-outline', async route => {
+      if (route.request().method() !== 'PATCH' || ++count < 2) return route.continue();
+      await waits;
+      return route.continue().catch(() => {});
+    });
+    await host.getByTestId('board-canvas').focus();
+    await host.keyboard.press('ControlOrMeta+a');
+    await host.mouse.click(...await at(host, -310, 30), { button: 'right' });
+    await chooseContextCommand(host.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Plan, une étape par objet (3)', 'Ajouter à');
+    await expect.poll(() => count).toBe(2);
+    const socket = live;
+    live = null;
+    await socket.close();
+    await expect(host.getByText('L’ajout au plan s’est interrompu : la connexion ou vos droits ont changé. Vérifiez les étapes du plan.', { exact: true })).toBeVisible();
+    held();
+  } finally { await close(); }
+});
+
+test.describe('visiteurs', () => {
+  test.skip(!visitorCertificates, 'Certificats de test absents');
+  test('fermer la visite dans un onglet ferme l’autre sans proposer d’y revenir', async ({ browser }) => {
+    const board = await visitorBoard(browser, { objects: [] });
+    try {
+      const { address } = await board.link(), first = await board.open();
+      await enterVisit(first, address, { name: 'Ana' });
+      await expect(first.getByTestId('board-canvas')).toBeVisible();
+      const second = await first.context().newPage();
+      await second.goto(address);
+      const enter = second.getByRole('button', { name: 'Entrer en visiteur', exact: true });
+      await expect(enter.or(second.getByTestId('board-canvas'))).toBeVisible();
+      if (await enter.count()) await enter.click();
+      await expect(second.getByTestId('board-canvas')).toBeVisible();
+      await leaveVisit(first);
+      for (const page of [first, second]) {
+        await expect(page.getByText('Vous avez fermé cette visite. Rouvrez le lien reçu pour revenir au tableau.')).toBeVisible({ timeout: 15_000 });
+        await expect(page.getByRole('button', { name: 'Entrer en visiteur', exact: true })).toHaveCount(0);
+      }
+      // Rouvrir le lien reçu reste possible.
+      await second.goto('about:blank');
+      await second.goto(address);
+      await enter.click();
+      await expect(second.getByTestId('board-canvas')).toBeVisible();
+    } finally { await board.close(); }
+  });
 });

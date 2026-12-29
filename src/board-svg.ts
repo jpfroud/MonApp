@@ -342,7 +342,7 @@ function table(scene: Scene, object: BoardObject, stroke: string, strokeWidth: n
     const { x, y, width, height } = layout.inner(cell);
     const words = cell.text ? shownWords(scene.tableWords?.get(object.id), cell) : undefined;
     if (words) {
-      const { look } = cell, child: CellTextObject = { ...object, cellWeight: look.weight === 700 ? 700 : 400, id: `mots:${object.id}:${cell.row}:${cell.column}`, type: 'text', fontSize: cell.font, fontWeight: look.weight === 700 ? 'bold' : 'normal', fontStyle: look.italic ? 'italic' : 'normal', textAlign: look.align };
+      const { look } = cell, child: CellTextObject = { ...object, cellWeight: look.weight === 700 ? 700 : 400, id: `mots:${object.id}:${cell.row}:${cell.column}`, type: 'text', fontSize: cell.font, fontWeight: look.weight === 700 ? 'bold' : 'normal', fontStyle: look.italic ? 'italic' : 'normal', textAlign: look.natural ? undefined : look.align };
       return richObjectLabel(scene, child, cell.text, words, { x, y, w: width, h: height }, look.color ?? ink, { surface: cell.paper });
     }
     return label(scene, object, cell.shown, { x, y, w: width, h: height },

@@ -1,5 +1,5 @@
 import { Menu, X } from 'lucide-react';
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { Mark } from '../ui';
 import { useCompactHome } from '../use-compact-board';
@@ -23,7 +23,8 @@ export default function HomeShell({ place, search, actions, sidebar, navigation 
   useEffect(() => {
     if (drawer) side.current?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
   }, [drawer]);
-  useEffect(() => {
+  // Avec l’affichage : plus tard, `keep-focus` aurait déjà donné le clavier à un bouton voisin de celui qui est parti.
+  useLayoutEffect(() => {
     if (shown.current === place) return;
     shown.current = place;
     const focused = document.activeElement;

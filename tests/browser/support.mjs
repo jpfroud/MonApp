@@ -16,9 +16,9 @@ export async function register(page, name, entry = '/', landing = '#create-board
   return email;
 }
 
-export async function registerByApi(page, name) {
+export async function registerByApi(page, name, password = `Qa-${randomUUID()}`) {
   const email = `${randomUUID()}@example.test`;
-  const response = await page.request.post('/api/auth/register', { data: { name, email, password: `Qa-${randomUUID()}` } });
+  const response = await page.request.post('/api/auth/register', { data: { name, email, password } });
   expect(response.status()).toBe(201);
   return email;
 }

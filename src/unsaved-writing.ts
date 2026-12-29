@@ -30,7 +30,11 @@ let receive: ((text: string) => void) | undefined;
 let receiving: ProtectedPlace | undefined;
 /** Le compte et le tableau protégé d’où vient un texte. */
 export type ProtectedPlace = { accountId: string; boardId: string };
-type Kept = { text: string; place?: ProtectedPlace };
+type Kept = { text: string; place?: ProtectedPlace;
+  /** D’un tableau ordinaire : caché à la personne entrée depuis, sans s’effacer tant qu’elle ne prend pas cette page. */
+  ordinary?: true;
+  /** Caché le temps de savoir qui est devant l’écran. */
+  unsure?: true };
 const samePlace = (left?: ProtectedPlace, right?: ProtectedPlace) => !!left && left.accountId === right?.accountId && left.boardId === right.boardId;
 /**
  * Session finie dans un autre onglet : plus aucun tableau n’est là pour les recevoir. Elles restent en mémoire, le temps de les rendre.
@@ -48,6 +52,8 @@ let hiding: ProtectedPlace | undefined;
 let guarding: ProtectedPlace | undefined;
 /** Un autre compte est entré : ce qui se ferme encore de ce tableau s’oublie. */
 let erased: ProtectedPlace | undefined;
+/** Tableau ordinaire fermé avec sa session, tant que le serveur n’a pas dit qui est entré : ce qui se ferme avec lui attend sans se montrer. */
+let veiled: ProtectedPlace | undefined;
 function warnHidden(event: BeforeUnloadEvent) {
   event.preventDefault();
   event.returnValue = true;
@@ -65,9 +71,10 @@ function keep(next: readonly Kept[]) {
 /** L’écran de connexion rend ces textes ; une déconnexion voulue les oublie. */
 export const lostWriting = {
   read: () => waiting,
-  add: (texts: readonly string[], place = hiding) => {
+  add: (texts: readonly string[], place = hiding, ordinary = false) => {
     if (samePlace(place, erased)) return;
-    const written = texts.filter(text => text.trim()).map(text => ({ text, place }));
+    const unsure = !place && veiled;
+    const written = texts.filter(text => text.trim()).map(text => ({ text, place: place ?? veiled, ...((ordinary || unsure) && { ordinary: true as const }), ...(unsure && { unsure: true as const }) }));
     if (written.length) keep([...kept, ...written]);
   },
   watch: (watcher: () => void) => { watchers.add(watcher); return () => { watchers.delete(watcher); }; },
@@ -82,20 +89,35 @@ export const lostWriting = {
   hidden: () => kept.find(item => item.place)?.place,
   /** Ce tableau s’est caché dans cette page, et elle lui a rendu ses textes : il est protégé, même avant de le redire. */
   guards: (place: ProtectedPlace) => samePlace(hiding, place),
+  /** La session d’un tableau ordinaire finit : ses textes, ceux de ses fenêtres compris, ne se montrent pas avant que le serveur ait dit qui est là. */
+  veil: (place: ProtectedPlace) => {
+    veiled = place;
+    if (waiting.length) keep(kept.map(item => item.place ? item : { ...item, place, ordinary: true, unsure: true }));
+  },
+  /** Ce tableau attend encore cette réponse. */
+  veils: (place: ProtectedPlace) => veiled === place,
+  /** Personne d’autre n’est entré : son auteur peut les reprendre sur l’écran de connexion. */
+  reveal: () => {
+    veiled = undefined;
+    if (kept.some(item => item.unsure)) keep(kept.map(item => item.unsure ? { text: item.text } : item));
+  },
+  /** Des textes d’un tableau ordinaire attendent un autre compte que celui-ci : l’y faire entrer de soi-même les effacerait. */
+  awaitsOther: (accountId: string) => kept.some(({ place, ordinary }) => ordinary && place?.accountId !== accountId),
   /** Son auteur renonce à ses textes cachés ; `place` : à ceux de ce tableau. */
   drop: (place?: ProtectedPlace) => { if (lostWriting.hidden()) keep(kept.filter(item => item.place && place ? !samePlace(item.place, place) : !item.place)); },
   /** Un autre compte a pris la place : les textes de ce tableau s’effacent, ceux qui se ferment ensuite aussi. */
   erase: (place: ProtectedPlace) => { erased = place; lostWriting.drop(place); },
   /** Ce navigateur appartient maintenant à ce compte : les textes cachés des autres s’effacent. */
   keepOnly: (accountId: string | undefined) => {
-    if (kept.some(item => item.place && item.place.accountId !== accountId)) keep(kept.filter(item => !item.place || item.place.accountId === accountId));
+    const stays = ({ place, ordinary }: Kept) => !place || ordinary || place.accountId === accountId;
+    if (!kept.every(stays)) keep(kept.filter(stays));
   },
   /** Déconnexion voulue : ce qui se ferme ensuite, tableau démonté compris, s’oublie aussi. */
-  close: () => { closed = true; hiding = undefined; keep([]); },
+  close: () => { closed = true; hiding = veiled = undefined; keep([]); },
   /** Un compte entre : il ne reçoit rien de ce qui précède, sauf ses propres textes cachés, qui attendent encore leur tableau. */
   open: (accountId: string) => {
     closed = false;
-    erased = undefined;
+    erased = veiled = undefined;
     if (hiding?.accountId !== accountId) hiding = undefined;
     // Même page, même tableau, autre personne : ses saisies ne sont pas celles du compte d’avant.
     if (guarding?.accountId !== accountId) guarding = undefined;
@@ -110,7 +132,7 @@ export function receiveWriting(next: (text: string) => void, place?: ProtectedPl
   receiving = place;
   const mine = kept.filter(item => !item.place || samePlace(item.place, place));
   // Rendus, ils restent ceux d’un tableau protégé : la session peut finir avant que le direct le redise.
-  if (mine.some(item => item.place)) hiding = place;
+  if (mine.some(item => item.place && !item.ordinary)) hiding = place;
   else if (!samePlace(hiding, place)) hiding = undefined;
   if (mine.length) keep(kept.filter(item => !mine.includes(item)));
   mine.forEach(item => next(item.text));
