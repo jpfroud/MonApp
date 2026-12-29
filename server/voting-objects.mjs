@@ -24,9 +24,17 @@ export function acceptsVote({ kinds, objectIds }, object) {
   return kind !== null && (objectIds === null ? kinds.includes(kind) : objectIds.includes(object.id));
 }
 
+const graphemes = new Intl.Segmenter('und', { granularity: 'grapheme' });
+/** Au plus `limit` unités, sans jamais couper un émoji ni un accent en deux. */
+export function cutText(text, limit) {
+  if (text.length <= limit) return text;
+  const cut = graphemes.segment(text).containing(limit);
+  return text.slice(0, cut && cut.index > 0 ? cut.index : limit);
+}
+
 /** Texte d’un objet sur une seule ligne, pour les listes et les résultats. */
 export function voteText(object) {
-  let text = object.text ?? '';
+  let text = (object.type === 'image' ? object.imageAlt : undefined) ?? object.text ?? '';
   if (object.type === 'table') text = parseTableText(text).flat().filter(Boolean).join(' · ');
   if (object.type === 'document') {
     const document = decodeBoardDocument(text);

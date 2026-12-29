@@ -1,3 +1,4 @@
+import { isReturnedTouch } from '../touch/pinch-handover';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { CloudOff, Copy, Trash2 } from 'lucide-react';
 import type { BoardPaper } from '../board-background';
@@ -209,7 +210,7 @@ function Note({ note, mode, saved, readOnly, surface, drawing, zoom, paper, foll
 
   const spoken = privateWords(note) ? t('{name} : {words}', { name: privateName(note), words: privateWords(note) })
     : isTraced(note) || holdsContent(note) ? privateName(note) : t('{name}, vide', { name: privateName(note) });
-  return <div ref={root} className="private-note" role="group" tabIndex={0} aria-label={saved ? spoken : t('{name}, enregistrement en attente', { name: spoken })}
+  return <div ref={root} className="private-note" data-yields-pinch="" role="group" tabIndex={0} aria-label={saved ? spoken : t('{name}, enregistrement en attente', { name: spoken })}
     data-private-note={note.id} data-selected={selected || undefined} data-round={note.round || undefined} data-unsaved={!saved || undefined} data-kind={note.object?.type} data-traced={isTraced(note) || undefined}
     style={{ left: box.x, top: box.y, width: box.w, height: box.h, ...(!note.object && { background: note.color, color: textStyle(object).textColor }) }}
     onPointerDown={event => down(event)} onPointerMove={event => { const next = target(event); if (next) setMoving(next); }} onPointerUp={up}
@@ -222,6 +223,7 @@ function Note({ note, mode, saved, readOnly, surface, drawing, zoom, paper, foll
       save={text => mode.change(note.id, { object: { ...note.object!, text, content: undefined } })}/>
       : editing ? <textarea ref={field} aria-label={!note.object ? t('Texte du post-it privé') : note.object.type === 'text' ? t('Texte privé') : t('Texte de la forme privée')} value={note.text} maxLength={privateNoteLimits.text} spellCheck
       style={note.object ? drawing.editorStyle(shown, note.text, paper) : type} onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
+      onPaste={event => mode.pasted(event.currentTarget, event.clipboardData.getData('text/plain'))}
       onChange={event => mode.change(note.id, { text: event.target.value }, true)}
       onBlur={event => { if (event.relatedTarget !== root.current && document.hasFocus()) endEditing(false); }}/>
       : !note.object && <p aria-hidden="true" style={type}>{layout.lines.join('\n')}</p>}
@@ -274,6 +276,8 @@ export default function PrivateNotes({ mode, surface, interactive, readOnly, dra
   useEffect(() => {
     if (!selectedId) return;
     const leave = (event: PointerEvent) => {
+      // Un pincement commencé sur la note n’est pas un toucher ailleurs.
+      if (isReturnedTouch(event)) return;
       if (event.target instanceof Element && !event.target.closest('.private-note, .private-note-bar')) select(undefined);
     };
     document.addEventListener('pointerdown', leave, true);

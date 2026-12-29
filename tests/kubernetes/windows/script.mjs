@@ -178,13 +178,21 @@ test('image d’avant effacée, port changé, sauvegarde à la demande, données
   // La note restée, le volume effacé ; puis deux bases sans note : aucune ne se choisit d’office.
   const old = `${formerName}-postgres`;
   for (const [left, reason] of [[{ donnees: 'canevif', volumes: [] }, /base VIDE/u], [{ donnees: 'canevif', volumes: [old] }, /n'est plus dans l'espace[^]*annotate/u],
-    [{ volumes: [old, 'canevif-postgres'] }, /Deux bases[^]*annotate/u]]) {
+    [{ volumes: [old, 'canevif-postgres'] }, /Deux bases[^]*annotate/u], [{ volumes: [old, 'canevif-postgres'], lesDeux: true }, /Deux bases[^]*annotate/u],
+    [{ donnees: 'canevif', volumes: ['canevif-postgres'], efface: 'canevif-postgres' }, /demandé l'effacement du volume « canevif-postgres »[^]*pg_dump[^]* cp /u]]) {
     change({ pose: null, espaces: { canevif: { copies: [], ...left } } });
     const doubtful = await play('bbbbbbb');
     assert.equal(doubtful.code, 1);
     assert.match(doubtful.output, reason);
     assert.ok(!did('apply'));
     assert.deepEqual(place().copies, []);
+    if (!left.efface) continue;
+    // Le retirer du cluster arrêterait la base, donc effacerait le volume.
+    change({ pose: { version: 'bbbbbbb', port, marque: 'canevif-kubernetes.ps1' } });
+    const removed = await play('bbbbbbb', '-Desinstaller');
+    assert.equal(removed.code, 1);
+    assert.match(removed.output, /ne rien arrêter[^]*pg_dump/u);
+    assert.ok(!did('delete'));
   }
 });
 

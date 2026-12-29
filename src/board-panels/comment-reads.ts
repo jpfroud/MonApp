@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import type { Comment } from '../model';
 import { commentThreads, threadMessages, type CommentThread } from './comment-threads.ts';
 
@@ -30,15 +30,16 @@ function store(key: string, reads: Reads) {
 
 /** Un message d’une autre personne, plus récent que la dernière lecture, rend le fil « non lu ». */
 export function isUnread(thread: CommentThread, reads: Reads, userId: string) {
-  const { id, resolved } = thread.root;
-  if (resolved) return false;
+  const { id } = thread.root;
+  // Un fil résolu garde ce repère : une réponse écrite après sa résolution n’a pas d’autre signal.
   const seen = reads.read[id] ?? reads.since;
   return reads.unread.includes(id) || threadMessages(thread).some(message => message.userId !== userId && message.createdAt > seen);
 }
 
-export function markedRead(reads: Reads, thread: CommentThread): Reads {
+/** Ses propres messages n’avancent pas la lecture : une réponse écrite juste avant peut arriver après. */
+export function markedRead(reads: Reads, thread: CommentThread, userId: string): Reads {
   const { id } = thread.root;
-  const last = lastDate([thread.root, ...thread.replies]);
+  const last = later(reads.read[id] ?? '', lastDate([thread.root, ...thread.replies].filter(message => message.userId !== userId)));
   if (reads.read[id] === last && !reads.unread.includes(id)) return reads;
   return { ...reads, read: { ...reads.read, [id]: last }, unread: reads.unread.filter(entry => entry !== id) };
 }
@@ -60,6 +61,12 @@ export function useCommentReads(accountId: string, boardId: string, comments: re
       return next;
     });
   }, [key, loaded]);
+  // Un fil lu, ou remis « non lu », dans un autre onglet l’est aussi dans celui-ci.
+  useEffect(() => {
+    const changed = (event: StorageEvent) => { if (event.key === key) setReads(current => stored(key) ?? current); };
+    window.addEventListener('storage', changed);
+    return () => window.removeEventListener('storage', changed);
+  }, [key]);
   const change = useCallback((next: (current: Reads) => Reads) => setReads(current => {
     if (!current) return current;
     // Un autre onglet a pu lire des fils entre-temps : partir de ce qui est enregistré garde ses repères.
@@ -70,7 +77,7 @@ export function useCommentReads(accountId: string, boardId: string, comments: re
   }), [key]);
   const unread = useMemo(() => new Set((reads ? commentThreads(comments) : []).filter(thread => reads && isUnread(thread, reads, accountId)).map(({ root }) => root.id)),
     [accountId, comments, reads]);
-  const read = useCallback((thread: CommentThread) => change(current => markedRead(current, thread)), [change]);
+  const read = useCallback((thread: CommentThread) => change(current => markedRead(current, thread, accountId)), [accountId, change]);
   const forget = useCallback((id: string) => change(current => markedUnread(current, id)), [change]);
   return { unread, read, forget };
 }

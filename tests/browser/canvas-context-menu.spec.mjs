@@ -191,7 +191,7 @@ for (const command of ['Grouper', 'Dissocier']) {
   });
 }
 
-test('object actions omit grouping for locked, rotated and grid-managed selections', async ({ page }) => {
+test('object actions omit grouping for locked and grid-managed selections, not for a rotated one', async ({ page }) => {
   await registerByApi(page, 'Anne Disposition');
   const first = rectangle('Repère libre', -250);
   const locked = { ...rectangle('Repère verrouillé', -52), locked: true };
@@ -208,14 +208,14 @@ test('object actions omit grouping for locked, rotated and grid-managed selectio
   const initial = await snapshot(page, boardId);
   const initialWrites = writes.length;
   const firstPoint = { x: -170, y: -7 };
-  for (const point of [{ x: 25, y: -7 }, { x: 233, y: -7 }, { x: -8, y: 160 }]) {
+  for (const [point, groups] of [[{ x: 25, y: -7 }, 0], [{ x: 233, y: -7 }, 1], [{ x: -8, y: 160 }, 0]]) {
     await canvas.click({ position: await positionAt(canvas, view(), firstPoint) });
     await canvas.click({ modifiers: ['Shift'], position: await positionAt(canvas, view(), point) });
     await rightAt(canvas, view(), firstPoint);
     await expect(action(menu, 'Dupliquer')).toBeVisible();
     await expect(await contextCommand(menu, 'Ajouter un commentaire')).toHaveCount(0);
     await expect(await contextCommand(menu, 'Zoomer sur la sélection')).toBeVisible();
-    await expect(action(menu, 'Grouper')).toHaveCount(0);
+    await expect(action(menu, 'Grouper')).toHaveCount(groups);
     await expect(action(menu, 'Dissocier')).toHaveCount(0);
     await closeMenu(menu);
   }

@@ -144,7 +144,7 @@ test.describe('au téléphone', () => {
     await expect(page.locator('.private-note textarea')).toBeFocused();
     await page.keyboard.insertText('Trop de réunions');
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Tout révéler', exact: true }).click();
+    await page.getByRole('button', { name: 'Terminer', exact: true }).click();
     await page.getByRole('button', { name: 'Révéler', exact: true }).click();
     await expect.poll(async () => (await read()).objects.some(({ text }) => text === 'Trop de réunions')).toBe(true);
     const { objects } = await read();

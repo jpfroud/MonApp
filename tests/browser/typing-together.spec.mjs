@@ -344,7 +344,7 @@ for (const [name, object] of [['un titre de carte', { type: 'card', text: 'Avant
   });
 }
 
-test('texte en gras en cours d’envoi quand le droit est retiré : il revient à son auteur', async ({ page, browser }) => {
+for (const [how, leave] of [['un clic à côté', async (view, x, y) => view.mouse.click(x, y)], ['Tab', async view => view.keyboard.press('Tab')]]) test(`texte en gras quitté par ${how}, en cours d’envoi quand le droit est retiré : il revient à son auteur`, async ({ page, browser }) => {
   let sent = 0;
   const { bruno, context, id, other, text, write } = await together(page, browser, { type: 'sticky', color: '#fff1aa', text: 'Avant' },
     view => network(view, { hold: ({ type }) => type === 'op-rich-text' && ++sent > 0 }));
@@ -355,7 +355,7 @@ test('texte en gras en cours d’envoi quand le droit est retiré : il revient �
     await other.keyboard.press('ControlOrMeta+End');
     await other.keyboard.type(' en gras');
     const box = await other.getByTestId('board-canvas').boundingBox();
-    await other.mouse.click(box.x + box.width / 2 + 420, box.y + box.height / 2 + 300);
+    await leave(other, box.x + box.width / 2 + 420, box.y + box.height / 2 + 300);
     await expect.poll(() => sent).toBe(1);
     await grantByApi(page, id, bruno, 'viewer');
     await expect(returned(other).getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('Avant en gras');

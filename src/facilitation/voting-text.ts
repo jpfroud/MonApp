@@ -15,7 +15,7 @@ export const fewVoters = (voters: number) => voters < 3;
 export const fewVotersWarning = t('À un ou deux votants, le résultat peut révéler le choix de chacun.');
 
 /** Le serveur range ce nom, en français, avec le résultat d’un vote : celui d’un objet qui n’a pas de texte. */
-export const shownLabel = (label: string) => label === 'Objet sans texte' ? t('Objet sans texte') : label; // hors traduction : valeur enregistrée
+export const shownLabel = (label: string) => label === 'Objet sans texte' ? t('Objet sans texte') : label === 'Contenu masqué' ? t('Contenu masqué') : label; // hors traduction : valeur enregistrée
 
 /** Rang partagé en cas d’égalité de votes : 1, 2, 2, 4. */
 export function ranked<T extends { count: number }>(entries: readonly T[]) {
@@ -27,7 +27,11 @@ export function ranked<T extends { count: number }>(entries: readonly T[]) {
 }
 
 /** Totaux par objet : aucune colonne, ligne ou date ne désigne un votant. */
-export function votingCsv({ entries }: Pick<VotingResults, 'entries'>) {
+/** Un vote ne garde que ses cent premiers objets : ce qui manque se dit à l’écran et dans le fichier. */
+export const omittedVotes = (omitted: number) => plural(omitted, 'Les 100 premiers objets sont classés ; {omitted} autres ont reçu des votes.', 'Les 100 premiers objets sont classés ; {omitted} autres ont reçu des votes.', { omitted });
+
+export function votingCsv({ entries, omitted = 0 }: Pick<VotingResults, 'entries'> & { omitted?: number }) {
   return tableToCsv([[t('Rang'), t('Votes'), t('Votants'), t('Texte'), t('Type')],
-    ...ranked(entries ?? []).map(({ rank, count, voters, label, kind }) => [String(rank), String(count), String(voters), shownLabel(label), voteKindLabels[kind]])]);
+    ...ranked(entries ?? []).map(({ rank, count, voters, label, kind }) => [String(rank), String(count), String(voters), shownLabel(label), voteKindLabels[kind]]),
+    ...(omitted > 0 ? [['', '', '', omittedVotes(omitted), '']] : [])]);
 }

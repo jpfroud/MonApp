@@ -366,3 +366,13 @@ test('contents placed and withdrawn on several boards at once keep their own tex
   }
   assert.equal((await query(f.base, "SELECT count(*)::int AS n FROM library_search_documents WHERE kind = 'object'"))[0].n, 0);
 });
+
+test('a large copy keeps the view and the settings its objects had, whatever changes meanwhile', { timeout: 60_000 }, async t => {
+  const f = await studio(t);
+  const id = await f.board(Array.from({ length: 700 }, (_, n) => note(n)));
+  await f.call(f.owner, `/api/boards/${id}/start-view`, 'PUT', { x: 10, y: 20, zoom: 1 });
+  const copy = await f.stalled('library_search_documents', () => f.call(f.owner, `/api/boards/${id}/duplicate`, 'POST', {}),
+    () => query(f.base, 'UPDATE board_start_views SET x = 900, y = 900 WHERE board_id = $1', [id]));
+  assert.deepEqual(await query(f.base, 'SELECT x, y, zoom FROM board_start_views WHERE board_id = $1', [copy.board.id]), [{ x: 10, y: 20, zoom: 1 }]);
+  assert.deepEqual(await query(f.base, 'SELECT x, y FROM board_start_views WHERE board_id = $1', [id]), [{ x: 900, y: 900 }]);
+});

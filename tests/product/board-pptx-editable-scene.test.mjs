@@ -238,3 +238,13 @@ test('editable PowerPoint draws a round sticky with an optional border and edita
   assert.equal(withoutBorder.shapes[0].strokeWidth, 0);
   assert.equal(withoutBorder.shapes[0].stroke, null);
 });
+
+test('a plain label is centered in its shape, with the margin the board gives a diamond', () => {
+  const area = frame('zone-libelles');
+  const [slide] = project([area, child('losange', area.id, { shape: 'diamond', text: 'Oui ou non ?', w: 220, h: 130 }), child('libre', area.id, { type: 'text', shape: undefined, text: 'Libre' })],
+    { version: 'v1', frames: [{ id: area.id, omitted: false }] });
+  const label = slide.shapes.find(({ text }) => text === 'Oui ou non ?');
+  assert.equal(label.textAnchor, 'center');
+  assert.ok(label.textInset < 15, `marge ${label.textInset}`);
+  assert.equal(slide.shapes.find(({ text }) => text === 'Libre').textAnchor, undefined);
+});

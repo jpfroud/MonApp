@@ -1,4 +1,5 @@
 import { csvCell, csvOriginal } from '../server/csv-text.mjs';
+import { foldText as foldTableText } from '../server/fold-text.mjs';
 import { plainText } from '../server/plain-text.mjs';
 import { serializeTableText, tableCellLimit, type TableRows } from '../server/table-text.mjs';
 import { tableCapacity } from './table-capacity.ts';
@@ -40,8 +41,6 @@ const filtersByKind: Record<FieldKind, readonly TableFilterOperator[]> = {
 };
 
 export function tableFilterOperators(kind: FieldKind) { return filtersByKind[kind]; }
-
-const foldTableText = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase(locale);
 
 type NumericCell = { sign: number; integer: string; fraction: string };
 
@@ -237,7 +236,10 @@ export function groupTableRows(rows: TableRows, indices: readonly number[], colu
   return groups;
 }
 
-const csvDelimiters = [',', ';', '\t'];
+/** Le point-virgule et la tabulation d’abord : à égalité, la virgule peut être celle d’un nombre ou d’une phrase. */
+const csvDelimiters = [';', '\t', ','];
+/** Une virgule de nombre, « 2,5 », ou de phrase, suivie d’une espace. Une seule autre, et c’est elle qui sépare. */
+const writtenCommas = (text: string) => !/,(?![ \u00a0\u202f])(?!(?<=\d,)\d)/u.test(text.replace(/"(?:[^"]|"")*"/gu, ''));
 
 export function readDelimitedRows(text: string, delimiter: string): TableRows | null {
   const rows: TableRows = [];
@@ -322,7 +324,7 @@ function readTableCsv(input: string) {
     const rows = readDelimitedRows(written, delimiter);
     if (!rows) continue;
     const { structured, consistent } = delimiterEvidence(rows);
-    if (!best || structured > best.structured || (structured === best.structured && consistent > best.consistent)) {
+    if (!best || structured > best.structured || (structured === best.structured && (consistent > best.consistent || delimiter === ',' && consistent === best.consistent && !writtenCommas(written)))) {
       best = { rows, structured, consistent };
     }
   }

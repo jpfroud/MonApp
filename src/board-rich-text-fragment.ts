@@ -106,8 +106,12 @@ function replaceList(basis: string, value: string, previous: readonly BoardRichT
   const insertionEnd = start + fragment.text.length;
   if (pasted.some(line => (line.start === 0 && start > 0 && value[start - 1] !== '\n')
       || (lineEnd(fragment.text, line.start) === fragment.text.length && insertionEnd < value.length && value[insertionEnd] !== '\n'))) return;
-  const retainsEditedItem = !pasted.length && end <= lineEnd(basis, start) && (start < end || !fragment.text.includes('\n'));
+  // Coller au début d’un élément garde sa puce devant ; seul un passage de lignes entières le repousse.
+  const retainsEditedItem = !pasted.length && end <= lineEnd(basis, start) && (start < end || !fragment.text.endsWith('\n'));
+  // Une liste collée dans un élément encore vide prend sa place.
+  const replacesItem = pasted.some(line => line.start === 0) && start === end && lineEnd(basis, start) === start;
   const anchors = previous.map(line => {
+    if (replacesItem && line.start === start) return undefined;
     if (line.start < start || (retainsEditedItem && line.start === start)) return line.start;
     return line.start >= end ? line.start + insertionEnd - end : undefined;
   });
@@ -129,7 +133,7 @@ export function pasteBoardRichTextFragment(text: string, current: BoardLabelText
   const { start, end } = selection;
   if (basis.length > boardRichTextLimits.text || !validSelection(basis, selection)) return failure;
   try {
-    const fragment = readFragment(input, supported);
+    let fragment = readFragment(input, supported);
     if (!fragment) return failure;
     // Le texte garde son surlignage même là où l’on ne peut pas en ajouter, chez un visiteur par exemple.
     const kept = { ...supported, highlights: true };
@@ -137,7 +141,13 @@ export function pasteBoardRichTextFragment(text: string, current: BoardLabelText
     const value = basis.slice(0, start) + fragment.text + basis.slice(end);
     const caret = start + fragment.text.length;
     if (value.length > boardRichTextLimits.text || !validSelection(value, { start, end: caret })) return failure;
-    const list = replaceList(basis, value, previous?.list ?? [], fragment, selection);
+    let list = replaceList(basis, value, previous?.list ?? [], fragment, selection);
+    if (!list && fragment.format.label.list) {
+      // Au milieu d’une phrase, une puce n’a pas sa place : les mots se collent sans elle, avec le reste de leur mise en forme.
+      const { list: _bullets, ...label } = fragment.format.label;
+      fragment = { ...fragment, format: { version: 1, label } };
+      list = replaceList(basis, value, previous?.list ?? [], fragment, selection);
+    }
     if (!list) return failure;
 
     const runs: BoardRichTextRun[] = [];

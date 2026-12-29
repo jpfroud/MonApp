@@ -4,6 +4,7 @@ import { attachmentRequest, AttachmentError } from '../board-attachment-request'
 import type { BoardObject, Point } from '../model';
 import { attachmentRefusal, byteSize, hasPicture, knowFiles, knownFile, knowPicture, knowSentFile, knowTiles, sideBySide, tileSize, type BoardFile } from './file-tiles';
 import { serverText, t } from '../i18n/text.ts';
+import { uploadWaitMs } from '../../server/transfer-pace.mjs';
 
 type Aimed = boolean | 'mouse';
 
@@ -30,7 +31,7 @@ function sendFile(path: string, name: string, file: File, headers: Record<string
     const abort = () => request.abort();
     request.open('PUT', path);
     for (const [key, value] of Object.entries({ ...headers, 'Content-Type': 'application/octet-stream', 'X-Canevif-File-Name': encodeURIComponent(name) })) request.setRequestHeader(key, value);
-    request.timeout = 150_000; // Le serveur laisse 143 s au plus à 8 Mio (server/steady-transfers.mjs) : c’est lui qui juge.
+    request.timeout = uploadWaitMs;
     request.responseType = 'json';
     request.upload.onprogress = event => { if (event.lengthComputable) progress(event.loaded / event.total); };
     const lost = () => reject(new AttachmentError(0, undefined, t('La connexion a été coupée pendant l’envoi.')));
@@ -243,7 +244,17 @@ export function useBoardFiles(options: {
 
   /** Le fichier entier, vérifié contre la liste. */
   const read = useCallback(async (id: string, signal: AbortSignal) => {
-    const response = await attachmentRequest(`${base}/attachments/${encodeURIComponent(id)}`, { signal, headers: account() }, t('Le fichier est indisponible.'));
+    const load = () => attachmentRequest(`${base}/attachments/${encodeURIComponent(id)}`, { signal, headers: account() }, t('Le fichier est indisponible.'));
+    let response: Response | undefined;
+    // « Ouvrez tous le document » : le serveur sert quelques fichiers à la fois, les autres attendent leur tour.
+    for (let attempt = 0; !response; attempt += 1) {
+      try { response = await load(); }
+      catch (failure) {
+        if (!(failure instanceof AttachmentError) || failure.status !== 429 || attempt >= 20) throw failure;
+        await pause(1200 + Math.random() * 1200, signal);
+        signal.throwIfAborted();
+      }
+    }
     const bytes = await response.blob();
     const file = knownFile(id);
     // Un PDF n’est lu que par qui l’ajoute ou l’ouvre : jamais de travail de fond sur un document non fiable.

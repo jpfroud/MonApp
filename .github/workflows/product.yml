@@ -183,15 +183,15 @@ jobs:
       max-parallel: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && 9 || 18 }}
       matrix:
         browser: [chromium, firefox, webkit]
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     env:
       CANEVIF_ALL_BROWSERS: '1'
       CANEVIF_BROWSER: ${{ matrix.browser }}
-      CANEVIF_BROWSER_SHARD: ${{ matrix.shard }}/6
-      # Des parties de même durée sous WebKit, le plus lent, au lieu du même nombre d’essais : la plus longue passe de 59 à 40 minutes (mesuré le 25 décembre 2026).
+      CANEVIF_BROWSER_SHARD: ${{ matrix.shard }}/8
+      # Des parties de même durée sous WebKit, le plus lent, au lieu du même nombre d’essais : relevé le 28 décembre 2026, quand la suite a dépassé 60 minutes en six parties ; huit en demandent 36 environ.
       # Quels que soient les poids, chaque essai est joué une fois. Playwright ne documente pas cette variable :
       # si une version l’abandonne, les parties redeviennent égales. À relever de nouveau quand une partie s’allonge.
-      PWTEST_SHARD_WEIGHTS: '534:616:449:496:449:311'
+      PWTEST_SHARD_WEIGHTS: '307:343:448:373:326:307:410:341'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -272,9 +272,13 @@ jobs:
         env:
           POWERSHELL: ${{ matrix.shell }}
   docker-windows:
-    # canevif.ps1, de la même façon. À part : les deux suites à la suite dépassaient la durée permise.
+    # canevif.ps1, de la même façon. Chaque PowerShell à part : les deux suites l’une après l’autre dépassaient la durée permise.
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -282,10 +286,7 @@ jobs:
       - uses: ./.github/actions/setup-canevif
       - run: node --test tests/windows/canevif.mjs
         env:
-          POWERSHELL: powershell
-      - run: node --test tests/windows/canevif.mjs
-        env:
-          POWERSHELL: pwsh
+          POWERSHELL: ${{ matrix.shell }}
   gate:
     name: CI Success
     if: ${{ always() }}

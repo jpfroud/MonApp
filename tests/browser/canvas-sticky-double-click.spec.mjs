@@ -158,9 +158,15 @@ test('note creation shortcuts use distinct presets and leave the double-click si
     await editor.press('Control+Enter');
     await expect(editor).toHaveCount(0);
     await expect.poll(async () => (await objects(page, board)).find(note => note.text === text))
-      .toMatchObject({ type: 'sticky', text, x: -w / 2, y: -h / 2, w, h, ...(shape && { shape }) });
+      .toMatchObject({ type: 'sticky', text, w, h, ...(shape && { shape }) });
   }
-  expect(await objects(page, board)).toHaveLength(3);
+  // Le premier au milieu de la vue, les suivants à côté, jamais l’un sur l’autre.
+  const placed = await objects(page, board);
+  expect(placed).toHaveLength(3);
+  expect(placed.find(({ text }) => text === 'Post-it carré')).toMatchObject({ x: -80, y: -80 });
+  for (const [index, one] of placed.entries()) for (const other of placed.slice(index + 1)) {
+    expect(one.x + one.w <= other.x || other.x + other.w <= one.x || one.y + one.h <= other.y || other.y + other.h <= one.y, `${one.text} et ${other.text}`).toBe(true);
+  }
 
   await canvas.dblclick({ position: { x: 230, y: 170 } });
   await expect(editor).toBeFocused();

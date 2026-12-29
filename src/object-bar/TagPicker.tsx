@@ -1,3 +1,4 @@
+import { foldText as fold } from '../../server/fold-text.mjs';
 import { useUnsavedWriting } from '../unsaved-writing';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, Minus, MoreVertical, Pencil, Plus, SmilePlus, Trash2 } from 'lucide-react';
@@ -137,8 +138,6 @@ function TagEditor({ tag, removing, colors, close, save }: {
   </div>;
 }
 
-const fold = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase(locale);
-
 export type TaggedNote = { tags?: string[] };
 export type TagPickerProps = {
   notes: readonly TaggedNote[];
@@ -165,6 +164,7 @@ export type TagPickerProps = {
 /** Étiquettes d’un ou de plusieurs post-it : chercher, créer, appliquer et retirer dans une même liste. */
 export default function TagPicker({ notes, tags, objects, limit, pending, error, dropped, sent, open, apply, save }: TagPickerProps) {
   const [draft, setDraft] = useState<TagDraft>({ text: '' });
+  const [recolored, setRecolored] = useState<string>();
   const [menu, setMenu] = useState<string>();
   const [managed, setManaged] = useState<{ tag: BoardTag; removing: boolean }>();
   const returning = useRef(false);
@@ -200,9 +200,14 @@ export default function TagPicker({ notes, tags, objects, limit, pending, error,
     if (!typed || !typedKey) return;
     const option = options.get(typedKey);
     if (!option && refusesCreation) return;
+    const recolors = colors && option && typed.color && typed.color !== option.tag.color;
+    setRecolored(recolors ? option.tag.label : undefined);
     setDraft({ text: '' });
     // Un refus rend le nom saisi, sauf si le suivant est déjà en cours de frappe.
-    apply(option?.tag ?? typed, false, () => setDraft(current => current.text ? current : draft));
+    apply(recolors ? { ...option.tag, color: typed.color } : option?.tag ?? typed, false, () => {
+      setRecolored(undefined);
+      setDraft(current => current.text ? current : draft);
+    });
   }
 
   function manage(tag: BoardTag, removing: boolean) {
@@ -254,6 +259,7 @@ export default function TagPicker({ notes, tags, objects, limit, pending, error,
       && <p className="tag-picker__hint">{several ? t('Un post-it a déjà {limit} étiquettes, le maximum.', { limit }) : t('Ce post-it a déjà {limit} étiquettes, le maximum.', { limit })}</p>}
     {boardFull && <p className="tag-picker__hint">{t('Le tableau a déjà {limit} étiquettes, le maximum. Supprimez-en une pour en créer une autre.', { limit: boardTagLimit })}</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
+    {recolored && <p className="tag-picker__hint" role="status">{t('« {label} » existait déjà\u00a0: sa couleur a changé sur tout le tableau.', { label: recolored })}</p>}
     {sent && <p className="tag-picker__hint" role="status">{t('Le changement était déjà envoyé. Le bouton Annuler du tableau le défait.')}</p>}
     {dropped.length > 0 && <p className="form-error" role="alert">{t('Non enregistré : {names}. Réessayez.', { names: dropped.join(', ') })}</p>}
   </section>;

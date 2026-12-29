@@ -86,6 +86,7 @@ import { createBoardSettings } from './board-settings.mjs';
 import { centeredOnCanvas, fitsOnCanvas } from './canvas-area.mjs';
 import { clipboardSelectionCenter, isShapeRotationTarget, isValidTurn, shapeRotationDegrees, rotatedShapeBounds, shapeRotationPermitRequired, shapeRotationSchema } from './shape-rotation.mjs';
 import { isTextBackgroundTarget } from './text-background.mjs';
+import { createVersionExtras } from './version-extras.mjs';
 import { colorBatchHash, isColorBatchTarget } from './text-background-batch.mjs';
 import { imageSizeWithinCanvas, isImageSizeTarget } from './image-sizing.mjs';
 import { checkStickyClearContent, stickyClearChanged, stickyClearFormats, stickyClearUnavailable } from './sticky-clear.mjs';
@@ -1927,6 +1928,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (recipients.length) notificationRecipients = recipients;
         }
         if (object.type === 'pen' && object.groupId) presentationOutline.handOver(boardId, object, current.created_revision);
+        voting.concealBeforeRemoval(boardId, object.id);
         const format = boardRichText.read(boardId, object.id, current.created_revision);
         if (captureForRecovery) {
           deletedObjects.capture(boardId, operation.objectId, revision, current.stored ?? current.payload, format ? Buffer.byteLength(JSON.stringify(format)) : 0, recoveryRoom);
@@ -5119,6 +5121,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const currentTextBackgrounds = board => statement.visibleTextBackgrounds.all(board.id, board.revision).flatMap(({ objectId, color }) =>
     JSON.parse(statement.objectById.get(board.id, objectId).payload).type === 'text' ? [{ objectId, color }] : []);
 
+  const versionExtras = createVersionExtras(db);
+
   function readNativeArchiveScene(board, version, { links, shapeLabels, cellFormats, highlights = false }) {
     const boardId = board.id;
     if (version >= 2 && !cellFormats && boardRichCells.has(boardId)) {
@@ -5142,7 +5146,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       throw new RequestError(409, 'native_archive_links_required', 'Ouvrez une version de Canevif qui exporte les liens de sélection.');
     }
     const { tags } = boardTags.read(boardId);
+    const backgrounds = version >= 2 ? currentTextBackgrounds(board) : [];
     return { revision: board.revision, objects,
+      ...(backgrounds.length && { textBackgrounds: backgrounds }),
       ...portableTableFields(layouts),
       ...(formats && { archiveVersion: version, textFormats: normalizeNativeRichTextFormats(formats, objects, { shapeLabels }) }),
       ...(richCells && { tableTextFormats: richCells }),
@@ -5177,7 +5183,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function readNativeArchiveFile(board) {
     const { name, description, status, background } = boardSummary(board, null);
-    const { revision, objects, tableFields, tableFormulas, tableRowLayouts, textFormats, tableTextFormats, stickyTags, gridAreas } =
+    const { revision, objects, tableFields, tableFormulas, tableRowLayouts, textFormats, tableTextFormats, stickyTags, gridAreas, textBackgrounds } =
       readNativeArchiveScene(board, 3, { links: true, shapeLabels: true, cellFormats: true, highlights: true });
     const presentationSequence = presentationSequences.captureNativeOrder(board.id);
     const timeline = JSON.parse(timelineMilestones.capture(board.id));
@@ -5186,6 +5192,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       ...(description && { description }), ...(status && { status }), ...(background && { background }),
       ...(tableFields?.length && { tableFields }), ...(tableFormulas?.length && { tableFormulas }),
       ...(tableRowLayouts?.length && { tableRowLayouts }), ...(tableTextFormats.length && { tableTextFormats }), ...(stickyTags && { stickyTags }),
+      ...(textBackgrounds && { textBackgrounds }),
       ...(presentationSequence && { presentationSequence }), ...(timeline.length && { timelineMilestones: timeline }),
     } };
   }
@@ -5700,7 +5707,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const voting = createVoting(db, { requireBoard: requireBoardWithSso, canFacilitate: facilitation.canFacilitate, transaction: activityTransaction,
     recordDeletion: (boardId, userId) => recordBoardEvent(boardId, 'board.voting.deleted', userId),
-    authorizeVisitor: visitorLinks.votingBoard, authorizeVisitorReader: visitorLinks.votesBoard, curtain: presentationOutline.curtain,
+    authorizeVisitor: visitorLinks.votingBoard, authorizeVisitorReader: visitorLinks.votesBoard, curtain: presentationOutline.curtain, covers: presentationOutline.covers,
     privateRoundActive: privateWorkshop.isActive });
   const visitorPresentation = createVisitorPresentation({ transaction: activityTransaction, authorize: visitorLinks.votingBoard, requireTurn: voting.requireVisitorTurn,
     breakoutActive: visitorBreakoutActive, outline: presentationOutline, sequences: presentationSequences });
@@ -7453,7 +7460,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }),
     versionManagement: createVersionManagement(db, {
       requireBoard: requireBoardWithSso, requireOrganizationSso, requireCurrentSession, transaction, recordEvent: recordBoardEvent, versionReplays,
-      forgetHighlights: boardRichText.highlights.forgetVersions,
+      forgetHighlights(boardId) {
+        boardRichText.highlights.forgetVersions(boardId);
+        versionExtras.forget(boardId);
+      },
     }),
     versions: createVersions(db, {
       requireBoard: requireBoardWithSso, requireOrganizationSso, requireCurrentSession, transaction,
@@ -8675,14 +8685,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const digest = requestId && createHash('sha256').update(signature({ duplicate: boardId, name: name ?? null, spaceId: spaceId ?? null })).digest('hex');
       const authorized = () => {
         const source = requireBoardWithSso(boardId, userId, (role) => role === 'owner', principal);
-        const copyName = name ?? `${source.name.slice(0, 111)} (copie)`;
+        const copyName = name ?? `${source.name.slice(0, 111).toWellFormed().replace(/\uFFFD$/u, '')} (copie)`;
         const placement = authorizeBoardPlacement(spaceId, userId, principal);
         if (placement && source.organization_id && placement.organizationId !== source.organization_id) {
           throw new RequestError(404, 'space_not_found', 'Salon introuvable.');
         }
         return { source, copyName, placement };
       };
-      let startedIn;
+      let startedIn, settle;
       return createFilledBoard({ check() {
         // Une réponse perdue : la même demande rend la copie déjà faite.
         const earlier = requestId && earlierBoard(userId, requestId, digest, principal);
@@ -8692,6 +8702,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }, content() {
         const { source, copyName, placement } = authorized();
         startedIn = source.organization_id;
+        // Lus avec les objets : par parts, le tableau peut changer avant que la copie ne paraisse.
+        settle = [timelineMilestones, boardSettings, startViews, boardCanvasBounds, boardCovers].map(part => part.copying(boardId));
         const copyId = randomUUID();
         const relink = boardCopyLinks(boardId, copyId, origin);
         const payloads = statement.boardObjects.all(boardId).map(({ payload }) => payload.includes(boardId) ? JSON.stringify(relink(JSON.parse(payload))) : payload);
@@ -8711,8 +8723,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         }];
       }, after(copy) {
         presentationSequences.copy(boardId, copy.id);
-        timelineMilestones.copy(boardId, copy.id);
-        boardSettings.copy(boardId, copy.id);
+        for (const write of settle) write(copy.id);
         requireSameOrigin(startedIn, authorized().source);
         if (requestId) statement.recordBoardImport.run(userId, requestId, digest, copy.id);
         return copy;
@@ -8764,10 +8775,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const placement = organizations.boardScope(invite.board_id);
         requireOrganizationSso(placement?.organization_id ?? null, userId, principal);
         const member = access(invite.board_id, userId);
+        // Son propriétaire peut essayer le lien : il attend toujours la personne invitée. Un membre, lui, le consomme : gardé, il le ferait revenir après un retrait.
+        if (member?.role === 'owner') return boardSummary(member);
         if (placement) {
-          if (member?.role !== 'owner') {
-            updateMembership(invite.board_id, userId, invite.role, { preserveStronger: true, auditActorId: userId });
-          }
+          updateMembership(invite.board_id, userId, invite.role, { preserveStronger: true, auditActorId: userId });
         } else if (!member || roleLevels.get(member.role) < roleLevels.get(invite.role)) {
           updateMembership(invite.board_id, userId, invite.role);
         }
@@ -9647,14 +9658,18 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           objectId = parent.object_id;
         } else requireCommentPlace(boardId, objectId);
         // Une mention refusée laisse sa place à l’avis de réponse, s’il est accepté.
-        const recipients = notifications.withoutRefused(notifications.recipientsFor(board, userId, { mentions, mentionBoard }));
+        const withheld = [];
+        const recipients = notifications.withoutRefused(notifications.recipientsFor(board, userId, { mentions, mentionBoard }, withheld));
         if (parent) commentFollows.notifyReply(boardId, parent, userId, recipients);
         else commentFollows.notifyRoot(boardId, userId, recipients);
+        // Une personne qui suit le fil ou le tableau est prévenue à ce titre, comme pour tout commentaire.
+        const unreached = withheld.filter(person => !recipients.has(person));
         id ??= randomUUID();
         statement.insertComment.run(id, boardId, objectId, parentId, userId, text, now());
         librarySearch.setComment(boardId, id, text);
         notifications.deliver(boardId, id, notifications.withoutRefused(recipients));
-        return { comment: commentSummary(statement.commentById.get(id, boardId)), notificationRecipients: [...recipients.keys()] };
+        return { comment: commentSummary(statement.commentById.get(id, boardId)), notificationRecipients: [...recipients.keys()],
+          ...(unreached.length && { withheld: unreached }) };
       });
     },
     updateComment(boardId, userId, commentId, { text, expectedVersion }, principal) {

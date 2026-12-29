@@ -4,13 +4,17 @@
   height: 100%;
   min-width: 0;
   min-height: 0;
-  overflow: hidden;
+  /* `clip` : le navigateur ne peut pas faire défiler le tableau pour montrer ce qui prend le clavier. */
+  overflow: clip;
   isolation: isolate;
   background: var(--board-surface, #f7f8fc);
 }
 
 /* Le repère suit la vue du tableau : une unité CSS vaut une unité du canevas. */
 .canvas-world { position: absolute; z-index: 1; top: 0; left: 0; width: 0; height: 0; transform-origin: 0 0; pointer-events: none; }
+
+/* Une police sans italique ni gras les imite, comme dans l’image exportée. */
+.canevif-canvas canvas, .canevif-canvas textarea, .canevif-canvas [contenteditable] { font-synthesis: weight style; }
 
 .canevif-canvas__surface {
   position: absolute;
@@ -423,6 +427,8 @@
 }
 
 .canevif-canvas__editor {
+  /* Pincer agrandit le tableau, pas la page (`src/touch/pinch-handover.ts`). */
+  touch-action: pan-x pan-y;
   position: absolute;
   z-index: 2;
   resize: none;
@@ -534,3 +540,20 @@
 /* Texte d’attente d’un nœud de carte mentale, montré choisi : la première lettre le remplace. Rien n’est enregistré. */
 /* La teinte ne couvre que le mot. */
 .canevif-canvas__editor::placeholder { background: linear-gradient(#1d6bff40, #1d6bff40) no-repeat 0 / 2.7em 100%; color: #5b6b78; opacity: 1; }
+
+/* Ctrl+P imprime ce que l’écran montre du tableau, à ses proportions et sans l’interface ; le PDF net est dans « Exporter ». */
+@media print {
+  @page { margin: 10mm; }
+  body:has(.canevif-canvas__surface) * { visibility: hidden !important; }
+  .canevif-canvas__surface:not([hidden]) {
+    visibility: visible !important;
+    position: fixed !important;
+    inset: 0 auto auto 0 !important;
+    width: 100% !important;
+    height: auto !important;
+    max-height: 100% !important;
+    object-fit: contain;
+    object-position: left top;
+    print-color-adjust: exact;
+  }
+}

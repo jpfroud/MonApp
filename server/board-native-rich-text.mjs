@@ -1,11 +1,12 @@
 import { boardRichTextLimits, isEditableRichTextLabelType, normalizeEditableLabelFormat } from './board-rich-text.mjs';
 import { normalizeTableRichCellFormats } from './board-rich-table-cells.mjs';
+import { isTextBackgroundColor } from './text-background.mjs';
 import { identifier, invalid, requireRecord } from './validation.mjs';
 
 const archiveFormat = 'canevif-board';
 const envelopeKeys = ['format', 'version', 'name', 'scene', 'importId'];
 const sceneKeys = ['objects', 'textFormats', 'revision', 'description', 'status', 'background',
-  'presentationSequence', 'timelineMilestones', 'tableFields', 'tableFormulas', 'tableRowLayouts', 'tableTextFormats', 'stickyTags'];
+  'presentationSequence', 'timelineMilestones', 'tableFields', 'tableFormulas', 'tableRowLayouts', 'tableTextFormats', 'stickyTags', 'textBackgrounds'];
 
 export function nativeRichTextImportScene(input) {
   const gridVersion = input.version === 3;
@@ -74,4 +75,15 @@ export function normalizeNativeTableTextFormats(input, objects, tableFields) {
     return { objectId, format };
   });
   return formats.sort((first, second) => first.objectId < second.objectId ? -1 : 1);
+}
+
+/** Fonds de texte d’un contenu détaché de son tableau : chaque texte n’en a qu’un. */
+export function normalizeNativeTextBackgrounds(value, objects) {
+  const texts = new Set(objects.flatMap(({ id, type }) => type === 'text' ? [id] : []));
+  if (!Array.isArray(value)) throw invalid('Les fonds de texte de ce contenu sont invalides.');
+  return value.map(entry => {
+    const { objectId, color, ...rest } = requireRecord(entry);
+    if (Object.keys(rest).length || !texts.delete(objectId) || !isTextBackgroundColor(color)) throw invalid('Les fonds de texte de ce contenu sont invalides.');
+    return { objectId, color };
+  });
 }

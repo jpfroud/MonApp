@@ -2,13 +2,8 @@
  * Places des transferts de fichiers. Une personne sur une liaison lente garde la sienne tant que ses octets avancent ; un transfert qui n’avance
  * presque plus la rend. Quand tout est pris, une place revient d’abord à qui arrive si un transfert est resté sous le débit d’une liaison lente ordinaire.
  */
-export const transferPace = Object.freeze({
-  graceMs: 15_000, // Le temps d’ouvrir la liaison, avant d’exiger un débit.
-  bytesPerSecond: 64 * 1024, // Moins de la moitié de 1 Mbit/s.
-  silentMs: 30_000,
-  /** En dessous, un transfert peut céder sa place quand tout est pris ; 1 Mbit/s reste au-dessus. */
-  crowded: Object.freeze({ graceMs: 5_000, bytesPerSecond: 96 * 1024, silentMs: 15_000 }),
-});
+import { transferPace } from './transfer-pace.mjs';
+export { transferPace };
 
 export function createTransferPlaces({ account, total = 16, share = 12, busy, pace = transferPace, now = () => performance.now(), checkMs = 1_000 }) {
   const active = new Set();

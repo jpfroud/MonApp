@@ -45,11 +45,11 @@
   font-size: 1.125rem;
 }
 
-.activity-participant :is(.button, .workshop-text-button, .activity-scale label, .activity-quiz label, textarea, input:not([type='radio'])) {
+.activity-participant :is(.button, .workshop-text-button, .activity-scale label, .activity-quiz label, textarea, input:not([type='radio'], [type='checkbox'])) {
   min-height: 44px;
 }
 
-.activity-participant .activity-form :is(label, legend, select, textarea, input:not([type='radio'])) {
+.activity-participant .activity-form :is(label, legend, select, textarea, input:not([type='radio'], [type='checkbox'])) {
   font-size: 1rem;
 }
 

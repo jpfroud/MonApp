@@ -69,6 +69,14 @@ test('la ligne « sep=; » d’Excel annonce le séparateur sans devenir une don
   assert.deepEqual(parseTableCsv('sep=long;b\nc;d'), [['sep=long', 'b'], ['c', 'd']]);
 });
 
+test('un point-virgule l’emporte sur la virgule d’un nombre ou d’un nom', () => {
+  assert.deepEqual(parseTableCsv('Paris;2,5\nLyon;3,1\nNice;4,7'), [['Paris', '2,5'], ['Lyon', '3,1'], ['Nice', '4,7']]);
+  assert.deepEqual(parseTableCsv('Nom, prénom;Montant\nDupont, Jean;12'), [['Nom, prénom', 'Montant'], ['Dupont, Jean', '12']]);
+  assert.deepEqual(parseTableCsv('a,b\n1,2'), [['a', 'b'], ['1', '2']]);
+  // Sans ligne de titres, un point-virgule par ligne ne l’emporte pas sur de vraies virgules de séparation.
+  assert.deepEqual(parseTableCsv('1,Ana,rouge;bleu\n2,Bob,vert;noir'), [['1', 'Ana', 'rouge;bleu'], ['2', 'Bob', 'vert;noir']]);
+});
+
 test('an imported table is born tall enough for its longest cell', async () => {
   const words = 'Préparer la grande salle du rez-de-chaussée '.repeat(6).trim();
   const read = async text => tableFromCsv(new File([`Tâche,Qui\n${text},Lou\n`], 'suivi.csv'), { x: 320, y: 200 });

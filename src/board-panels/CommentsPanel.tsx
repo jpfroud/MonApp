@@ -3,7 +3,7 @@ import type { Member } from '../model';
 import { IconButton } from '../ui';
 import CommentForm from './CommentForm';
 import CommentMessages from './CommentMessages';
-import { commentPlace, neighbourThread, type CommentThread } from './comment-threads';
+import { canAnswer, commentPlace, neighbourThread, type CommentThread } from './comment-threads';
 import type { BoardComments } from './use-board-comments';
 import { t } from '../i18n/text.ts';
 
@@ -147,13 +147,14 @@ export default function CommentsPanel({ comments, members, link, onlySelection, 
       {listed.map(thread => {
         const { root } = thread;
         const open = active?.id === root.id;
+        const answers = canComment && canAnswer(thread);
         return <article className="comment-thread" key={root.id} data-thread-id={root.id} data-active={open || undefined} data-unread={comments.unread.has(root.id) || undefined} tabIndex={-1} aria-label={t('Fil de {authorName}', { authorName: root.authorName })}
           onClick={event => visit(event, thread)}>
           {comments.unread.has(root.id) && <span className="comment-thread__unread">{t('Non lu')}</span>}
           <CommentMessages thread={thread} comments={comments} linkedId={link?.id} linked={linked} resolved={() => leave(thread)}/>
-          {open && canComment ? <CommentForm name={root.id} comments={comments} label={t('Votre réponse')} placeholder={t('Répondre…')} members={members}
+          {open && answers ? <CommentForm name={root.id} comments={comments} label={t('Votre réponse')} placeholder={t('Répondre…')} members={members}
             focus={active.focus && active} send={async draft => { await comments.send(root.id, { parentId: root.id }, draft); }}/>
-            : canComment ? <button type="button" className="text-button comment-thread__visit" onClick={() => activate(thread, true)}>{t('Répondre')}</button>
+            : answers ? <button type="button" className="text-button comment-thread__visit" onClick={() => activate(thread, true)}>{t('Répondre')}</button>
               : commentPlace(root) && <button type="button" className="text-button comment-thread__visit" onClick={() => activate(thread, true)}>{t('Voir sur le tableau')}</button>}
         </article>;
       })}

@@ -16,6 +16,8 @@ main() {
   cd "$(dirname "$self")/.."
   local folder version=${1:-} found label project file name value
   folder=$(pwd -P)
+  # Une seule à la fois dans ce dossier : deux ensemble pourraient ouvrir deux PostgreSQL sur les mêmes données. Lâché à la fin, même coupée.
+  exec 8< "$folder"; ! command -v flock >/dev/null || flock --nonblock 8 || stop 'une autre mise à jour de ce dossier est en cours. La laisser finir. Rien n’a changé.'
   command -v docker >/dev/null || stop 'Docker est introuvable.'
   # Le même Docker jusqu’au bout, même si une autre fenêtre en change.
   [ -n "${DOCKER_HOST:-}" ] || DOCKER_CONTEXT=$(docker context show) || stop 'Docker ne dit pas quel contexte il emploie.'

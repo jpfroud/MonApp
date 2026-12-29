@@ -76,7 +76,8 @@ async function fixture(t, names) {
     await start();
   }
   await start();
-  return { owner, outsider, members, first, second, final, omitted, nested, sequence, database, path, call, view, activity, select, veil, commit, restart,
+  const heard = type => socket.next(message => message.type === type);
+  return { heard, owner, outsider, members, first, second, final, omitted, nested, sequence, database, path, call, view, activity, select, veil, commit, restart,
     current: () => state };
 }
 
@@ -111,7 +112,9 @@ test('presentation quiz publishes only voluntary scores, ranks ties and preserve
 
   const firstQuiz = quiz('Première question');
   const open = { action: 'open', id, activity: firstQuiz };
+  const told = f.heard('activities-changed');
   await checked(view(owner, open));
+  await told;
   await checked(view(owner, open));
   await checked(view(owner, { ...open, activity: { ...firstQuiz, prompt: 'Autre contenu' } }), 409);
   const active = (await checked(view(tiedA))).frame.activity;

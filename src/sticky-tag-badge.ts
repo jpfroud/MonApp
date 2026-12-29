@@ -4,6 +4,10 @@ import { colorContrast } from './canvas-object-style.ts';
 import { roundedSticky, stickyUnitSide } from './sticky-appearance.ts';
 import { stickyTagKey } from './sticky-tags.ts';
 
+const segments = new Intl.Segmenter('und', { granularity: 'grapheme' });
+/** Signes entiers : un émoji fait de plusieurs signes ne se coupe pas. */
+const signs = (label: string) => Array.from(segments.segment(label), ({ segment }) => segment);
+
 export const stickyTagBadgeStyle = { height: 18, size: 11, fill: '#e7f2ef', ink: '#245649' };
 /** Les noms s’écrivent tant qu’ils se lisent ; vue de loin, une couleur se repère encore. */
 export const readsTagNames = (zoom: number) => stickyTagBadgeStyle.size * zoom >= 7;
@@ -19,7 +23,7 @@ export function stickyTagBadge(object: BoardObject) {
   const count = object.tags.length > 1 ? `+${object.tags.length - 1}` : '';
   const scale = badgeScale(object), side = object.w / scale;
   const width = roundedSticky(object) ? Math.min(side - 24, side * 0.64) : side - 24;
-  const chars = [...object.tags[0]];
+  const chars = signs(object.tags[0]);
   const labelWidth = width - 14 - (count ? 20 : 0);
   const limit = Math.max(2, Math.floor(labelWidth / (size * 0.62)));
   const label = chars.length > limit ? `${chars.slice(0, limit - 1).join('')}…` : object.tags[0];
@@ -59,7 +63,7 @@ function textWidth(char: string) {
 }
 
 function fitted(label: string, room: number) {
-  const chars = [...label];
+  const chars = signs(label);
   const width = chars.reduce((sum, char) => sum + textWidth(char), 0);
   if (width <= room) return { label, width, cut: false };
   let used = textWidth('…');
@@ -73,7 +77,7 @@ type Box = { x: number; y: number; w: number; h: number };
 export type StickyTagChip = Box & { label: string; labelWidth: number; names: readonly string[]; fill: string; ink: string; scale: number };
 
 function layoutChips(object: BoardObject, tags: readonly string[], colors: TagColors): StickyTagChip[] | undefined {
-  const badge = tags.some(tag => colors.has(stickyTagKey(tag))) ? stickyTagBadge(object) : null;
+  const badge = tags.length > 1 || tags.some(tag => colors.has(stickyTagKey(tag))) ? stickyTagBadge(object) : null;
   if (!badge) return;
   const { scale } = badge, room = badge.w / scale;
   const chips: StickyTagChip[] = [];
@@ -95,14 +99,15 @@ function layoutChips(object: BoardObject, tags: readonly string[], colors: TagCo
   return shift ? chips.map(chip => ({ ...chip, x: chip.x + shift })) : chips;
 }
 
+const uncoloured: TagColors = new Map();
 const laidOut = new WeakMap<BoardObject, { colors: TagColors; chips: StickyTagChip[] | undefined }>();
 
 /**
- * Puces d’un post-it dont une étiquette au moins a une couleur, dans la place du bandeau ordinaire : le texte ne bouge pas.
+ * Puces d’un post-it à plusieurs étiquettes, ou dont l’étiquette a une couleur, dans la place du bandeau ordinaire : le texte ne bouge pas.
  * Les étiquettes qui ne tiennent pas entières sont comptées à la fin. Rend `undefined` pour garder le bandeau ordinaire.
  */
-export function stickyTagChips(object: BoardObject, colors?: TagColors) {
-  if (!colors?.size || !object.tags?.length) return;
+export function stickyTagChips(object: BoardObject, colors: TagColors = uncoloured) {
+  if (!object.tags?.length || object.tags.length === 1 && !colors.size) return;
   let layout = laidOut.get(object);
   if (layout?.colors !== colors) laidOut.set(object, layout = { colors, chips: layoutChips(object, object.tags, colors) });
   return layout.chips;
