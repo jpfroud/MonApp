@@ -8639,11 +8639,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const [before, since] = [receivedText(object.id), current.current.ownWrites?.revision()];
     whenWritable({ ids: [object.id], alone: true, typed: true, dropped: returnText }, () => {
       if (waited) {
-        // Pendant l’attente, l’objet a pu disparaître, être verrouillé, ou recevoir la mise en forme d’une autre personne : le sien lui revient.
-        // Un autre texte, lui, fait refuser l’envoi, et la page réunit les deux.
+        // Pendant l’attente, l’objet a pu disparaître, être verrouillé, ou, chez un visiteur, recevoir la mise en forme d’une autre personne : le sien lui revient.
+        // Un autre texte ou un autre style se réunit au sien.
         const latest = receivedText(object.id);
         const overtaken = since !== undefined && current.current.ownWrites?.changedByOthers(object.id, since);
-        if (!latest || latest.locked && !before?.locked || overtaken && latest.format !== before?.format) {
+        if (!latest || latest.locked && !before?.locked || notePermissions && overtaken && latest.format !== before?.format) {
           returnText(overtaken ? 'object' : 'unable');
           return;
         }

@@ -9225,7 +9225,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             if (data.opId && state.withoutObject.delete(data.opId)) break;
             // Une autre personne vient de supprimer, de verrouiller ou de réécrire l’objet, et la page ne le savait pas encore.
             if (refused?.kind === 'update' && (returnsTypedText(state, refused) || state.textSteps.has(refused.id))) {
-              reviseText.current(refused, data.message, data.code);
+              // Mis en forme par l’autre juste avant l’envoi : le même cas qu’un texte changé.
+              reviseText.current(refused, data.message, data.code === 'rich_text_edit_required' && state.richTextFormats.has(refused.objectId) ? 'text_changed' : data.code);
               break;
             }
             // Écrit hors ligne avant de fermer la page : plus aucun champ ne tient ce tableau, ce document ou ce code. Son auteur le reprend dans la fenêtre.

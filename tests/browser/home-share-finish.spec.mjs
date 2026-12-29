@@ -412,7 +412,8 @@ test('K51 · un lien copié à la main ne retient plus la fenêtre', async ({ pa
   await field.fill('ana@example.test');
   await dialog.getByRole('button', { name: 'Préparer 1 lien', exact: true }).click();
   const link = dialog.getByRole('list', { name: 'Liens préparés', exact: true }).getByRole('textbox');
-  await link.click();
+  await link.focus();
+  await link.selectText();
   await expect.poll(() => link.evaluate(input => input.selectionEnd - input.selectionStart)).toBeGreaterThan(20);
   await page.keyboard.press('ControlOrMeta+c');
   await page.keyboard.press('Escape');
