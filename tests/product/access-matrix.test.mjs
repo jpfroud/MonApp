@@ -75,7 +75,7 @@ test('aucune route ne sert qui n’y a pas droit, et chacune sert le moindre rô
 test('chaque route écrite dans le serveur est rangée dans la table', () => {
   const folder = new URL('../../server/', import.meta.url);
   const sources = ['index.mjs', ...readdirSync(folder).filter(name => name.endsWith('-http.mjs'))].map(name => readFileSync(new URL(name, folder), 'utf8'));
-  const routes = new Set([...lines.map(({ path }) => path.replace(/\?.*/u, '')), ...openRoutes.trim().split('\n')]);
+  const routes = new Set([...lines.map(({ path }) => path.replace(/[?#].*/u, '')), ...openRoutes.trim().split('\n')]);
   const known = (start, section) => [...routes].some(route => route === `${start}/${section}` || route.startsWith(`${start}/${section}/`));
   // Les adresses entières.
   const written = new Set(sources.flatMap(text => [...text.matchAll(/'(\/api\/[a-z0-9/-]*[a-z])'/gu)].map(([, path]) => path)));
@@ -99,7 +99,7 @@ test('chaque route écrite dans le serveur est rangée dans la table', () => {
     if (/^[^\n]*$/u.test(part.trimEnd())) continue;
     for (const section of names) {
       const at = section ? `/api/boards/{board}/${section}` : '/api/boards/{board}';
-      const mine = lines.filter(({ path }) => { const bare = path.replace(/\?.*/u, ''); return bare === at || section && bare.startsWith(`${at}/`); }).map(({ method }) => method);
+      const mine = lines.filter(({ path }) => { const bare = path.replace(/[?#].*/u, ''); return bare === at || section && bare.startsWith(`${at}/`); }).map(({ method }) => method);
       const used = new Set([...part.matchAll(/method [!=]== '([A-Z]+)'/gu), ...part.matchAll(/'(GET|HEAD|POST|PUT|PATCH|DELETE)'(?=[,\]])/gu)].map(([, method]) => method));
       assert.deepEqual([...used].filter(method => !mine.includes(method)), [], at);
     }

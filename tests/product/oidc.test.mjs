@@ -1400,7 +1400,8 @@ test('SSO direct board access rechecks placement after asynchronous preparation 
   assert.equal(opening.status, 200);
   assert.deepEqual(opening.data, metadata);
   assert.equal((await call(`${board}/native-archive`)).status, 200);
-  assert.equal(visibleState().audit, before.audit + 1);
+  // Les informations changées, puis le fichier téléchargé.
+  assert.equal(visibleState().audit, before.audit + 2);
 
   const batch = (count, label) => ({
     spaceId, importId: randomUUID(), boards: [{

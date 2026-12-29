@@ -97,6 +97,13 @@ export function createSharedLimits({ state, secret, now = () => performance.now(
     }
     return {
       ready,
+      /** Ce qui est compté, tous pods confondus, sans rien prendre : une part prise ici manquerait aux autres pods. */
+      async spent(id) {
+        const key = named(id);
+        const known = held(key)?.used; // Déjà su ici : insister ne fait pas travailler la base.
+        if (known) return known;
+        return (await state.charge(digest(key), { count: 0, window })).used;
+      },
       /** Dépense `count`, ou refuse. Vrai s’il a fallu attendre la base. */
       async take(id, count = 1) {
         let waited = false;

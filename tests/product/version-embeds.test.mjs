@@ -4,6 +4,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { on } from 'node:events';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
@@ -151,7 +152,7 @@ async function fixture(t, enabled = true, live = false) {
       sockets.delete(socket);
     }
   }
-  return { owner, send, write, register, invite, importBoard, save, inspect, tombstone, editObject,
+  return { get url() { return app.url; }, owner, send, write, register, invite, importBoard, save, inspect, tombstone, editObject,
     clock: () => time, advance: duration => { time += duration; },
     async restart(active = enabled, liveActive = live) { await app.close(); app = undefined; app = await start(active, liveActive); },
   };
@@ -782,6 +783,8 @@ test('live boards refuse unbounded projections before publishing and on subseque
       const row = { id: randomUUID(), type: 'sticky', x: 15, y: index, w: 80, h: 55, text: 'Objet borné' };
       insert.run(boardId, row.id, JSON.stringify(row));
     }
+    // Comme toute écriture d’objet : la révision avance avec elle.
+    db.prepare('UPDATE boards SET revision = revision + 1 WHERE id = ?').run(boardId);
     db.exec('COMMIT');
   });
   const first = liveAttempt();
@@ -794,4 +797,48 @@ test('live boards refuse unbounded projections before publishing and on subseque
   assert.equal((await read()).status, 200);
   addRows(2_001);
   await expectStatus(read(), 404, 'live_board_embed_unavailable');
+});
+
+test('deux cent cinquante lecteurs d’une publication ne retiennent pas le serveur, et un droit retiré arrête chacun', { timeout: 90_000 }, async t => {
+  const f = await fixture(t, true, true);
+  const notes = Array.from({ length: 1900 }, (_, index) => ({ id: randomUUID(), type: 'sticky', text: `${index} `.padEnd(600, 'mot '), x: index % 50 * 220, y: Math.floor(index / 50) * 220, w: 200, h: 200 }));
+  const board = await f.importBoard(notes);
+  const frozen = attempt((await f.save(board)).id);
+  await expectStatus(f.write(managePath(board), f.owner, frozen.body), 201);
+  const live = liveAttempt();
+  await expectStatus(f.write(manageLive(board), f.owner, live.body), 201);
+
+  /** Un lecteur qui ne lit pas le contenu : l’essai mesure le serveur, dans le même fil. */
+  const reader = (path, token) => new Promise((resolve, reject) => {
+    const asked = request(`${f.url}${path}`, { headers: { Host: host, Authorization: `Bearer ${token}` }, agent: false }, incoming => {
+      let bytes = 0;
+      incoming.on('data', chunk => { bytes += chunk.length; });
+      incoming.on('end', () => resolve({ status: incoming.statusCode, bytes }));
+      incoming.on('error', reject);
+    });
+    asked.on('error', reject);
+    asked.end();
+  });
+  const crowd = async (path, token) => {
+    const delay = monitorEventLoopDelay({ resolution: 5 });
+    delay.enable();
+    const answers = await Promise.all(Array.from({ length: 250 }, () => reader(path, token)));
+    delay.disable();
+    assert.deepEqual(new Set(answers.map(({ status }) => status)), new Set([200]));
+    assert.equal(new Set(answers.map(({ bytes }) => bytes)).size, 1);
+    assert.ok(answers[0].bytes > 1_000_000, String(answers[0].bytes));
+    return Math.round(delay.max / 1e6);
+  };
+  const stops = [await crowd(liveApi(live.body.id), live.token), await crowd(publicApi(frozen.id), frozen.token)];
+  t.diagnostic(`plus longs arrêts : ${stops.join(' et ')} ms`);
+  assert.ok(stops.every(stop => stop < 200), `${stops} ms`);
+
+  // Ce que la mémoire garde ne vaut aucun droit : un mauvais jeton, puis un retrait.
+  const other = randomBytes(32).toString('base64url');
+  await expectStatus(f.send(liveApi(live.body.id), { token: other }), 404, 'live_board_embed_unavailable');
+  await expectStatus(f.send(publicApi(frozen.id), { token: other }), 404, 'version_embed_unavailable');
+  await expectStatus(f.write(manageLive(board), f.owner, { id: live.body.id }, 'DELETE'), 200);
+  await expectStatus(f.write(managePath(board), f.owner, { id: frozen.id }, 'DELETE'), 200);
+  await expectStatus(f.send(liveApi(live.body.id), { token: live.token }), 404, 'live_board_embed_unavailable');
+  await expectStatus(f.send(publicApi(frozen.id), { token: frozen.token }), 404, 'version_embed_unavailable');
 });

@@ -10,7 +10,8 @@ export const optionalAbilities = ['stream', 'json_schema', 'json_object', 'tempe
 /** Réglages d’un modèle : le nom de la variable quand il n’y en a qu’un, et celui du champ dans le fichier des modèles. */
 const fields = { BASE_URL: 'baseUrl', MODEL: 'model', LABEL: 'label', KEY_FILE: 'keyFile', CA_FILE: 'caFile', HEADERS_FILE: 'headersFile', PLAIN_HTTP_HOSTS: 'plainHttpHosts',
   TIMEOUT_SECONDS: 'timeoutSeconds', CONTEXT_TOKENS: 'contextTokens', OUTPUT_TOKENS: 'outputTokens', UNSUPPORTED: 'unsupported', EXTRA_BODY: 'extraBody', THINKING: 'thinking' };
-const shared = ['MODELS_FILE', 'SECRETS_DIR', 'PERSON_PER_HOUR', 'SPACE_PER_HOUR', 'TOTAL_PER_HOUR', 'CONCURRENT', 'PERSONAL_BOARDS'];
+const shared = ['MODELS_FILE', 'SECRETS_DIR', 'PERSON_PER_HOUR', 'SPACE_PER_HOUR', 'TOTAL_PER_HOUR', 'CONCURRENT', 'PERSONAL_BOARDS', 'SPACES'];
+const spaceId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 const modelLimit = 20;
 const modelName = /^[a-z0-9][a-z0-9_-]{0,39}$/u;
 const headerName = /^[!#$%&'*+.^_`|~0-9a-z-]+$/iu;
@@ -201,7 +202,9 @@ export function readAiConfig(env, functions) {
   }
   const personal = read('PERSONAL_BOARDS') ?? '1';
   if (!['0', '1'].includes(personal)) problems.push(phrase('CANEVIF_AI_PERSONAL_BOARDS : 1 permet l’IA sur les tableaux hors d’un espace, 0 la refuse.'));
+  const spaces = read('SPACES')?.toLowerCase().split(/[\s,]+/u).filter(Boolean) ?? null;
+  if (spaces && !spaces.every(id => spaceId.test(id))) problems.push(phrase('CANEVIF_AI_SPACES : donnez les identifiants des espaces autorisés, séparés par des virgules.'));
   const limits = { person: integer('PERSON_PER_HOUR', 60, 1, 10_000), space: integer('SPACE_PER_HOUR', 600, 1, 100_000),
     total: integer('TOTAL_PER_HOUR', 3000, 1, 1_000_000), concurrent: integer('CONCURRENT', 4, 1, 100) };
-  return { configured: true, problems, ...(!problems.length && { settings: { ...found, limits, personalBoards: personal === '1' } }) };
+  return { configured: true, problems, ...(!problems.length && { settings: { ...found, limits, personalBoards: personal === '1', spaces } }) };
 }

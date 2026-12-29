@@ -377,7 +377,7 @@ Canevif parle à un serveur compatible OpenAI que vous choisissez. Sans réglage
 - **L’IA se trompe parfois.** Relire avant de poser. Tout se retire avec `Ctrl+Z`.
 - **Pendant un mode privé**, elle est refusée.
 - **Dans un espace**, son propriétaire peut la couper, ou l’interdire pour certaines classifications, dans **Administration de l’espace › Données et classification**.
-- **Hors d’un espace**, elle est permise dès qu’elle est branchée. Pour la refuser, l’exploitation règle `CANEVIF_AI_PERSONAL_BOARDS` à `0`.
+- **Hors d’un espace**, elle est permise dès qu’elle est branchée. Pour la refuser, l’exploitation règle `CANEVIF_AI_PERSONAL_BOARDS` à `0` et nomme les espaces autorisés dans `CANEVIF_AI_SPACES` : [réglages de l’IA](ia-installation.md#limites).
 
 ## Ouvrir un lien visiteur quand la connexion est obligatoire
 
