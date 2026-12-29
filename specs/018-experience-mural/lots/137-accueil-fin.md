@@ -68,6 +68,12 @@ Relecture de sécurité : ni critique ni élevé, deux moyens, cinq faibles.
 - Avatar du compte pour un visiteur connecté (K4) : il garde l’animal des visiteurs.
 - K51 : les invitations déjà prêtes restent anonymes dans la liste d’attente, faute de place en base pour l’adresse.
 
+## Réunion avec les autres lots de la 1.0.6
+
+- Texte vidé : le lot 127 retire un texte posé puis refermé sans rien écrire ; celui-ci, un texte écrit puis vidé. Un lien ou un fond, qui le laissent visible, le font rester.
+- Déconnexion : l’oubli des recherches et des liens gardés rejoint celui des traces du compte (lot 135), donc vaut aussi quand un autre compte ferme la session.
+- Visiteur : « Revenir au tableau » (jusqu’à huit liens) et l’oubli du lien gardé vivent ensemble ; oublié, il ne se propose plus.
+
 ## Contrôles
 
 - Preuve rouge : les dix-sept essais de la première tranche échouent sur `173ab63d`. Les essais ajoutés après les relectures n’ont pas été joués sans leurs corrections.
@@ -79,3 +85,4 @@ Relecture de sécurité : ni critique ni élevé, deux moyens, cinq faibles.
 - Fil résolu : essai rouge puis vert sous les trois moteurs, avec les trois parcours de commentaires voisins, 28 sur 28 par moteur, sur la branche réunie à `366fff45`.
 - Commentaire d’un visiteur : cause établie par le lot 130, une touche arrivée plus de 700 ms après la précédente. L’essai neuf attend 900 ms : rouge à coup sûr avant, vert après, trois moteurs. Celui des deux fils l’est aussi, rouge vu sous Chromium. Sous la charge du lot 130, `unasked-close:72` passe 12 fois sur 12 sous WebKit ; à 8 échecs sur 50 avant, cela ne suffit pas à le prouver seul.
 - Relecture neuve de ces deux derniers points : un bloquant (commentaire effacé par le suivant, défaut ancien), un important et cinq mineurs, tous traités. Une saisie par accent composé ou clavier de téléphone n’est pas recueillie après la fermeture.
+- Avant l’envoi, réuni avec `7aa50104` (lots jusqu’au 130, puis 138) : douze fichiers sous les trois moteurs, 303 parcours passés sur 306, puis douze voisins, 279 sur 279. Les trois échecs, sous WebKit chargé, sont des délais dépassés (`board-sharing-secure:190`, `visitor-note-comments:211` à deux tailles) ; `visitor-note-comments:211` échoue aussi sur la tête de la branche sans ce lot, et tous passent deux fois sur deux des deux côtés sans la charge. Le lot 131 n’est pas encore sur la branche.
