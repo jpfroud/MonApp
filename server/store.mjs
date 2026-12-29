@@ -1677,6 +1677,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     };
   }
 
+  /** Une règle ajoutée ici vaut aussi pour les écritures par ensembles : server/scene-placement-sets.mjs et server/group-batch.mjs. */
   function writeSceneOperation(boardId, userId, operation, revision, time, {
     requireUnlocked = false, colorFill = false, followsArea = false, validatedFrameBatch = false, validatedFrameDrop = false,
     validatedConnectionStyle = false,
@@ -7080,7 +7081,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const scenePlacements = createScenePlacements({
     db, sceneLimit: sceneExpansionLimit, boardBytes: id => nativeArchiveBatchSourceSize.get({ id }).bytes,
     transaction, statement, revisionTime, writeOperation, areaHolds, textFormats: boardRichText, boardTags,
-    privateRound: boardId => privateWorkshop.isActive(boardId), coverGuard: presentationOutline.coverGuard,
+    privateRound: hidesWriting, coverGuard: presentationOutline.coverGuard,
     indexTexts(boardId, added, left) {
       if (added.length) librarySearch.addNewObjects(boardId, added);
       if (left.length) librarySearch.removeObjects(boardId, left);

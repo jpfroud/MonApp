@@ -56,3 +56,11 @@ Laissés :
 - Le débit se compte par liaison, pas par compte, comme pour les zones.
 - Six cents objets inclinés s’écrivent un par un : durée non mesurée.
 - Un objet supprimé puis recréé sous le même identifiant, dans le même groupe, est accepté, comme par l’ancien lot.
+
+### Relecture de sécurité et contrôles de la pose
+
+Aucun bloquant ni important. Deux mineurs corrigés : la pose suit la même règle de manche privée que les autres écritures, et `writeSceneOperation` renvoie aux écritures par ensembles. Laissés : la suppression par ensembles ne compare pas la génération en base, sans effet dans la transaction actuelle ; l’essai comparatif ne couvre ni les réactions, ni les commentaires de visiteurs, ni les refus.
+
+**Copier plus de 200 objets avec grille, tableau ou mise en forme : reporté.** La pose de 600 objets arrête encore le service 0,24 à 0,43 s, et le rétablissement de 180 objets 0,4 à 0,5 s. Il faut d’abord raccourcir ces deux gestes.
+
+**Un échec non expliqué.** Au premier passage navigateur, « les gestes faits sur un contenu se rétablissent après lui » a échoué au même instant sous les trois moteurs. Il a réussi ensuite douze fois sur douze dans les mêmes conditions et dix-huit fois sur dix-huit sur une machine surchargée. À surveiller en CI.
