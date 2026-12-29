@@ -7691,14 +7691,15 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   /** Un texte tapé juste après avoir coché ou décoché : la case part d’abord, et sa nouvelle valeur ne passe pas pour celle d’un autre. */
-  async function writeAfterCheck(id: string, typed: Parameters<NonNullable<CanvasProps['tableCells']>['write']>[1]) {
+  async function writeAfterCheck(cells: NonNullable<CanvasProps['tableCells']>, id: string, typed: Parameters<NonNullable<CanvasProps['tableCells']>['write']>[1]) {
     const kinds = dynamicStyleOf(objectsById.current.get(id))?.columns;
     // « exemple.fr » devient une adresse qu’on peut ouvrir.
     const edits = typed.map(edit => {
       const address = edit.row && kinds?.[edit.column]?.kind === 'url' ? completeWebAddress(edit.text) : undefined;
       return address && address !== edit.text ? { ...edit, text: address, steps: undefined } : edit;
     });
-    const check = lastCheck.current, write = current.current.tableCells!.write;
+    // Fermée avec le droit d’écrire ou avec la session, la cellule remet encore son texte à la page, qui l’envoie ou le rend.
+    const check = lastCheck.current, { write } = current.current.tableCells ?? cells;
     const mine = check?.id === id && edits.some(edit => edit.row === check.row && edit.column === check.column && edit.before === check.before);
     if (!mine) return await write(id, edits) !== false;
     await check.done;
@@ -12212,7 +12213,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
             const table = objectsById.current.get(id);
             if (table && canWriteCells(table) && !(cell.row && dynamicStyleOf(table)?.columns[cell.column]?.kind === 'check')) openTableCell(table, cell);
           }}/>}
-      {cellTable && props.tableCells && <TableCellLayer server={props.tableWords?.get(cellTable.id)} layer={tableLayer} eraser={cellEraser} object={cellTable} control={{ ...props.tableCells, write: writeAfterCheck }} fontFamily={BOARD_FONT} ink={INK}
+      {cellTable && props.tableCells && <TableCellLayer server={props.tableWords?.get(cellTable.id)} layer={tableLayer} eraser={cellEraser} object={cellTable} control={{ ...props.tableCells, write: (id, edits) => writeAfterCheck(props.tableCells!, id, edits) }} fontFamily={BOARD_FONT} ink={INK}
         backdrop={paperUnder(cellTable, paintedAreas(props.objects), boardBackgrounds[props.background ?? defaultBoardBackground]).surface} undo={props.onUndo} redo={props.onRedo} preview={previewTableObject} keys={pickerKeys} menu={tableMenu && (field => tableMenu(cellTable.id, field))}
         typing={(cell, text, changed) => cell ? props.typing?.write({ objectId: cellTable.id, cell, text: text ?? '', changed }) : props.typing?.finish()}
         leave={() => surface.current?.focus({ preventScroll: true })}/>}

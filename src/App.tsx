@@ -5121,6 +5121,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const richCellDraftDirty = useRef(false);
   const cellDraftDirty = useRef(false);
   const latestOpenedCells = useRef<TableCellSelection | null>(null);
+  /** Textes de cellules pas encore dans la file d’envoi. */
+  const cellTexts = useRef(new Map<object, string>());
   const richTextView = useRef<{ scope?: string; epoch: number }>({ epoch: 0 });
   const richCellHistoryRetry = useRef<{ entry: HistoryEntry; direction: 'undo' | 'redo'; id: string }>(null);
   const { objects } = scene;
@@ -7475,7 +7477,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     function gatherWriting(hidden: boolean, changed = false) {
       if (hidden) lostWriting.hide(place);
       const open = typing.unfinished();
-      const lone = open && (hidden || !typing.keeper.keeps()) ? open : undefined;
+      // Une cellule ne se rouvre pas sur un texte gardé : le sien revient tout de suite.
+      const lone = open && (hidden || open.cell || !typing.keeper.keeps()) ? open : undefined;
       lostWriting.add([...returnedTexts.current, ...commentDrafts.take(), ...privateUnsent.current(),
         ...[...presenterDrafts.current.values()].map(({ text }) => text), ...takeUnkeptTexts.current(hidden, lone?.objectId), ...lone ? [lone.text] : []], changed && !hidden ? place : undefined, changed);
       presenterDrafts.current.clear();
@@ -12501,7 +12504,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (!await objectSettled(sync, objectId) || waitForCreation?.aborted || sync.draftScope !== draftScope
         || richTextView.current !== view) return false;
       const creation = sync.richTextLocalCreations.get(objectId);
-      const observedRevision = creationId ? (creation?.operationId === creationId ? creation.revision : undefined) : observed;
+      let observedRevision = creationId ? (creation?.operationId === creationId ? creation.revision : undefined) : observed;
       if (observedRevision === undefined) return false;
       let before: RichTextValue = { text: expectedText, format: expectedFormat };
       let after: RichTextValue = { text: text === (expectedText ?? '') ? expectedText : text, format };
@@ -12521,11 +12524,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       // Un envoi de ce même texte est resté sans réponse : il a pu être enregistré. Le reprendre pour neuf doublerait des mots, ou effacerait ceux de l’autre.
       const lost = sync.richTextAttempt?.op.objectId === objectId && sync.richTextAttempt.scope === scope ? sync.richTextAttempt : undefined;
       if (lost?.written && sameRichTextValue(lost.written.before, before)) {
-        if (sameRichTextValue(lost.written.after, after)) ({ before, after, written } = { ...lost, written: lost.written });
+        // Sous le même numéro et la même révision, le serveur dit s’il l’avait déjà.
+        if (sameRichTextValue(lost.written.after, after)) ({ before, after, written, observedRevision } = { ...lost, written: lost.written, observedRevision: lost.op.observedRevision });
         else if (sameRichTextValue(received(), lost.after)) before = lost.written.after;
         else mergeable = sameRichTextValue(received(), lost.before);
       }
-      const write = () => action.write(() => writeRichText(scope, epoch, objectId, observedRevision, before, after, 'draft', Boolean(waitForCreation), written));
+      const revision = observedRevision;
+      const write = () => action.write(() => writeRichText(scope, epoch, objectId, revision, before, after, 'draft', Boolean(waitForCreation), written));
       let saved = await write();
       // Quelqu’un a changé ce texte ou son style entre-temps : les deux se réunissent, comme pour un texte simple.
       for (let attempts = 0; mergeable && saved === 'rich_text_changed' && !written.landed && attempts < textMergeAttempts; attempts++) {
@@ -12598,9 +12603,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, [returnTypedText, setHeldText, sync]);
   giveBackHeldTexts.current = () => { for (const id of [...sync.heldTexts.keys()]) giveBackHeldText(id, 'context'); };
   takeUnkeptTexts.current = (everything, except) => {
+    // Une cellule quittée pendant que la session se renouvelle : son texte n’est ni parti, ni gardé.
+    const cells = [...cellTexts.current.values(), latestOpenedCells.current?.refused ?? ''].filter(text => text.trim());
+    cellTexts.current.clear();
+    if (latestOpenedCells.current?.refused !== undefined) {
+      const { refused: _given, ...opened } = latestOpenedCells.current;
+      latestOpenedCells.current = opened;
+      setOpenedCells(opened);
+    }
     const unkept = [...sync.heldTexts].filter(([id]) => everything || !heldKeepers.keeps(id));
     for (const [id] of unkept) setHeldText(id);
-    return unkept.flatMap(([id, { before, after }]) => id !== except && after.text?.trim() && after.text !== before.text ? [after.text] : []);
+    return [...unkept.flatMap(([id, { before, after }]) => id !== except && after.text?.trim() && after.text !== before.text ? [after.text] : []), ...cells];
   };
   const holdRichText = useCallback<NonNullable<CanvasProps['holdRichText']>>((objectId, before, after, formatted, submit) => {
     const known = sync.heldTexts.get(objectId);
@@ -12664,7 +12677,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (saved === true || sync.objects.has(id) && sameHeldValue(confirmed, after)) {
           // Repris dans le champ pendant l’envoi : la suite part de ce qui vient d’être enregistré.
           if (latest === held) setHeldText(id);
-          else setHeldText(id, { before: confirmed, after: latest.after });
+          // Enregistré avec les mots d’un autre, il n’est pas ce que la personne vient de compléter : la suite se réunira à son tour.
+          else setHeldText(id, { before: sameHeldValue(confirmed, after) ? confirmed : after, after: latest.after });
         } else {
           const tries = (attempts.get(id) ?? 0) + 1;
           attempts.set(id, tries);
@@ -15941,10 +15955,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const latestCellWrite = useRef(writeTableCells);
   latestCellWrite.current = writeTableCells;
   async function writeTableCells(id: string, edits: readonly TableCellEdit[]): Promise<boolean> {
-    let kept = true, joined = false, waiting = true;
+    let kept = true, joined = false, inside = true;
     if (!edits.length) return kept;
+    const written = edits.filter(edit => edit.text !== edit.before && edit.text.trim()).map(edit => edit.text).join('\n'), flight = {};
+    if (written) cellTexts.current.set(flight, written);
     if (editingOpens) {
       await new Promise<void>(resolve => cellsToWrite.current.push(resolve));
+      // Rendu entre-temps à son auteur, avec le tableau qui se fermait.
+      if (written && !cellTexts.current.delete(flight)) return false;
       return latestCellWrite.current(id, edits);
     }
     await changeTable(id, (table, rows, fields) => {
@@ -15961,7 +15979,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (merged !== null) {
           next[cell!.row][cell!.column] = merged;
           // Reprise après un refus du serveur : l’écriture a déjà rendu la main.
-          if (!waiting) setNotice(t('Une autre personne écrivait aussi ici : vos deux textes sont réunis.'));
+          if (!inside) setNotice(t('Une autre personne écrivait aussi ici : vos deux textes sont réunis.'));
           continue;
         }
         if (!cell || now === undefined || overtaken || !shown) {
@@ -15977,6 +15995,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return { rows: next, ...(bare.length && { replaced: bare }), ...(plain && { style: plain }), ...(corrections.length && { steps: corrections }) };
     }, (message, _order, held) => {
       kept = false;
+      // Déjà rendu avec le tableau, qui s’est fermé entre-temps.
+      if (sync.terminal && written && inside && !cellTexts.current.has(flight)) return;
       const [{ text, base, steps: _steps, ...origin }] = edits;
       // Sans droit d’écrire, la cellule ne se rouvre pas : le texte revient dans la fenêtre des textes refusés.
       if (sync.terminal || !sync.writeAllowed) {
@@ -16012,7 +16032,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         returnTypedText(edits.map(edit => edit.text).filter(value => value.trim()).join('\n'), message);
       } else setNotice(message);
     });
-    waiting = false;
+    inside = false;
+    cellTexts.current.delete(flight);
     if (kept && joined) setNotice(t('Une autre personne écrivait aussi ici : vos deux textes sont réunis.'));
     return kept;
   }

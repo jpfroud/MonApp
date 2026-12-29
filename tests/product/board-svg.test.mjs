@@ -299,3 +299,12 @@ test('a transparent object leaves nothing to read in the SVG', async () => {
   assert.match(svg, /Visible/u);
   assert.doesNotMatch(svg, /Invisible|Case|cachée/u);
 });
+
+test('une étiquette en hébreu garde sa place, et sa ponctuation suit ses mots', async () => {
+  const chip = async tag => (await renderBoardSvg([object('sticky', 'note', { w: 160, h: 160, text: '', tags: [tag] })]).text()).match(new RegExp(`<text ([^>]*)>${tag.replace(/[()]/gu, '\\$&')}</text>`, 'u'))[1];
+  const [latin, hebrew] = [await chip('Fait (1)!'), await chip('שלום (1)!')];
+  assert.doesNotMatch(latin, /direction|text-anchor/u);
+  assert.match(hebrew, /direction="rtl" text-anchor="end"/u);
+  const x = attributes => attributes.match(/ x="([\d.]+)"/u)[1];
+  assert.equal(x(hebrew), x(latin));
+});

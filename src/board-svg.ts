@@ -12,7 +12,7 @@ import type { BoardPaper } from './board-background.ts';
 import { chartSectorPath, chartStyle, layoutBoardChart } from './board-chart-geometry';
 import { readBoardChart } from './board-chart-view';
 import { documentPreviewStyle, layoutDocumentPreview } from './board-document-preview';
-import { lineAlign, lineDirections } from './bidi.ts';
+import { lineAlign, lineDirections, readsRightToLeft } from './bidi.ts';
 import { clearRichCanvasLayouts, plainCanvasBaseline, plainCanvasLines, preloadRichCanvasFonts, readRichCanvasTextLayout, visitRichCanvasText } from './board-rich-text-canvas.ts';
 import { boardRichTextFontFamilies, boardRichTextFontFamily, type BoardRichTextFontFamily } from './board-rich-text-fonts.ts';
 import { normalizeBoardRichTextLines } from './board-rich-text-layout.ts';
@@ -360,7 +360,7 @@ function tableMarks({ marks }: ExportedTable, paper: BoardPaper, opacity = 1) {
   const content = marks.map(mark => {
     if (mark.kind === 'rect') return `<rect ${rect(mark, mark.radius)} fill="${mark.fill}"${mark.stroke ? ` stroke="${mark.stroke}"` : ''}/>`;
     if (mark.kind === 'icon') return `<path d="${mark.path}" transform="translate(${n(mark.x)} ${n(mark.y)}) scale(${n(mark.side / 24)})" fill="none" stroke="${paint(mark.color, ink)}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`;
-    return `<text xml:space="preserve" x="${n(mark.x)}" y="${n(mark.baseline)}"${mark.end ? ' text-anchor="end"' : ''} font-family="${exportedTableFont}" font-size="${n(mark.size)}" font-weight="${mark.weight}" fill="${mark.onPaper ? paint(paper.ink ?? inkOnFill(paper.surface), ink) : mark.color}">${xml(mark.text)}</text>`;
+    return `<text xml:space="preserve" x="${n(mark.x)}" y="${n(mark.baseline)}"${singleLine(mark.text, mark.end)} font-family="${exportedTableFont}" font-size="${n(mark.size)}" font-weight="${mark.weight}" fill="${mark.onPaper ? paint(paper.ink ?? inkOnFill(paper.surface), ink) : mark.color}">${xml(mark.text)}</text>`;
   }).join('');
   return content && `<g opacity="${n(Math.min(1, Math.max(0, opacity)))}">${content}</g>`;
 }
@@ -407,6 +407,12 @@ function chartPreview(scene: Scene, object: BoardObject) {
   const dots = layout.dots.map(item => `<circle cx="${n(item.x)}" cy="${n(item.y)}" r="${item.r}" fill="${item.color}"/>`).join('');
   const labels = layout.texts.map(item => `<text x="${n(item.x)}" y="${n(item.y)}" text-anchor="${item.align === 'right' ? 'end' : item.align === 'center' ? 'middle' : 'start'}" font-size="${item.size}" font-weight="${item.weight ?? 500}" fill="${item.color}">${xml(item.text)}</text>`).join('');
   return `${surface}<g clip-path="${scene.clip(object, radius)}" font-family="${fontFamily}">${lines}${bars}${slices}${dots}${labels}</g>`;
+}
+
+/** Une ligne lue de droite à gauche garde sa place : la ponctuation suit le sens des mots, comme à l’écran. En SVG, son début est à droite. */
+function singleLine(text: string, atEnd = false) {
+  const rtl = readsRightToLeft(text);
+  return `${rtl ? ' direction="rtl"' : ''}${atEnd !== rtl ? ' text-anchor="end"' : ''}`;
 }
 
 function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObject>, rich?: BoardLabelTextFormat, textBackground?: string) {
@@ -501,12 +507,12 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
       content += `<rect ${rect(chip, 5 * chip.scale)} fill="${chip.fill}"/>`
         + `<rect ${rect({ x: chip.x + 0.5, y: chip.y + 0.5, w: chip.w - 1, h: chip.h - 1 }, 5 * chip.scale - 0.5)} fill="none" stroke="${chip.ink}" stroke-opacity="${tagChipOutline}"/>`
         + `<text x="${n(chip.x + 7 * chip.scale)}" y="${n(chip.y + chip.h / 2)}" dominant-baseline="central" font-family="${fontFamily}" font-size="${n(stickyTagBadgeStyle.size * chip.scale)}" font-weight="650" fill="${chip.ink}"`
-        + ` clip-path="${scene.clip({ x: chip.x + 6 * chip.scale, y: chip.y, w: chip.w - 12 * chip.scale, h: chip.h })}">${xml(chip.label)}</text>`;
+        + `${singleLine(chip.label)} clip-path="${scene.clip({ x: chip.x + 6 * chip.scale, y: chip.y, w: chip.w - 12 * chip.scale, h: chip.h })}">${xml(chip.label)}</text>`;
     } else if (tag) {
       const style = stickyTagBadgeStyle;
       const styleAttrs = `y="${n(tag.y + tag.h / 2)}" dominant-baseline="central" font-family="${fontFamily}" font-size="${n(style.size * tag.scale)}" font-weight="650" fill="${style.ink}"`;
       content += `<rect ${rect(tag, 5 * tag.scale)} fill="${style.fill}"/>`;
-      content += `<text x="${n(tag.x + 7 * tag.scale)}" ${styleAttrs} clip-path="${scene.clip({ x: tag.x + 6 * tag.scale, y: tag.y, w: tag.labelWidth + 1, h: tag.h })}">${xml(tag.label)}</text>`;
+      content += `<text x="${n(tag.x + 7 * tag.scale)}" ${styleAttrs}${singleLine(tag.label)} clip-path="${scene.clip({ x: tag.x + 6 * tag.scale, y: tag.y, w: tag.labelWidth + 1, h: tag.h })}">${xml(tag.label)}</text>`;
       if (tag.count) content += `<text x="${n(tag.x + tag.w - 7 * tag.scale)}" text-anchor="end" ${styleAttrs}>${tag.count}</text>`;
     }
   }

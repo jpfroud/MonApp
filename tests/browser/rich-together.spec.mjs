@@ -120,55 +120,87 @@ test('la même cellule d’un tableau, complétée par deux personnes, garde les
   } finally { await f.context.close(); }
 });
 
-/** Perd la réponse au premier texte réuni, enregistré pourtant ; `closed()` ferme la liaison d’ici là. */
-async function lostAnswer(page) {
-  const link = { sent: 0, lost: false, away: false, close: () => {} };
+/** `lose` perd la réponse au premier texte réuni, enregistré pourtant, et coupe la liaison ; `hold` la retient jusqu’à `resume()`. */
+async function firstAnswer(page, mode) {
+  const link = { sent: [], lost: false, away: false, close: () => {}, resume: () => {} };
   await page.routeWebSocket(/\/live/u, socket => {
     if (link.away) { void socket.close({ code: 1001 }); return; }
     const server = socket.connectToServer();
-    let awaited;
+    let awaited, waiting;
     link.close = () => { link.away = true; void socket.close({ code: 1001 }); void server.close(); };
     socket.onMessage(message => {
       const { type, op } = JSON.parse(String(message));
       if (type === 'op-rich-text') {
-        link.sent++;
+        link.sent.push(op.id);
         if (!link.lost && op.patch.text?.includes('Nos ') && op.patch.text.includes('juin')) awaited = op.id;
       }
       server.send(message);
     });
     server.onMessage(message => {
-      if (awaited && String(message).includes(awaited)) {
-        link.lost = true;
-        void socket.close({ code: 1001 });
-        void server.close();
-      } else socket.send(message);
+      if (waiting) { waiting.push(message); return; }
+      if (!awaited || !String(message).includes(awaited)) { socket.send(message); return; }
+      link.lost = true;
+      if (mode === 'lose') { link.close(); return; }
+      waiting = [message];
+      link.resume = () => { const kept = waiting; waiting = awaited = undefined; for (const one of kept) socket.send(one); };
     });
   });
   return link;
 }
-for (const held of [false, true]) test(`réponse perdue après la réunion${held ? ' d’un texte gardé sans liaison' : ''} : aucun mot effacé, aucun doublé`, async ({ page, browser, baseURL }) => {
+/** Anne écrit « de juin » ; Bruno ajoute « Nos » avant que son texte parte. */
+async function racing(f, page, link, held) {
+  await f.open(page, 'ControlOrMeta+End');
+  await page.keyboard.type(' de juin');
+  if (held) {
+    link.close();
+    await expect(page.locator('#connection-status')).not.toContainText('En direct');
+    await f.finish(page);
+  }
+  await f.open(f.bruno, 'ControlOrMeta+Home');
+  await f.bruno.keyboard.type('Nos ');
+  await f.finish(f.bruno);
+  await expect.poll(async () => (await f.saved()).text).toBe('Nos Idées du jour');
+  if (held) link.away = false;
+  else await page.mouse.click(120, 420);
+  await expect.poll(() => link.lost, { timeout: 30_000 }).toBe(true);
+}
+for (const held of [false, true]) for (const changed of [false, true]) test(`réponse perdue après la réunion${held ? ' d’un texte gardé sans liaison' : ''}${changed ? ', que l’autre change encore' : ''} : aucun mot effacé, aucun doublé`, async ({ page, browser, baseURL }) => {
   let link;
-  const f = await together({ page, browser, baseURL, prepare: async view => { link = await lostAnswer(view); } });
+  const f = await together({ page, browser, baseURL, prepare: async view => { link = await firstAnswer(view, 'lose'); } });
   try {
-    await f.open(page, 'ControlOrMeta+End');
-    await page.keyboard.type(' de juin');
-    if (held) {
-      link.close();
-      await expect(page.locator('#connection-status')).not.toContainText('En direct');
-      await f.finish(page);
+    await racing(f, page, link, held);
+    const merged = link.sent.at(-1);
+    if (changed) {
+      await expect.poll(async () => (await f.saved()).text).toBe('Nos Idées du jour de juin');
+      await f.open(f.bruno, 'ControlOrMeta+End');
+      for (let letters = 0; letters < 4; letters++) await f.bruno.keyboard.press('Backspace');
+      await f.bruno.keyboard.type('juillet');
+      await f.finish(f.bruno);
+      await expect.poll(async () => (await f.saved()).text).toBe('Nos Idées du jour de juillet');
     }
-    await f.open(f.bruno, 'ControlOrMeta+Home');
-    await f.bruno.keyboard.type('Nos ');
-    await f.finish(f.bruno);
-    await expect.poll(async () => (await f.saved()).text).toBe('Nos Idées du jour');
-    if (held) link.away = false;
-    else await page.mouse.click(120, 420);
-    await expect.poll(() => link.lost, { timeout: 30_000 }).toBe(true);
-    await expect(page.locator('#connection-status')).toContainText('En direct', { timeout: 30_000 });
+    link.away = false;
+    // Le même envoi repart, sous le même numéro : le serveur dit s’il l’avait déjà.
+    await expect.poll(() => link.sent.length, { timeout: 30_000 }).toBeGreaterThan(link.sent.indexOf(merged) + 1);
+    expect(link.sent[link.sent.indexOf(merged) + 1]).toBe(merged);
     await expect(field(page)).toHaveCount(0, { timeout: 15_000 });
-    // Laisse passer les renvois : le texte gardé se présente chaque seconde.
-    await page.waitForTimeout(3000);
-    expect(await f.saved()).toMatchObject({ text: 'Nos Idées du jour de juin', runs: [{ start: 4, end: 9, bold: true }] });
+    // Rien d’autre ne part : un nouveau geste, ordinaire, s’enregistre après lui.
+    await expect.poll(async () => (await f.saved()).text).toBe(changed ? 'Nos Idées du jour de juillet' : 'Nos Idées du jour de juin');
+    expect(link.sent.lastIndexOf(merged)).toBe(link.sent.length - 1);
+    expect((await f.saved()).runs).toMatchObject([{ start: 4, end: 9, bold: true }]);
+    await expect(returned(page)).toHaveCount(0);
+  } finally { await f.context.close(); }
+});
+
+test('un texte gardé, repris pendant que sa réunion s’enregistre, garde aussi les mots de l’autre', async ({ page, browser, baseURL }) => {
+  let link;
+  const f = await together({ page, browser, baseURL, prepare: async view => { link = await firstAnswer(view, 'hold'); } });
+  try {
+    await racing(f, page, link, true);
+    await f.open(page, 'ControlOrMeta+End');
+    await page.keyboard.type(' 2025');
+    await f.finish(page);
+    link.resume();
+    await expect.poll(async () => (await f.saved()).text, { timeout: 15_000 }).toBe('Nos Idées du jour de juin 2025');
     await expect(returned(page)).toHaveCount(0);
   } finally { await f.context.close(); }
 });

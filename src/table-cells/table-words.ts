@@ -136,7 +136,9 @@ export function placeTableWords(formats: ReadonlyMap<string, BoardCellTextFormat
 }
 
 /** Mots à montrer dans une cellule : ceux des propriétés d’abord, puis ceux du tableau. Un format dont le texte a changé ne s’applique pas. */
-export function shownWords(server: TableWords | undefined, { row, column, text, words }: { row: number; column: number; text: string; words?: BoardLabelTextFormat }) {
+export function shownWords(server: TableWords | undefined, { row, column, text, shown = text, words }: { row: number; column: number; text: string; shown?: string; words?: BoardLabelTextFormat }) {
+  // Une date se montre autrement qu’elle s’écrit : ces mots n’y ont plus leur place.
+  if (shown !== text) return undefined;
   const kept = server?.get(`${row}:${column}`);
   return kept && kept.label.basis === normalizeBoardRichTextLines(text) ? kept : words;
 }

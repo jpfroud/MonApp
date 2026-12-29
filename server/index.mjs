@@ -2844,6 +2844,8 @@ export function createCanevifServer({
           });
           return json(response, duplicate ? 200 : 201, { comment, ...(withheld && { withheld }) });
         }
+        // Un compte connecté entre-temps dans le même navigateur ne modifie rien à la place de celui que la page affiche.
+        if (itemId && (method === 'PATCH' || method === 'DELETE') && principal.accountPins) requireBoardAccount(principal, user.id);
         if (method === 'PATCH' && itemId) {
           const input = await readJson(request);
           requirePrincipalSession(request, principal);

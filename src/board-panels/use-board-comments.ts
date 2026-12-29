@@ -327,7 +327,7 @@ export function useBoardComments({ boardId, user, colorOf, comments, known, draf
   async function revise(comment: Comment, change: object) {
     try {
       const { comment: root, replies = [] } = await request<{ comment: Comment; replies?: Comment[] }>(
-        `${boardPath}/comments/${encodeURIComponent(comment.id)}`, 'PATCH', change, AbortSignal.timeout(sendTimeout));
+        `${boardPath}/comments/${encodeURIComponent(comment.id)}`, 'PATCH', change, AbortSignal.timeout(sendTimeout), { 'X-Canevif-Account': user.id });
       for (const changed of [root, ...replies]) accept(changed);
       return true;
     } catch (failure) {

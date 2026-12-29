@@ -21,15 +21,18 @@ function changeBetween(base: string, next: string): Change {
   return { start, end, text: next.slice(start, next.length - (base.length - end)) };
 }
 
+/** `words`, entiers et à la suite, sont dans ce texte. */
+function holdsWords(value: string, words: string) {
+  const sought = words.trim();
+  for (let at = sought ? value.indexOf(sought) : -1; at >= 0; at = value.indexOf(sought, at + 1)) if (isSpace(value[at - 1]) && isSpace(value[at + sought.length])) return true;
+  return false;
+}
+
 /** Ces mots sont déjà enregistrés à cette place, d’un envoi dont la réponse s’est perdue : les ajouter encore les doublerait. */
 function alreadyThere(base: string, { start, end, text }: Change, confirmed: string) {
   if (!text.trim()) return false;
   const around = (/\S+\s*$/u.exec(base.slice(0, start))?.[0] ?? '') + text + (/^\s*\S+/u.exec(base.slice(end))?.[0] ?? '');
-  const places = (value: string) => {
-    for (let at = value.indexOf(around); at >= 0; at = value.indexOf(around, at + 1)) if (isSpace(value[at - 1]) && isSpace(value[at + around.length])) return true;
-    return false;
-  };
-  return places(confirmed) && !places(base);
+  return holdsWords(confirmed, around) && !holdsWords(base, around);
 }
 
 /** Deux ajouts au même endroit se suivent, sans jamais coller le dernier mot de l’un au premier de l’autre. */
@@ -57,7 +60,8 @@ export function mergeTextEdits(base: string, local: string, confirmed: string): 
     merged = base.slice(0, mine.start) + joinAdditions(theirs.text, mine.text, !base.trim()) + base.slice(mine.end);
   } else {
     const [first, second] = theirs.end <= mine.start ? [theirs, mine] : [mine, theirs];
-    if (first.end > second.start) return null;
+    // Bout à bout, mes mots peuvent déjà suivre ceux que l’autre vient de changer.
+    if (first.end > second.start || first.end === second.start && holdsWords(theirs.text, mine.text)) return null;
     const before = base.slice(0, first.start) + first.text, after = second.text + base.slice(second.end);
     // L’un a remplacé jusqu’à l’espace où l’autre ajoutait : il n’en reste plus entre leurs mots.
     merged = first.end === second.start ? joinAdditions(before, after, false) : before + base.slice(first.end, second.start) + after;

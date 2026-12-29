@@ -89,8 +89,8 @@ function GridCell({ words, setting, options, text, label, editable, tab, open, w
 }) {
   const [opened, setOpened] = useState(false), kind = setting?.kind ?? 'text';
   const shown = kind === 'choice' && text ? <Chip name={choiceOf(text)} options={options}/> : kind === 'multi' && text ? multiValues(text).map(name => <Chip key={name} {...{ name, options }}/>)
+    : kind === 'date' && shownDate(text) !== text ? shownDate(text)
     : words && words.label.basis === normalizeBoardRichTextLines(text) ? <WordedText text={text} words={words} tab={tab}/>
-    : kind === 'date' ? shownDate(text)
     : splitWebAddresses(text).map(({ text: part, href }, index) => href ? <a key={index} href={href} target="_blank" rel="noopener noreferrer" tabIndex={tab}>{part}</a> : part);
   if (!editable) return <>{shown}</>;
   if (kind === 'check' && isCheckValue(text)) return <input type="checkbox" tabIndex={tab} aria-label={label} checked={text === checkedCell} onChange={() => write(text === checkedCell ? '' : checkedCell)}/>;
