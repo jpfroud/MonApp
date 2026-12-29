@@ -1,5 +1,6 @@
 import { createTextMeasure } from './text-measure.ts';
 import { keepTextSigns, signShrink } from './french-signs.ts';
+import { lineDirections } from './bidi.ts';
 import { longestFit } from './plain-text-lines.ts';
 import { lineTokens, mayBreak, paintedText, wrapsBetweenCharacters, type WordBreaks } from './word-breaks.ts';
 import { textStyle } from './canvas-object-style.ts';
@@ -28,6 +29,8 @@ const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 const textMeasure = createTextMeasure();
 
 type TextLayout = {
+  /** Sens de chaque ligne, seulement si le texte contient de l’arabe ou de l’hébreu. */
+  rtl?: boolean[];
   widths: number[];
   lines: string[];
   /** Une partie du texte ne tient pas dans la note. */
@@ -224,7 +227,7 @@ function composedLayout(object: BoardObject, text: string): TextLayout {
   const ascent = metrics?.fontBoundingBoxAscent ?? size * 0.8;
   const descent = metrics?.fontBoundingBoxDescent ?? size * 0.2;
   const widths = lines.map(line => context?.measureText(line.replaceAll('\t', '    ')).width ?? [...line].length * size * 0.55);
-  const layout = { lines, widths, overflows: !complete, padding, paddingTop, width, height, size, leading, weight, italic, align,
+  const layout = { lines, rtl: lineDirections(text, lines), widths, overflows: !complete, padding, paddingTop, width, height, size, leading, weight, italic, align,
     offset: complete ? Math.max(0, (height - lines.length * leading) / 2) : 0,
     baseline: ascent + (leading - ascent - descent) / 2,
   };

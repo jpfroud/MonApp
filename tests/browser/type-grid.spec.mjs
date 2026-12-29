@@ -130,8 +130,11 @@ test('un objet supprimé par quelqu’un d’autre ne bloque pas les étapes plu
     await expect.poll(async () => (await types()).has(notes[2].id)).toBe(false);
   } finally { await context.close(); }
   await page.keyboard.press('Control+z');
-  await expect(page.getByText('Un des objets a changé ou ne peut plus être converti.')).toBeVisible();
-  expect((await types()).get(notes[1].id)).toBe('rect');
+  // Celui qui reste reprend son type ; le geste d’avant s’annule ensuite.
+  await expect(page.getByText('Un objet changé ou supprimé depuis reste tel quel.')).toBeVisible();
+  await expect.poll(async () => (await types()).get(notes[1].id)).toBe('sticky');
+  expect((await types()).get(notes[0].id)).toBe('rect');
+  expect((await types()).has(notes[2].id)).toBe(false);
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await types()).get(notes[0].id)).toBe('sticky');
 });

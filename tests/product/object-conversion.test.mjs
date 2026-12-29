@@ -742,11 +742,24 @@ test('a connected object keeps its connector when it changes type', async t => {
   assert.deepEqual([line.fromId, line.toId], [note.id, other.id]);
 });
 
+for (const layer of [undefined, 1]) test(`a link added and removed since, or a new rank, does not hold the inverse of a conversion (rank ${layer})`, async t => {
+  const f = await fixture(t);
+  const owner = await f.open(f.owner);
+  const { object: note } = await f.add(owner, { type: 'sticky', linkUrl: undefined, layer });
+  const done = await appliedConversion(f, f.owner, intent(await f.scene(), note, null, { target: 'text' }));
+  for (const patch of [{ linkUrl: 'https://exemple.test/' }, { linkUrl: null }, { layer: 0.5 }]) {
+    assert.equal((await f.send(owner, { id: randomUUID(), kind: 'update', objectId: note.id, patch })).type, 'op');
+  }
+  const scene = await f.scene();
+  await appliedConversion(f, f.owner, intent(scene, scene.objects[0], null, { target: 'sticky', previousId: done.requestId }));
+  assert.equal((await f.scene()).objects[0].type, 'sticky');
+});
+
 test('several objects change type together, once, or not at all', async t => {
   const f = await fixture(t);
   const [owner, editor, older] = await Promise.all([f.open(f.owner, true, true, true, true, looksCapability),
     f.open(f.editor, true, true, true, true, looksCapability), f.open(f.reader)]);
-  const { object: note } = await f.add(owner, { type: 'sticky' });
+  const { object: note, generation: made } = await f.add(owner, { type: 'sticky' });
   const { object: text } = await f.add(owner, { x: 240 });
   const { object: square } = await f.add(owner, { type: 'rect', shape: 'rectangle', rotation: 15, x: 480 });
   const look = { shape: 'diamond' };
@@ -774,8 +787,23 @@ test('several objects change type together, once, or not at all', async t => {
   assert.deepEqual([repeated.status, repeated.data], [200, done.data]);
 
   const after = await f.scene();
-  const undo = await send(f.owner, after.objects.map((object, index) => intent(after, object, null, {
-    target: before.objects[index].type, look: null, previousId: items[index].requestId })));
+  const back = scene => scene.objects.map((object, index) => intent(scene, object, null, {
+    target: before.objects[index].type, look: null, previousId: items[index].requestId }));
+  // Un objet changé depuis, ne serait-ce que de place : rien ne s’écrit, et la réponse le nomme pour que la page demande les autres.
+  assert.equal((await f.send(editor, { id: randomUUID(), kind: 'update', objectId: text.id, patch: { x: 900 } })).type, 'op');
+  const changed = await f.scene();
+  const partly = await send(f.owner, back(changed));
+  assert.deepEqual([partly.status, partly.data.code, partly.data.objectIds], [409, 'object_conversion_changed', [text.id]]);
+  assert.deepEqual(await f.scene(), changed);
+  const undoing = back(changed).filter(({ currentObject }) => currentObject.id !== text.id);
+  const undo = await send(f.owner, undoing);
   assert.equal(undo.status, 201, JSON.stringify(undo.data));
-  assert.deepEqual((await f.scene()).objects, before.objects);
+  assert.deepEqual((await f.scene()).objects, before.objects.map((object, index) => object.id === text.id ? changed.objects[index] : object));
+
+  // Au rétablissement, un post-it qui a reçu une réaction depuis est nommé lui aussi : elle ne reviendrait pas.
+  const current = await f.scene();
+  assert.equal((await f.call(f.editor, f.path + '/sticky-reactions/' + note.id, 'PUT', { kind: 'approve', createdRevision: made, present: true })).status, 200);
+  const redo = await send(f.owner, [note, square].map(({ id }, index) => intent(current, current.objects.find(object => object.id === id), null, {
+    target: 'rect', look: null, previousId: undoing[index].requestId, ...(id === note.id && { releases: ['tags'] }) })));
+  assert.deepEqual([redo.status, redo.data.code, redo.data.objectIds], [409, 'object_conversion_note_reactions', [note.id]]);
 });

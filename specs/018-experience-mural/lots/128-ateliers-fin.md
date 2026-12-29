@@ -2,7 +2,7 @@
 
 **But.** Traiter les onze points que le [lot 115](115-ateliers.md) laissait, relevés par les enquêtes E et K sur `7ae1d12c` et rejoués ici sur `0798d334`.
 
-**État.** Fait en local, sans push, en attendant le « DÉGEL ».
+**État.** Fait, fusionné le 29 décembre 2026 avec `8cd0209e` et poussé pour la 1.0.6.
 
 ## Corrigé
 
@@ -37,6 +37,8 @@
 - Écrans regardés à 1440 et 390 px : retour au tableau et menu de son avatar ; à 1440 px seulement, le menu du plan.
 
 - Complément K10 et K30, relu à son tour : aucun bloquant. Corrigés : zone emboîtée jamais ajoutée au plan, coupure ou droit perdu passé sous silence, titre qui prenait le clavier à qui écrit ailleurs ou s’ouvrait plus tard. Avant ces corrections : `selection-to-outline`, `workshop-ends`, `people-follow` et `outline-add` verts sous les trois moteurs (29), aide, plan et réglages sous Chromium (45). Suite produit entière non relancée.
+
+- Avant l’envoi, sur `8cd0209e` fusionné : 76 parcours verts sous chacun des trois moteurs (dix fichiers), 361 essais produit ciblés, 358 verts et 3 ignorés. Suite entière laissée à la CI.
 
 ## Relectures
 

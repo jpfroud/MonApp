@@ -415,18 +415,18 @@ test('a Shift-selected text and rotated shape receive one font family while pres
     await expect(fonts(page).getByRole('button', { pressed: true })).toHaveText('Monospace');
     await mono.press('Escape');
     await expect(buttonFormat).toBeFocused();
-    // Le texte se remet à la hauteur de ses lignes, une seule fois et sans y revenir à l’annulation : la police ne change rien d’autre.
+    // Le texte se met à la hauteur de ses lignes, et l’annulation lui rend celle d’avant : la police ne change rien d’autre.
     const fitted = original.objects.map(object => object.id === board.first.id ? { ...object, h: 69 } : object);
     await expect.poll(board.read).toEqual({ revision: original.revision + 3, objects: fitted });
     await button(page, 'Annuler (Ctrl+Z)').click();
     await expect.poll(readFormats).toEqual(before);
-    await expect.poll(board.read).toEqual({ revision: original.revision + 5, objects: fitted });
+    await expect.poll(board.read).toEqual({ revision: original.revision + 6, objects: original.objects });
     await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
     await expect.poll(readFormats).toEqual(expected);
-    await expect.poll(board.read).toEqual({ revision: original.revision + 7, objects: fitted });
+    await expect.poll(board.read).toEqual({ revision: original.revision + 9, objects: fitted });
     expect(view.writes.filter(packet => packet.type !== 'op').map(packet => packet.type)).toEqual(Array(3).fill('op-batch-object-rich-font'));
     const heights = view.writes.filter(packet => packet.type === 'op').map(({ op }) => [op.objectId, op.patch]);
-    expect(heights).toEqual([[board.first.id, { h: 69 }]]);
+    expect(heights).toEqual([69, original.objects.find(({ id }) => id === board.first.id).h, 69].map(h => [board.first.id, { h }]));
     await view.canvas.press('Escape');
     await view.edit(board.second);
     const editor = page.getByTestId('canvas-text-editor');

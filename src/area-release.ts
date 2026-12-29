@@ -25,10 +25,11 @@ const surrounds = (area: BoardObject, object: BoardObject) => {
   return x >= area.x && y >= area.y && x + w <= area.x + area.w && y + h <= area.y + area.h;
 };
 
-/** Une zone qui revient reprend l’objet s’il peut encore y entrer : ni verrouillé, ni sorti d’elle depuis. */
+/** Une zone qui revient reprend l’objet s’il peut encore y entrer, et n’en est pas sorti depuis. Verrouillé, il doit tenir en entier dans une zone libre. */
 function takesBack(area: BoardObject, object: BoardObject, { x, y }: { x: number; y: number }) {
   if (isPlannerColumn(area) && object.type === 'sticky' && canOrganizeGridNote(object)) return true;
-  if (object.locked || isGridArea(area) && !(object.type === 'sticky' ? canOrganizeGridNote(object) && !Object.hasOwn(object, 'mindMapParentId') : fitsUnderGrid(object))) return false;
+  if (object.locked) return !area.locked && !isGridArea(area) && surrounds(area, object);
+  if (isGridArea(area) && !(object.type === 'sticky' ? canOrganizeGridNote(object) && !Object.hasOwn(object, 'mindMapParentId') : fitsUnderGrid(object))) return false;
   return object.x === x && object.y === y || surrounds(area, object);
 }
 
@@ -36,7 +37,7 @@ function takesBack(area: BoardObject, object: BoardObject, { x, y }: { x: number
  * « Zone seule », annulée ou refaite plus tard : les mêmes rattachements, sur le tableau tel qu’il est devenu. Un objet supprimé
  * ou rangé ailleurs depuis garde sa place, et un groupe reste entier ; les autres suivent leur zone.
  */
-export function carryAttachments<T extends Change>(changes: readonly T[], read: (id: string) => BoardObject | undefined): T[] {
+export function carryAttachments<T extends Change>(changes: readonly T[], read: (id: string) => BoardObject | undefined, withLocked = false): T[] {
   const returning = new Map(changes.flatMap(change => change.kind === 'create' ? [[change.object.id, change.object] as const] : []));
   /** Tenue par une colonne qui part ou revient avec elle : le serveur a lui-même déposé son contenu sous le planificateur. */
   const inReturningColumn = (area: BoardObject) => {
@@ -53,7 +54,7 @@ export function carryAttachments<T extends Change>(changes: readonly T[], read: 
     const guard = change.expectedFrameLayout;
     if (!object || (object.frameParentId ?? null) !== guard.parentId) continue;
     const area = change.patch.frameParentId ? returning.get(change.patch.frameParentId) : undefined;
-    if (!area || takesBack(area, object, guard)) followers.set(change, object);
+    if (!area || (withLocked || !object.locked) && takesBack(area, object, guard)) followers.set(change, object);
     else if (!object.locked && !isGridArea(area) && inReturningColumn(area)) {
       followers.set(change, object);
       homes.add(change);

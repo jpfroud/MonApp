@@ -891,6 +891,8 @@ test('seules les écritures des autres, ou un auteur inconnu, retiennent un gest
   assert.equal(changes.since(['b', 'a'], 11), true);
   assert.equal(changes.since(['a'], 12), false);
   assert.deepEqual([changes.any(11), changes.any(12)], [true, false]);
+  changes.resume(15, ['d']);
+  assert.deepEqual([changes.since(['b'], 11), changes.since(['d'], 11), changes.since(['a'], 11), changes.since(['d'], 15)], [false, true, true, false]);
   changes.reset(20);
   assert.equal(changes.since(['b'], 12), true);
   assert.equal(changes.since(['a'], 20), false);

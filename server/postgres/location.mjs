@@ -24,8 +24,8 @@ export function postgresLocation(address) {
   for (const name of ['passwordFile', 'ca', 'socket', 'files']) if (options[name] !== undefined && !isAbsolute(options[name])) throw wrong(`${name} doit être un chemin absolu.`);
   if (options.tls !== undefined && options.tls !== 'off') throw wrong('tls n’accepte que « off » ; sans ce réglage, la liaison est chiffrée et vérifiée.');
   if (options.tls === 'off' && options.ca) throw wrong('ca et tls=off se contredisent.');
-  const user = decodeURIComponent(url.username);
-  const database = decodeURIComponent(url.pathname.slice(1));
+  let user, database;
+  try { [user, database] = [url.username, url.pathname.slice(1)].map(decodeURIComponent); } catch { throw wrong('un « % » de l’adresse ne code aucun caractère. Écrire « %25 » pour un vrai %.'); }
   if (!user || !database || database.includes('/')) throw wrong('compte et base attendus : postgres://compte@hôte:5432/base.');
   if (!url.hostname && !options.socket) throw wrong('hôte attendu.');
   return {

@@ -209,3 +209,42 @@ test('un réseau qui épuise sa part ne ferme pas l’entrée des autres', async
   await assert.rejects(auth.throttleOidc({ address: '2001:db8::ffff' }), refused);
   await auth.throttleOidc({ address: '2001:db8:1::1' });
 });
+
+test('un réseau s’inscrit bien moins souvent qu’il ne se connecte, et demande peu si une adresse est connue', { timeout: 60_000 }, async t => {
+  const { auth, person } = fixture(t);
+  const known = await person(browser('198.51.100.1'));
+  const signUp = (address, email = `${randomUUID()}@example.test`) => {
+    const { request, response } = browser(address);
+    return auth.register(request, response, { name: 'Compte de recette', email, password: randomUUID() });
+  };
+  const closed = { status: 429, code: 'registration_rate_limited' };
+  const elsewhere = [];
+  for (let index = 0; index < 4; index++) elsewhere.push(await person(browser('198.51.100.2')));
+  let taken = 0;
+  await assert.rejects(async () => {
+    for (let index = 0; index < 40; index++) {
+      // Une adresse différente à chaque fois : la part de l’adresse e-mail n’arrête rien.
+      const { email } = [known, ...elsewhere][index % 5];
+      try { await signUp('192.0.2.1', email); } catch (error) { if (error.code !== 'email_taken') throw error; taken++; }
+    }
+  }, closed);
+  assert.equal(taken, 20);
+  // Ce refus ne nomme pas l’adresse, et n’empêche ni une vraie inscription ni une connexion.
+  await signUp('192.0.2.1');
+  await enter(auth, browser('192.0.2.1'), known);
+  await signUp('192.0.2.2');
+
+  // Une salle de 120 personnes s’inscrit derrière une seule adresse, puis une autre ; au-delà de 300, le réseau attend.
+  for (let index = 0; index < 120; index++) await signUp('203.0.113.1');
+  for (let index = 120; index < 300; index++) await signUp('203.0.113.1');
+  await assert.rejects(signUp('203.0.113.1'), closed);
+  await enter(auth, browser('203.0.113.1'), known);
+
+  process.env.CANEVIF_REGISTRATIONS_PER_NETWORK = '3';
+  t.after(() => { delete process.env.CANEVIF_REGISTRATIONS_PER_NETWORK; });
+  const small = fixture(t);
+  for (let index = 0; index < 3; index++) await small.person(browser('203.0.113.9'));
+  await assert.rejects(small.person(browser('203.0.113.9')), closed);
+  process.env.CANEVIF_REGISTRATIONS_PER_NETWORK = '0';
+  assert.throws(() => fixture(t), /CANEVIF_REGISTRATIONS_PER_NETWORK/u);
+});

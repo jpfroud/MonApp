@@ -2,7 +2,7 @@ import { ClipboardPaste, Columns3, Copy, Download, Eraser, Eye, EyeOff, PanelTop
 import type { BoardContextAction } from '../BoardContextMenu';
 import type { BoardObject } from '../model';
 import { duplicateTableLine, insertTableLine, removeTableLines, tableAxisFull, type TableContentChange } from '../table-structure';
-import { layoutTable, mergeCells, mergedRows, rangesMeet, splitCells, type TableCell } from '../table-style';
+import { layoutTable, mergedTable, rangesMeet, splitCells, type TableCell } from '../table-style';
 import { freezeTable, hideTableLines, showTableLines } from '../table-view';
 import { copiedCells, copiedCellsHtml } from './cell-clipboard';
 import { selectedRanges, type TableCellsControl } from './table-cells-model';
@@ -28,7 +28,7 @@ export function tableCellActions(table: BoardObject | undefined, control: TableC
   if (row + range.rows > rows.length || column + range.columns > rows[0].length) return csv;
   const chosen = cells.filter(cell => ranges.some(other => rangesMeet(cell, other)));
   // Le tableau a pu changer pendant que le menu était ouvert : la commande ne vise jamais une autre ligne.
-  const edit = (next: (current: BoardObject) => TableContentChange) => () => {
+  const edit = (next: (current: BoardObject) => TableContentChange | string) => () => {
     control.change(null);
     void control.edit(table.id, current => current.text === table.text && JSON.stringify(current.points) === JSON.stringify(table.points) ? next(current) : t('Le tableau vient de changer. Réessayez.'));
   };
@@ -90,7 +90,7 @@ export function tableCellActions(table: BoardObject | undefined, control: TableC
     { group: t('Cellules'), label: several(chosen.length, t('Vider la cellule'), t('Vider les cellules')), icon: <Eraser size={16}/>, disabled: !chosen.some(({ text }) => text),
       run: () => void control.write(table.id, chosen.filter(({ text }) => text).map(cell => ({ row: cell.row, column: cell.column, before: cell.text, text: '' }))) },
     ...(ranges.length === 1 && chosen.length > 1 ? [{ group: t('Cellules'), label: t('Fusionner les cellules'), icon: <TableCellsMerge size={16}/>,
-      run: edit(() => ({ style: mergeCells(style, range), rows: mergedRows(rows, range) })) }] : []),
+      run: edit(() => mergedTable(style, rows, range)) }] : []),
     ...(style.merges.some(merge => ranges.some(other => rangesMeet(merge, other))) ? [{ group: t('Cellules'), label: t('Défusionner les cellules'), icon: <TableCellsSplit size={16}/>,
       run: edit(() => ({ style: ranges.reduce(splitCells, style) })) }] : []),
     ...(axis === 'row' ? [] : folder(tc('de tableau', 'Ligne'), <Rows3 size={16}/>, line)),

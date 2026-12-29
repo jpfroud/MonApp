@@ -92,13 +92,14 @@ function descendantIds(children: Map<string, string[]>, roots: Iterable<string>)
   return descendants;
 }
 
-export function mindMapDescendantCount(objects: readonly BoardObject[], root: string) {
+const noHiddenObjects: ReadonlySet<string> = new Set();
+
+export function mindMapDescendantCount(objects: readonly BoardObject[], root: string, covered: ReadonlySet<string> = noHiddenObjects) {
   const descendants = descendantIds(mindMapChildren(objects), [root]);
   descendants.delete(root);
+  for (const id of covered) descendants.delete(id);
   return descendants.size;
 }
-
-const noHiddenObjects: ReadonlySet<string> = new Set();
 
 export function projectMindMapView(objects: BoardObject[], collapsed: ReadonlySet<string>) {
   if (!collapsed.size) return { objects, collapsed, hidden: noHiddenObjects };

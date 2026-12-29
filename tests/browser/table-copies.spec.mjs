@@ -152,15 +152,10 @@ test.describe('sur un écran large', () => {
     const version = content => JSON.parse(content.slice('Canevif/1\n'.length)).version;
     expect(version(await clipboardEvent(page, 'copy'))).toBe(4);
     await board.expectContents(rows);
-    // Mis en forme, un contenu coupé attend le presse-papiers du système avant de partir.
-    await page.evaluate(() => {
-      Object.defineProperty(navigator.clipboard, 'write', { configurable: true, value: undefined });
-      Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: async text => { window.writtenClipboard = text; } });
-    });
-    await clipboardEvent(page, 'cut');
+    // Mis en forme, un contenu coupé s’écrit au moment de la touche : un collage aussitôt après le trouve.
+    const taken = await clipboardEvent(page, 'cut');
     await expect(page.getByText('Sélection coupée.', { exact: true })).toBeVisible();
     await board.expectContents([]);
-    const taken = await page.evaluate(() => window.writtenClipboard);
     expect(version(taken)).toBe(4);
     await board.undo();
     await board.expectContents(rows);

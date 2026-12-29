@@ -23,18 +23,20 @@ export interface TableCellSelection {
 }
 
 /** `base` est le contenu du tableau au début de la saisie : il permet de suivre une ligne déplacée entre-temps. */
-export interface TableCellEdit extends TableCell { before: string; text: string; base?: string; /** Valeur que cette personne vient de mettre ici d’un geste, après le début de la frappe à l’écran. */ own?: string; steps?: readonly CellTextStep[] }
+export interface TableCellEdit extends TableCell { before: string; text: string; base?: string; /** Valeur que cette personne vient de mettre ici d’un geste, après le début de la frappe à l’écran. */ own?: string; steps?: readonly CellTextStep[]; /** Une valeur collée remplace la cellule : ses mots mis en forme et ses liens partent avec l’ancien texte. */ replaced?: true }
 
 export interface TableCellsControl {
   selection: TableCellSelection | null;
   change: (selection: TableCellSelection | null) => void;
   write: (id: string, edits: readonly TableCellEdit[]) => void | Promise<boolean>;
   /** Change le tableau tel qu’il est au moment d’écrire ; `next` peut être rejoué si quelqu’un a écrit entre-temps. */
-  edit: (id: string, next: (table: BoardObject, rows: TableRows, fields?: readonly { formula?: unknown }[] | null) => TableContentChange | string) => void | Promise<void>;
+  edit: (id: string, next: (table: BoardObject, rows: TableRows, fields?: readonly { formula?: unknown }[] | null) => TableContentChange | string, /** Texte à rendre à la personne si l’écriture est refusée. */ typed?: string) => void | Promise<void>;
   /** Vérifie, au moment de copier, que le contenu peut l’être ; dit pourquoi sinon. */
   canCopy?: () => boolean;
   /** Figer et masquer des lignes et des colonnes ; absent face à un serveur plus ancien. */
   views?: boolean;
+  /** Met en forme quelques mots d’une cellule ; absent face à un serveur qui ne les garde pas, et pour un visiteur. */
+  words?: boolean;
   onDraft?: (dirty: boolean) => void;
   /** Pose un post-it au milieu de cette cellule et l’ouvre à la saisie. */
   addNote?: (id: string, cell: TableCell) => void;

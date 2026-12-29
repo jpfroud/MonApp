@@ -174,5 +174,6 @@ test('background writes check scope, eligible origin, capabilities, concurrency 
   assert.equal(acknowledged.textBackgroundTargetCurrent, false);
   const newSnapshot = (await f.connect(f.viewer)).snapshot;
   assert.equal(newSnapshot.revision, recreated.revision);
-  assert.deepEqual(newSnapshot.textBackgrounds, []);
+  // Le même texte remis retrouve son fond, avec une nouvelle création que les commandes d’avant ne visent plus.
+  assert.deepEqual(newSnapshot.textBackgrounds, [{ objectId: f.paragraph.id, color: applied.textBackground }]);
 });

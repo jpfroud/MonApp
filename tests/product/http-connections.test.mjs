@@ -71,6 +71,30 @@ test('SIGTERM ends the process cleanly while silent and half-sent connections st
   assert.deepEqual(await exit, [0, null]);
 });
 
+test('told to linger, a stopped process refuses new connections at once until it leaves, and never leaves one unanswered',
+  { skip: process.platform === 'win32', timeout: 20_000 }, async t => {
+  const db = await temporaryDatabase();
+  const child = spawn(process.execPath, [fileURLToPath(new URL('../../server/index.mjs', import.meta.url))], {
+    env: { PATH: process.env.PATH, CANEVIF_DB: db.path, PORT: '0', CANEVIF_DEPARTURE_MS: '3000' }, stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  let left = false;
+  const exit = once(child, 'exit').finally(() => { left = true; });
+  t.after(async () => { child.kill('SIGKILL'); await exit; await db.close(); });
+  const [line] = await once(child.stdout, 'data');
+  const port = Number(/:(\d+)\s*$/.exec(String(line))[1]);
+  child.kill('SIGTERM');
+  const asked = performance.now();
+  let refused = 0;
+  while (performance.now() - asked < 2500) {
+    const answer = await fetch(`http://127.0.0.1:${port}/api/ready`, { signal: AbortSignal.timeout(1000) }).then(({ status }) => status, ({ cause, name }) => cause?.code ?? name);
+    assert.ok([503, 'ECONNREFUSED', 'ECONNRESET', 'UND_ERR_SOCKET'].includes(answer), String(answer));
+    refused += answer === 'ECONNREFUSED';
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.ok(refused > 5 && !left, `${refused} refus`);
+  assert.deepEqual(await exit, [0, null]);
+});
+
 test('pendant l’arrêt, une page qui se reconnecte puis coupe net ne fait tomber ni le service ni les demandes en cours', { timeout: 20_000 }, async t => {
   const db = await temporaryDatabase();
   const app = createCanevifServer({ dbPath: db.path });

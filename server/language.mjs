@@ -2,7 +2,7 @@
 export function fallbackLanguage(env) {
   const value = env.CANEVIF_DEFAULT_LANGUAGE;
   if (value === undefined || value === '') return undefined;
-  if (!/^[a-z]{2,3}$/u.test(value)) throw new Error('CANEVIF_DEFAULT_LANGUAGE requires a language code such as fr or en');
+  if (!/^[a-z]{2,3}$/u.test(value)) throw new Error('CANEVIF_DEFAULT_LANGUAGE doit être un code de langue, comme fr ou en.');
   return value;
 }
 

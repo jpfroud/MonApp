@@ -1,3 +1,6 @@
+import { isTableExtra } from '../server/table-extras.mjs';
+import { pointWords } from './table-cells/table-words.ts';
+import type { Point } from './model';
 import { isConnectionLine } from './connection-line.ts';
 import { boardRichTextLimits, normalizeEditableLabelFormat, readBoardRichTextLinks } from '../server/board-rich-text.mjs';
 import { normalizeStickySketch } from '../server/sticky-sketch.mjs';
@@ -73,22 +76,21 @@ export function syncedCellFormatMap(cells: readonly SyncedFrameCellTextFormat[])
 
 export function linkedCellLinks(content: SyncedCopyContent): LinkedCellLink[] {
   if (content.opacity === 0) return [];
-  function links(text: string | undefined, formats: readonly SyncedFrameCellTextFormat[] | undefined, frame?: number) {
-    if (!formats?.length) return [];
-    const rows = parseTableText(text);
+  function links(text: string | undefined, kept: readonly SyncedFrameCellTextFormat[] = [], points?: readonly Point[], frame?: number) {
+    if (!kept.length && !points?.some(isTableExtra)) return [];
+    const rows = parseTableText(text), own = [...pointWords(rows, points)].map(([place, format]) => { const [row, column] = place.split(':').map(Number); return { row, column, format }; });
+    const formats = [...kept, ...own.filter(cell => !kept.some(({ row, column }) => row === cell.row && column === cell.column))];
     return formats.flatMap(({ row, column, format }) => {
       const value = rows[row]?.[column];
       return typeof value === 'string' ? readBoardRichTextLinks(value, format).map(link => ({ ...link, row, column,
         ...(frame !== undefined && { frame }) })) : [];
     });
   }
-  if (content.type === 'table') return links(content.text, content.tableTextFormats);
+  if (content.type === 'table') return links(content.text, content.tableTextFormats, content.points);
   if (content.type !== 'frame') return [];
   const { framePreview } = content;
-  return framePreview.tableTextFormats?.flatMap(({ index, cells }) => {
-    const item = framePreview.objects?.[index];
-    return item?.type === 'table' && item.opacity !== 0 ? links(item.text, cells, index) : [];
-  }) ?? [];
+  return framePreview.objects?.flatMap((item, index) => item.type === 'table' && item.opacity !== 0
+    ? links(item.text, framePreview.tableTextFormats?.find(entry => entry.index === index)?.cells, item.points, index) : []) ?? [];
 }
 
 export function readSyncedFrameTableFormats(input: SyncedFramePreview['tableTextFormats'], items: readonly SyncedFrameItem[], links = false) {

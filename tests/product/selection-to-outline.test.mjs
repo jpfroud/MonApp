@@ -288,7 +288,8 @@ test('explicitly pinning a new type replaces the dormant pin without inheriting 
   assert.deepEqual((await f.add(pin.id)).steps, [other, pin]);
 });
 
-test('a restored object cannot inherit the pin of its previous generation after conversion', async t => {
+// Avant la 1.0.6, la suppression perdait l’étape : remis tel quel, l’objet la retrouve, avec le type qu’elle attendait.
+test('a restored object keeps the pin it had before its conversion and its removal', async t => {
   const f = await fixture(t);
   const pin = (await f.add('outside')).steps[0];
   await f.annotate(pin);
@@ -301,10 +302,10 @@ test('a restored object cannot inherit the pin of its previous generation after 
   await status(f.call(f.owner, f.path + '/history/' + deleted.revision, 'POST',
     { draftScope: (await status(f.call(f.owner, f.path), 200)).draftScope, operationId: randomUUID() }), 200);
   await convert(f, pin.id, 'sticky');
-  assert.deepEqual((await f.read()).steps, []);
-  const { steps } = await f.add(pin.id);
+  const { steps } = await f.read();
   assert.ok(steps[0].generation > pin.generation);
-  assert.deepEqual(steps, [{ id: pin.id, generation: steps[0].generation }]);
+  assert.deepEqual(steps.map(step => step.id), [pin.id]);
+  assert.equal(steps[0].instructionPreview, 'Consigne outside');
 });
 
 test('the full order counts hidden and converted steps toward the limit and permits one-for-one replacement', async t => {

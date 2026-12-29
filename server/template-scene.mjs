@@ -1,6 +1,7 @@
 import { normalizeNativeGridAreas } from './board-native-grid-areas.mjs';
 import { tableRichCellPosition } from './board-rich-table-cells.mjs';
 import { detachUnavailablePrototypeBranch } from './prototype-targets.mjs';
+import { extrasWithoutColumns } from './table-extras.mjs';
 import { parseTableText, serializeTableText } from './table-text.mjs';
 
 // Ce qu’un tableau devient en modèle : ses objets et leur mise en forme, sans rien qui désigne une personne ni qui soit masqué.
@@ -23,7 +24,7 @@ export function withoutPeople(object) {
   const people = personColumns(object);
   if (!people.size) return object;
   const rows = parseTableText(object.text).map((row, index) => index ? row.map((cell, column) => people.has(column) ? '' : cell) : row);
-  return { ...object, text: serializeTableText(rows) };
+  return { ...object, text: serializeTableText(rows), points: extrasWithoutColumns(object.points, people) };
 }
 
 function cellsWithoutPeople({ objectId, format }, table, layout) {

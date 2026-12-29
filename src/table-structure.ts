@@ -1,7 +1,8 @@
+import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { TableRows } from '../server/table-text.mjs';
 import { tableCapacity } from './table-capacity.ts';
 import type { BoardObject } from './model';
-import { cellKey, insertIndex, keepMergedContent, layoutTable, rangesMeet, removeIndex, reorderTableStyle, withFormats, type TableOrder, type TableSizes, type TableStyle } from './table-style.ts';
+import { fullOfWords, roomForWords, cellKey, insertIndex, keepMergedContent, layoutTable, rangesMeet, removeIndex, reorderTableStyle, withFormats, type TableOrder, type TableSizes, type TableStyle } from './table-style.ts';
 import type { CellTextStep } from './table-cells/cell-word-formats';
 import { t } from './i18n/text.ts';
 
@@ -13,6 +14,10 @@ export interface TableContentChange {
   order?: TableOrder;
   /** Corrections faites à la main dans des cellules : les mots mis en forme autour gardent leur style. */
   steps?: readonly { row: number; column: number; steps: readonly CellTextStep[] }[];
+  /** Cellules dont un collage remplace le texte : les mots mis en forme de l’ancien ne passent pas au nouveau. */
+  replaced?: readonly { row: number; column: number }[];
+  /** Met en forme des mots d’une cellule ; reçoit la mise en forme actuelle, rend la suivante ou la raison d’un refus. */
+  words?: { row: number; column: number; change: (format: BoardLabelTextFormat | null, text: string) => BoardLabelTextFormat | null | string };
   /** Rang ajouté comme copie d’un autre : une colonne garde alors son type. */
   copied?: { axis: TableAxis; source: number; index: number };
   /** Tailles voulues, en unités du canevas. */
@@ -90,7 +95,7 @@ export function moveTableLine(table: BoardObject, axis: TableAxis, index: number
 }
 
 /** Copie une ligne juste dessous, ou une colonne juste à droite, avec ses fonds et ses fusions. */
-export function duplicateTableLine(table: BoardObject, axis: TableAxis, source: number): TableContentChange {
+export function duplicateTableLine(table: BoardObject, axis: TableAxis, source: number): TableContentChange | string {
   const { style } = content(table);
   const index = source + 1;
   const change = insertTableLine(table, axis, index);
@@ -98,7 +103,7 @@ export function duplicateTableLine(table: BoardObject, axis: TableAxis, source: 
   const at = (line: number, other: number) => row ? [line, other] as const : [other, line] as const;
   const inside = change.style!.merges.some(merge => row ? merge.row < index && merge.row + merge.rows > index : merge.column < index && merge.column + merge.columns > index);
   const rows = change.rows!.map(cells => [...cells]);
-  const fills = new Map(change.style!.fills), formats = new Map(change.style!.formats);
+  const fills = new Map(change.style!.fills), formats = new Map(change.style!.formats), words = new Map(change.style!.words);
   for (let other = 0; other < (row ? rows[0].length : rows.length); other++) {
     const [toRow, toColumn] = at(index, other), [fromRow, fromColumn] = at(source, other);
     // Une cellule déjà couverte par une fusion plus haute n’a pas de texte à elle.
@@ -108,8 +113,12 @@ export function duplicateTableLine(table: BoardObject, axis: TableAxis, source: 
     if (fill) fills.set(cellKey(toRow, toColumn), fill);
     const format = change.style!.formats?.get(cellKey(fromRow, fromColumn));
     if (format) formats.set(cellKey(toRow, toColumn), format);
+    const word = change.style!.words?.get(cellKey(fromRow, fromColumn));
+    if (word && !covered) words.set(cellKey(toRow, toColumn), word);
   }
+  // La copie sans ses mots en forme perdrait quelque chose sans le dire.
+  if (words.size > (change.style!.words?.size ?? 0) && !roomForWords(change.style!, words)) return fullOfWords();
   const merges = [...change.style!.merges, ...style.merges.flatMap(merge => (row ? merge.row === source && merge.rows === 1 : merge.column === source && merge.columns === 1)
     ? [{ ...merge, ...(row ? { row: index } : { column: index }) }] : [])];
-  return { ...change, rows, style: withFormats({ ...change.style!, fills, merges }, formats), copied: { axis, source, index } };
+  return { ...change, rows, style: withFormats({ ...change.style!, fills, merges, ...(words.size && { words }) }, formats), copied: { axis, source, index } };
 }

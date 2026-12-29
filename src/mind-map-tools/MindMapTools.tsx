@@ -16,6 +16,8 @@ export interface MindMapToolsControl {
   toggle: (id: string) => void;
   /** Absent pour qui ne peut qu’ouvrir une branche repliée. */
   writable?: (node: MindMapNode) => boolean;
+  /** Sous une étape masquée : ils ne se montrent pas en dépliant, et leur nombre ne se dit pas. */
+  covered?: ReadonlySet<string>;
 }
 
 const sides: readonly { side: MindMapSide; label: string }[] = [
@@ -39,7 +41,7 @@ export default function MindMapTools({ handle, layer, control, nodes, selectedId
   /** Le calque vient de changer : le canevas le replace. */
   placed: () => void;
 }) {
-  const { collapsed, objects, toggle, writable } = control;
+  const { collapsed, objects, toggle, writable, covered } = control;
   const chosen = selectedIds.length === 1 ? selectedIds[0] : undefined;
   const [hover, setHover] = useState<{ id: string | null; chosen?: string }>({ id: null });
   // Le pointeur resté sur place ne compte plus après un nouveau choix : les « + » suivent le nœud qui vient d’être ajouté.
@@ -52,7 +54,7 @@ export default function MindMapTools({ handle, layer, control, nodes, selectedId
     return isMindMapNode(node) ? [node] : [];
   });
   const key = shown.map(({ id }) => id).join();
-  const counts = useMemo(() => new Map(key ? key.split(',').map(id => [id, mindMapDescendantCount(objects, id)] as const) : []), [key, objects]);
+  const counts = useMemo(() => new Map(key ? key.split(',').map(id => [id, mindMapDescendantCount(objects, id, covered)] as const) : []), [covered, key, objects]);
   // Sans bouton à placer, aucun dessin de plus : il montrerait la barre des autres objets entre deux états.
   useLayoutEffect(() => { if (key) placed(); }, [key, nodes]);
   if (!shown.length) return null;

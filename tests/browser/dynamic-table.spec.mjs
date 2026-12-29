@@ -119,7 +119,8 @@ test('une valeur se change dans la cellule selon son type, et la colonne se trie
 
 test('glisser une carte change son état pour tout le monde', async ({ page, browser }) => {
   const id = await openBoard(page, [followUp([['Affiche', 'À faire', 'Léa', '☑'], ['Salle', 'En cours', '', ''], ['', '', '', '']])]);
-  await button(page, 'Ajouter la vue Colonnes').click();
+  await button(page, 'Ajouter une vue').click();
+  await page.getByRole('menuitem', { name: 'Colonnes' }).click();
   await expect(lane(page, 'À faire')).toContainText('Affiche');
   await shot(page, 'colonnes');
   const context = await browser.newContext({ storageState: await page.context().storageState(), viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
