@@ -260,7 +260,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T157 [Lot 128](lots/128-ateliers-fin.md) : 1.0.6 : fin du chantier des ateliers
 - [x] T159 [Lot 130](lots/130-acces-fin.md) : 1.0.6 : fin du téléphone, du clavier et du lecteur d’écran
 - [x] T160 [Lot 137](lots/137-accueil-fin.md) : 1.0.6 : fin de l’accueil, du partage et des commentaires
-- [ ] T161 [Lot 138](lots/138-version-1-0-6.md) : préparer la 1.0.6, relue, éprouvée, puis gelée
+- [x] T161 [Lot 138](lots/138-version-1-0-6.md) : préparer la 1.0.6, relue, éprouvée, puis gelée
 
 ## Clôture
 
