@@ -237,7 +237,7 @@ test('un geste annulé qui laisse une valeur par défaut ne retient pas le conte
   assert.equal((await progress('todo')).type, 'op');
   assert.equal((await task.undo()).status, 201);
   for (const restored of [{}, [null], [{ objectId: first.id }], [{ objectId: first.id, fields: [] }], [{ objectId: first.id, fields: {}, more: 1 }],
-    Array.from({ length: 201 }, () => ({ objectId: first.id, fields: {} })), [{ objectId: first.id, fields: { text: 'x'.repeat(300_000) } }]]) {
+    Array.from({ length: 601 }, () => ({ objectId: first.id, fields: {} })), [{ objectId: first.id, fields: { text: 'x'.repeat(300_000) } }]]) {
     denied(await own.undo(own.id, randomUUID(), restored), 400, 'invalid_request');
   }
 });
@@ -724,7 +724,10 @@ test('une demande de pose mal formée ne change rien', async t => {
     { ...good, scene: { objects: [{ id: randomUUID(), type: 'connector', x: 0, y: 0, w: 10, h: 0, fromId: randomUUID() }] } }]) {
     assert.equal((await placing(f, f.board, body)).status, 400, JSON.stringify(body).slice(0, 200));
   }
-  denied(await placing(f, f.board, { ...good, scene: { objects: Array.from({ length: 201 }, () => note()) } }), 413, 'library_item_too_large');
+  denied(await placing(f, f.board, { ...good, scene: { objects: Array.from({ length: 601 }, () => note()) } }), 413, 'library_item_too_large');
+  // Au-delà de 200 objets, ce qui s’écrit un par un reste borné : soixante zones passent, pas soixante et une.
+  const crowd = apart => ({ objects: Array.from({ length: 240 }, (_, index) => index < apart ? { id: randomUUID(), type: 'frame', x: index * 400, y: 0, w: 300, h: 200 } : note()) });
+  denied(await placing(f, f.board, { ...good, scene: crowd(61) }), 413, 'scene_placement_too_many');
   assert.equal((await f.ask(f.owner, `/api/boards/${f.board}/scene-placements`)).status, 404);
   const { data } = await f.ask(f.owner, `/api/boards/${f.board}`);
   assert.deepEqual([data.revision, data.objects], [0, []]);

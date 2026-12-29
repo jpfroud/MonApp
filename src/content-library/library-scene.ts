@@ -1,6 +1,7 @@
 import { carriedTagColors, type BoardTag } from '../../server/board-tag-rules.mjs';
 import { clipboardSelectionCenter } from '../../server/shape-rotation.mjs';
 import type { BoardCellTextFormat, BoardLabelTextFormat } from '../../server/board-rich-text.mjs';
+import { largeSceneLimits, objectsApart } from '../../server/large-scene.mjs';
 import { portableTableFields, type PortableTableFieldArchive, type TableFieldState } from '../../server/table-field-data.mjs';
 import { parseTableText } from '../../server/table-text.mjs';
 import { copySceneWithIds, detachExternalLinks, portableClipboardScene, type ClipboardScene } from '../clipboard.ts';
@@ -92,6 +93,26 @@ export async function captureScene(read: () => BoardObject[], board: {
     return scene;
   }
   throw new Error(t('Ce contenu change encore. Réessayez dans un instant.'));
+}
+
+/** Une copie trop grande pour un seul lot, telle que la pose de contenu la reçoit. `backgrounds` : la couleur de fond de chaque texte. */
+export function largeCopyScene({ objects, textFormats, tables = [], gridAreas }: ClipboardScene, tags: readonly BoardTag[], backgrounds: (id: string) => string | undefined): LibraryScene {
+  const tableTextFormats = tables.flatMap(({ objectId, format }) => format ? [{ objectId, format }] : []);
+  const stickyTags = carriedTagColors(tags, objects);
+  const textBackgrounds = objects.flatMap(({ id, type }) => { const color = type === 'text' && backgrounds(id); return color ? [{ objectId: id, color }] : []; });
+  const scene: LibraryScene = {
+    ...portableClipboardScene({ objects, textFormats, ...(gridAreas && { gridAreas }) }, { shapeLabels: true }),
+    ...portableTableFields(tables.map(({ objectId, fields, rowLayout }) => ({ objectId, fields, rowLayout }))),
+    ...(tableTextFormats.length && { tableTextFormats }), ...(stickyTags.length && { stickyTags }), ...(textBackgrounds.length && { textBackgrounds }),
+  };
+  if (objects.some(({ type }) => type === 'video')) {
+    throw new Error(t('Au-delà de {ordinary} objets, une copie avec une grille, un tableau ou une mise en forme ne reprend pas les fichiers du tableau.', { ordinary: largeSceneLimits.ordinary }));
+  }
+  if (objectsApart(objects, textFormats) > largeSceneLimits.apart) {
+    throw new Error(t('Au-delà de {ordinary} objets, un contenu réunit jusqu’à {apart} zones, tableaux, cartes, images et autres objets particuliers.', largeSceneLimits));
+  }
+  if (new Blob([JSON.stringify(scene)]).size > librarySceneLimits.bytes) throw new Error(t('Cette copie dépasse 6 Mo. Réduisez la sélection.'));
+  return scene;
 }
 
 type CopyPlacement = {

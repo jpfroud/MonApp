@@ -336,7 +336,7 @@ import BoardTile from './home/BoardTile';
 import { clearBoardPreviews, forgetBoardPreview } from './home/board-previews';
 import { clearContentLibrary, libraryMessage, readLibraryScene, type LibraryItem } from './content-library/library-data';
 import LibraryPanel from './content-library/LibraryPanel';
-import { captureScene, copyLibraryScene, librarySelection, restoredDefaults, suggestedName, type LibraryScene } from './content-library/library-scene';
+import { captureScene, copyLibraryScene, largeCopyScene, librarySelection, restoredDefaults, suggestedName, type LibraryScene } from './content-library/library-scene';
 import SaveToLibrary from './content-library/SaveToLibrary';
 import { useScenePlacement, type PlacedScene } from './content-library/use-scene-placement';
 import PublishTemplate from './templates/PublishTemplate';
@@ -387,6 +387,7 @@ import { canCopyPlainText, clipboardSelectionCenter, containsStickySketch, copyC
   readClipboardScene, readableSelectionText, withinEnrichedLimit, writeClipboardScene, type ClipboardScene, type CopySources } from './clipboard';
 import { isWordlessSelection, wordlessPaste, clipboardCode, clipboardImages, clipboardTags, clipboardTextBackgrounds, dressClipboard, noClipboardImage, readClipboardHtml, writeSystemClipboard } from './clipboard-exchange';
 import { carriedTagColors } from '../server/board-tag-rules.mjs';
+import { largeSceneLimits, objectsApart } from '../server/large-scene.mjs';
 import { fullPictureSides, largestImage } from './board-export/largest-image';
 import ExportAreaPicker from './board-export/ExportAreaPicker';
 import ExportDialog from './board-export/ExportDialog';
@@ -3004,10 +3005,16 @@ function awaitsTableLayout(state: SyncState, id: string) {
 /** Champs d’un déplacement ou d’un redimensionnement : sans effet sur le texte ni sur sa mise en forme. */
 const placementFields = new Set(['x', 'y', 'w', 'h', 'layer', 'rotation', 'frameParentId']);
 
+/** Trop grande pour un seul lot, et trop riche pour partir objet par objet. `sources` : l’original de chaque copie, dont `backgrounds` dit le fond. */
+function isLargeScene({ objects, textFormats, tables, gridAreas }: ClipboardScene, backgrounds?: ReadonlyMap<string, string>, sources?: CopySources) {
+  return objects.length > largeSceneLimits.ordinary && Boolean(textFormats.length || tables?.length || gridAreas?.length || containsStickySketch(objects)
+    || objects.some(object => object.prototypeBranch || backgrounds?.has(sources?.get(object.id) ?? object.id)));
+}
+
 /** `placed` : un déplacement ou une suppression en route ne changent pas le contenu, et n’empêchent donc pas la copie de ce qui est affiché. */
-function selectionWithTextFormats(objects: BoardObject[], state: SyncState, placed = false): ClipboardScene {
+function selectionWithTextFormats(objects: BoardObject[], state: SyncState, placed = false, large = false): ClipboardScene {
   // Un fond de paragraphe et une condition de prototype partent aussi en un seul lot.
-  withinEnrichedLimit(objects.length, objects.some(object => state.textBackgrounds.has(object.id) || object.prototypeBranch));
+  withinEnrichedLimit(objects.length, objects.some(object => state.textBackgrounds.has(object.id) || object.prototypeBranch), large);
   const textFormats = objects.flatMap(object => {
     const format = state.richTextFormats.get(object.id);
     return format ? [{ objectId: object.id, format }] : [];
@@ -3201,6 +3208,7 @@ interface SyncState {
   lineEndRelease: boolean;
   areaBatches: boolean;
   groupBatches: boolean;
+  largeScenes: boolean;
   areaRemovals: boolean;
   areaGrids: boolean;
   areaLayouts: boolean;
@@ -5902,7 +5910,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     frameAppearance: false,
     mindMapBranchStyles: false,
     shapeLinkChoices: false, drawingChoices: false, handRoutes: false,
-    frameObjectDrops: false, frameObjectDropBatches: false, areaBatches: false, groupBatches: false, areaRemovals: false, areaGrids: false, areaLayouts: false, pasteChanges: false, strokeCuts: false, objectHolds: false, turnBatches: false, scaleBatches: false, gridAreas: false, gridAreaNoteCreation: false, gridAreaRoundNotes: false, gridAreaNoteAppearance: false,
+    frameObjectDrops: false, frameObjectDropBatches: false, areaBatches: false, groupBatches: false, largeScenes: false, areaRemovals: false, areaGrids: false, areaLayouts: false, pasteChanges: false, strokeCuts: false, objectHolds: false, turnBatches: false, scaleBatches: false, gridAreas: false, gridAreaNoteCreation: false, gridAreaRoundNotes: false, gridAreaNoteAppearance: false,
     gridAreaCopyBatches: false, gridAreaCutBatches: false,
     frameDropsSent: new Set(),
     boardTagsSent: new Set(),
@@ -7875,6 +7883,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         state.frameObjectDropBatches = false;
         state.areaBatches = false;
         state.groupBatches = false;
+        state.largeScenes = false;
         state.areaRemovals = false;
         state.areaGrids = false;
         state.areaLayouts = false;
@@ -8404,6 +8413,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.lineEndRelease = data.lineEndRelease === true;
             state.areaBatches = data.areaBatches === true;
             state.groupBatches = data.groupBatches === true;
+            state.largeScenes = data.largeScenes === true;
             state.areaRemovals = data.areaRemovals === true;
             state.areaGrids = data.areaGrids === true;
             state.areaLayouts = data.areaLayouts === true;
@@ -14943,7 +14953,19 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const plainTables = Boolean(tables && !enriched && (!sync.tableLayouts || !replication.current.allowed));
     if (plainTables) tables = undefined;
     // Une copie glissée est comparée à sa source, et le contenu d’une grille garde sa place.
-    if (!noteDrag && !gridAreas?.length) newObjects = placeInAreas(newObjects);
+    const large = !noteDrag && isLargeScene({ objects: newObjects, textFormats: textFormats ?? [], tables, gridAreas }, textBackgrounds, sources);
+    if (!noteDrag && !gridAreas?.length) {
+      const held = placeInAreas(newObjects);
+      // Rejoindre une zone déjà là s’écrit objet par objet : au-delà de quelques dizaines, une grande copie reste posée dessus.
+      if (!large || objectsApart(held, textFormats) <= largeSceneLimits.apart) newObjects = held;
+    }
+    if (large) {
+      if (!sync.largeScenes || !replication.current.allowed) { setNotice(t('Rouvrez le tableau en édition avec un accès à la copie pour confirmer la sélection enrichie.')); return false; }
+      const tags = pastedTags.length ? pastedTags : projectedBoardTags(sync);
+      const scene = largeCopyScene({ objects: newObjects, textFormats: textFormats ?? [], ...(tables && { tables }), ...(gridAreas?.length && { gridAreas }) }, [...tags],
+        id => textBackgrounds?.get(sources?.get(id) ?? id));
+      return placeScene(async () => scene);
+    }
     const operations = newObjects.map(object => creationOperation(object, sources, gridPlaces?.get(object.id)));
     const { origin } = commands;
     const paint = () => { if (textBackgrounds?.size) void carryTextBackgrounds(newObjects, new Map(newObjects.flatMap(({ id }) => { const color = textBackgrounds.get(sources?.get(id) ?? id); return color ? [[id, color] as const] : []; })), created); };
@@ -14973,7 +14995,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     carryTagColors(newObjects, pastedTags);
     selectCreatedObjects();
     return true;
-  }, [canEdit, carryTagColors, carryTextBackgrounds, commands, enqueueAtomic, enqueueOperations, placeInAreas, selectResult, sync]);
+  }, [canEdit, carryTagColors, carryTextBackgrounds, commands, enqueueAtomic, enqueueOperations, placeInAreas, placeScene, selectResult, sync]);
   /** Une création change la sélection : les commandes déjà retenues passent d’abord, « couper puis coller » compris. */
   const afterHeld = useCallback((create: () => boolean, dropped?: QueuedCommand['dropped']) => {
     if (!commands.size) return create();
@@ -16101,12 +16123,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (content.some(isGridArea) && gridAreaWriting.current) {
         throw new Error(t('Attendez la synchronisation de la zone en grille avant de la dupliquer.'));
       }
-      const portable = selectionWithTextFormats(detachExternalLinks(content, id => getProjectedObject(sync, id), () => projectObjects(sync)), sync);
+      const portable = selectionWithTextFormats(detachExternalLinks(content, id => getProjectedObject(sync, id), () => projectObjects(sync)), sync, false, sync.largeScenes);
       const center = drop && clipboardSelectionCenter(portable.objects);
       const place = drop && center ? { x: center.x + drop.by.x, y: center.y + drop.by.y } : undefined;
-      const duplicate = copyClipboardScene(portable, place, { shapeLabels: supportsShapeLabels(sync),
+      const duplicate = copyClipboardScene(portable, place, { shapeLabels: supportsShapeLabels(sync), large: sync.largeScenes,
         ...(!drop && { shift: besideSelection(portable.objects, id => getProjectedObject(sync, id), navigationFrame ? roomOf(navigationFrame) : canvasBounds?.bounds, () => projectObjects(sync)) }) });
-      const ranged = !sync.gridNoteEdits || !areaGestures.current || duplicate.gridAreas?.length ? undefined
+      const ranged = !sync.gridNoteEdits || !areaGestures.current || duplicate.gridAreas?.length || isLargeScene(duplicate, sync.textBackgrounds, duplicate.sources) ? undefined
         : drop ? pasteIntoGrid(duplicate.objects, projectObjects(sync), [], drop.at, drop.at)
           : duplicateIntoGrids(duplicate.objects, duplicate.sources, projectObjects(sync));
       const created = createObjects(ranged?.objects ?? duplicate.objects, duplicate.textFormats, duplicate.gridAreas, undefined, duplicate.sources, duplicate.tables, ranged?.places, undefined, sync.textBackgrounds);
@@ -16620,8 +16642,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       throw new Error(t('Attendez la synchronisation de la zone en grille avant de la copier.'));
     }
     const written = cut ? { objects: content, state: sync } : withWritingText(content, sync);
-    const encoded = writeClipboardScene(data, selectionWithTextFormats(detachExternalLinks(written.objects, id => getProjectedObject(sync, id), () => projectObjects(sync)), written.state, !cut),
-      { shapeLabels: supportsShapeLabels(sync) });
+    const encoded = writeClipboardScene(data, selectionWithTextFormats(detachExternalLinks(written.objects, id => getProjectedObject(sync, id), () => projectObjects(sync)), written.state, !cut, !cut && sync.largeScenes),
+      { shapeLabels: supportsShapeLabels(sync), large: !cut && sync.largeScenes });
     dressClipboard(data, encoded, written.objects, carriedTagColors([...projectedBoardTags(sync)], content), sync.textBackgrounds);
     if (cut || !sync.workshopShapePaste || replication.current.role !== 'editor' || cursorChatPrivate.current
       || content.length > workshopShapeBatchLimit || !content.some(({ type }) => type === 'rect' || type === 'ellipse')) return;
@@ -16954,7 +16976,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return true;
     }
     try {
-      const clipboardOptions = { shapeLabels: supportsShapeLabels(sync) };
+      const clipboardOptions = { shapeLabels: supportsShapeLabels(sync), large: sync.largeScenes };
       const code = clipboardCode(data);
       const selection = readClipboardScene(data, code, clipboardOptions);
       if (selection) {
@@ -16970,7 +16992,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const chosen = getSelection().map(({ id }) => id);
         const place = () => {
           let pasted = copyClipboardScene(selection, point, clipboardOptions);
-          const ranged = sync.gridNoteEdits && areaGestures.current && !pasted.gridAreas?.length
+          const ranged = sync.gridNoteEdits && areaGestures.current && !pasted.gridAreas?.length && !isLargeScene(pasted, painted, pasted.sources)
             ? pasteIntoGrid(pasted.objects, projectObjects(sync), chosen, point, stillCurrent && point, landing.isUnderMouse(point), cutGrid.current) : undefined;
           const landed = ranged ? undefined : landing.land(point, at => at === point ? pasted : copyClipboardScene(selection, at, clipboardOptions), ({ objects }) => objects);
           if (landed) pasted = landed.made;

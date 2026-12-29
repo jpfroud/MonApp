@@ -136,6 +136,33 @@ test('a large placement is undone while the service answers, and leaves nothing 
   assert.equal(await count('library_search_documents', "AND kind = 'object'"), 0);
 });
 
+test('a withdrawn placement comes back in a few writes, whatever its size, except for what someone touched', { timeout: 60_000 }, async t => {
+  const f = await studio(t);
+  const id = await f.board();
+  const { draftScope, live } = await f.join(f.owner, id);
+  const place = randomUUID();
+  const zone = { id: randomUUID(), type: 'frame', x: 0, y: 9000, w: 900, h: 900, text: 'Zone' };
+  const bold = { id: randomUUID(), type: 'text', x: 0, y: -300, w: 300, h: 60, text: 'En gras' };
+  const notes = Array.from({ length: 240 }, (_, n) => note(n, n < 40 && { y: 9100, frameParentId: zone.id }));
+  const scene = { objects: [zone, bold, ...notes], textFormats: [{ objectId: bold.id, format: { version: 1, label: { basis: 'En gras', runs: [{ start: 0, end: 2, bold: true }] } } }] };
+  const send = body => f.call(f.owner, `/api/boards/${id}/scene-placements`, 'POST', { draftScope, ...body });
+  const seen = async () => { const { objects } = await f.call(f.owner, `/api/boards/${id}`); return objects.map(({ id: at, text, frameParentId = null }) => JSON.stringify([at, text, frameParentId])).toSorted(); };
+  await send({ action: 'place', id: place, scene });
+  const before = await seen();
+  // Supprimé à la main avant le retrait, un post-it a sa copie de secours : il revient par le chemin d’un seul objet.
+  live.send({ type: 'op', draftScope, op: { id: randomUUID(), kind: 'delete', objectId: notes[100].id } });
+  await live.next(({ op }) => op?.objectId === notes[100].id);
+  await send({ action: 'undo', id: randomUUID(), previousId: place });
+  assert.deepEqual(await seen(), []);
+  const written = await counted(f, 'board_objects', 'UPDATE');
+  await send({ action: 'place', id: randomUUID(), scene });
+  const { statements } = await written();
+  assert.ok(statements < 10, `${statements} écritures`);
+  assert.deepEqual(await seen(), before);
+  assert.equal((await query(f.base, "SELECT count(*)::int AS n FROM library_search_documents WHERE board_id = $1 AND kind = 'object'", [id]))[0].n, 242);
+  assert.equal((await query(f.base, 'SELECT count(*)::int AS n FROM board_rich_text WHERE board_id = $1 AND format IS NOT NULL', [id]))[0].n, 1);
+});
+
 test('the unlock-all preview counts groups and refuses a group with one protected member, off the main thread', { timeout: 60_000 }, async t => {
   const f = await studio(t);
   const [whole, hidden] = [randomUUID(), randomUUID()];

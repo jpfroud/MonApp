@@ -2115,5 +2115,6 @@
   "Ce téléchargement n’a pas pu être noté dans le journal de l’espace : rien n’est parti. Réessayez dans un instant.": "This download couldn’t be recorded in the space’s log, so nothing was sent. Try again in a moment.",
   "Le serveur n’a plus de place : rien ne s’enregistre pour l’instant. Prévenez la personne qui gère Canevif.": "The server is out of space: nothing can be saved right now. Tell the person who runs Canevif.",
   "Cette demande a déjà été traitée. Rechargez la page.": "This request has already been handled. Reload the page.",
-  "Vous avez levé beaucoup de restrictions aujourd’hui dans cet espace. Réessayez demain.": "You’ve lifted many restrictions today in this workspace. Try again tomorrow."
+  "Vous avez levé beaucoup de restrictions aujourd’hui dans cet espace. Réessayez demain.": "You’ve lifted many restrictions today in this workspace. Try again tomorrow.",
+  "Au-delà de {ordinary} objets, un contenu réunit jusqu’à {apart} zones, tableaux, cartes, images et autres objets particuliers.": "Beyond {ordinary} objects, content can include up to {apart} areas, tables, cards, images and other special objects."
 }

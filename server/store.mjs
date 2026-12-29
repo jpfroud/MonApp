@@ -7170,7 +7170,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     hasCurtain: boardId => presentationOutline.curtain(boardId) !== null, limitsTools: workshopTools.limits,
     sets: createScenePlacementSets(db, {
       requireAllMutable: facilitatorLocks.requireAllMutable, watchPlanner: (...change) => plannerWrites.watch(...change),
-      leaveThreads: (...departure) => objectThreads.leave(...departure),
+      leaveThreads: (...departure) => objectThreads.leave(...departure), threadsAwaiting: (...objects) => objectThreads.awaiting(...objects),
     }),
     withGridPermits(boardId, ids, write) {
       if (ids.some(id => gridAreas.heldByUndo(boardId, id))) throw gridAreaManaged();

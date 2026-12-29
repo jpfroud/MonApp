@@ -1,0 +1,63 @@
+# Lot 139 · T162 — Serveur et journal (1.0.7)
+
+**But.** Vérifier quatorze constats d’enquête, dire au journal qu’une restriction est tombée, marquer les lignes retenues dans son export, raccourcir les grands gestes, puis copier plus de 200 objets enrichis. Aucun changement de schéma, aucune option allumée.
+
+## Constats vérifiés sur le code publié
+
+| Constat | État | Où et quel essai |
+|---|---|---|
+| F12, F13 | Corrigés | Lot 135 : `sign-in-shares`, `passphrase-tries` |
+| F17 | Corrigé | Lot 135 : `access-matrix` |
+| F22 | Corrigé | Lot 135 : une ligne par personne, tableau et jour, `board-export-audit` |
+| F34 | Corrigé | Lot 135 : `attachment-transcripts` |
+| F40 | Corrigé | Lot 135 : `board-ai` |
+| F41 | Corrigé | Lot 135 : parcours `account-traces` |
+| F44 | Complété ici | `desks` |
+| I4, I25 | Corrigés | Lot 138 : `long-gestures` |
+| I18, I33 | Ne se reproduisent plus | Mesures ci-dessous |
+| I22 | Voulu, à trancher | Écrit dans l’[exploitation](../../../docs/operations/runbook.md) ; une purge attend le propriétaire ([lot 133](133-cartes-zones.md)) |
+| I34 | Réduit par le lot 138, qui annonce un commentaire en un nombre fixe d’écritures | `long-gestures`. Reste 2,4 s d’attente au pire pour 200 commentaires envoyés d’un coup |
+
+Mesures, même machine, PostgreSQL local, données inventées, une à trois passes : page « Personnes » d’un tableau de 155 000 modifications, 36 à 68 ms, autres écritures 11 à 32 ms ; grille de 199 post-it, service arrêté 37 ms au pire ; 40 relevés d’activité ensemble, 48 ms ; 200 commentaires suivis par 40 personnes, 121 ms.
+
+## Journal de l’espace
+
+- `board.restriction.lifted` : une ligne quand un niveau qui réservait la copie, fermait l’IA ou refusait les visiteurs laisse place à un niveau qui le permet. Elle s’ajoute à « Niveau de classification modifié », avec l’avant, l’après et le motif.
+- `board.moved_out` rappelle la dernière restriction levée sur ce tableau : quand, par qui, d’un niveau à l’autre.
+- L’export CSV gagne `board_withheld`, et, avec le détail, `restrictions_lifted`, `restriction_lifted_at_utc`, `restriction_lifted_by`. Les colonnes existantes gardent leur place.
+- Essais : `lifted-restrictions` (serveur et parcours), `organization-audit-export`.
+
+## Grands gestes
+
+Attente d’un autre compte, en millisecondes, même machine, une à deux passes.
+
+| Geste | Avant | Après |
+|---|---:|---:|
+| Rétablir 180 post-it | 279 à 333 | 61 à 68 |
+| Poser 600 post-it | 153 | 150 à 155 |
+| Retirer 600 post-it | 148 à 166 | 148 à 169 |
+| Rétablir 600 post-it | 1 265 à 1 366 | 196 à 229 |
+| Poser, retirer, rétablir 600 textes en gras | 381, 161, 1 542 | 181, 187, 232 |
+| Une grille de 180 et 419 post-it | 293, 303, 901 | 254, 262, 281 |
+| 20 zones et 580 post-it dedans | 415, 464, 1 620 | 255, 385, 386 |
+| 20 tableaux et 580 post-it | 235, 301, 286 | 240, 328, 330 |
+
+- **Rétablir par ensembles** : les objets d’une pose retirée reviennent en une écriture. Ceux que quelqu’un a touchés entre-temps, ou que quelque chose attend (copie de secours, fil, étape, verrou, surlignage), gardent le chemin d’un seul objet.
+- **Mots mis en forme, fonds et contenu d’une zone** s’écrivent aussi par ensembles.
+- **Copier plus de 200 objets enrichis** : la page passe par la pose de contenu, si le serveur l’annonce (`largeScenes`). 600 objets au plus, dont 60 écrits un par un.
+- Essais : `long-gestures` (nombre d’écritures d’un retour), `scene-placement` (même état que l’écriture objet par objet), parcours `large-selection`.
+
+## Décisions prises en autonomie
+
+- **Niveau d’avant sur un tableau que l’administration n’ouvre pas** : nommé s’il venait d’une personne, tu s’il venait de l’analyse, dont il révélerait le résultat. Autre choix : tout nommer, ou tout taire. Retour : `foreignLift`, `server/organization-audit.mjs`.
+- **Cent restrictions levées par personne et par jour** dans un espace ; au-delà, le tableau reste protégé.
+- **Une ligne de plus** plutôt qu’un ancien type changé : qui lit le journal par programme retrouve ce qu’il connaît.
+- **Regroupements de post-it** : ils comptent dans les 120 lectures lourdes par minute et par personne, annulation comprise.
+- **60 objets particuliers au plus** dans une copie de plus de 200 : à une demande près de cinq millisecondes chacun, 600 zones retiendraient les autres trois secondes. Retour : `largeSceneLimits`, `server/large-scene.mjs`.
+- **Grande copie posée sur une zone déjà là** : au-delà de 60 objets, elle reste dessus sans y entrer.
+- **Couper** garde ses limites : retirer et reposer sont deux gestes.
+
+## Reste
+
+- Un atelier qui retire l’outil « Bibliothèque » refuse aussi une copie enrichie de plus de 200 objets, avec un message.
+- Une grande copie ne reprend pas les fichiers du tableau.

@@ -3,7 +3,10 @@ import { orderGridCutObjects } from './board-grid-cut-order.mjs';
 import { attachNativeGridAreas, gridAreaIds } from './board-native-grid-areas.mjs';
 import { drawingLookFields } from './drawing-looks.mjs';
 import { portableScene, portableSceneLimits } from './portable-scene.mjs';
-import { isPlainObject, leavesPlainly } from './scene-placement-sets.mjs';
+import { splitHighlights } from './board-text-highlights.mjs';
+import { isPlainObject, largeSceneLimits, objectsApart, withoutArea } from './large-scene.mjs';
+import { phrase } from './phrase.mjs';
+import { leavesPlainly } from './scene-placement-sets.mjs';
 import { shapeRotationDegrees } from './shape-rotation.mjs';
 import { identifier, invalid, RequestError, requireRecord, signature } from './validation.mjs';
 
@@ -67,7 +70,7 @@ function unchanged(source, current, declared) {
 const sidecars = ({ format, table, background }) => digest([format ?? null, table?.fields ?? null, table?.rowLayout ?? null, table?.format ?? null, background ?? null]);
 
 function restoredInput(value = []) {
-  if (!Array.isArray(value) || value.length > portableSceneLimits.objects || JSON.stringify(value).length > 256 * 1024) throw invalidRemoval();
+  if (!Array.isArray(value) || value.length > largeSceneLimits.objects || JSON.stringify(value).length > 256 * 1024) throw invalidRemoval();
   return new Map(value.map(entry => {
     const { objectId, fields, ...rest } = requireRecord(entry);
     if (Object.keys(rest).length) throw invalidRemoval();
@@ -92,7 +95,10 @@ export function scenePlacementInput(value) {
     const { frameParentId, ...free } = object;
     areas.set(object.id, identifier(frameParentId));
     return free;
-  }) });
+  }) }, largeSceneLimits.objects);
+  if (objects.length > largeSceneLimits.ordinary && objectsApart(received, textFormats) > largeSceneLimits.apart) {
+    throw new RequestError(413, 'scene_placement_too_many', phrase('Au-delà de {ordinary} objets, un contenu réunit jusqu’à {apart} zones, tableaux, cartes, images et autres objets particuliers.', largeSceneLimits));
+  }
   if (gridAreas.some(({ objectId }) => areas.has(objectId))) throw invalid('Une zone en grille ne se place pas dans une autre zone.');
   const tables = new Map(tableFields.map(({ objectId, fields, rowLayout }) => [objectId, { fields, ...(rowLayout && { rowLayout }) }]));
   for (const { objectId, format } of tableTextFormats) tables.get(objectId).format = format;
@@ -179,11 +185,11 @@ export function createScenePlacements({
     const newTexts = [];
     const leftTexts = [];
     const together = sets.begin({ boardId: board.id, userId, time, ids: items.flatMap(({ plain }) => plain ? [plain.id] : []), newTexts, leftTexts });
-    const writeEach = () => items.map(({ op, proof, permit, plain, verifiedRecovery = false, before, after }, index) => {
+    const writeEach = () => items.map(({ op, proof, permit, plain, extras, verifiedRecovery = false, before, after }, index) => {
       const revision = board.revision + index + 1;
       if (plain) {
-        together.add(op, JSON.stringify({ ...op, scenePlacement: proof }), revision, plain);
-        return { op, revision, userId };
+        together.add(op, JSON.stringify({ ...op, scenePlacement: proof }), revision, plain, extras);
+        return { op, revision, userId, ...(extras?.format && { textFormat: extras.format }), ...(extras?.background && { textBackground: extras.background }) };
       }
       together.flush();
       const apply = () => {
@@ -225,6 +231,20 @@ export function createScenePlacements({
     const tagged = boardTags.adopt(board.id, stickyTags);
     // Une étape masquée ou des outils retirés se vérifient objet par objet.
     const simple = !hasCurtain(board.id) && !limitsTools(board.id, userId);
+    // Une pose annulée ne laisse rien derrière elle : ses objets reviennent ensemble, sauf ceux auxquels quelqu’un a touché depuis.
+    const isFormer = (id, index) => former !== undefined && formerRows.get(id)?.deleted === 1 && formerRows.get(id).created_revision === former + index;
+    const back = simple ? objects.flatMap(({ id }, index) => isFormer(id, index) ? [id] : []) : [];
+    const awaited = back.length ? sets.awaited(board.id, back) : new Set();
+    const returning = new Set(back.filter(id => !awaited.has(id)));
+    const ranks = new Map(objects.map(({ id }, index) => [id, index]));
+    /** Sans rapport avec le reste du tableau, ou dans une zone de cette pose, libre et déjà écrite. */
+    const isPlain = (object, index) => {
+      if (object.frameParentId == null) return isPlainObject(object);
+      const parent = ranks.get(object.frameParentId);
+      return !areas.size && parent < index && !objects[parent].locked && isPlainObject(withoutArea(object));
+    };
+    /** Un format sans surlignage, écrit pour ce texte : rien d’autre qu’une ligne à poser. */
+    const plainFormat = (format, { text = '' }) => !format || format.label?.basis === text.replace(/\r\n?/gu, '\n') && !splitHighlights(format).marks.length;
     const commits = writeAll(board, userId, gridIds, objects.map((source, index) => {
       // La zone visée peut avoir bougé, disparu ou être verrouillée depuis : le contenu se pose alors à sa place, sans elle.
       const area = areas.get(source.id);
@@ -240,7 +260,10 @@ export function createScenePlacements({
           ...(object.prototypeBranch?.andCheckboxId !== undefined && { prototypeBranchVersion: 2 }) },
         proof: { id, action: 'place', index, size: objects.length, sidecars: sidecars({ format, table, background }), ...(!index && { request: requestDigest, tags: tagged?.added }) },
         permit,
-        ...(simple && !permit && !table && !background && isPlainObject(object) && { plain: object }),
+        ...(simple && (!previous || returning.has(object.id)) && !table && plainFormat(format, object) && isPlain(object, index) && { plain: object, extras: {
+          returning: returning.has(object.id), format, background,
+          ...(background && { after: revision => statement.setTextBackground.run(board.id, object.id, revision, revision, background) }),
+        } }),
         // Ses cartes synchronisées peuvent revenir après elle si c’est bien cette carte, et non une autre arrivée depuis sous son identifiant.
         verifiedRecovery: object.type === 'card' && previous?.created_revision === former + index,
         // Supprimé entre-temps par quelqu’un, un tableau garde ses cellules le temps d’un retour : celles de la pose les remplacent.
