@@ -1,3 +1,4 @@
+import { concealCovered } from './outline-covered-view.mjs';
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { asker, goneError, unasked } from './asker.mjs';
 import { canvasCommitLimit } from './canvas-commit-limit.mjs';
@@ -5652,11 +5653,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const presenterNotes = createPresenterNotes(db, { requireBoard: requireBoardWithSso, transaction, now: deletedObjects.now });
   const presentationSequences = createPresentationSequences(db, { requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso,
     canFacilitate: facilitation.canFacilitate, transaction });
+  const mayRevealSteps = (boardId, userId) => facilitates(boardId, userId) && !replicationRestricted(access(boardId, userId));
+  /** Ce qu’un export doit cacher à cette personne : `hidden`, le nom du rideau de chaque étape, et le tableau tel qu’elle peut l’obtenir. Rien si rien n’est masqué. */
+  function exportCurtains(boardId, userId) {
+    const covers = presentationOutline.covers(boardId);
+    if (!covers.length || mayRevealSteps(boardId, userId)) return undefined;
+    const { hidden, names, objects } = concealCovered(Array.from(statement.boardObjects.iterate(boardId), ({ payload }) => JSON.parse(payload)), covers);
+    return { hidden, names, shown: new Map(objects.map(object => [object.id, object])) };
+  }
   const presentationOutline = createPresentationOutline(db, {
     transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso, replicationRestricted,
     canFacilitate: facilitation.canFacilitate,
     // Quand la classification réserve le plan au propriétaire, une personne désignée n’ouvre pas non plus un rideau par un autre geste.
-    mayReveal: (boardId, userId) => facilitates(boardId, userId) && !replicationRestricted(access(boardId, userId)),
+    mayReveal: mayRevealSteps,
     privateRoundActive: boardId => privateWorkshop.isActive(boardId),
     linkedCopy: (boardId, id, generation) => boardSyncedCopies.isLinked(boardId, id, generation),
     hasLinkedCopies: boardId => boardSyncedCopies.has(boardId),
@@ -5679,7 +5688,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const boardAi = createBoardAi(db, {
     transaction, access, organizations, requireCurrentSession, requireWriteBoard: requireWriteBoardWithSso, canEdit, replicationRestricted,
     privateRound: privateWorkshop.isActive, curtain: presentationOutline.curtain, linkedCopy: (boardId, id, generation) => boardSyncedCopies.isLinked(boardId, id, generation),
-    mayReveal: (boardId, userId) => facilitates(boardId, userId) && !replicationRestricted(access(boardId, userId)),
+    mayReveal: mayRevealSteps,
     labelOf: boardClassification.label, recordEvent: organizationAudit.record, closedVotes: (...place) => voting.closedTotals(...place), keepsVotes: (...place) => voting.keepsClosed(...place),
     labelsOf: organizationId => Array.from(boardClassification.publishedLabels([organizationId]).get(organizationId)?.values() ?? [], ({ id, name }) => ({ id, name })),
   });
@@ -7263,6 +7272,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (sequence.frames.length > slides) {
           throw new RequestError(409, 'editable_presentation_limit', phrase('Réduisez la présentation à {max} zones pour l’export PowerPoint modifiable.', { max: slides }));
         }
+        // Qui ne peut pas révéler une étape masquée n’en reçoit que le rideau, qu’elle soit une diapositive ou dans l’une d’elles.
+        const view = exportCurtains(boardId, userId);
         const objects = [];
         const linkedCopyIds = [];
         const textFormats = [];
@@ -7281,6 +7292,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           'fontSize', 'fontWeight', 'fontStyle', 'textAlign', 'frameTitleHidden', 'figure'];
         let bytes = includeTextFormats ? Buffer.byteLength(',"textFormats":[]') : 0;
         for (const { id } of sequence.frames) {
+          if (view?.hidden.has(id)) {
+            addCurtain(id);
+            continue;
+          }
           const row = statement.objectById.get(boardId, id);
           const frame = JSON.parse(row.payload);
           const planner = isPlanner(frame);
@@ -7297,10 +7312,18 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           add(row, frame);
           // Ses colonnes ne lui sont pas rattachées sur le tableau ; sur la diapositive, il les porte.
           for (const column of columns) {
+            if (view?.hidden.has(column.id)) {
+              addCurtain(column.id, id);
+              continue;
+            }
             plannerColumnIds.push(column.id);
             add(column, { ...JSON.parse(column.payload), frameParentId: id });
           }
           for (const member of members) {
+            if (view?.hidden.has(member.id)) {
+              addCurtain(member.id, member.frameParentId ?? id);
+              continue;
+            }
             // Only native candidate objects can contribute content to this projection.
             const supported = member.type === 'rect' || member.type === 'ellipse' || member.type === 'text'
               || (includeTextFormats && member.type === 'sticky');
@@ -7310,11 +7333,22 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
                 ? phrase('La zone « {name} » ne peut pas être exportée en PowerPoint modifiable : elle contient une image que ce format ne reprend pas. Choisissez « Exporter en PowerPoint ».', { name })
                 : phrase('La zone « {name} » ne peut pas être exportée en PowerPoint modifiable : elle contient un objet que ce format ne reprend pas. Choisissez « Exporter en PowerPoint ».', { name }));
             }
-            add(statement.objectById.get(boardId, member.id));
+            add(statement.objectById.get(boardId, member.id), view?.shown.get(member.id));
           }
         }
-        return { sequence, objects, linkedCopyIds, ...(includeTextFormats && { textFormats }), ...(includePlanners && { plannerColumnIds }) };
+        const shownSequence = view ? { ...sequence, frames: sequence.frames.flatMap(entry => {
+          const id = view.hidden.has(entry.id) ? view.names.get(entry.id) : entry.id;
+          return id ? [{ ...entry, id }] : [];
+        }) } : sequence;
+        return { sequence: shownSequence, objects, linkedCopyIds, ...(includeTextFormats && { textFormats }), ...(includePlanners && { plannerColumnIds }) };
 
+        /** Ce format ne connaît pas de zone dans une zone : le rideau d’un contenu y est une forme. */
+        function addCurtain(id, parent) {
+          const curtain = view.shown.get(view.names.get(id));
+          if (!curtain) return;
+          charge(256);
+          objects.push(parent ? { ...curtain, type: 'rect', shape: 'rectangle', frameParentId: parent } : curtain);
+        }
         function charge(cost) {
           bytes += cost;
           if (bytes > sceneBytes) {
@@ -7609,12 +7643,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       });
     },
     createUser(name, email, passwordHash) {
-      if (statement.userByEmail.get(email)) throw new RequestError(409, 'email_taken', 'Cette adresse est déjà utilisée.');
+      if (statement.userByEmail.get(email)) throw new RequestError(409, 'email_taken', 'Un compte utilise déjà cette adresse e-mail. Connectez-vous avec ce compte. Si vous n’avez plus son mot de passe, demandez à la personne qui gère Canevif.');
       const id = randomUUID();
       try {
         statement.insertUser.run(id, name, email, passwordHash);
       } catch (error) {
-        if (statement.userByEmail.get(email)) throw new RequestError(409, 'email_taken', 'Cette adresse est déjà utilisée.');
+        if (statement.userByEmail.get(email)) throw new RequestError(409, 'email_taken', 'Un compte utilise déjà cette adresse e-mail. Connectez-vous avec ce compte. Si vous n’avez plus son mot de passe, demandez à la personne qui gère Canevif.');
         throw error;
       }
       return { id, name, email };
@@ -8119,6 +8153,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (!row || row.deleted) throw missingObject();
         const object = JSON.parse(row.payload);
         if (object.type !== 'document' || !decodeBoardDocument(object.text)) throw missingObject();
+        if (exportCurtains(boardId, userId)?.hidden.has(objectId)) {
+          throw new RequestError(409, 'presentation_outline_step_hidden', 'Ce document est sous une étape masquée. Une personne qui anime le tableau doit d’abord la révéler.');
+        }
 
         const digest = createHash('sha256').update(JSON.stringify([
           'published-document-export/1', boardId, board.draft_scope, objectId, row.created_revision,
@@ -8166,6 +8203,16 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         authorized();
         return zip;
       }, mode);
+    },
+    /** Un tableau sans espace n’a pas de journal. */
+    recordExport(boardIds, userId) {
+      transaction(() => {
+        const placed = boardIds.flatMap(boardId => {
+          const scope = organizations.boardScope(boardId);
+          return scope ? [{ boardId, spaceId: scope.space_id, organizationId: scope.organization_id }] : [];
+        });
+        for (const [organizationId, boards] of Map.groupBy(placed, board => board.organizationId)) organizationAudit.recordExports(organizationId, userId, boards);
+      });
     },
     organizationSsoActive: Boolean(organizationSsoGate),
     closedOrganizations,

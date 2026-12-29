@@ -5,6 +5,7 @@ import { createServer, request as send } from 'node:http';
 import { connect } from 'node:net';
 import { setTimeout as pause } from 'node:timers/promises';
 import { test } from 'node:test';
+import { createBodyBudget, placeWith } from '../../server/embed-answers.mjs';
 import { createTransferPlaces, sendSteadily, transferPace } from '../../server/steady-transfers.mjs';
 
 const busy = () => new Error('occupé');
@@ -114,4 +115,59 @@ test('deux transferts d’un même compte se partagent sa liaison', async () => 
   for (let second = 0; second < 30; second++) { both[1].moved(114_000); await later(1_000); }
   assert.deepEqual(cut, []);
   for (const place of both) place();
+});
+
+test('une publication pleine rend la place de ses transferts presque arrêtés, sans toucher ceux des autres', async () => {
+  const { take, later } = places({ account: 3, share: 3, total: 10, yields: true });
+  const cut = [];
+  const start = (who, share) => { const place = take(who, share); place.cutWith(() => cut.push(`${who}/${share}`)); return place; };
+  const held = Array.from({ length: 3 }, () => start('tenace', 'suivie'));
+  start('voisin', 'autre');
+  assert.throws(() => take('lecteur', 'suivie'), /occupé/u, 'une place qui vient d’être prise ne se reprend pas');
+  // Assez pour un débit partagé entre ses trois transferts, trop peu pour chacun.
+  for (let second = 0; second < 12; second++) { for (const place of held) place.moved(40 * 1024); await later(1_000); }
+  start('lecteur', 'suivie');
+  assert.deepEqual(cut, ['tenace/suivie']);
+});
+
+test('un réseau plein rend lui aussi la place de ses transferts presque arrêtés', async () => {
+  const { take, later } = places({ account: 3, share: 10, total: 20, yields: true });
+  let cut = 0;
+  const held = Array.from({ length: 3 }, () => { const place = take('réseau', 'suivie'); place.cutWith(() => { cut++; }); return place; });
+  assert.throws(() => take('réseau', 'autre'), /occupé/u);
+  for (let second = 0; second < 6; second++) { for (const place of held) place.moved(1024); await later(1_000); }
+  take('réseau', 'autre');
+  assert.equal(cut, 1);
+});
+
+test('un contenu retenu par une demande en file est rendu quand la connexion meurt', async t => {
+  const take = createTransferPlaces({ account: 1, total: 1, busy }), hold = createBodyBudget({ most: 10, busy });
+  const second = Promise.withResolvers();
+  const server = createServer((request, response) => {
+    if (request.url === '/premiere') return;
+    const body = Buffer.alloc(10);
+    sendSteadily(response, body, placeWith(take('compte'), hold(body)));
+    second.resolve();
+  }).listen(0, '127.0.0.1');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  await once(server, 'listening');
+  const link = connect(server.address().port, '127.0.0.1');
+  link.write('GET /premiere HTTP/1.1\r\nHost: x\r\n\r\nGET /archive HTTP/1.1\r\nHost: x\r\n\r\n');
+  await second.promise;
+  assert.throws(() => hold(Buffer.alloc(10)), /occupé/u);
+  link.destroy();
+  await pause(100);
+  hold(Buffer.alloc(10))();
+});
+
+test('aucun transfert n’est coupé si l’arrivant est refusé quand même', async () => {
+  const { take, later } = places({ account: 1, share: 2, total: 10, yields: true });
+  let cut = 0;
+  const slow = take('réseau', 'suivie');
+  slow.cutWith(() => { cut++; });
+  for (let second = 0; second < 6; second++) { slow.moved(1024); await later(1_000); }
+  const fresh = take('voisin', 'pleine'), other = take('autre', 'pleine');
+  assert.throws(() => take('réseau', 'pleine'), /occupé/u);
+  assert.equal(cut, 0);
+  fresh(); other();
 });

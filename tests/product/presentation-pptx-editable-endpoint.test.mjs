@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { strFromU8, unzipSync } from 'fflate';
+import { encodeBoardDocument } from '../../server/board-document.mjs';
 import { newPlanner } from '../../server/planner.mjs';
 import { newFrameStyle } from '../../server/frame-appearance.mjs';
 import { buildEditablePowerPointScene } from '../../src/board-pptx-editable-scene.ts';
@@ -408,4 +409,42 @@ test('a drawn figure reaches the editable export, which refuses it instead of wr
   const { status, data } = await f.exportScene(f.owner, board.id);
   assert.equal(status, 200);
   assert.equal(data.objects.find(object => object.id === cylinder.id).figure, 'cylinder');
+});
+
+test('une étape masquée n’arrive que sous un rideau à qui ne peut pas la révéler, sans rien dire de son contenu', { timeout: 20_000 }, async t => {
+  const f = await fixture(t);
+  const secret = 'Verdict gardé';
+  const [closed, shown] = [frame(`${secret}, titre`, 0), frame('Zone ouverte', 600)];
+  // Une image et un groupe refuseraient l’export : leur présence ne doit pas se deviner.
+  const inside = { ...shape(secret, closed), groupId: 'groupe' };
+  const picture = { id: randomUUID(), type: 'image', x: 200, y: 45, w: 50, h: 50, frameParentId: closed.id, url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jvyoAAAAASUVORK5CYII=' };
+  const step = { id: randomUUID(), type: 'sticky', text: `${secret} aussi`, x: 635, y: 150, w: 100, h: 100, color: '#fff59d', frameParentId: shown.id };
+  const beside = shape('Voisin', shown);
+  const document = { id: randomUUID(), type: 'document', x: 20, y: 200, w: 100, h: 60, frameParentId: closed.id, text: encodeBoardDocument({ title: secret, blocks: [{ id: randomUUID(), kind: 'paragraph', text: secret }] }) };
+  const board = await f.importBoard([closed, inside, picture, document, shown, step, beside]);
+  const path = boardPath(board.id), outlineHeaders = { 'X-Canevif-Outline-Paragraphs': '1', 'X-Canevif-Outline-Frames': '1' };
+  assert.equal((await f.call(f.owner, path + '/share', 'POST', { role: 'editor', email: f.reader.email })).status, 200);
+  const { draftScope, revision } = (await f.call(f.owner, path)).data;
+  let { outline } = (await f.call(f.owner, path + '/presentation-outline', 'GET', undefined, undefined, outlineHeaders)).data;
+  for (const target of [closed, step]) {
+    const added = await f.call(f.owner, path + '/presentation-outline', 'PATCH', { action: 'add', kind: target.type, objectId: target.id, observedRevision: revision, expectedVersion: outline.version, draftScope }, undefined, outlineHeaders);
+    assert.equal(added.status, 200, added.data?.message);
+    ({ outline } = added.data);
+    const { generation } = outline.steps.find(item => item.id === target.id);
+    assert.equal((await f.call(f.owner, path + '/presentation-outline/covers', 'PATCH', { action: 'hide', objectId: target.id, generation, draftScope }, undefined, outlineHeaders)).status, 200);
+  }
+  const theirs = await f.exportScene(f.reader, board.id, undefined, richExport);
+  assert.equal(theirs.status, 200, theirs.data?.message);
+  const sent = JSON.stringify(theirs.data);
+  assert.ok(!sent.includes('gardé'), sent);
+  for (const { id } of [closed, inside, picture, document, step]) assert.ok(!sent.includes(id));
+  assert.equal(theirs.data.objects.filter(({ text }) => text === 'Étape masquée').length, 2);
+  const slides = buildEditablePowerPointScene(theirs.data.objects, theirs.data.sequence, new Set(), theirs.data.textFormats);
+  assert.equal(slides.length, 2);
+  // Qui anime reçoit le vrai contenu, donc le refus que ce format lui oppose.
+  assert.equal((await f.exportScene(f.owner, board.id, undefined, richExport)).data.code, 'editable_presentation_object');
+
+  const read = (user, status) => f.call(user, `${path}/document-export/${document.id}`).then(answer => { assert.equal(answer.status, status, answer.data?.message); return answer.data; });
+  assert.equal((await read(f.reader, 409)).code, 'presentation_outline_step_hidden');
+  assert.match((await read(f.owner, 200)).text, /gardé/u);
 });

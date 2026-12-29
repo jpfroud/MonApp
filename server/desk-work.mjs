@@ -154,6 +154,8 @@ export const deskWork = {
   sessions: readSessions,
   standing: (store, _name, pages) => store.standing(pages),
   reading: readFor,
+  /** La réponse d’une publication intégrée, que tous ses lecteurs partageront (embed-answers.mjs). Elle relit son droit. */
+  embed: (store, _line, live, id, token, language) => withPageLanguage(language, () => live ? store.liveBoardEmbeds.read(id, token) : store.versionEmbeds.answer(id, token)),
 };
 
 const plainPhrase = value => value instanceof Phrase

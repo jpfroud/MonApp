@@ -305,7 +305,7 @@ const rateLimited = seconds => Object.assign(new RequestError(429, 'rate_limited
 export function createVisitorRateLimits(limits, name, { reads = 400, open = false } = {}) {
   // Le plafond d’un lien dépasse celui d’un réseau large : aucun réseau ne ferme seul un lien à toute la salle.
   // `write` compte les gestes, `object` et `image` ce qu’ils contiennent.
-  const most = { issue: 12, redeem: 120, 'redeem-link': 6000, leave: 600, read: reads, names: 400, write: 1800, object: 12_000, image: 200, live: 120, voting: 6000, 'password-ip': 20, 'password-link': open ? 600 : 60 };
+  const most = { issue: 12, redeem: 120, 'redeem-link': 6000, leave: 600, read: reads, names: 400, write: 1800, object: 12_000, image: 200, live: 120, voting: 6000 };
   const budgets = Object.fromEntries(Object.entries(most).map(([action, own]) => [action, [
     ...open && action !== 'issue' ? [networkBudget(limits, `${name}:${action}`, { most: own, wide: own * 12, window: 60_000, refuse: rateLimited })] : [
       limits.budget(`${name}:${action}`, { most: own, window: 60_000, refuse: rateLimited }),
