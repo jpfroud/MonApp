@@ -134,7 +134,7 @@ Laissé, mineur : un nouveau geste ne vide pas l’autre pile de « Rétablir »
 **Lettres perdues, trouvées par le banc (graine 13612), antérieures au lot, corrigées à la demande du pilotage.** Quelqu’un supprime ou verrouille un objet pendant qu’une autre personne l’ouvre ou y écrit : le champ se ferme, et les lettres suivantes tombaient dans le vide ou servaient de raccourcis. Elles rejoignent maintenant le texte rendu, jusqu’à une pause d’une seconde et demie : « Texte non ajouté » pour un membre, « Texte non enregistré » pour un visiteur. Si la personne retire elle-même l’objet (Ctrl+Z), la lettre suivante reste un raccourci.
 
 - Essais : `typed-on-removed`, rouges avant pour treize cas : champ juste ouvert, clic dedans, saut de ligne, tout le texte choisi, pause de deux secondes, première lettre sur un objet choisi, texte annulé dans le champ, gras à la souris, « Modifier le texte », carte, ligne, visiteur avant et après sa première lettre.
-- Deux relectures neuves : aucun bloquant, cinq importants, tous corrigés. La toute dernière correction (champ ouvert par Tab ou par un menu) n’a pas été relue.
+- Deux relectures neuves : aucun bloquant, cinq importants, tous corrigés. Les toutes dernières corrections (champ ouvert par Tab ou par un menu, bouton de mise en forme) n’ont pas été relues.
 - **Limites** : au clavier d’écran, en dictée ou avec un accent composé, la suite tapée après la fermeture peut encore manquer. Page fermée dans la seconde et demie : cette suite n’est pas gardée. Pas essayé sur un vrai téléphone.
 
 **Effet du lot 117, vu ici** : juste après avoir validé un recadrage au clavier, `Suppr` ne fait rien, tant qu’on n’a pas cliqué ou pressé une autre touche. C’est sa règle (`keep-focus.ts`) ; signalé au pilotage.

@@ -8,6 +8,8 @@ import { restingField } from '../typing/typed-keys';
 const reachable = 'a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
 /** Ce qui garde un sens une fois son bouton parti. Ailleurs sur le tableau, le clavier revient au canevas. */
 const places = 'dialog, [role="dialog"], [role="region"], [role="menu"], aside, form, main, header, nav, section, [role="toolbar"]';
+/** Ceux dont Tab ne doit pas sortir. */
+const enclosed = 'dialog, [role="dialog"], aside, form';
 
 const typing = 'input, textarea, [contenteditable="true"]';
 const modifiers = ['Control', 'Meta', 'Shift', 'Alt', 'AltGraph'];
@@ -100,14 +102,15 @@ export function keepFocus() {
       return;
     }
     // Éteint, il laisse le clavier à ce qui l’entoure, jamais à son voisin : une touche de plus ferait tout autre chose, comme reprendre un vote.
+    // Une fenêtre ou un volet le garde aussitôt, sinon Tab en sortirait. Ailleurs, la page a d’abord le temps de le donner elle-même à sa réponse.
     const lost: Kept = kept, nearest = element.parentElement?.closest<HTMLElement>(places);
-    const place = nearest && !nearest.querySelector('.canvas-area') ? nearest : null;
-    waiting = { element, holder: place, timer: window.setTimeout(() => {
-      if (place || !waiting || waiting.element !== element || !(nobody() || document.activeElement === waiting.holder || document.activeElement === element)) return;
-      const next = around(lost);
+    const place = nearest && !nearest.querySelector('.canvas-area') ? nearest : null, now = place?.matches(enclosed) ? place : null;
+    waiting = { element, holder: now, timer: window.setTimeout(() => {
+      if (now || !waiting || waiting.element !== element || !(nobody() || document.activeElement === element)) return;
+      const next = place ?? around(lost);
       if (next) { waiting.holder = next; hold(next); }
     }, 600) };
-    if (place) hold(place);
+    if (now) hold(now);
   }
   const plan = () => { if (!frame && (waiting || kept)) frame = requestAnimationFrame(() => { frame = requestAnimationFrame(check); }); };
 

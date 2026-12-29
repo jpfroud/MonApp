@@ -38,6 +38,7 @@ Elle télécharge la dernière version dans le dossier `Canevif` de votre compte
 
 | Vous avez | Ce qui se passe |
 |---|---|
+| La 1.0.4 | **Tout est gardé**, et PostgreSQL ne change pas. Personne ne se reconnecte. Mêmes arrêts que ci-dessous |
 | La 1.0.0, la 1.0.1, la 1.0.2 ou la 1.0.3 | **Tout est gardé**, et PostgreSQL ne change pas. Court arrêt : 15 à 25 secondes avec Docker, 7 à 30 à un pod. À plusieurs pods, le service continue. **En HTTPS, chacun se reconnecte une fois**, deux au plus à plusieurs pods |
 | `17b1daa`, du 26 décembre 2026 | **Tout est gardé.** Court arrêt, le temps de changer PostgreSQL : environ 15 secondes avec Docker, 25 à un pod, 7 à 8 à plusieurs pods |
 | `4b48470` ou `aa058e7`, du 25 décembre 2026 | **Tout est gardé.** Les volumes changent aussi de nom : une à deux minutes d’arrêt, davantage si votre base est grosse, et chacun se reconnecte une fois. [Le détail](passage-ancien-nom.md) |
@@ -409,7 +410,7 @@ Il n’est pas utile de les signaler.
 **Un contenu se perd**
 
 - **Visiteur qui déplace ou dessine pendant une coupure** : le geste est abandonné, son texte est gardé. *En attendant* : refaire le geste après le retour de « En direct ».
-- **Fond d’un texte** : absent d’une version enregistrée du tableau, d’une archive JSON et d’un texte copié avec son groupe. *En attendant* : remettre le fond.
+- **Fond d’un texte** : absent des versions de tableau enregistrées avant la 1.0.5. *En attendant* : remettre le fond.
 - **« Remplacer l’image » d’une image recadrée** : annuler rend l’ancienne image telle qu’elle était recadrée, sans la partie rognée. *En attendant* : tant que la partie rognée peut servir, ajouter la nouvelle image à côté plutôt que remplacer l’ancienne.
 - **Objet supprimé par quelqu’un pendant que vous y écrivez** : votre texte vous est rendu, mais les mots dictés, ou tapés au clavier d’un téléphone juste après la suppression, peuvent manquer. *En attendant* : relire le texte rendu avant de le recopier.
 - **Même compte dans deux onglets** : annuler dans l’un la création d’un objet le retire, avec ce que l’autre onglet y a ajouté. Rétablir le ramène.
@@ -419,7 +420,6 @@ Il n’est pas utile de les signaler.
 
 **Une commande surprend**
 
-- **Case décochée avec Espace, puis texte tapé aussitôt** dans la même cellule : la page peut croire que quelqu’un d’autre l’a changée. Le texte reste dans la cellule. *En attendant* : le valider de nouveau.
 - **110 visiteurs qui écrivent tous en même temps** : le serveur peut s’arrêter jusqu’à 0,4 seconde. Rien ne se perd.
 - **Firefox, X tenu sur un objet choisi** : l’agrandissement peut disparaître aussitôt. *En attendant* : bouger un peu la souris sans lâcher X.
 - **Mise à jour à un seul pod** : Canevif répond « 503 » jusqu’à une demi-minute, puis les pages reprennent seules. À plusieurs pods, le service continue.
@@ -434,7 +434,9 @@ Il n’est pas utile de les signaler.
 - **Zone étirée pendant une coupure** : sa nouvelle taille est gardée, mais elle ne prend ni ne rend les objets. *En attendant* : l’étirer de nouveau après le retour de « En direct ».
 - **Verrou changé juste avant une coupure de plus de dix secondes** : l’objet peut rester déverrouillé, avec un message. *En attendant* : vérifier le cadenas au retour.
 - **Copie d’un tableau de cellules, supprimée puis remise** : la duplication ne s’annule plus. *En attendant* : supprimer la copie.
-- **Archive JSON d’un tableau** : elle ne contient pas la couleur de fond des textes. *En attendant* : dupliquer le tableau, qui la garde.
+- **Archive JSON avec un texte à fond de couleur** : une version de Canevif plus ancienne la refuse, sans rien créer. *En attendant* : l’importer dans la 1.0.5 ou une suivante.
+- **Commentaires résolus** : après la mise à jour, un vieux fil que vous n’avez jamais ouvert peut paraître « Non lu » une fois.
+- **« Tout sélectionner » dans la recherche** : les idées d’une branche repliée sont comptées, mais pas choisies. *En attendant* : déplier la branche.
 - **5 000 objets ou plus** : l’ouverture peut prendre environ cinq secondes sur un ordinateur sans carte graphique.
 - **Nombre de votants** : il se met à jour chez les autres en une à deux secondes. Le début et la fin du vote, eux, arrivent presque aussitôt.
 - **PowerPoint modifiable** : une zone qui contient un tableau, une icône, une image ou un connecteur est refusée, avec un message. *En attendant* : exporter en PDF, ou en PowerPoint ordinaire.

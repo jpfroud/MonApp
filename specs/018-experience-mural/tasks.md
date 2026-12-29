@@ -226,6 +226,30 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T121 [Lot 98](lots/98-defauts-connus.md) : croquis jamais perdu, « Rétablir » d’une copie changée de type, « sticky note » partout, petits défauts du guide
 - [ ] T101 [Lot 86](lots/86-depot-professionnel.md) : dépôt professionnel, puis version 1.0.0
 - [ ] T134 [Lot 113](lots/113-connecteurs.md) : connecteurs, cartes mentales et entrée dans les zones. Première tranche faite, reste listé dans la fiche
+- [x] T124 [Lot 101](lots/101-suppr.md) : 1.0.4 : `Suppr` n’efface que depuis le tableau
+- [x] T125 [Lot 102](lots/102-saisies.md) : 1.0.4 : aucune saisie jetée en silence
+- [x] T126 [Lot 103](lots/103-photos-imports.md) : 1.0.4 : photos perdues, imports et tableau dynamique qui faussaient des données
+- [x] T127 [Lot 104](lots/104-files-envoi.md) : 1.0.4 : une écriture gardée n’efface plus le travail d’un autre
+- [x] T128 [Lot 105](lots/105-grilles-textes.md) : 1.0.4 : contenu oublié ou perdu dans les grilles, les textes et les cellules
+- [x] T129 [Lot 106](lots/106-serveur-disponible.md) : 1.0.4 : serveur disponible sous de nombreux visiteurs
+- [x] T130 [Lot 107](lots/107-gros-gestes.md) : 1.0.4 : attente du serveur pendant les gros gestes
+- [x] T131 [Lot 108](lots/108-cellules-dessin.md) : 1.0.4 : cellules, zones, dessin et mode privé sans perte
+- [x] T132 [Lot 109](lots/109-comptes.md) : 1.0.4 : comptes et connexions
+- [ ] T135 [Lot 119](lots/119-accueil-partage.md) : 1.0.5 : accueil, espaces, partage, recherche, commentaires et suivi. Première tranche faite, reste listé dans la fiche
+- [x] T136 [Lot 123](lots/123-version-1-0-4.md) : préparer la 1.0.4, relue, éprouvée, puis gelée
+- [x] T137 [Lot 110](lots/110-gros-travaux.md) : 1.0.5 : gros travaux partagés, sans arrêt pour les autres
+- [x] T138 [Lot 114](lots/114-tableaux.md) : 1.0.5 : tableaux de cellules et tableau dynamique
+- [x] T139 [Lot 112](lots/112-annuler.md) : 1.0.5 : « Annuler » et « Rétablir » qui ne se bouchent plus
+- [x] T140 [Lot 111](lots/111-confidentialite.md) : 1.0.5 : ce qui se voit, ce qui se garde, ce qui se reçoit
+- [x] T141 [Lot 115](lots/115-ateliers.md) : 1.0.5 : présenter, voter, minuter, mode privé et activités
+- [x] T142 [Lot 124](lots/124-lectures-serveur.md) : 1.0.5 : lectures et transferts du serveur
+- [x] T143 [Lot 116](lots/116-textes.md) : 1.0.5 : écrire, mettre en forme, coller et étiqueter
+- [x] T144 [Lot 120](lots/120-exports.md) : 1.0.5 : exports, imports, copies et versions fidèles au tableau
+- [x] T145 [Lot 117](lots/117-acces.md) : 1.0.5 : téléphone, tablette, clavier et lecteur d’écran
+- [x] T146 [Lot 121](lots/121-usage.md) : 1.0.5 : défauts d’usage et d’apparence
+- [x] T149 [Lot 126](lots/126-annuler-fin.md) : 1.0.5 : « Annuler » et « Rétablir », fin ; la suite est pour la 1.0.6
+- [x] T150 [Lot 122](lots/122-installation-fin.md) : 1.0.5 : installation, mise à jour et sauvegarde, fin ; la partie B est pour la 1.0.6
+- [ ] T151 [Lot 132](lots/132-version-1-0-5.md) : préparer la 1.0.5, relue, éprouvée, puis gelée
 
 ## Clôture
 
