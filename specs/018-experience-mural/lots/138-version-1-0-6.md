@@ -74,6 +74,7 @@ Laissé : un très grand tableau aux réglages presque pleins peut dépasser 8 1
 | `table-copies:147` | Voulu, lot 136 : « Couper » écrit dans le presse-papiers au moment de la touche, avant de rien retirer. L’essai regardait l’ancien chemin |
 | `type-grid:118` | Voulu, lot 136 : l’objet qui reste s’annule, l’autre est laissé tel quel, et la page le dit |
 | `handles-and-fields:71` | L’essai allait plus vite que la page ; même rouge avec la vraie 1.0.5 quand les réponses tardent de 250 ms |
+| `table-everyday:56`, WebKit, une fois | Non reproduit : 20 verts sur 20 ici et autant avec la vraie 1.0.5, machine chargée comprise ; clics écartés de 0 à 250 ms, verts aussi. La trace de la CI montre un second clic pris par la poignée du trait du bas, qui n’a pas ouvert la cellule. Le code de cette poignée est celui de la 1.0.5 ; rien ne se perd, un autre double-clic ouvre la cellule. Déclencheur exact non établi |
 | `pod-trials`, suite entière chez le lot 134 | La charge. À charge égale, deux passages alternés avec la vraie 1.0.5 : tous verts, mêmes attentes ; la CI le passe |
 | `board-plain-text` | Voulu, lot 133 : 2 000 objets au lieu de 200 |
 | `live-health`, compte en dette, 370 ms | L’essai : sur une machine lente, il mesurait avant que la retenue commence. Il attend maintenant qu’elle ait commencé |
