@@ -36,7 +36,9 @@ Règle fixée par le pilotage : jamais montré sans preuve d’identité, jamais
 - **Il attend dans la mémoire de l’onglet**, avec son compte et son tableau. Rien n’est écrit sur l’appareil. L’écran dit qu’un texte attend, sans le montrer, et propose de l’oublier.
 - **Il revient** dans « Texte non ajouté », sur ce tableau seulement, une fois que le serveur l’a rouvert à ce compte.
 - **La vérification s’ouvre dans un autre onglet**, car une redirection viderait la page. L’onglet d’origine l’apprend et redemande le tableau. Onglet refusé par le navigateur : l’écran le dit. La connexion et l’association d’identité font de même.
-- **Il s’efface** à la déconnexion voulue, même depuis un autre onglet, à l’entrée d’un autre compte, et si l’onglet se ferme ou se recharge ; le navigateur prévient avant.
+- **Il se cache dès que la preuve expire**, même hors ligne : le serveur donne le temps restant à l’ouverture, compté depuis avant la demande.
+- **Il s’efface** à la déconnexion voulue, même depuis un autre onglet, à l’entrée d’un autre compte, et si l’onglet se ferme ou se recharge ; le navigateur prévient avant. L’annonce d’un autre onglet ne prouve rien : le serveur est interrogé avant d’effacer.
+- **Quitter le tableau** avec un texte rendu encore à l’écran est retenu : il reste à copier, ou à fermer.
 - Couvert : champ ouvert, texte en gras gardé sans liaison, notes de présentation, commentaires, notes privées non envoyées, fenêtres ouvertes, réponse d’atelier.
 
 Code : `lostWriting` (`src/unsaved-writing.ts`), `gatherWriting` et `endSession` (`src/App.tsx`), `useIdentityFlow` (`src/IdentityConnection.tsx`). Essais : `hidden-writing` (navigateur et produit), `organization-proof-live`, et `organization-sso-runtime` avec un vrai fournisseur et deux onglets.
@@ -80,6 +82,11 @@ Code : `lostWriting` (`src/unsaved-writing.ts`), `gatherWriting` et `endSession`
 - Vérification d’identité refusée au dernier moment par « Rester sur la page » pour une autre saisie : le bouton reste inactif jusqu’au rechargement. Déjà le cas avant ce lot.
 - Accès retiré alors que la page est fermée : le texte gardé reste chiffré sur l’appareil jusqu’à quatorze jours, ou jusqu’à une déconnexion.
 
+- Hors ligne, une réponse d’atelier reste visible après la fin de la preuve : cette page n’en connaît pas l’échéance.
+- Navigateur qui refuse le stockage local : le tableau reste sur « Récupération des brouillons… ». Déjà le cas avant ce lot, voulu.
+- Session finie pendant que le navigateur avait figé la page : le texte caché s’efface au retour, sans le dire. Le gel réel d’une page n’est qu’imité dans les essais.
+- Collage privé refusé par le tableau après son départ, limite atteinte par exemple : sans essai.
+
 ## Relectures
 
 Deux agents neufs, en lecture seule.
@@ -87,18 +94,21 @@ Deux agents neufs, en lecture seule.
 - **Première**, sur tout le lot : un bloquant (droit retiré pendant la coupure : texte jamais rendu, page impossible à quitter), six importants, quatre mineurs. Tous corrigés.
 - **Seconde**, sur ces corrections : un bloquant (SSO, ci-dessus : seul le silence est corrigé), quatre importants et sept mineurs. Corrigés, sauf l’accès retiré page fermée (ci-dessus). 
 - **Troisième**, deux relecteurs, dont un pour la sécurité : deux bloquants à la fin de session d’un tableau protégé (texte en gras perdu ; notes de présentation affichées sur l’écran de connexion), sept importants. Tous corrigés.
-- **Contre-relecture** des corrections, par les mêmes : un important (réponse d’atelier affichée quand la session finit ou que le compte change) et des mineurs, corrigés avec leurs essais. **Ces toutes dernières corrections n’ont pas été relues.**
+- **Contre-relecture** des corrections, par les mêmes : un important (réponse d’atelier affichée quand la session finit ou que le compte change) et des mineurs, corrigés avec leurs essais. 
+- **Relecture de sécurité neuve**, limitée au texte gardé en mémoire : aucun bloquant, quatre importants, sept mineurs. Corrigés, sauf la réponse d’atelier hors ligne (limites). **Contre-relecture** : un important (quitter le tableau avec un commentaire commencé menait à un écran sans issue) et trois mineurs, corrigés. **Ces toutes dernières corrections n’ont pas été relues.**
 
 L’essai « suppression annulée » a trouvé une vraie perte dans la première version de ces corrections : ma suppression, refusée parce qu’un collègue avait déjà supprimé l’objet, passait pour acceptée. Corrigé ; neuf passages sur neuf sous WebKit gardent le texte.
 
-Les essais du droit retiré, de la page fermée, de la suppression refusée, de la suite d’un texte gardé, de la réponse perdue et du nœud de carte mentale sont rouges sans leur correctif. Celui du post-it créé sans liaison puis page rouverte reste vert sans lui : il vise une course. **Sans essai** : manche privée qui finit pendant un collage retenu ; notes privées non envoyées sur un tableau protégé ; appareil sans stockage ; page figée puis rendue par le navigateur.
+Les essais du droit retiré, de la page fermée, de la suppression refusée, de la suite d’un texte gardé, de la réponse perdue et du nœud de carte mentale sont rouges sans leur correctif. Celui du post-it créé sans liaison puis page rouverte reste vert sans lui : il vise une course.
+
+Les quatre cas longtemps sans essai en ont un, rouge sans sa correction : manche privée qui finit pendant un collage retenu (**le texte y était vraiment perdu**), notes privées non envoyées sur un tableau protégé, appareil sans stockage, page figée puis rendue. Quinze parcours de `hidden-writing` deviennent rouges quand on retire les corrections de sécurité.
 
 ## Contrôles
 
-- Chromium, tous les fichiers de parcours, avant la fusion de la 1.0.5 : 3 528 verts, 9 rouges, 3 ignorés. Les 9 rouges tenaient à des essais que la branche a corrigés depuis : leurs sept fichiers sont verts après la fusion.
-- Firefox et WebKit, 23 fichiers touchés, avant la fusion : 212 verts sous Firefox ; 210 verts et 2 rouges sous WebKit.
-  - `right-to-left` : l’essai lisait le curseur sans attendre qu’il soit posé. Il attend maintenant ; huit passages verts.
-  - `private-workshop:1010` (« Tab chains private notes ») : une note mesurée hors de l’écran, une seule fois. Huit passages verts ensuite, cause non établie.
-- Après la fusion, dix fichiers de saisie sous Chromium et Firefox : 104 verts chacun. Sous WebKit, sept fichiers et `private-workshop:1010`, verts.
-- Suite produit après la fusion, jouée seule : 4 205 verts, 58 ignorés, et les 5 écarts attendus.
-- Non rejoué depuis la fusion : la suite Chromium entière. Les toutes dernières corrections de la troisième relecture n’ont pas été relues.
+Sur le code final, après la fusion de la 1.0.5, chaque suite jouée seule :
+
+- **Chromium, les 630 fichiers** : 3 557 verts, 2 rouges, 3 ignorés.
+- **Firefox et WebKit, 26 fichiers touchés** : 271 verts, 1 rouge et 1 ignoré sur chacun.
+- Ces rouges sont deux essais de commentaires (`comment-slow-answers`, `comment-unsaved-revision`). Ils voulaient que la page se quitte sans prévenir après un message supprimé ou un accès perdu. Le texte commencé est maintenant rendu à l’écran, et la page prévient tant qu’il y reste. Essais adaptés : ils vérifient le texte rendu, l’avertissement, puis sa fin. Verts sur les trois moteurs.
+- **Suite produit** : 4 206 verts, 58 ignorés, les 5 écarts attendus et 1 rouge, `pod-relay` : une page retirée du tableau a été fermée avec le code « tableau déplacé » au lieu de « accès retiré ». Vert six fois sur six rejoué seul ; ce lot ne touche pas ce chemin. **Cause non établie.**
+- `private-workshop:1010` sous WebKit : **défaut de l’essai**. Il mesurait la note une image avant que la vue ait glissé. Reproduit à l’identique en retardant l’affichage de 400 ms ; l’essai attend maintenant la vue et reste vert avec ce retard.
