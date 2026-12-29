@@ -242,7 +242,7 @@ test('cross-site HTTPS identity proof links and signs in to the normal board ses
     await signInForWorkshop('/?oidc=error');
     await expect(workshopLogin).toBeVisible();
     expect((await context.cookies(origin)).some(cookie => cookie.name === '__Host-canevif_session')).toBe(false);
-    await signInForWorkshop('/');
+    await signInForWorkshop('/?oidc=signed');
     await expect(page.getByTestId('board-canvas')).toHaveCount(0);
 
     const rating = activities.getByRole('radio', { name: '4', exact: true });
@@ -306,7 +306,7 @@ test('cross-site HTTPS identity proof links and signs in to the normal board ses
       signIn.click(),
     ]);
     expect(replayRedirect.status()).toBe(303);
-    expect(await replayRedirect.headerValue('location')).toBe('/');
+    expect(await replayRedirect.headerValue('location')).toBe('/?oidc=signed');
     expect(replayStart.postDataJSON()).toEqual({});
     expect((await replayRead.allHeaders())['x-canevif-account']).toBe(user.id);
     const authorizationUrl = new URL(replayAuthorization.url());

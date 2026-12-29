@@ -241,7 +241,7 @@ test('a local password and OIDC proof bind an existing account without email ado
   const callback = provider.authorize(start.data.authorizationUrl, 'stable-subject', { claims: { auth_time: lastProviderAuthentication } });
   const login = await complete(callback, flowCookie(start.cookies));
   assert.equal(login.status, 303);
-  assert.equal(login.location, '/');
+  assert.equal(login.location, '/?oidc=signed');
   assert.match(login.cookies.find((line) => line.startsWith('__Host-canevif_session=')), /SameSite=Strict; .*; Secure$/);
   const oidcCookie = appCookie(login.cookies);
   assert.notEqual(oidcCookie, owner.cookie);
@@ -295,7 +295,7 @@ test('a projected OIDC client secret authenticates both account linking and logi
   const start = await f.callPost(startPath, {});
   const callback = f.provider.authorize(start.data.authorizationUrl, 'projected-subject');
   const login = await f.complete(callback, flowCookie(start.cookies));
-  assert.equal(login.location, '/');
+  assert.equal(login.location, '/?oidc=signed');
   const cookie = appCookie(login.cookies);
   assert.deepEqual(f.proofFor(cookie), { issuer, verifiedAt: f.now() });
   assert.equal((await f.call('/api/auth/me', { cookie })).data.user.id, owner.id);
@@ -361,10 +361,10 @@ test('invalid callbacks share one public result and prevent replay, expiry and r
 
 test('OIDC is opt-in, HTTPS-only and refuses unsupported or redirected provider metadata', { timeout: 15_000 }, async (t) => {
   assert.equal(oidcOptions({}, false), null);
-  assert.throws(() => oidcOptions(environment, false), /secure cookies/);
-  assert.throws(() => oidcOptions({ ...environment, CANEVIF_OIDC_ISSUER: issuer.replace('https', 'http') }, true), /HTTPS/);
-  assert.throws(() => oidcOptions({ ...environment, CANEVIF_PUBLIC_ORIGIN: origin + '/any-path' }, true), /origin without a path/);
-  assert.throws(() => oidcOptions({ ...environment, CANEVIF_OIDC_ISSUER: issuer + '/.well-known/openid-configuration' }, true), /issuer identifier/);
+  assert.throws(() => oidcOptions(environment, false), /CANEVIF_SECURE_COOKIES/);
+  assert.throws(() => oidcOptions({ ...environment, CANEVIF_OIDC_ISSUER: issuer.replace('https', 'http') }, true), /https:\/\/ complètes/);
+  assert.throws(() => oidcOptions({ ...environment, CANEVIF_PUBLIC_ORIGIN: origin + '/any-path' }, true), /CANEVIF_PUBLIC_ORIGIN n’a pas de chemin/);
+  assert.throws(() => oidcOptions({ ...environment, CANEVIF_OIDC_ISSUER: issuer + '/.well-known/openid-configuration' }, true), /CANEVIF_OIDC_ISSUER est l’identifiant/);
   const currentMode = process.env.NODE_ENV;
   process.env.NODE_ENV = 'production';
   try {
@@ -779,7 +779,7 @@ test('SSO preflight freshness survives the same profile restart and still requir
   const normalFlow = await f.callPost(startPath, {}, undefined);
   assert.equal(normalFlow.status, 200);
   const normalLogin = await f.complete(f.provider.authorize(normalFlow.data.authorizationUrl, subject), flowCookie(normalFlow.cookies));
-  assert.equal(normalLogin.location, '/');
+  assert.equal(normalLogin.location, '/?oidc=signed');
   const siblingCookie = appCookie(normalLogin.cookies);
   assert.ok(siblingCookie);
   const needsProof = { status: 'verification-required', freshUntil: null };

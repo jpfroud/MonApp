@@ -1,6 +1,6 @@
 import { strictTransportSecurity } from './strict-transport.mjs';
 import { sealedName } from './former-name.mjs';
-import { errorName } from './error-name.mjs';
+import { errorName, placeLost } from './error-name.mjs';
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -90,7 +90,7 @@ import { createNoteKeywordExecutor } from './note-keyword-executor.mjs';
 import { createOidc, oidcCallbackPath, oidcOptions } from './oidc.mjs';
 import { callTurnCredentials } from './call-turn.mjs';
 import { createBoardCallAdmissions } from './board-call-admissions.mjs';
-import { startBoardCallGroup } from './board-call-group-runtime.mjs';
+import { callsLost, startBoardCallGroup } from './board-call-group-runtime.mjs';
 import { boardCallSignalRoute } from './board-call-signal.mjs';
 import { createBoardCallSignalGateway } from './board-call-signal-gateway.mjs';
 import { organizationSsoProfileFingerprint } from './organization-sso-proof.mjs';
@@ -406,13 +406,13 @@ export function createCanevifServer({
     : ingress.allowsLoopback;
   const allowsBoardNoteGrants = env.CANEVIF_BOARD_NOTE_API === '1' ? allowsBoardReadGrants : undefined;
   if (allowsBoardNoteGrants && hasPublicOrigin && !secureCookies) {
-    throw new Error('CANEVIF_BOARD_NOTE_API requires secure cookies at a public HTTPS origin');
+    throw new Error('CANEVIF_BOARD_NOTE_API demande CANEVIF_PUBLIC_ORIGIN en https:// et CANEVIF_SECURE_COOKIES=1.');
   }
   const noteApiOrigin = allowsBoardNoteGrants && hasPublicOrigin ? new URL(env.CANEVIF_PUBLIC_ORIGIN).origin : null;
   const callsEnabled = env.CANEVIF_BOARD_CALLS === '1';
   const allowsCalls = callsEnabled || groupCallRuntime ? (hasPublicOrigin ? ingress.allowsHost : ingress.allowsLoopback) : undefined;
   if (callsEnabled && hasPublicOrigin && !secureCookies) {
-    throw new Error('CANEVIF_BOARD_CALLS requires secure cookies at a public HTTPS origin');
+    throw new Error('CANEVIF_BOARD_CALLS demande CANEVIF_PUBLIC_ORIGIN en https:// et CANEVIF_SECURE_COOKIES=1.');
   }
   if (groupCallTest && (!allowsCalls || !hasPublicOrigin || !secureCookies || !groupCallTest.groupRelay)) {
     throw new Error('Group call tests need an injected relay and a canonical HTTPS origin with secure cookies');
@@ -453,12 +453,12 @@ export function createCanevifServer({
   const issueTurnCredentials = allowsCalls && !groupCallRuntime ? callTurnCredentials(env) : undefined;
   const allowsRecording = env.CANEVIF_BOARD_RECORDING === '1' ? hasPublicOrigin ? ingress.allowsHost : ingress.allowsLoopback : undefined;
   if (allowsRecording && hasPublicOrigin && !secureCookies) {
-    throw new Error('CANEVIF_BOARD_RECORDING requires secure cookies at a public HTTPS origin');
+    throw new Error('CANEVIF_BOARD_RECORDING demande CANEVIF_PUBLIC_ORIGIN en https:// et CANEVIF_SECURE_COOKIES=1.');
   }
   const transcriber = transcriptionTest ?? createTranscriber(transcriptionConfig(env));
   const allowsTranscription = transcriber.enabled ? hasPublicOrigin ? ingress.allowsHost : ingress.allowsLoopback : undefined;
   if (allowsTranscription && hasPublicOrigin && !secureCookies) {
-    throw new Error('Local transcription requires secure cookies at a public HTTPS origin');
+    throw new Error('CANEVIF_TRANSCRIPTION_CONFIG demande CANEVIF_PUBLIC_ORIGIN en https:// et CANEVIF_SECURE_COOKIES=1.');
   }
   const oidcConfig = oidcOptions(env, secureCookies, oidcTest);
   const organizationSsoNow = oidcConfig?.now ?? Date.now;
@@ -485,10 +485,10 @@ export function createCanevifServer({
   const audienceEnabled = env.CANEVIF_ACTIVITY_AUDIENCE === '1';
   const audienceQuizRankingEnabled = env.CANEVIF_AUDIENCE_QUIZ_RANKING === '1';
   if (audienceQuizRankingEnabled && !audienceEnabled) {
-    throw new Error('CANEVIF_AUDIENCE_QUIZ_RANKING requires CANEVIF_ACTIVITY_AUDIENCE');
+    throw new Error('CANEVIF_AUDIENCE_QUIZ_RANKING demande CANEVIF_ACTIVITY_AUDIENCE.');
   }
   if (audienceEnabled && (!secureCookies || !hasPublicOrigin)) {
-    throw new Error('Activity audience requires secure cookies and a canonical HTTPS public origin');
+    throw new Error('CANEVIF_ACTIVITY_AUDIENCE demande CANEVIF_PUBLIC_ORIGIN en https:// et CANEVIF_SECURE_COOKIES=1.');
   }
   const audienceOrigin = audienceEnabled ? new URL(env.CANEVIF_PUBLIC_ORIGIN).origin : null;
   const directoryScope = scimConfig && { id: scimConfig.id, organizationId: scimConfig.organizationId, oidcIssuer: scimConfig.oidcIssuer };
@@ -586,7 +586,8 @@ export function createCanevifServer({
   const readBoard = createBoardReads({ store, desks, epoch: () => podRights?.withdrawn() ?? 0 });
   // Le stockage garde aussi cette borne, mais chaque poste compte pour lui.
   const timerRate = createMutationRate({ limit: 60, window: 10_000, maxUsers: 10_000, message: 'Trop de commandes d’atelier à la suite. Réessayez dans un instant.' });
-  groupCallRuntime?.onUnavailable(live.groupRelayUnavailable);
+  let ending = false; // L’arrêt voulu coupe aussi le relais : ce n’est pas une panne.
+  groupCallRuntime?.onUnavailable(() => { live.groupRelayUnavailable(); if (!ending) console.error(callsLost(env)); });
   groupCallRuntime?.onAvailable?.(live.groupRelayAvailable);
   const scim = createScimHandler(scimConfig, {
     directory: store.scimDirectory, groups: store.scimGroups, allowsOrigin: ingress.allowsOrigin, endSessions, publishGroupAccess,
@@ -1467,7 +1468,7 @@ export function createCanevifServer({
       if (typeof token !== 'string' || !/^[0-9a-f]{64}$/.test(token)) throw invalid('Lien d’invitation invalide.');
       const change = store.organizations.redeemInvite(organizationInviteDigest(token), user.id, principal);
       refreshOrganizationAccess(change, user.id);
-      return json(response, 200, { organization: change.organization });
+      return json(response, 200, { organization: change.organization, ...change.inviteKept && { inviteKept: true } });
     }
     const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-options|visitor-link-policy|ai-policy|file-policy|color-palette|membership|administrators|ownership|suspensions|reactivation|mural-import|openings)(?:\/([^/]+))?$/.exec(path);
     if (organizationMatch) {
@@ -1966,12 +1967,10 @@ export function createCanevifServer({
       const { token } = await readJson(request);
       requirePrincipalSession(request, principal);
       if (typeof token !== 'string' || !/^[0-9a-f]{64}$/.test(token)) throw invalid('Lien d’invitation invalide.');
-      const board = store.redeemInvite(inviteDigest(token), user.id, principal);
-      // Le propriétaire qui essaie son lien n’a rien changé : personne n’a à relire quoi que ce soit.
-      if (board.role !== 'owner') {
-        live.refreshMembers(board.id);
-        live.publishNotifications([store.boardOwner(board.id)], board.id);
-      }
+      const { inviteKept, ...board } = store.redeemInvite(inviteDigest(token), user.id, principal);
+      if (inviteKept) return json(response, 200, { board, inviteKept });
+      live.refreshMembers(board.id);
+      live.publishNotifications([store.boardOwner(board.id)], board.id);
       return json(response, 200, { board });
     }
     if (path === '/api/boards/import' && method === 'POST') {
@@ -2158,6 +2157,10 @@ export function createCanevifServer({
       case 'note-grants': {
         const notes = section === 'note-grants';
         const allowsGrants = notes ? allowsBoardNoteGrants : allowsBoardReadGrants;
+        // La personne qui possède le tableau a la commande sous les yeux : lui dire ce qui manque, sans rien ouvrir. Les autres lisent un tableau sans jetons.
+        if (!notes && !allowsGrants(request) && method === 'GET' && !itemId && !url.search && store.boardOwner(boardId) === user.id) {
+          throw new RequestError(409, 'read_grants_need_https', 'Les jetons de lecture demandent une adresse en https://. Qui gère Canevif la règle avec CANEVIF_PUBLIC_ORIGIN et CANEVIF_SECURE_COOKIES=1, comme le décrit le guide d’installation.');
+        }
         if (!allowsGrants?.(request) || url.search || (itemId ? method !== 'DELETE' : !['GET', 'POST'].includes(method))) break;
         const pins = request.headersDistinct['x-canevif-account'];
         if (pins?.length !== 1 || pins[0] !== user.id) {
@@ -3982,7 +3985,7 @@ export function createCanevifServer({
       if (!expected) console.error('Canevif request:', errorName(error));
       else if (error.retryAfter && !response.hasHeader('Retry-After')) response.setHeader('Retry-After', String(error.retryAfter));
       return json(response, expected ? error.status : lost ? 503 : 500, {
-        code: expected ? error.code : 'internal_error', ...spoken(expected ? error.spoken : 'Une erreur est survenue.'),
+        code: expected ? error.code : 'internal_error', ...spoken(expected ? error.spoken : placeLost(error) ? 'Le serveur n’a plus de place : rien ne s’enregistre pour l’instant. Prévenez la personne qui gère Canevif.' : 'Une erreur est survenue.'),
       });
     });
     handlers.add(handler);
@@ -4064,6 +4067,7 @@ export function createCanevifServer({
   let closing;
   function close() {
     if (!closing) {
+      ending = true;
       // An answer sent from now on must not leave its connection idle for minutes.
       server.keepAliveTimeout = 1;
       maintenance = false;
@@ -4118,6 +4122,7 @@ export function createCanevifServer({
   /** L’arrêt entier. Seul, Canevif refuse aussitôt ; à plusieurs pods, il finit d’abord ce que ses connexions portent encore. */
   let stopping;
   function stop({ severalPods = false } = {}) {
+    ending = true;
     stopping ??= (async () => {
       let drained = false;
       try {
@@ -4148,7 +4153,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   for (const line of ignoredSwitches(process.env)) console.error(line);
   port = listeningPort(process.env.PORT);
   const groupCallRuntime = await startBoardCallGroup();
-  if (groupCallRuntime?.adapter.groupRelay.available() === false) console.error('Canevif group calls: unavailable');
+  if (groupCallRuntime?.adapter.groupRelay.available() === false) console.error(groupCallRuntime.settings ?? callsLost(process.env));
   const dbPath = configuredDatabase();
   const tls = httpsConfig(process.env, dbPath);
   const https = tls ? await prepareHttps(tls) : undefined;

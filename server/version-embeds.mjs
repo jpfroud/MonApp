@@ -85,7 +85,7 @@ export { httpsOrigin as embedParentOrigin };
 export function versionEmbedOrigin(env, secureCookies) {
   if (env.CANEVIF_VERSION_EMBEDS !== '1') return null;
   const origin = httpsOrigin(env.CANEVIF_PUBLIC_ORIGIN);
-  if (!secureCookies || !origin) throw new Error('CANEVIF_VERSION_EMBEDS requires secure cookies and a canonical HTTPS public origin with a DNS or loopback host');
+  if (!secureCookies || !origin) throw new Error('CANEVIF_VERSION_EMBEDS demande CANEVIF_PUBLIC_ORIGIN en https://, avec un nom plutôt qu’une adresse IP, et CANEVIF_SECURE_COOKIES=1.');
   return origin;
 }
 

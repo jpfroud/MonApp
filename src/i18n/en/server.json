@@ -2074,5 +2074,8 @@
   "Révision vue invalide.": "Invalid seen revision.",
   "Une autre personne a changé cet objet depuis. Il est gardé.": "Someone else has changed this object since. It has been kept.",
   "Une autre personne a verrouillé cet objet depuis. Il est gardé.": "Someone else has locked this object since. It has been kept.",
+  "Seul le paramètre « cursor » est accepté.": "Only the “cursor” parameter is accepted.",
+  "Les jetons de lecture demandent une adresse en https://. Qui gère Canevif la règle avec CANEVIF_PUBLIC_ORIGIN et CANEVIF_SECURE_COOKIES=1, comme le décrit le guide d’installation.": "Read tokens need an https:// address. Whoever runs Canevif sets it with CANEVIF_PUBLIC_ORIGIN and CANEVIF_SECURE_COOKIES=1, as the installation guide describes.",
+  "Le serveur n’a plus de place : rien ne s’enregistre pour l’instant. Prévenez la personne qui gère Canevif.": "The server is out of space: nothing can be saved right now. Tell the person who runs Canevif.",
   "Cette demande a déjà été traitée. Rechargez la page.": "This request has already been handled. Reload the page."
 }

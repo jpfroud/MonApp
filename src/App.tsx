@@ -881,6 +881,8 @@ export default function App() {
   const [snapshot, setSnapshot] = useState<BoardOpening | null>(null);
   const [revisited, setRevisited] = useState(false);
   const [arrived, setArrived] = useState(false);
+  /** L’invitation que son propriétaire essaie n’a pas servi : le tableau où le dire, ou vide pour un espace. */
+  const [keptInvite, setKeptInvite] = useState<string | null>(null);
   const [canvasModule, setCanvasModule] = useState<CanvasModule>();
   const [boardError, setBoardError] = useState<Error | null>(null);
   const [archivedScene, setArchivedScene] = useState<{ accountId: string; scene: ArchivedScene } | null>(null);
@@ -922,7 +924,9 @@ export default function App() {
     const failedSignIn = landing.searchParams.size === 1 && landing.searchParams.get('oidc') === 'error';
     const verificationReturn = landing.pathname === '/' && !landing.hash &&
       landing.searchParams.size === 1 && landing.searchParams.get('oidc') === 'verify';
-    const mayResume = landing.pathname === '/' && !landing.hash && (!landing.search || failedSignIn);
+    /** Connexion d’organisation demandée à la main, sur un compte déjà associé. */
+    const signedReturn = landing.pathname === '/' && !landing.hash && landing.search === '?oidc=signed';
+    const mayResume = landing.pathname === '/' && !landing.hash && (!landing.search || failedSignIn || signedReturn);
     const linkedReturn = landing.pathname === '/' && !landing.hash && landing.searchParams.size === 1 && landing.searchParams.get('oidc') === 'linked';
     landing.searchParams.delete('oidc');
 
@@ -1012,7 +1016,7 @@ export default function App() {
       const board = takeBoardIntent();
       // Reprise au seul retour du fournisseur : toute autre arrivée dans cet onglet oublie l’invitation gardée.
       const invited = takeInvitationSignIn();
-      if (invited && !returningInvitation && (completeReturn || (failedSignIn && mayResume)) && window.location.href === landing.href) {
+      if (invited && !returningInvitation && (completeReturn || signedReturn || (failedSignIn && mayResume)) && window.location.href === landing.href) {
         holdInvitation(invited);
       } else if ((completeReturn || (mayResume && (account || failedSignIn))) && window.location.href === landing.href) {
         if (intent) {
@@ -1038,7 +1042,7 @@ export default function App() {
     }
 
     // Un retour du fournisseur d’identité se règle en une fois ; toute autre ouverture attend que le serveur réponde.
-    const once = completeReturn || verificationReturn || linkedReturn || failedSignIn;
+    const once = completeReturn || signedReturn || verificationReturn || linkedReturn || failedSignIn;
     let retry = 0;
     let delay = 1000;
     let reading = false;
@@ -1169,6 +1173,7 @@ export default function App() {
     setLinkedComment(null);
     setInvitedOrganization(organizationId);
     setInvitationError(failure);
+    setKeptInvite(null);
     setBoardError(null);
     setBoardVerification(undefined);
     setSnapshot(null);
@@ -1222,6 +1227,7 @@ export default function App() {
     async function redeem(invitation: IdentityInvitation) {
       let destination: string | undefined;
       let organizationId: string | null = null;
+      let kept: string | null = null;
       try {
         if (!isIdentityInvitation(invitation)) {
           if (current()) finishInvitation(undefined, null, t('Ce lien d’invitation est invalide.'));
@@ -1231,15 +1237,19 @@ export default function App() {
         // Une seule acceptation directe par page de l’historique : y revenir, même avec un autre compte, redemande l’accord.
         holdInvitationForConsent();
         if (kind === 'organization') {
-          const { organization } = await request<{ organization: { id: string } }>('/organization-invites/redeem', 'POST', { token }, signal, headers);
+          const { organization, inviteKept } = await request<{ organization: { id: string }; inviteKept?: true }>('/organization-invites/redeem', 'POST', { token }, signal, headers);
           organizationId = organization.id;
-          rememberInvitation(accountId, kind, token, organizationId);
+          if (inviteKept) kept = '';
+          if (!inviteKept) rememberInvitation(accountId, kind, token, organizationId);
         } else {
-          const { board } = await request<{ board: BoardSummary }>('/invites/redeem', 'POST', { token }, signal, headers);
+          const { board, inviteKept } = await request<{ board: BoardSummary; inviteKept?: true }>('/invites/redeem', 'POST', { token }, signal, headers);
           destination = board.id;
-          rememberInvitation(accountId, kind, token, destination);
+          if (inviteKept) kept = destination;
+          if (!inviteKept) rememberInvitation(accountId, kind, token, destination);
         }
-        if (current()) finishInvitation(destination, organizationId);
+        if (!current()) return;
+        finishInvitation(destination, organizationId);
+        setKeptInvite(kept);
       } catch (error) {
         if (!current()) return;
         if (!refuseInvitation(error, accountId, invitation)) setPendingInvitation({ accountId, invitation, reason: 'interrupted' });
@@ -1381,6 +1391,7 @@ export default function App() {
     setSnapshot(null);
     setDemoBoardId(null);
     setInvitedOrganization(null);
+    setKeptInvite(null);
     setIdentityOutcome(null);
     setIdentityVerification(undefined);
     setBoardVerification(undefined);
@@ -1484,9 +1495,9 @@ export default function App() {
         : <button type="button" className="button button-secondary" onClick={cancel}>{t('Annuler')}</button>}
     </main>;
   }
-  if (!boardId) return <BoardLibrary key={user.id} user={user} openBoard={openBoard} openSearchResult={result => openBoard(result.boardId, result.kind === 'comment' ? result.sourceId : undefined, result.kind === 'object' ? result.sourceId : undefined)} logout={logout} onSessionEnded={loseSession} invitationError={invitationError} inbox={inbox} initialOrganizationId={invitedOrganization} forgetInvitedOrganization={() => setInvitedOrganization(null)} identity={identity} identityOutcome={identityOutcome}
+  if (!boardId) return <>{keptInvite === '' && <ArrivalNotice kept="organization" onClose={() => setKeptInvite(null)}/>}<BoardLibrary key={user.id} user={user} openBoard={openBoard} openSearchResult={result => openBoard(result.boardId, result.kind === 'comment' ? result.sourceId : undefined, result.kind === 'object' ? result.sourceId : undefined)} logout={logout} onSessionEnded={loseSession} invitationError={invitationError} inbox={inbox} initialOrganizationId={invitedOrganization} forgetInvitedOrganization={() => setInvitedOrganization(null)} identity={identity} identityOutcome={identityOutcome}
     identityVerified={identityVerification?.accountId === user.id ? identityVerification.verified : undefined}
-    canRedirectForIdentity={() => !loggingOut && boardLeaveGuard.current?.() !== false}/>;
+    canRedirectForIdentity={() => !loggingOut && boardLeaveGuard.current?.() !== false}/></>;
   if (verificationBlocked) return <main className="loading-page"><Mark large/>
     <h1>{t('Vérifier l’identité d’organisation')}</h1>
     <p role="alert">{t('Vérifiez votre identité d’organisation pour accéder à ce tableau.')}</p>
@@ -1510,7 +1521,7 @@ export default function App() {
   return <AccountColorPaletteProvider key={`${user.id}:${boardId}`} accountId={user.id} request={request} active={!loggingOut}>
     <SpaceColorsProvider boardId={boardId} accountId={user.id} request={request} active={!loggingOut && Boolean(snapshot.board.spaceColors)}><BoardEditor initialSnapshot={snapshot} revisited={revisited} canvasModule={canvasModule} user={user} openLibrary={() => openBoard(null)} openBoard={openBoard} linkedObject={linkedObject} linkedComment={linkedComment} linkedPrototypeId={linkedPrototypeId} linkedReplayId={linkedReplayId} onReplayClosed={closeReplayLink} inbox={inbox} seedDemo={demoBoardId === boardId} finishDemo={() => setDemoBoardId(null)} logout={logout} onSessionEnded={loseSession} loggingOut={loggingOut} logoutPending={logoutPending} registerLeaveGuard={registerLeaveGuard}
       onOrganizationVerificationRequired={requireBoardVerification}/></SpaceColorsProvider>
-    {arrived && <ArrivalNotice/>}
+    {arrived ? <ArrivalNotice/> : keptInvite === boardId && <ArrivalNotice kept="board" onClose={() => setKeptInvite(null)}/>}
   </AccountColorPaletteProvider>;
 }
 

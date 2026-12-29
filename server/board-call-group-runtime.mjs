@@ -52,8 +52,10 @@ function readMountedPair() {
   return first && second && first.issuer === second.issuer && first.secret === second.secret ? first : null;
 }
 
-function unavailableRuntime() {
+/** `settings` : ce que l’exploitation doit corriger ; remplacer le pod n’y changerait rien. */
+function unavailableRuntime(settings) {
   return {
+    settings,
     adapter: { groupRelay: { available: () => false, open: () => null, isOpen: () => false, cutoff: async () => false } },
     blocksPrivateRound: true,
     onUnavailable() {},
@@ -146,13 +148,19 @@ function createIncarnation(id, { issuer, secret }, { holderId, supervisor, creat
   };
 }
 
+/**
+ * Rien ne relance le relais avec ce conteneur : il garde la clé qui a signé les entrées d’hier, et une personne retirée depuis pourrait revenir avec la
+ * sienne. Un pod neuf repart sans elles. La sonde n’en dit rien : le pod sert toujours les tableaux.
+ */
+export const callsLost = env => `Canevif : appels de groupe indisponibles ; les tableaux, eux, fonctionnent. S’ils ne reviennent pas en une minute, vérifier que les Secrets canevif-appels et canevif-relais portent la même clé, puis remplacer le pod : kubectl delete pod ${/^[a-z0-9.-]{1,253}$/u.test(env.HOSTNAME ?? '') ? env.HOSTNAME : '<nom du pod>'}`; // hors traduction : journal, lu par l’exploitation
+
 export async function startBoardCallGroup(env = process.env, {
   readSecret, supervisor = createBoardCallSupervisorClient(), createControl = createBoardCallRelayControl,
 } = {}) {
   const mode = env.CANEVIF_BOARD_GROUP_CALLS;
   if (mode === undefined || mode === '0') return undefined;
   if (mode !== '1' || env.CANEVIF_BOARD_CALLS !== '1' || env.CANEVIF_SECURE_COOKIES !== '1'
-    || !canonicalHttps(env.CANEVIF_PUBLIC_ORIGIN)) return unavailableRuntime();
+    || !canonicalHttps(env.CANEVIF_PUBLIC_ORIGIN)) return unavailableRuntime('Canevif : les appels de groupe demandent CANEVIF_BOARD_GROUP_CALLS=1, CANEVIF_BOARD_CALLS=1, CANEVIF_SECURE_COOKIES=1 et CANEVIF_PUBLIC_ORIGIN en https://. Les tableaux, eux, fonctionnent.'); // hors traduction : journal
 
   const usedIds = new Set();
   const usedIssuers = new Set();
@@ -162,6 +170,7 @@ export async function startBoardCallGroup(env = process.env, {
   let current;
   let preparing;
   let probing = false;
+  let paired = false;
   let closing = false;
   let onUnavailable;
   let onAvailable;
@@ -174,6 +183,7 @@ export async function startBoardCallGroup(env = process.env, {
   async function prepareNext() {
     try {
       const pair = readSecret ? readPair(readSecret, secrets) : readMountedPair();
+      paired ||= Boolean(pair);
       if (!pair || closing) return false;
       const keyHash = createHash('sha256').update(pair.secret).digest('hex');
       if (usedIssuers.has(pair.issuer) || usedKeys.has(keyHash)) return false;
@@ -203,7 +213,7 @@ export async function startBoardCallGroup(env = process.env, {
     }
   }
 
-  if (!await prepareNext()) return unavailableRuntime();
+  if (!await prepareNext()) return unavailableRuntime(paired ? undefined : 'Canevif : le Secret des appels de groupe (api-key, api-secret) manque ou n’a pas la bonne forme. Les tableaux, eux, fonctionnent.'); // hors traduction : journal
 
   const timer = setInterval(async () => {
     if (probing || closing) return;

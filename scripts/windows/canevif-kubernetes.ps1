@@ -63,6 +63,7 @@ $option = if ($PlusieursPods) { ' -PlusieursPods' } else { '' }
 # Le dossier du ZIP peut partir : ce qui sert au retour est gardé ici.
 # Un dossier par cluster : celui d'un autre, ou d'avant « Reset Kubernetes Cluster », ne dit rien de celui-ci. Verifier-Cluster le choisit.
 $racine = Join-Path ([Environment]::GetFolderPath('LocalApplicationData', 'Create')) 'Canevif-Kubernetes'
+$tousLesClusters = $racine
 $fichierEtat = ''
 $portDonne = $PSBoundParameters.ContainsKey('Port')
 if ($PlusieursPods -and -not $portDonne) { $Port = 8445 }
@@ -248,6 +249,23 @@ function Charger-Dans-Noeuds([string]$nomImage) {
       if (-not $copie) { throw "Le nœud $noeud n'accepte pas l'image. Dans Docker Desktop, Settings, Kubernetes, choisir « kubeadm », puis recommencer. Ce changement recrée le cluster et efface ce qu'il contient." }
     }
   } finally { Remove-Item -LiteralPath $sortie -ErrorAction SilentlyContinue }
+}
+
+# L'image de la version qui sort du retour, et elle seule. Pas si une autre installation de ce PC la nomme, sur un autre cluster ou avec canevif.ps1.
+function Oublier-Image($etat, [string]$sortie) {
+  if (-not $sortie) { return }
+  $oubliee = "canevif:$(Etiquette-De (Version-De $sortie))"
+  if ($oubliee -cnotmatch '^canevif:((recette-)?[0-9a-f]{7}|\d+\.\d+\.\d+)$') { return }
+  try {
+    # Au moindre nom retrouvé, elle reste : un dossier de trop en garde une de trop, jamais l'inverse.
+    $numero = $oubliee -creplace '^canevif:(recette-)?', ''
+    foreach ($nom in @($etat.actuelle, $etat.avant | Where-Object { $_ })) { if ((Version-De $nom) -ceq $numero) { return } }
+    foreach ($fichier in @(Get-ChildItem -LiteralPath $tousLesClusters -Recurse -Filter 'etat.json*')) { if ([IO.File]::ReadAllText($fichier.FullName).Contains($numero)) { return } }
+    $docker = Join-Path (Split-Path -Parent $tousLesClusters) 'Canevif'
+    if (Test-Path -LiteralPath $docker) { foreach ($fichier in @(Get-ChildItem -LiteralPath $docker -Recurse -Filter 'reglages.json')) { if ([IO.File]::ReadAllText($fichier.FullName).Contains($oubliee)) { return } } }
+  } catch { return }
+  # Sans forcer : Docker garde une image dont un conteneur se sert.
+  Lancer 'docker' @('image', 'rm', $oubliee) -Tolerer | Out-Null
 }
 
 function Champ($objet, [string]$nom) { if ($objet -and $objet.PSObject.Properties[$nom]) { return $objet.$nom } else { return 0 } }
@@ -760,6 +778,7 @@ function Installer {
     throw "La version d'avant sert de nouveau, avec ses données. $raison"
   }
   Ranger-Espace
+  if ($plusAvant -ne $etat.avant) { Oublier-Image $etat $plusAvant }
   Montrer $nom
   if (-not $enPlace) {
     Dire 'Y créer votre compte, puis lui confier l''administration générale :'

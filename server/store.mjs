@@ -8728,8 +8728,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const placement = organizations.boardScope(invite.board_id);
         requireOrganizationSso(placement?.organization_id ?? null, userId, principal);
         const member = access(invite.board_id, userId);
-        // Son propriétaire peut essayer le lien : il attend toujours la personne invitée. Un membre, lui, le consomme : gardé, il le ferait revenir après un retrait.
-        if (member?.role === 'owner') return boardSummary(member);
+        // Son propriétaire peut essayer le lien : il attend toujours la personne invitée.
+        if (member?.role === 'owner') return { ...boardSummary(member), inviteKept: true };
         if (placement) {
           updateMembership(invite.board_id, userId, invite.role, { preserveStronger: true, auditActorId: userId });
         } else if (!member || roleLevels.get(member.role) < roleLevels.get(invite.role)) {
