@@ -1,3 +1,4 @@
+import { objectsApart } from '../../server/large-scene.mjs';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -896,4 +897,34 @@ test('retirer une grande copie laisse ce que quelqu’un a changé, commenté ou
   const left = [zone, inside, line, notes[7], notes[8], notes[3], notes[20]].map(({ id }) => id).toSorted();
   assert.deepEqual((await f.archive(f.board)).objects.map(({ id }) => id).toSorted(), left);
   assert.equal(done.data.receipt.kept, left.length);
+  const again = await placing(f, f.board, { ...undo, id: done.data.receipt.id, keepChanged: true });
+  assert.deepEqual([again.status, again.data.receipt], [200, done.data.receipt]);
+});
+
+test('trop de fils retiennent toute une grande copie ; un groupe reste entier', async t => {
+  const f = await launch(t);
+  const { live, snapshot: { draftScope } } = await f.open(f.board);
+  const notes = Array.from({ length: 240 }, (_, index) => note(`n${index}`, index < 3 ? { groupId: 'trio' } : {}));
+  const place = randomUUID();
+  assert.equal((await placing(f, f.board, { action: 'place', id: place, draftScope, scene: { objects: notes } })).status, 201);
+  const op = { id: randomUUID(), kind: 'update', objectId: notes[0].id, patch: { text: 'Repris' }, expectedText: 'n0' };
+  live.send({ type: 'op', draftScope, op });
+  await live.next(message => message.op?.id === op.id);
+  const comment = index => f.ask(f.owner, `/api/boards/${f.board}/comments`, 'POST', { text: 'À revoir', objectId: notes[index * 10].id });
+  const made = [];
+  for (let index = 1; index <= 21; index++) made.push((await comment(index)).data.comment);
+  const undo = () => placing(f, f.board, { action: 'undo', id: randomUUID(), draftScope, previousId: place, keepChanged: true });
+  denied(await undo(), 409, 'scene_placement_referenced');
+  assert.equal((await f.archive(f.board)).objects.length, notes.length);
+  for (const { id } of made.slice(2)) assert.equal((await f.ask(f.owner, `/api/boards/${f.board}/comments/${id}?expectedVersion=0`, 'DELETE')).status, 200);
+  assert.equal((await undo()).data.receipt.kept, 5);
+  assert.deepEqual((await f.archive(f.board)).objects.map(({ id }) => id).toSorted(), [0, 1, 2, 10, 20].map(index => notes[index].id).toSorted());
+});
+
+test('une zone garnie qui en rejoint une autre compte avec tout son contenu', () => {
+  const zone = { id: randomUUID(), type: 'frame', frameParentId: randomUUID() };
+  const inner = { id: randomUUID(), type: 'frame', frameParentId: zone.id };
+  const inside = [zone, inner, ...Array.from({ length: 5 }, () => note('Dedans', { frameParentId: inner.id })), note('Dehors')];
+  assert.equal(objectsApart(inside), 7);
+  assert.equal(objectsApart(inside.map(object => object === zone ? { ...zone, frameParentId: null } : object)), 2);
 });

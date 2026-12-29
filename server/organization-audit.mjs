@@ -67,9 +67,11 @@ const removalEvents = ['organization.member.removed'];
 const arrivalEvents = ['organization.member.joined'];
 /** Ouvrir et refermer l’espace en boucle ne chasse ni une demande acceptée, ni un autre réglage. */
 const openingEvents = ['organization.opening.listed', 'organization.opening.hidden', 'organization.entry.opened', 'organization.entry.closed'];
+/** De même pour les règles des membres, qui n’écrivent que l’une l’autre. */
+const memberRuleEvents = [...eventTypes].filter(type => /^organization\.(?:member_rules|editor_invites|member_rooms)\./u.test(type));
 /** Seuls le propriétaire, la personne qu’il choisit et l’exploitant écrivent ici. */
 const ownershipEvents = [...eventTypes].filter(type => type.startsWith('organization.ownership.'));
-const responsibilityEvents = [...ownershipEvents, ...removalEvents, ...reversibleEvents, ...arrivalEvents, ...openingEvents];
+const responsibilityEvents = [...ownershipEvents, ...removalEvents, ...reversibleEvents, ...arrivalEvents, ...openingEvents, ...memberRuleEvents];
 /** Refermer l’espace ne se refuse jamais : le compter prendrait sur le droit d’écarter quelqu’un. Chaque fermeture suppose une ouverture, comptée. */
 const countedEvents = [...removalEvents, ...reversibleEvents, 'organization.opening.listed', 'organization.entry.opened'];
 /** Par personne, puis pour tous sauf le propriétaire : un espace compte 200 membres au plus. */
@@ -106,7 +108,7 @@ const liftsPerDay = 100;
 const templateEvents = [['board.template_updated'], ['board.template_removed']];
 /** Télécharger se répète : une ligne par personne, tableau et jour, et une réserve qui ne chasse aucune modification. */
 const exportEvents = ['board.exported'];
-const auditReserveTypes = [ownershipEvents, removalEvents, reversibleEvents, arrivalEvents, openingEvents, accessEvents, transferEvents, departureEvents, administrationEvents, roomTextEvents, sharingEvents, visitorLinkEvents, classificationEvents, liftedEvents, ...templateEvents, exportEvents];
+const auditReserveTypes = [ownershipEvents, removalEvents, reversibleEvents, arrivalEvents, openingEvents, memberRuleEvents, accessEvents, transferEvents, departureEvents, administrationEvents, roomTextEvents, sharingEvents, visitorLinkEvents, classificationEvents, liftedEvents, ...templateEvents, exportEvents];
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/u;
 const queryKeys = new Set(['limit', 'cursor', 'from', 'to', 'actor', 'type', 'affected']);

@@ -25,6 +25,8 @@ type Attempt<History, Selection> = {
   uncertain?: boolean;
   /** Révision annoncée par la réponse : la demande est écrite, ses objets arrivent par la liaison en direct. */
   written?: number;
+  /** Objets que ce retrait a laissés. */
+  kept?: number;
 };
 /** Ce qui retient une demande : une réponse qui manque, des modifications encore en route, ou un tableau que cette page ne peut pas modifier pour l’instant. */
 type Hold = 'unanswered' | 'unsettled' | 'busy';
@@ -141,7 +143,7 @@ export function useScenePlacement<History extends Entry, Selection>(options: {
     if (!first) return;
     const { written } = first;
     // Écrite, la demande garde sa place dans l’historique. Un retrait aussi : le refaire est sans risque, alors qu’une pose refaite ferait un doublon.
-    if (written !== undefined && typeof first.scene !== 'function') settle(first, first.scene, written);
+    if (written !== undefined && typeof first.scene !== 'function') settle(first, first.scene, written, first.kept);
     forget([...written === undefined ? [first] : [], ...others].filter(({ previousId }) => !previousId));
     const outcome = texts[actionOf(first)][written === undefined ? 'dropped' : 'written'];
     host.current.notify(reason ?? (others.length ? t('{outcome} Les gestes suivants sont abandonnés aussi.', { outcome }) : outcome));
@@ -181,6 +183,7 @@ export function useScenePlacement<History extends Entry, Selection>(options: {
         if (receipt?.id === id && Number.isSafeInteger(receipt.revision)) {
           const { revision } = receipt;
           current.written = revision;
+          current.kept = receipt.kept;
           // Rétablir un geste sur un objet qui n’est pas encore là le ferait échouer, et sortir de l’historique.
           if (host.current.revision < revision) await new Promise<void>(resolve => { arrival.current = { revision, resolve }; });
           settle(current, scene, revision, receipt.kept);

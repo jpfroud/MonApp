@@ -27,5 +27,8 @@ export const withoutArea = ({ frameParentId, ...object }) => object;
 export function objectsApart(objects, textFormats = []) {
   const ids = new Set(objects.map(({ id }) => id));
   const highlighted = new Set(textFormats.flatMap(({ objectId, format }) => richTextHighlights(format).length ? [objectId] : []));
-  return objects.filter(object => object.frameParentId != null && !ids.has(object.frameParentId) || highlighted.has(object.id) || !isPlainObject(withoutArea(object))).length;
+  const byId = new Map(objects.map(object => [object.id, object]));
+  // Une zone qui en rejoint une autre, déjà sur le tableau, emmène tout son contenu ; `depth` borne une boucle, refusée ailleurs.
+  const joins = (object, depth = 0) => object?.frameParentId != null && depth < 64 && (!ids.has(object.frameParentId) || joins(byId.get(object.frameParentId), depth + 1));
+  return objects.filter(object => joins(object) || highlighted.has(object.id) || !isPlainObject(withoutArea(object))).length;
 }

@@ -67,8 +67,8 @@ export function keptFromRemoval(next: readonly Body[], last: readonly Body[], ..
   const left = new Map(last.map(body => [body.kind === 'create' ? body.object.id : body.objectId, body]));
   const kept = new Set([...ids].filter(id => foreign(id) && overtakenStep([{ kind: 'delete', objectId: id }], left.has(id) ? [left.get(id)!] : [], current, foreign, dressed, arranged)));
   for (const id of kept) {
-    const { frameParentId, mindMapParentId, fromId, toId } = current(id) ?? {};
-    for (const other of [frameParentId, mindMapParentId, fromId, toId]) if (other && ids.has(other)) kept.add(other);
+    const { frameParentId, mindMapParentId, fromId, toId, cardMirrorOf, prototypeTargetId, prototypeBranch: branch } = current(id) ?? {};
+    for (const other of [frameParentId, mindMapParentId, fromId, toId, cardMirrorOf, prototypeTargetId, branch?.checkboxId, branch?.andCheckboxId, branch?.checkedTargetId, branch?.uncheckedTargetId]) if (other && ids.has(other)) kept.add(other);
   }
   return kept.size < ids.size ? kept : new Set();
 }

@@ -120,7 +120,7 @@ export function scenePlacementInput(value) {
 }
 
 export function createScenePlacements({
-  db, sceneLimit, boardBytes, transaction, requireBoard, requireWriteBoard, privateRound, statement, revisionTime, writeOperation, requireUnreferenced, inVote,
+  db, sceneLimit, boardBytes, transaction, requireBoard, requireWriteBoard, privateRound, statement, revisionTime, writeOperation, requireUnreferenced, referencedAmong, inVote,
   areaHolds, withGridPermits, textFormats, tables, boardTags, requireTool, coverGuard, indexTexts, sets, hasCurtain, limitsTools, refusedWrite,
 }) {
   /**
@@ -372,7 +372,11 @@ export function createScenePlacements({
     };
     if (keepChanged) {
       const refuses = some => { try { complete(some); return false; } catch (error) { if (error.code !== 'scene_placement_referenced') throw error; return true; } };
-      for (const id of refusedAmong(targets.filter(({ object }) => !kept.has(object.id)), refuses)) kept.add(id);
+      const free = () => targets.filter(({ object }) => !kept.has(object.id));
+      const linked = referencedAmong(board.id, free(), all);
+      if (linked.size > mostKept) throw referenced();
+      for (const id of linked) kept.add(id);
+      for (const id of refusedAmong(free(), refuses)) kept.add(id);
       withCompany(targets, kept);
       targets = targets.filter(({ object }) => !kept.has(object.id));
       if (!targets.length && kept.size) throw changed();

@@ -3046,6 +3046,7 @@ export function createCanevifServer({
         const context = () => mode === 'manual' ? live.nativeObjectEditContextBlocked(boardId) : prepared;
         const clusterArgs = () => [mode, action, hash, input, principal, context()];
         if (action === 'preview') {
+          reads([boardId], principal);
           const preview = await boardRequests.read(boardId, 'cluster', member, clusterArgs);
           requirePrincipalSession(request, principal);
           return json(response, 200, { preview });

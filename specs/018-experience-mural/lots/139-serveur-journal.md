@@ -62,7 +62,6 @@ Attente d’un autre compte, en millisecondes, même machine, une à deux passes
 
 - **Après une annulation partielle, « Rétablir » n’est pas proposé** pour une copie enrichie de plus de 200 objets : reposer le tout doublerait ce qui est resté.
 - **Tableau à étape masquée ou à outils réservés** : une copie enrichie y reste limitée à 200 objets, car tout s’y vérifie un par un.
-- **Une analyse n’abaisse plus un niveau qui ferme l’IA ou refuse les visiteurs**, comme pour la copie réservée. Retour : `applyAutomatic`, `server/board-classification.mjs`.
 
 - **Niveau d’avant sur un tableau que l’administration n’ouvre pas** : nommé s’il venait d’une personne, tu s’il venait de l’analyse, dont il révélerait le résultat. Autre choix : tout nommer, ou tout taire. Retour : `foreignLift`, `server/organization-audit.mjs`.
 - **Cent restrictions levées par personne et par jour** dans un espace ; au-delà, le tableau reste protégé.

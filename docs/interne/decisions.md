@@ -828,8 +828,7 @@ Reportées des fiches des lots 18 à 55, et du lot 12, le 23 décembre 2026. **A
 
 | N° | Choix | Autre option |
 |---|---|---|
-| A-139.1 | Retenu par délégation (session de pilotage, 29 décembre 2026), **à revoir par le propriétaire** : quand quelqu’un lève un niveau posé par l’analyse automatique, l’administration apprend qu’il restreignait le tableau, sans savoir lequel. Si le tableau part ensuite de l’espace, la ligne de son départ le dit aussi, avec son identifiant | Nommer le niveau, qui dirait ce que l’analyse a trouvé ; ou tout taire, et ne plus voir qu’une protection est tombée |
-| A-139.2 | Une analyse n’abaisse plus un niveau qui ferme l’IA ou refuse les visiteurs : une personne le change | La laisser faire, comme avant |
+| A-139.1 | Retenu par délégation (session de pilotage, 29 décembre 2026), **à revoir par le propriétaire** : quand quelqu’un lève un niveau posé par l’analyse automatique, l’administration apprend qu’il restreignait le tableau, sans savoir lequel. Si le tableau part ensuite de l’espace, la ligne de son départ le dit aussi, avec son identifiant | Nommer le niveau, qui dirait ce que l’analyse a trouvé (un seul niveau restreint au catalogue suffit déjà à le deviner) ; ou tout taire, et ne plus voir qu’une protection est tombée |
 
 ### [Lot 128 · La fin du chantier des ateliers](../../specs/018-experience-mural/lots/128-ateliers-fin.md)
 
