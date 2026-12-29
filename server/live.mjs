@@ -95,7 +95,7 @@ const richTextMessageLimit = 128 * 1024;
 const atomicOperationLimit = 400;
 const areaOperationLimit = 2 * areaBatchLimit;
 /** Un seul grand groupe par seconde et par connexion. */
-const groupOperationLimit = groupBatchLimit;
+const groupOperationLimit = 2 * groupBatchLimit;
 /** Onglets d’un même compte, tous tableaux compris : chacun reçoit un tableau entier et compte son propre débit. */
 const accountConnectionLimit = 40;
 const lifecycleBatchKinds = new Map([['op-batch-create', 'create'], ['op-batch-delete', 'delete']]);
