@@ -62,6 +62,7 @@ export default function ExportDialog({ refusal, offer, framesOnly, gaps, busy, a
     gaps.linked > 0 && content !== 'selection' && linkedCopiesText(gaps.linked),
     gaps.covered === 'content' && t('Vous pouvez révéler les étapes masquées : ce fichier contiendra leur contenu.'),
     gaps.covered === 'curtain' && format !== 'json' && t('Une étape masquée sort sous un rideau, sans son contenu.'),
+    gaps.covered === 'curtain' && format === 'json' && t('Le fichier JSON contient aussi le contenu des étapes masquées.'),
     long && busy && t('Un export est déjà en cours.'),
   ].filter(Boolean);
 

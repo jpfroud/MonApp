@@ -22659,7 +22659,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       ...(contentReady && hasFrames ? [{ icon: 'download' as const, label: t('Exporter les zones en PowerPoint'), action: warned({ format: 'pptx', content: 'zones' }, () => void exportPptx(false, true)) }] : []),
       ...(canExportEditablePowerPoint ? [{ icon: 'download' as const, label: t('Exporter en PowerPoint modifiable'), action: warned({ format: 'pptx-editable' }, () => void exportPptx(true)) }] : []),
     ] : []),
-    { icon: 'download' as const, label: t('Exporter le tableau (JSON)'), action: exportBoard },
+    { icon: 'download' as const, label: t('Exporter le tableau (JSON)'), action: () => coveredSteps.hidden.size ? openExport({ choice: { format: 'json', content: 'board' } }) : void exportBoard() },
   ] : [];
 
   const confirmLock = pendingSelectionLock && pendingSelectionLock.input.draftScope === sync.draftScope && sync.selectionLockBatches

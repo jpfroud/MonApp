@@ -8221,15 +8221,17 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return zip;
       }, mode);
     },
-    /** Un tableau sans espace n’a pas de journal. */
+    /** Un tableau sans espace n’a pas de journal, et un seul téléchargement s’inscrit par jour : le plus souvent rien n’est à écrire, et rien n’attend. Vrai si une ligne est écrite. */
     recordExport(boardIds, userId) {
-      transaction(() => {
+      const each = act => {
         const placed = boardIds.flatMap(boardId => {
           const scope = organizations.boardScope(boardId);
           return scope ? [{ boardId, spaceId: scope.space_id, organizationId: scope.organization_id }] : [];
         });
-        for (const [organizationId, boards] of Map.groupBy(placed, board => board.organizationId)) organizationAudit.recordExports(organizationId, userId, boards);
-      });
+        return [...Map.groupBy(placed, board => board.organizationId)].map(([organizationId, boards]) => act(organizationId, userId, boards)).some(Boolean);
+      };
+      if (!transaction(() => each(organizationAudit.exportsToRecord), 'DEFERRED')) return false;
+      return transaction(() => each(organizationAudit.recordExports));
     },
     organizationSsoActive: Boolean(organizationSsoGate),
     closedOrganizations,

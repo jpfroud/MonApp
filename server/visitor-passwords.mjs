@@ -35,11 +35,11 @@ export function visitorPassword(value, { creating = false } = {}) {
 }
 
 const busy = () => Object.assign(new RequestError(429, 'visitor_password_busy', 'La vérification des mots de passe est occupée. Réessayez dans un instant.'), { retryAfter: 2 });
-const inTurn = ({ address, before, gone } = {}, action) => passwordWork.run({ address, kind: 'visitor', most: placesPerNetwork, refuse: busy, before, gone }, action);
+const inTurn = ({ address, before, due, gone } = {}, action) => passwordWork.run({ address, kind: 'visitor', most: placesPerNetwork, refuse: busy, before, due, gone }, action);
 
 export function createVisitorPasswordVerifier() {
   return {
-    /** `turn` : { address, before, gone }, voir password-work.mjs. */
+    /** `turn` : { address, before, due, gone }, voir password-work.mjs. */
     async derive(password, turn) {
       const value = visitorPassword(password, { creating: true });
       return inTurn(turn, async () => {

@@ -313,12 +313,19 @@ export function createOrganizationAudit(db, { transaction, administrators, requi
       if (previousSpaceId !== null) statement.insertBoardMove.run(id, previousSpaceId);
       reserves.trim(organizationId, type);
     },
-    /** À appeler avant l’envoi : une ligne par personne, tableau et jour UTC. */
-    recordExports(organizationId, actorId, boards) {
+    /** Les tableaux dont le téléchargement d’aujourd’hui n’est pas encore inscrit, avec la date de l’inscription. */
+    unrecorded(organizationId, actorId, boards) {
       const createdAt = new Date().toISOString();
       // Une seule lecture pour tout le lot : sur un journal plein, elle prend une vingtaine de millisecondes.
       const known = new Set(statement.exportedToday.all(organizationId, actorId, createdAt.slice(0, 10)).map(row => row.board_id));
-      for (const { boardId, spaceId } of boards) if (!known.has(boardId)) audit.record(organizationId, { type: 'board.exported', actorId, boardId, spaceId, createdAt });
+      return boards.filter(({ boardId }) => !known.has(boardId)).map(board => ({ ...board, createdAt }));
+    },
+    exportsToRecord: (organizationId, actorId, boards) => audit.unrecorded(organizationId, actorId, boards).length > 0,
+    /** À appeler avant l’envoi : une ligne par personne, tableau et jour UTC. Vrai si une ligne est écrite. */
+    recordExports(organizationId, actorId, boards) {
+      const missing = audit.unrecorded(organizationId, actorId, boards);
+      for (const board of missing) audit.record(organizationId, { type: 'board.exported', actorId, ...board });
+      return missing.length > 0;
     },
     list(organizationId, userId, query, principal) {
       return transaction(() => {
