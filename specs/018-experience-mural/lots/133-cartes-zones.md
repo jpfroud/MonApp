@@ -65,12 +65,15 @@ C24, cause : le lot 113 l’avait retiré parce que l’annulation ne rendait ri
 - **Après la dernière fusion** (`1fe58579`), 27 parcours sous les trois moteurs : Chromium 250, Firefox 247 et WebKit 247 réussis, 3 ignorés sous chacun des deux derniers, aucun échec. 123 essais serveur ciblés sur 123.
 - **Passe large sous Chromium**, 88 fichiers, avant les corrections de la seconde relecture : 573 réussis, 1 ignoré, aucun échec.
 - **Suite produit entière**, deux fois. La seconde, avant ces mêmes corrections et la dernière fusion : 4 233 essais, 4 168 réussis, 58 ignorés, 7 échecs, dont 5 écarts attendus du pont. Les deux autres : le guide, régénéré depuis, et `pods`, qui réussit rejoué.
+- **Deux points ajoutés ensuite** (graine 15035, fiche 132) : `restored-state`, huit essais rouges avant, verts sous les trois moteurs, avec quatre parcours voisins (46 réussis sous chacun). Une relecture à part a trouvé une hauteur périmée qui pouvait être retenue et la police d’une sélection oubliée : corrigé.
+- **Bancs à graines** : 15035 verte sous les trois moteurs, 4504 verte, 13301 à 13306 vertes sauf 13303 sans objet. Celle-ci échoue aussi sur la branche commune sans ce lot (`366fff45`, 3 fois sur 3) : vider un post-it, l’annuler, puis annuler le texte écrit avant est refusé (« Le texte ou sa mise en forme a changé »). À reprendre.
 - Essais existants changés avec le comportement : `mind-map`, `mind-map-chosen-size`, `planner` (le volet se ferme avant la suite), `presentation-outline`, `area-release`, `layer-step`.
 - **Trois relectures indépendantes.** La première : un bloquant, deux importants. La seconde : quatre importants, dont le nom d’une colonne écrasé et l’annulation d’un rang refusée. La troisième, sur ces corrections : quatre importants sur K59, d’où le retrait de « Grouper » au-delà de 200. Tous corrigés ou retirés. L’attente sans fin d’un dépôt est corrigée d’après la lecture : son essai passait déjà avant.
 - **390 px** : regardés pour la première tranche seulement.
 
 ## Reste
 
+- **Graine 13303** : une annulation refusée après avoir vidé un post-it, voir « Contrôles ».
 - **C49** au serveur : empêcher un nœud orphelin. Il ne se perd plus (C48).
 - **K59** : « Grouper » au-delà de 200, et les sélections avec grille, tableau ou mise en forme.
 - **C24** : plusieurs nœuds choisis gardent leur taille.
