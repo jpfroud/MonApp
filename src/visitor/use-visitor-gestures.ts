@@ -515,7 +515,7 @@ export function useVisitorGestures({ landing, editing, objects, covered, selecti
     },
   };
 
-  const tableCells: CanvasProps['tableCells'] = { selection: cells, change: setOpenedCells, write: writeCells, edit: (id, next) => { changeTable(id, next); }, duplicate,
+  const tableCells: CanvasProps['tableCells'] = { selection: cells, change: setOpenedCells, write: writeCells, edit: (id, next, typed) => { changeTable(id, next, typed); }, duplicate,
     onDraft: dirty => { editing.drafting.current = dirty; } };
   return { submit, create, insert, operation, operations, remove, erase, copy, paste, keep: keepFromMenu, pasteHere, prepareCopy, importImages, arrangeSelection, growMindMap, changeTable,
     duplicate, linkedObjects, stickySize: () => confirmedSize.current, rememberSize, tableCells, setOpenedCells,

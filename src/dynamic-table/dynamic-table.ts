@@ -6,16 +6,27 @@ import { tableCapacity } from '../table-capacity.ts';
 import type { TableContentChange } from '../table-structure';
 import { hiddenRanks } from '../table-view.ts';
 import { emptyTableStyle, followCell, insertIndex, readTableStyle, reorderTableStyle, writeTableStyle, type TableCell, type TableStyle } from '../table-style.ts';
-import { choiceLists, type ColumnKind, type DynamicColumn, type DynamicStyle } from './dynamic-table-style.ts';
+import { completeWebAddress } from '../links/web-address.ts';
+import { choiceLists, extrasFit, extrasOf, firstLanes, gridView, optionLimit, optionName, tableViewLimit, viewName, type ColumnKind, type ColumnOption, type DynamicColumn, type DynamicStyle, type TableView } from './dynamic-table-style.ts';
+import { writeStyledWords } from '../table-cells/table-words.ts';
 import { language, plural, t, tc } from '../i18n/text.ts';
 
-export const kindLabels: Record<ColumnKind, string> = { text: t('Texte'), choice: t('Choix'), check: t('Case à cocher'), date: t('Date'), person: t('Personne') };
+export const kindLabels: Record<ColumnKind, string> = { text: t('Texte'), choice: t('Choix'), check: t('Case à cocher'), date: t('Date'), person: t('Personne'),
+  paragraph: t('Paragraphe'), number: t('Nombre'), multi: t('Choix multiple'), url: t('Adresse web') };
 export const checkedCell = '☑';
 /** Une case, cochée ou non ; tout autre texte n’en est pas une. */
 export const isCheckValue = (text: string) => !text.trim() || text === checkedCell;
 export const calculatedColumn = t('Cette colonne est calculée : modifiez sa formule dans les propriétés.');
 /** Un même choix s’écrit avec un accent composé ou décomposé selon l’appareil : il se compare toujours composé. */
 export const choiceOf = (cell: string | undefined) => cell?.trim().normalize('NFC') ?? '';
+/** Plusieurs choix d’une cellule s’écrivent séparés par une virgule. */
+export const multiValues = (cell: string | undefined) => [...new Set((cell ?? '').split(',').map(choiceOf).filter(Boolean))];
+/** « 1 250,5 », « -3 % » ou « 12 € » se lisent comme des nombres. */
+export function numberOf(cell: string | undefined): number | undefined {
+  const plain = (cell ?? '').replace(/[\s\u00a0\u202f]/gu, '').replace(/^[€$£]|[%€$£]$/gu, '').replace(/^\u2212/u, '-');
+  const written = /^[+-]?\d{1,3}(,\d{3})+\.\d+$/u.test(plain) ? plain.replaceAll(',', '') : plain.replace(',', '.');
+  return /^[+-]?(\d+(\.\d*)?|\.\d+)$/u.test(written) ? Number(written) : undefined;
+}
 const columnWidth = 240, narrowColumn = 160, rowHeight = 56, startRows = 5;
 
 /** Nom choisi pour ce tableau. Celui qu’il porte en naissant ne distingue rien : il ne compte pas. */
@@ -69,31 +80,46 @@ export function startDynamicTable(table: BoardObject, rows: TableRows, start: Ta
 
 function changeDynamic(table: BoardObject, next: (dynamic: DynamicStyle) => DynamicStyle): TableContentChange | string {
   const style = readTableStyle(table.points);
-  return style.dynamic ? { style: { ...style, dynamic: next(style.dynamic) } } : t('Ce tableau n’est plus dynamique.');
+  if (!style.dynamic) return t('Ce tableau n’est plus dynamique.');
+  const dynamic = next(style.dynamic);
+  if (dynamic !== style.dynamic && style.dynamic.newer && (dynamic.views !== style.dynamic.views || dynamic.columns !== style.dynamic.columns)) return t('Rechargez la page : ce tableau a été réglé avec une version plus récente.');
+  const w = writeStyledWords(style.words);
+  return extrasFit({ ...extrasOf(dynamic), w }, { ...extrasOf(style.dynamic), w }) ? { style: { ...style, dynamic } } : t('Ce tableau a trop de choix ou de vues.');
 }
 
 export const renameTable = (table: BoardObject, name: string) => changeDynamic(table, dynamic => ({ ...dynamic, name }));
 
 /** Valeurs de cette colonne que ce type ne saurait pas lire : le changement est refusé, aucune ne se perd. */
 export function misfits(rows: TableRows, column: number, kind: ColumnKind) {
-  const reads = kind === 'date' ? isCalendarDate : kind === 'check' ? isCheckValue : () => true;
+  const reads = kind === 'date' ? isCalendarDate : kind === 'check' ? isCheckValue : kind === 'number' ? (value: string) => numberOf(value) !== undefined
+    : kind === 'url' ? (value: string) => Boolean(completeWebAddress(value)) : () => true;
   return rows.slice(1).filter(row => row[column]?.trim() && !reads(row[column].trim())).length;
+}
+
+/** Passer d’un choix à plusieurs, ou l’inverse, couperait ou collerait les valeurs qui portent une virgule. */
+export function separated(table: BoardObject, rows: TableRows, column: number, kind: ColumnKind) {
+  const now = dynamicStyleOf(table)?.columns[column], crossing = kind === 'multi' && now?.kind === 'choice' || kind === 'choice' && now?.kind === 'multi';
+  return crossing ? rows.slice(1).filter(row => row[column].includes(',')).length + (kind === 'multi' ? now?.options?.filter(({ name }) => name.includes(',')).length ?? 0 : 0) : 0;
 }
 
 export function setColumnKind(table: BoardObject, column: number, kind: ColumnKind): TableContentChange | string {
   const rows = parseTableText(table.text);
-  if (misfits(rows, column, kind)) return t('Cette colonne contient des valeurs que ce type ne sait pas lire. Elle garde le sien.');
+  if (misfits(rows, column, kind) || separated(table, rows, column, kind)) return t('Cette colonne contient des valeurs que ce type ne sait pas lire. Elle garde le sien.');
   return changeDynamic(table, dynamic => {
     const columns = Array.from({ length: rows[0].length }, (_, index) => dynamic.columns[index]);
-    columns[column] = kind === 'text' ? undefined : columns[column]?.kind === kind ? columns[column] : { kind };
+    columns[column] = kind === 'text' ? undefined : columns[column]?.kind === kind ? columns[column]
+      : { kind, ...((kind === 'choice' || kind === 'multi') && columns[column]?.options && { options: columns[column]!.options }) };
     const { group, ...rest } = dynamic;
-    return { ...rest, columns, ...(group !== undefined && (group !== column || kind === 'choice') && { group }) };
+    return { ...rest, columns, ...(group !== undefined && (group !== column || groupable(kind)) && { group }) };
   });
 }
 
+/** Types d’après lesquels des lignes se rangent en colonnes. */
+export const groupable = (kind: ColumnKind | undefined) => kind === 'choice' || kind === 'person' || kind === 'check';
+
 /** Colonne qui regroupe la vue « Colonnes » : celle qu’on a retenue, sinon la première colonne de choix. */
 export function groupColumn({ group, columns }: DynamicStyle, count: number) {
-  if (group !== undefined && group < count && columns[group]?.kind === 'choice') return group;
+  if (group !== undefined && group < count && groupable(columns[group]?.kind)) return group;
   const found = columns.findIndex((column, index) => index < count && column?.kind === 'choice');
   return found < 0 ? undefined : found;
 }
@@ -111,7 +137,132 @@ export function addLanes(table: BoardObject, rows: TableRows): TableContentChang
   return { rows: rows.map((row, index) => [...row, index ? '' : proposedWords(1).head]), order, style: { ...next, dynamic: { ...next.dynamic!, lanes: true, group: count, columns } } };
 }
 
+/** Face à un serveur 1.0.5, qui ne garde qu’une vue. */
 export const removeLanes = (table: BoardObject) => changeDynamic(table, ({ lanes: _, ...dynamic }) => dynamic);
+
+/** Toutes les vues, dans leur ordre : « Tableau » d’abord, puis « Colonnes » quand rien n’a été rangé autrement. */
+export function tableViews(dynamic: DynamicStyle): TableView[] {
+  const views = [...dynamic.views ?? []], plain = { name: '', filters: [], hidden: [] };
+  if (!views.some(({ id }) => id === gridView)) views.unshift({ id: gridView, type: 'table', ...plain });
+  if (dynamic.lanes && !views.some(({ id }) => id === firstLanes)) views.splice(1, 0, { id: firstLanes, type: 'lanes', ...plain });
+  return views.map(view => view.id === firstLanes ? { ...view, group: dynamic.group } : view);
+}
+export const shownViewName = ({ name, type }: TableView) => name || (type === 'lanes' ? t('Colonnes') : tc('à cases', 'Tableau'));
+
+/** Colonne d’après laquelle une vue se range ; toujours connue pour des colonnes dès que le tableau en a une qui convient. */
+export function viewGroup(dynamic: DynamicStyle, view: TableView, count: number) {
+  if (view.type === 'lanes') return groupColumn({ ...dynamic, group: view.group }, count);
+  return view.group !== undefined && view.group < count ? view.group : undefined;
+}
+
+/** Vue ajoutée que quelqu’un regarde ; rien pour « Tableau », que le canevas peint lui-même, ou si elle vient d’être retirée. */
+export function overlayView(dynamic: DynamicStyle | undefined, id: string | undefined, count = Infinity): TableView | undefined {
+  if (!dynamic || dynamic.asking || !id || id === gridView) return;
+  const view = tableViews(dynamic).find(view => view.id === id);
+  return view && (view.type === 'table' || viewGroup(dynamic, view, count) !== undefined) ? view : undefined;
+}
+
+const changeViews = (table: BoardObject, next: (views: TableView[]) => TableView[] | string): TableContentChange | string => {
+  let refusal: string | undefined;
+  const change = changeDynamic(table, dynamic => {
+    const views = next(tableViews(dynamic));
+    if (typeof views === 'string') { refusal = views; return dynamic; }
+    const { group: _, lanes: __, ...rest } = dynamic, first = views.find(({ id }) => id === firstLanes), group = first ? first.group : dynamic.group;
+    return { ...rest, views, ...(first && { lanes: true as const }), ...(group !== undefined && { group }) };
+  });
+  return refusal ?? change;
+};
+const gone = t('Cette vue vient d’être supprimée.');
+const freeName = (views: readonly TableView[], wanted: string) => {
+  const names = new Set(views.map(shownViewName));
+  for (let number = 1; ; number++) { const name = number === 1 ? wanted : `${Array.from(wanted).slice(0, 35).join('')} ${number}`; if (!names.has(name)) return name; }
+};
+const full = t('Un tableau garde {count} vues au plus.', { count: tableViewLimit });
+
+/** Part de la vue telle qu’elle est au moment d’écrire : deux réglages rapprochés, ou à deux, s’ajoutent. */
+export type ViewChange = (view: TableView) => Partial<Omit<TableView, 'id' | 'type'>> | string;
+
+/** `from` : vue à dupliquer. */
+export const addView = (table: BoardObject, id: string, type: TableView['type'], from?: string) => changeViews(table, views => {
+  // Un envoi repris après une coupure ne crée pas la vue deux fois.
+  if (views.some(view => view.id === id)) return views;
+  if (views.length >= tableViewLimit) return full;
+  const source = views.find(view => view.id === from);
+  if (from && !source) return gone;
+  const view: TableView = source ? { ...source, id, name: freeName(views, t('{name}, copie', { name: shownViewName(source) })) }
+    : { id, type, name: freeName(views, shownViewName({ type, name: '' } as TableView)), filters: [], hidden: [] };
+  const at = source ? views.indexOf(source) + 1 : views.length;
+  return [...views.slice(0, at), view, ...views.slice(at)];
+});
+export const changeView = (table: BoardObject, id: string, next: ViewChange) => changeViews(table, views => {
+  const at = views.findIndex(view => view.id === id), patch = at < 0 ? gone : next(views[at]);
+  if (typeof patch === 'string') return patch;
+  views[at] = { ...views[at], ...patch, name: patch.name === undefined ? views[at].name : viewName(patch.name) };
+  return views;
+});
+export const moveView = (table: BoardObject, id: string, step: 1 | -1) => changeViews(table, views => {
+  const from = views.findIndex(view => view.id === id), to = from + step;
+  if (from < 0) return gone;
+  if (!views[to]) return views;
+  [views[from], views[to]] = [views[to], views[from]];
+  return views;
+});
+export const removeView = (table: BoardObject, id: string) => changeViews(table, views => id === gridView ? views : views.filter(view => view.id !== id));
+
+/** Choix d’une colonne tels qu’ils se règlent : ceux déjà réglés, sinon la liste proposée ; puis ceux qu’on a seulement écrits. */
+export function columnOptions(rows: TableRows, column: number, setting: DynamicColumn | undefined): ColumnOption[] {
+  const known = new Map(setting?.options?.map(option => [option.name, option]));
+  return columnChoices(rows, column, setting).map(name => known.get(name) ?? { name, color: '' });
+}
+
+/** Lignes dont la cellule porte ce choix. */
+export const optionRows = (rows: TableRows, column: number, name: string, multi: boolean) =>
+  rows.flatMap((row, index) => index && (multi ? multiValues(row[column]).includes(name) : choiceOf(row[column]) === name) ? [index] : []);
+
+export type OptionChange = { do: 'add'; name: string } | { do: 'rename'; name: string; to: string } | { do: 'color'; name: string; color: string }
+  | { do: 'move'; name: string; step: 1 | -1 } | { do: 'remove'; name: string };
+
+export function changeOptions(table: BoardObject, rows: TableRows, column: number, change: OptionChange, fields?: readonly { formula?: unknown }[] | null): TableContentChange | string {
+  const setting = dynamicStyleOf(table)?.columns[column], multi = setting?.kind === 'multi';
+  if (setting?.kind !== 'choice' && !multi) return t('Cette colonne n’a plus de choix.');
+  let options = columnOptions(rows, column, setting), next: TableRows | undefined;
+  const index = options.findIndex(({ name }) => name === change.name);
+  // Une colonne peut porter bien plus de valeurs que de choix réglables : seuls s’enregistrent alors les choix déjà réglés et celui qu’on touche.
+  const kept = new Set([...setting.options?.map(({ name }) => name) ?? proposedWords(setting.list ?? 0, rows.map(row => choiceOf(row[column]))).choices, change.name]);
+  if (change.do !== 'add' && index < 0) return t('Ce choix vient d’être retiré ou renommé.');
+  if (change.do === 'add' || change.do === 'rename') {
+    const name = optionName(change.do === 'add' ? change.name : change.to);
+    if (!name) return t('Donnez un nom à ce choix.');
+    if (multi && name.includes(',')) return t('Dans un choix multiple, la virgule sépare les choix : retirez-la du nom.');
+    if (options.some((option, at) => option.name === name && at !== index)) return t('Ce choix existe déjà.');
+    if (change.do === 'add') options = [...options, { name, color: '' }];
+    else {
+      if (optionRows(rows, column, change.name, multi).length) {
+        if (fields?.[column]?.formula) return calculatedColumn;
+        next = rows.map((row, at) => at === 0 ? row : row.map((cell, rank) => rank !== column ? cell : multi
+          ? multiValues(cell).includes(change.name) ? multiValues(cell).map(value => value === change.name ? name : value).join(', ') : cell : choiceOf(cell) === change.name ? name : cell));
+      }
+      options = options.map((option, at) => at === index ? { ...option, name } : option);
+    }
+    kept.add(name);
+  } else if (change.do !== 'remove' && optionName(change.name) !== change.name) return t('Ce choix est trop long pour être réglé : renommez-le d’abord.');
+  else if (change.do === 'color') options = options.map((option, at) => at === index ? { ...option, color: change.color } : option);
+  else if (change.do === 'move') {
+    if (options[index + change.step]) kept.add(options[index + change.step].name);
+    if (options[index + change.step]) [options[index], options[index + change.step]] = [options[index + change.step], options[index]];
+  } else {
+    if (optionRows(rows, column, change.name, multi).length) return t('Ce choix est encore utilisé : changez d’abord ces cellules.');
+    options = options.filter((_, at) => at !== index);
+  }
+  options = options.filter(({ name }) => optionName(name) === name);
+  if (options.length > optionLimit) options = options.filter(({ name }) => kept.has(name));
+  if (options.length > optionLimit) return t('Une colonne garde {count} choix réglés au plus.', { count: optionLimit });
+  const styled = changeDynamic(table, dynamic => ({ ...dynamic, columns: Array.from({ length: rows[0].length }, (_, at) => at === column ? { ...setting, options } : dynamic.columns[at]),
+    // Un filtre suit le nouveau nom de son choix.
+    ...(change.do === 'rename' && dynamic.views && { views: dynamic.views.map(view => ({ ...view, filters: view.filters.map(filter => filter.column === column && (filter.test === 'is' || filter.test === 'not') && choiceOf(filter.value) === change.name
+      ? { ...filter, value: optionName(change.to) } : filter) })) }) }));
+  return typeof styled === 'string' || !next ? styled : { ...styled, rows: next };
+}
 
 /** Une liste dans la langue du tableau : celle dont il porte déjà le plus de mots, titre compris, sinon celle de la page. « Status » ne prouve rien : il s’écrit aussi en français. */
 function proposedWords(list: number, written: readonly string[] = []) {
@@ -123,9 +274,10 @@ function proposedWords(list: number, written: readonly string[] = []) {
 }
 
 /** Choix d’une colonne : la liste proposée d’office, puis ce qui est déjà écrit, dans l’ordre des lignes. */
-export function columnChoices(rows: TableRows, column: number, list = 0): string[] {
+export function columnChoices(rows: TableRows, column: number, setting?: DynamicColumn): string[] {
   const written = rows.map(row => choiceOf(row[column]));
-  return [...new Set([...proposedWords(list, written).choices, ...written.slice(1).filter(Boolean)])];
+  return [...new Set([...setting?.options?.map(({ name }) => name) ?? proposedWords(setting?.list ?? 0, written).choices,
+    ...setting?.kind === 'multi' ? rows.slice(1).flatMap(row => multiValues(row[column])) : written.slice(1).filter(Boolean)])];
 }
 
 /** Range les lignes d’après une colonne, pour tout le monde. Les cellules vides restent en bas ; l’en-tête ne bouge pas. */
@@ -138,9 +290,9 @@ export function sortRows(table: BoardObject, column: number, direction: 1 | -1):
   return { rows: order.map(from => rows[from]), order: moved, style: reorderTableStyle(style, moved) };
 }
 
-function sortedRows(rows: TableRows, column: number, direction: 1 | -1, kind?: DynamicColumn) {
+export function sortedRows(rows: TableRows, column: number, direction: 1 | -1, kind?: DynamicColumn) {
   const values = rows.map(row => choiceOf(row[column]));
-  const choices = kind?.kind === 'choice' ? columnChoices(rows, column, kind.list) : undefined;
+  const choices = kind?.kind === 'choice' ? columnChoices(rows, column, kind) : undefined;
   const compare = choices ? (first: number, second: number) => choices.indexOf(values[first]) - choices.indexOf(values[second])
     : cellOrder(values.map((value, index) => index ? value : ''));
   const lines = values.map((_, index) => index).slice(1);

@@ -35,7 +35,7 @@ import { pasteInCell } from './table-cells/cell-clipboard';
 import { followCellWords, type CellWordFormats } from './table-cells/cell-word-formats';
 import { tableCellActions } from './table-cells/table-cell-actions';
 import { tableCellLinks } from './table-cells/table-cell-links';
-import { scaledTable, type SettledTable } from './table-size';
+import { losesLater, scaledTable, tableWithWords, type SettledTable } from './table-size';
 import { enteringCells, followCells, followedParents, removedAxis, settleAround } from './table-cell-objects';
 import { setTableCapacity } from './table-capacity';
 import { tableTextLimit } from '../server/table-text.mjs';
@@ -58,7 +58,7 @@ import { placedEmoji } from './emoji/placed-emojis';
 import { loadPlacedIcons } from './icon-library/placed-icons';
 import ImageViewer, { canViewImage } from './images/ImageViewer';
 import type { TableCellEdit, TableCellSelection } from './table-cells/table-cells-model';
-import { axisOrder, followCell, layoutTable, readTableStyle, reorderTableStyle, tableRange, writeTableStyle } from './table-style';
+import { axisOrder, followCell, layoutTable, readTableStyle, reorderTableStyle, replaceWords, tableRange, writeTableStyle } from './table-style';
 import { AlignControl, TextControls } from './object-bar/TextControls';
 import TableTextControls from './object-bar/TableTextControls';
 import { styledTextTarget, type TextTarget } from './object-bar/text-target';
@@ -453,7 +453,9 @@ import { maximumSummaryNotes } from './note-summary';
 import { followPlacement } from './content-library/placement-history';
 import { prefixOf } from '../server/former-name.mjs';
 import { parseTableText, serializeTableText, tableFromCsv, tableFromNotes, tableToCsv, type TableRows } from './table';
-import { addTextRows, columnChoices, dynamicStyleOf, dynamicTableSize, groupColumn, newDynamicTable, plainNote, readingOrder } from './dynamic-table/dynamic-table';
+import { hasOwnWords, tableExtrasMark } from '../server/table-extras.mjs';
+import { placeTableWords, setCellWords, wordsLabel } from './table-cells/table-words';
+import { addTextRows, checkedCell, columnChoices, dynamicStyleOf, dynamicTableSize, overlayView, viewGroup, newDynamicTable, plainNote, readingOrder } from './dynamic-table/dynamic-table';
 import { validateTableFieldCells } from '../server/table-field-data.mjs';
 import { applyTableFormulas, brokenFormula } from '../server/table-formula.mjs';
 import { projectTableRows } from '../server/table-row-layout.mjs';
@@ -482,7 +484,7 @@ import { applyBoardObjectPatch, connectionStyleFields, stickyStyleFields, type C
 import type { BoardRichCellOperation, BoardRichTextLabelType, BoardRichTextOperation, CanvasCreationShortcut, CanvasPlacementKind, CanvasProps, CanvasSelectionFocusRequest, CanvasTextLinkRange, CommentPlace, FrameDropGuard,
   TableIndependentCopyCommand, TableIndependentCopyReceipt, TableIndependentCopyGroupCommand, TableIndependentCopyGroupReceipt } from './model';
 import { keepSavedHighlights } from './text-highlight';
-import { hasRichTextHighlights, richTextShapeLabelTypes, type BoardCellTextFormat, type BoardLabelTextFormat, type BoardRichTextFamily } from '../server/board-rich-text.mjs';
+import { boardRichTextLimits, hasRichTextHighlights, richTextShapeLabelTypes, type BoardCellTextFormat, type BoardLabelTextFormat, type BoardRichTextFamily } from '../server/board-rich-text.mjs';
 import { boardRichTextLinks } from './board-rich-text-links';
 import { rebaseBoardRichTextDraft } from './board-rich-text-draft';
 import { nativeRichTextImportScene, normalizeNativeRichTextFormats, normalizeNativeTableTextFormats, normalizeNativeTextBackgrounds } from '../server/board-native-rich-text.mjs';
@@ -3045,6 +3047,7 @@ interface SyncState {
   planners: boolean;
   tableViews: boolean;
   dynamicTables: boolean;
+  tableColumns: boolean;
   gridAreaOthers: boolean;
   gridAreaBlocks: boolean;
   areaLockedContent: boolean;
@@ -4268,6 +4271,7 @@ function bodyOf(operation: BoardOperation): OperationBody {
       ...(operation.expectedImageSizing !== undefined ? { expectedImageSizing: operation.expectedImageSizing } : {}),
       ...(operation.expectedDocumentRevision !== undefined ? { expectedDocumentRevision: operation.expectedDocumentRevision } : {}),
       ...(operation.expectedImageAlt !== undefined ? { expectedImageAlt: operation.expectedImageAlt } : {}),
+      ...(operation.expectedTableExtras !== undefined ? { expectedTableExtras: operation.expectedTableExtras } : {}),
       ...(operation.expectedTags !== undefined ? { expectedTags: operation.expectedTags } : {}),
       ...(operation.boardTags !== undefined ? { boardTags: operation.boardTags } : {}),
       ...(operation.expectedCardDates !== undefined ? { expectedCardDates: operation.expectedCardDates } : {}),
@@ -4436,6 +4440,7 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
       ...(Object.hasOwn(operation.patch, 'tableRowLayout') && { tableRowLayout: rowLayout ?? null }) },
       expectedText: operation.patch.text, expectedTableFields: { generation, fields: operation.patch.tableFields ?? null,
         ...(operation.patch.tableRowLayout && { rowLayout: operation.patch.tableRowLayout }) },
+      ...(operation.expectedTableExtras !== undefined && operation.patch.points && { expectedTableExtras: tableExtrasMark(operation.patch.points) }),
       ...(operation.cellFormats && { cellFormats: { expected: operation.cellFormats.next, next: operation.cellFormats.expected } }) };
   }
   const copiedStyle = styleBackground === undefined ? null : copyBoardObjectStyle(previous, styleBackground);
@@ -4471,6 +4476,7 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
     if (value !== undefined) Object.assign(patch, { [key]: value });
   }
   return { kind: 'update', objectId: operation.objectId, patch,
+    ...(operation.expectedTableExtras !== undefined && operation.patch.points && { expectedTableExtras: tableExtrasMark(operation.patch.points) }),
     ...(operation.expectedText !== undefined ? { expectedText: operation.patch.text } : {}),
     ...(operation.expectedImageAlt !== undefined ? { expectedImageAlt: operation.patch.imageAlt ?? null } : {}),
     ...(operation.expectedTags !== undefined ? { expectedTags: operation.patch.tags ?? [] } : {}),
@@ -4901,7 +4907,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   // Toutes les images du tableau, exportées ou présentées, gardent la couleur de ses étiquettes.
   const renderBoardPage = useCallback((page: BoardObject[], area?: Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>, reference?: readonly BoardObject[],
     formats?: ReadonlyMap<string, BoardLabelTextFormat>, backgrounds?: ReadonlyMap<string, string>, side?: number, look?: BoardImageLook) =>
-    canvasModule.renderBoardPage(page, area, reference, formats, backgrounds, tagColors, side, { ...look, lanes: canvasPlacement.current?.shownLanes() }), [canvasModule, tagColors]);
+    canvasModule.renderBoardPage(page, area, reference, formats, backgrounds, tagColors, side, { ...look, tableWords, lanes: canvasPlacement.current?.shownLanes() }), [canvasModule, tagColors]);
   const [richTextEditRequest, setRichTextEditRequest] = useState<{ id: string }>();
   const [connectionLabelEditRequest, setConnectionLabelEditRequest] = useState<{ object: BoardObject; epoch: number }>();
   const [richTextWriting, setRichTextWriting] = useState(false);
@@ -5701,7 +5707,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds, textBackgroundEdits: false, privateRound: Boolean(initialSnapshot.privateRoundActive), privateWrites: new Set(), privateWritesKnown: false, colorBatches: false,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), removals: new Map(), lockedSteps: { undo: new Map(), redo: new Map() }, historyOrder: 0,
-    createdRevisions: new Map(), removed: new Set(), held: new Map(), connectedAt: 0, seenWrites: false, operationLists: false, textShifts: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), foreign: new Set(), foreignLook: new Set(), foreignContent: new Set(), elsewhere: new ForeignChanges(initialSnapshot.revision), tableViews: false, dynamicTables: false, gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, gridAreaBlocks: false, areaLockedContent: false, areaLockedPicks: false, tableContents: false, connectorCells: false,
+    createdRevisions: new Map(), removed: new Set(), held: new Map(), connectedAt: 0, seenWrites: false, operationLists: false, textShifts: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), foreign: new Set(), foreignLook: new Set(), foreignContent: new Set(), elsewhere: new ForeignChanges(initialSnapshot.revision), tableViews: false, dynamicTables: false, tableColumns: false, gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, gridAreaBlocks: false, areaLockedContent: false, areaLockedPicks: false, tableContents: false, connectorCells: false,
     sent: new Set(), departed: new Set(), withdrawn: new Map(), settledLines: new Map(), settling: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), withoutObject: new Set(), typedTexts: new Map(), textSteps: new Map(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
     tableFieldEdits: false, tableLookEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false, nativeGridAreaArchive: false,
     peers: emptyPeerRoster, ready: false, readyPublished: false, terminal: false,
@@ -7197,7 +7203,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         canvasBounds: '1', canvasCenter: '1', boardSettings: '1', followControls: '1', reactionBursts: '1',
         workshopTools: '1', workshopShapeTools: '1', participantTools: '1', workshopShapeCopy: '1', workshopShapeBatch: '1', workshopShapeBatchMixed: '1', workshopShapePaste: '1',
         stickyLockBatches: '1', selectionLockBatches: '1', facilitatorLockBatches: '1', facilitatorLockV3Release: '1', facilitatorLockV3Placement: '1', stickyClearBatches: '1', stickyStyleBatches: '1', parentAreas: '1', parentAreaOutline: '1', stickyUnlockAll: '1', imageSizeBatches: '1', pictogramColors: '1', layerStepBatches: '1',
-        tableIndependentCopies: '1', tableIndependentCopyBatches: '1', tableViews: '1', dynamicTables: '1', largeTables: '1',
+        tableIndependentCopies: '1', tableIndependentCopyBatches: '1', tableViews: '1', dynamicTables: '1', tableColumns: '1', largeTables: '1',
         account: user.id, presentationVeil: '1', presentationComments: '1', presentationCommentPosting: '1',
         richText: '1', richTextLists: '1', richTextLinks: '1', richTextHighlights: '1', richTextShapeLabels: '1', richTextCells: '1', richTextCellLists: '1',
         textBackgrounds: '1', colorBatches: '1', textResize: '1',
@@ -7542,6 +7548,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         state.planners = false;
         state.tableViews = false;
         state.dynamicTables = false;
+        state.tableColumns = false;
         state.gridAreaOthers = false;
         state.gridAreaBlocks = false;
         state.areaLockedContent = false;
@@ -8066,6 +8073,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.planners = data.planners === true;
             state.tableViews = data.tableViews === true;
             state.dynamicTables = data.dynamicTables === true;
+            state.tableColumns = data.tableColumns === true;
             setTableCapacity(data.largeTables === true);
             state.gridAreaOthers = data.gridAreaOthers === true;
             state.gridAreaBlocks = data.gridAreaBlocks === true;
@@ -13658,7 +13666,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       else if (strokeCutLost(code)) setUndoHistory(history => history.filter(candidate => candidate !== present));
     } : (_message?: string, code?: string) => {
       // Quelqu’un écrivait dans une autre cellule au même instant : l’étape se rejoue sur le tableau d’aujourd’hui.
-      if (code === 'text_changed' && replaysCells(entry.undo, entry.redo) && (cellReplays.current.get(present) ?? 0) < 3) {
+      if ((code === 'text_changed' || code === 'table_extras_changed') && replaysCells(entry.undo, entry.redo) && (cellReplays.current.get(present) ?? 0) < 3) {
         cellReplays.current.set(present, (cellReplays.current.get(present) ?? 0) + 1);
         replayCellStep(present, 'undo');
         return true;
@@ -13881,7 +13889,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       else if (strokeCutLost(code)) setRedoHistory(history => history.filter(candidate => candidate !== present));
     } : (_message?: string, code?: string) => {
       // Quelqu’un écrivait dans une autre cellule au même instant : l’étape se rejoue sur le tableau d’aujourd’hui.
-      if (code === 'text_changed' && replaysCells(entry.redo, entry.undo) && (cellReplays.current.get(present) ?? 0) < 3) {
+      if ((code === 'text_changed' || code === 'table_extras_changed') && replaysCells(entry.redo, entry.undo) && (cellReplays.current.get(present) ?? 0) < 3) {
         cellReplays.current.set(present, (cellReplays.current.get(present) ?? 0) + 1);
         replayCellStep(present, 'redo');
         return true;
@@ -14967,11 +14975,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return { text: object.text, revision: sync.revision, incarnation: identity.incarnation, connection, draftScope: sync.draftScope };
   }
 
+  /** Un style de tableau dit sur quels types, choix, vues et mots il est calculé : le serveur refuse d’écraser ceux qu’un autre vient de régler. */
+  const extrasGuard = (table: BoardObject, look: { points?: BoardObject['points'] } | undefined) => look?.points && sync.tableColumns ? { expectedTableExtras: tableExtrasMark(table.points) } : {};
+
   function updateTextFormat(id: string, text: string, expectedText: string | null, completion: PendingCompletion, expectedDocumentRevision?: number,
     look?: ReturnType<typeof tableLookAfter>, followers: BoardOperation[] = []) {
     const object = getProjectedObject(sync, id);
     if (!canEdit || !object || !['code', 'document', 'chart', 'table'].includes(object.type) || object.locked) return false;
-    return enqueueOperations([newOperation({ kind: 'update', objectId: id, patch: { text, ...look }, expectedText,
+    return enqueueOperations([newOperation({ kind: 'update', objectId: id, patch: { text, ...look }, ...extrasGuard(object, look), expectedText,
       ...(expectedDocumentRevision !== undefined && { expectedDocumentRevision }) }), ...followers], true, followers.length ? { ...completion, area: true } : undefined, completion);
   }
 
@@ -15029,6 +15040,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   /** Post-it lâchés sur un tableau dynamique : chacun laisse son texte dans une ligne, dans l’ordre de lecture, et s’annule avec le geste. */
   async function takeNotes(id: string, arrived: ReadonlySet<string>, lanes: ReadonlyMap<string, string | undefined> | undefined, led: number, begin: () => OpenAction, attempts = 3): Promise<void> {
+    // La vue du lâcher : la personne peut en changer avant l’envoi.
+    const shownView = canvasPlacement.current?.shownLanes().get(id);
     if ((await Promise.all([id, ...arrived].map(object => objectSettled(sync, object)))).includes(false)) return;
     const table = getProjectedObject(sync, id);
     if (!table || table.locked || linkedCopyIds.has(id) || !dynamicStyleOf(table) || dynamicStyleOf(table)!.asking) return;
@@ -15040,9 +15053,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!notes.length) return;
     // Lâché sur la vue Colonnes, un post-it prend le choix de sa colonne, tant qu’elle existe.
     const laneOf = (current: BoardObject, rows: TableRows, fields?: TableFieldState['fields']) => {
-      const column = groupColumn(dynamicStyleOf(current)!, rows[0].length);
+      const dynamic = dynamicStyleOf(current)!, view = overlayView(dynamic, shownView, rows[0].length);
+      const column = view?.type === 'lanes' ? viewGroup(dynamic, view, rows[0].length) : undefined;
       if (column === undefined || fields?.[column]?.formula) return;
-      const known = columnChoices(rows, column, dynamicStyleOf(current)!.columns[column]?.list);
+      const known = [checkedCell, ...columnChoices(rows, column, dynamic.columns[column])];
       return { column, values: notes.map(note => known.find(value => value === lanes?.get(note.id))) };
     };
     await changeTable(id, (current, rows, fields) => notes.some(note => getProjectedObject(sync, note.id) !== note) ? t('Un post-it vient de changer. Déposez-le de nouveau.')
@@ -15110,7 +15124,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (x > table.x && x < table.x + table.w && y > table.y && y < table.y + table.h) for (const note of notes) (entering as Set<string>).add(note.id);
       }
       // La colonne visée se lit maintenant : la vue change dès que le premier texte entre.
-      const lanes = new Map([...arrivals].flatMap(([id, entering]) => dynamicStyleOf(scene.objects.get(id))?.lanes ? [...entering].flatMap(object => {
+      const lanes = new Map([...arrivals].flatMap(([id, entering]) => overlayView(dynamicStyleOf(scene.objects.get(id)), canvasPlacement.current?.shownLanes().get(id))?.type === 'lanes' ? [...entering].flatMap(object => {
         const note = scene.objects.get(object);
         return note?.type === 'sticky' ? [[object, canvasPlacement.current?.laneAt(id, centerOf(note))] as const] : [];
       }) : []));
@@ -15131,13 +15145,32 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   /** Mots mis en forme qui suivent une écriture du tableau ; rien quand aucune cellule n’en a. Un envoi en route a pu les changer. */
   function cellWords(id: string, before: TableFieldState, rows: TableRows, after: { rows: TableRows; fields: TableFieldState['fields']; rowLayout?: TableFieldState['rowLayout'] | null; copied?: TableContentChange['copied'] },
-    steps?: TableContentChange['steps']): { cellFormats?: CellWordFormats } {
+    steps?: TableContentChange['steps'], replaced?: TableContentChange['replaced']): { cellFormats?: CellWordFormats } {
     const waiting = [...sync.pendingByObject.get(id)?.values() ?? []].reverse().find(operation => operation.kind === 'update' && operation.cellFormats);
     const expected = waiting?.kind === 'update' && waiting.cellFormats ? waiting.cellFormats.next : sync.tableTextFormats.get(id) ?? null;
     if (!expected || !before.fields || !before.rowLayout || !after.fields || !after.rowLayout) return {};
     const next = followCellWords(expected, { rows, columns: before.fields, lines: before.rowLayout.ids }, { rows: after.rows, columns: after.fields, lines: after.rowLayout.ids },
-      { copied: after.copied, steps: steps && ((row, column) => steps.find(cell => cell.row === row && cell.column === column)?.steps) });
+      { copied: after.copied, replaced, steps: steps && ((row, column) => steps.find(cell => cell.row === row && cell.column === column)?.steps) });
     return { cellFormats: { expected, next } };
+  }
+
+  function wordedCell(id: string, table: BoardObject, rows: TableRows, state: TableFieldState & { fields: NonNullable<TableFieldState['fields']>; rowLayout: NonNullable<TableFieldState['rowLayout']> }, { row, column, change }: NonNullable<TableContentChange['words']>) {
+    const { fields, rowLayout } = state, field = fields[column], rowId = rowLayout.ids[row - 1];
+    if (!rowId || !sync.richTextCells || field?.kind !== 'text' || field.formula) return t('Les mots de cette colonne ne se mettent pas en forme : son type est réglé dans les propriétés.');
+    const waiting = [...sync.pendingByObject.get(id)?.values() ?? []].reverse().find(operation => operation.kind === 'update' && operation.cellFormats);
+    const expected = waiting?.kind === 'update' && waiting.cellFormats ? waiting.cellFormats.next : sync.tableTextFormats.get(id) ?? null;
+    const here = (cell: { rowId: string; columnId: string }) => cell.rowId === rowId && cell.columnId === field.id;
+    const found = expected?.cells.find(here), text = rows[row][column], { style } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h }), place = `${row}:${column}`;
+    // Mis en forme avant que ses colonnes ne soient typées, un mot rejoint les autres : un seul rangement par cellule.
+    const own = wordsLabel(text, style.words?.get(place)), { words: _, ...plain } = style, left = own && setCellWords(style.words, place, text, null);
+    const format = change(found ? { version: 1, label: found.format } : own ?? null, text);
+    if (typeof format === 'string') return format;
+    const cells = [...expected?.cells.filter(cell => !here(cell)) ?? [], ...format ? [{ rowId, columnId: field.id, format: format.label }] : []];
+    if (cells.length > boardRichTextLimits.cells) return t('Ce tableau a déjà {count} cellules avec des mots mis en forme.', { count: boardRichTextLimits.cells });
+    if (!found && !own && !format) return null;
+    const content = table.text ?? serializeTableText(rows);
+    return { kind: 'update' as const, objectId: id, patch: { text: content, tableFields: fields, tableRowLayout: rowLayout, ...(own && sync.tableLookEdits && { points: writeTableStyle({ ...plain, ...(left && { words: left }) }) }) },
+      ...(own && sync.tableLookEdits && sync.tableColumns && { expectedTableExtras: tableExtrasMark(table.points) }), expectedText: content, expectedTableFields: { generation: state.generation, fields, rowLayout }, cellFormats: { expected, next: cells.length ? { version: 1 as const, cells } : null } };
   }
 
   /** Écrit le contenu d’un tableau depuis le canevas ; `next` est recalculé si quelqu’un a modifié le tableau entre-temps. */
@@ -15166,8 +15199,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const table = getProjectedObject(sync, id);
       if (!canEdit || table?.type !== 'table' || table.locked) return refuse(t('Ce tableau ne peut plus être modifié.'));
       const rows = parseTableText(table.text);
-      const asked = next(table, rows, state?.fields);
+      const answered = next(table, rows, state?.fields);
+      if (typeof answered === 'string') return refuse(answered);
+      // Un tableau aux colonnes typées garde ses mots à part, comme dans ses propriétés ; les autres les portent eux-mêmes.
+      const typedWords = answered.words && state?.fields && state.rowLayout ? { ...state, fields: state.fields, rowLayout: state.rowLayout } : undefined;
+      const asked = answered.words && !typedWords ? tableWithWords(table, answered.words) : answered;
       if (typeof asked === 'string') return refuse(asked);
+      if (losesLater(table, asked)) return refuse(t('Rechargez la page : ce tableau a été réglé avec une version plus récente.'));
+      const worded = typedWords && wordedCell(id, table, rows, typedWords, answered.words!);
+      if (typeof worded === 'string') return refuse(worded);
+      if (worded === null) return action.done(true);
       const units = tableUnits(id).filter(unit => !absorbed || !unit.objects.some(object => absorbed.has(object.id)));
       const arrived = new Set(entering ? units.filter(unit => unit.objects.some(object => entering.has(object.id))) : []);
       const change = settleAround(table, asked, units, arrived);
@@ -15183,18 +15224,19 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const look = { ...change.look, ...(points && { points }), ...change.box };
       // Les fonds, les fusions et les tailles partent d’un bloc : joindre le contenu inchangé fait refuser un style calculé sur d’autres lignes.
       const typed = state?.fields ? state : undefined;
+      const settings = points && sync.tableColumns ? { expectedTableExtras: tableExtrasMark(table.points) } : {};
       const guarded = points && state && (!typed || sync.tableLookEdits) && typeof table.text === 'string' && !sync.tableTextFormats.has(id);
       const restyle = Object.keys(look).length ? newOperation({ kind: 'update', objectId: id,
-        patch: { ...(guarded && { text: table.text, ...(typed && { tableFields: typed.fields, ...(typed.rowLayout && { tableRowLayout: typed.rowLayout }) }) }), ...look },
+        patch: { ...(guarded && { text: table.text, ...(typed && { tableFields: typed.fields, ...(typed.rowLayout && { tableRowLayout: typed.rowLayout }) }) }), ...look }, ...settings,
         ...(guarded && { expectedText: table.text ?? null, ...(typed && { expectedTableFields: typed }) }) }) : undefined;
-      let operation = restyle;
+      let operation = worded ? newOperation(worded) : restyle;
       let after: BoardOperation | undefined;
       if (text !== undefined && text !== table.text) {
         const rowLayout = state?.rowLayout && (order ? projectTableRows(state.rowLayout, order.rows.slice(1).map(from => from ? from - 1 : null)) : state.rowLayout);
         if (fields) validateTableFieldCells(text, fields);
         operation = newOperation({ kind: 'update', objectId: id, patch: { text, ...(fields && { tableFields: fields }), ...(fields && rowLayout && { tableRowLayout: rowLayout }),
-          ...((!fields || sync.tableLookEdits) && look) }, expectedText: table.text ?? null, ...(fields && state && { expectedTableFields: state,
-            ...cellWords(id, state, rows, { rows: parseTableText(text), fields, rowLayout, copied }, asked.steps) }) });
+          ...((!fields || sync.tableLookEdits) && look) }, ...((!fields || sync.tableLookEdits) && settings), expectedText: table.text ?? null, ...(fields && state && { expectedTableFields: state,
+            ...cellWords(id, state, rows, { rows: parseTableText(text), fields, rowLayout, copied }, asked.steps, asked.replaced) }) });
         // Un serveur plus ancien veut le contenu des colonnes typées seul : le style ne part qu’une fois ce contenu accepté.
         if (fields && !sync.tableLookEdits) after = restyle;
       }
@@ -15236,7 +15278,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         // Une ligne arrivée entre-temps décalerait les fonds : le style calculé ici ne lui convient plus.
         if (now.length === change.rows!.length && now[0].length === change.rows![0].length) enqueueOperations([after]);
       }, reject: (message, code) => {
-        if (attempts > 1 && !heldPrivate(code) && (text !== undefined || guarded)) void changeTable(id, next, refused, attempts - 1, commands.again(taken), { entering, led, during });
+        if (attempts > 1 && !heldPrivate(code) && (text !== undefined || guarded || worded || code === 'table_extras_changed')) void changeTable(id, next, refused, attempts - 1, commands.again(taken), { entering, led, during });
         else refuse(message, taken, heldPrivate(code));
         return true;
       } })));
@@ -15263,17 +15305,21 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const next = rows.map(cells => [...cells]);
       const { all: cells } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
       const corrections: NonNullable<TableContentChange['steps']>[number][] = [];
-      for (const { before, text, base, own, steps, ...place } of edits) {
+      const bare: { row: number; column: number; text: string; before: string }[] = [];
+      for (const { before, text, base, own, steps, replaced, ...place } of edits) {
         const cell = base === undefined ? place : followCell(parseTableText(base), rows, place);
         if (!cell || ![before, text, own].includes(rows[cell.row]?.[cell.column])
           || !cells.some(({ row, column }) => row === cell.row && column === cell.column)) {
           return t('Cette cellule vient d’être modifiée par quelqu’un d’autre.');
         }
         if (cell.row > 0 && fields?.[cell.column]?.formula) return t('Cette colonne est calculée : modifiez sa formule dans les propriétés.');
+        if (replaced) bare.push({ row: cell.row, column: cell.column, text, before: rows[cell.row][cell.column] });
         next[cell.row][cell.column] = text;
         if (steps) corrections.push({ row: cell.row, column: cell.column, steps });
       }
-      return { rows: next, ...(corrections.length && { steps: corrections }) };
+      const { style } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h }), plain = bare.length && style.words ? replaceWords(style, bare) : undefined;
+      if (typeof plain === 'string') return plain;
+      return { rows: next, ...(bare.length && { replaced: bare }), ...(plain && { style: plain }), ...(corrections.length && { steps: corrections }) };
     }, (message, _order, held) => {
       kept = false;
       const [{ text, base, steps: _steps, ...origin }] = edits;
@@ -15369,7 +15415,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       accept?.(revision);
       enqueueOperations([newOperation({ kind: 'update', objectId: id, patch: look })]);
     } };
-    return enqueueOperations([newOperation({ kind: 'update', objectId: id, patch: { ...together, text, tableFields: fieldChange.fields,
+    return enqueueOperations([newOperation({ kind: 'update', objectId: id, ...extrasGuard(object, together), patch: { ...together, text, tableFields: fieldChange.fields,
       ...(fieldChange.rowLayout !== undefined && { tableRowLayout: fieldChange.rowLayout }) },
       expectedText, expectedTableFields: fieldChange.expected,
       ...cellWords(id, fieldChange.expected, parseTableText(object.text), { rows: parseTableText(text), fields: fieldChange.fields,
@@ -16419,11 +16465,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     else setNotice(t('Seule une adresse web peut être déposée ici.'));
   }, [pasteBoardContent]);
 
+  const { tableLayouts } = sync;
+  const tableWords = useMemo(() => {
+    return placeTableWords(scene.tableTextFormats, tableLayouts);
+  }, [scene.tableTextFormats, tableLayouts]);
+
   const authorizeTextLink = useCallback<NonNullable<CanvasProps['authorizeTextLink']>>((objectId, range) => {
     if (accessLost || logoutPending.current || replication.current.revoked || sync.terminal || !checkOrganizationProof.current()) return false;
     const object = sync.objects.get(objectId);
     const format = sync.richTextFormats.get(objectId);
-    if (object?.type === 'table') return tableCellLinks(object).some(link => !range || link.start === range.start && link.end === range.end && link.href === range.href);
+    if (object?.type === 'table') return tableCellLinks(object, placeTableWords(sync.tableTextFormats, sync.tableLayouts).get(objectId)).some(link => !range || link.start === range.start && link.end === range.end && link.href === range.href);
     if (!object || !format) return false;
     return boardRichTextLinks(object.text ?? '', format).some(link => !range
       || (link.start === range.start && link.end === range.end && link.href === range.href));
@@ -17268,7 +17319,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         high?.signal.throwIfAborted();
         drawn = maxSide;
         return canvasModule.renderBoardImage(subject.objects, scene.richTextFormats, subject.reference ?? objects, subject.area,
-          output.textBackgroundsFor(subject.objects, subject.area), tagColors, { scale, ...exportLook(fill), lanes: canvasPlacement.current?.shownLanes() }, maxSide);
+          output.textBackgroundsFor(subject.objects, subject.area), tagColors, { scale, ...exportLook(fill), tableWords, lanes: canvasPlacement.current?.shownLanes() }, maxSide);
       };
       const image = await (high ? largestImage(render, fullPictureSides()) : render(side));
       high?.signal.throwIfAborted();
@@ -17309,7 +17360,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const textBackgrounds = output.textBackgroundsFor(frameObjects, area);
       const image = format === 'svg'
         ? await (await import('./board-svg')).renderRichBoardSvg(frameObjects,
-          { area, referenceScene: view.objects, textBackgrounds, tagColors, lanes: canvasPlacement.current?.shownLanes() }, scene.richTextFormats)
+          { area, referenceScene: view.objects, textBackgrounds, tagColors, tableWords, lanes: canvasPlacement.current?.shownLanes() }, scene.richTextFormats)
         : (await renderBoardPage(frameObjects, area, view.objects, scene.richTextFormats, textBackgrounds)).image;
       const title = Array.from(frame.text?.trim() || t('Zone')).slice(0, 100).join('');
       output.download(image, `${title}.${format}`);
@@ -17324,7 +17375,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const visible = subject.framed && area ? canvasModule.visibleInArea(area, subject.reference ?? objects, canvasPlacement.current?.shownLanes()) : undefined;
       const textBackgrounds = output.textBackgroundsFor(content, area);
       const { renderRichBoardSvg } = await import('./board-svg');
-      output.download(await renderRichBoardSvg(content, { area, referenceScene: subject.reference ?? objects, textBackgrounds, tagColors, visible, lanes: canvasPlacement.current?.shownLanes() }, scene.richTextFormats), 'svg');
+      output.download(await renderRichBoardSvg(content, { area, referenceScene: subject.reference ?? objects, textBackgrounds, tagColors, visible, tableWords, lanes: canvasPlacement.current?.shownLanes() }, scene.richTextFormats), 'svg');
       if (!subject.selection) reportExport();
     } catch (error) { setNotice(errorText(error)); }
   }
@@ -21226,11 +21277,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const libraryChoice = dialog === 'library-save' && librarySave && { ...librarySave, ...libraryContent(librarySave.ids) };
 
   /** Quelques entrées directes ; le reste est rangé par intention, comme dans la barre de l’objet. */
-  const tableCells: CanvasProps['tableCells'] = (canEdit || editingOpens && openedCells) && !presenting && !sharedCanvas ? { selection: cellSelection, change: setOpenedCells, views: sync.tableViews,
-    write: writeTableCells, edit: changeTable, giveBack: text => returnTypedText(text, t('La ligne ou la colonne n’a pas pu être ajoutée.')), canCopy: authorizeTextClipboardCopy, addNote: (id, cell) => { canvasPlacement.current?.noteInCell(id, cell); }, duplicate: () => duplicateLatest.current(), onDraft: dirty => { cellDraftDirty.current = dirty; } } : undefined;
+  const tableCells: CanvasProps['tableCells'] = (canEdit || editingOpens && openedCells) && !presenting && !sharedCanvas ? { selection: cellSelection, change: setOpenedCells, words: sync.tableColumns, views: sync.tableViews,
+    write: writeTableCells, edit: (id, next, typed) => changeTable(id, next, typed?.trim() ? message => returnTypedText(typed, message ?? t('Cette cellule n’a pas pu être enregistrée.')) : undefined),
+    giveBack: text => returnTypedText(text, t('La ligne ou la colonne n’a pas pu être ajoutée.')), canCopy: authorizeTextClipboardCopy, addNote: (id, cell) => { canvasPlacement.current?.noteInCell(id, cell); }, duplicate: () => duplicateLatest.current(), onDraft: dirty => { cellDraftDirty.current = dirty; } } : undefined;
 
   const tablePeople = useMemo(() => [...new Set([user.name, ...members.map(member => member.name)])].slice(0, 100), [members, user.name]);
-  const dynamicTables: CanvasProps['dynamicTables'] = { people: tablePeople, covered: table => underCover(coveredSteps.panels, table), expand: presenting || sharedCanvas ? undefined : id => {
+  const dynamicTables: CanvasProps['dynamicTables'] = { people: tablePeople, extended: sync.tableColumns, covered: table => underCover(coveredSteps.panels, table), expand: presenting || sharedCanvas ? undefined : id => {
     if (dialog !== null) return;
     onSelection([id]);
     expandedGridId.current = id;
@@ -22106,9 +22158,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   function tableControls(object: BoardObject) {
     const busy = tableWrites > 0 || sync.pendingByObject.has(object.id);
-    const change = (change: TableContentChange) => {
+    const change = (change: TableContentChange | string) => {
       void changeTable(object.id, table => table.text === object.text && JSON.stringify(table.points) === JSON.stringify(object.points)
         ? change : t('Le tableau vient de changer. Réessayez.'));
+      if (typeof change === 'string') return;
       if (change.order) setOpenedCells(null);
       else if (cellSelection && change.rows) {
         const { row, column } = tableRange(layoutTable(object, { x: 0, y: 0, width: object.w, height: object.h }).style, cellSelection.anchor, cellSelection.focus);
@@ -23476,7 +23529,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             ? reportStickyReactionViewport : undefined}
           noteEditorLabels={sharedCanvas ? undefined : noteEditorLabels}
           textBackgrounds={privateRoundActive || breakoutSession ? undefined : scene.textBackgrounds} tagColors={tagColors}
-          richTextFormats={scene.richTextFormats ?? emptyRichTextFormats} richTextScope={richTextScope}
+          richTextFormats={scene.richTextFormats ?? emptyRichTextFormats} tableWords={tableWords} richTextScope={richTextScope}
           richTextLists={sync.richTextLists}
           richTextLinks={sync.richTextLinks}
           richTextHighlights={sync.richTextHighlights}
@@ -23864,6 +23917,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           columnFields={selectedFields?.objectId === selectedTableId ? selectedFields?.state : undefined}
           richCells={selected?.type === 'table' && !selectedSyncedCopy && sync.richTextCells ? {
             formats: scene.tableTextFormats?.get(selected.id) ?? null,
+            ownWords: (row, column) => hasOwnWords(selected, row, column),
             lists: sync.richTextCellLists,
             links: sync.richTextCellLinks,
             ...(sync.richTextCellLinks && { authorizeLink: (cell, range) => authorizeCellLink(selected.id, cell, range) }),

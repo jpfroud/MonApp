@@ -33,7 +33,9 @@ export function addTextStep(steps: readonly CellTextStep[], original: string, te
  * Fait suivre les mots mis en forme quand le tableau change : une cellule réécrite garde ce qui n’a pas été touché,
  * une ligne ou une colonne retirée part avec les siens, une copie prend ceux de son modèle.
  */
-export function followCellWords(format: BoardCellTextFormat, before: Grid, after: Grid, { copied, steps }: {
+export function followCellWords(format: BoardCellTextFormat, before: Grid, after: Grid, { copied, steps, replaced }: {
+  /** Cellules dont le texte est remplacé par un collage : leur ancien style, et surtout leurs liens, partent avec lui. */
+  replaced?: readonly { row: number; column: number }[];
   copied?: { axis: 'row' | 'column'; source: number; index: number };
   /** Corrections faites dans une cellule, rangée par ses identifiants. */
   steps?: (row: number, column: number) => readonly CellTextStep[] | undefined;
@@ -42,6 +44,7 @@ export function followCellWords(format: BoardCellTextFormat, before: Grid, after
     const row = before.lines.indexOf(cell.rowId) + 1, column = before.columns.findIndex(({ id }) => id === cell.columnId);
     const text = before.rows[row]?.[column];
     if (!row || text === undefined) return [];
+    if (replaced?.some(place => place.row === row && place.column === column) && after.rows[row]?.[column] !== text) return [];
     const places = [{ rowId: cell.rowId, columnId: cell.columnId }];
     if (copied?.axis === 'row' && copied.source === row) places.push({ rowId: after.lines[copied.index - 1], columnId: cell.columnId });
     if (copied?.axis === 'column' && copied.source === column) places.push({ rowId: cell.rowId, columnId: after.columns[copied.index].id });
