@@ -70,6 +70,8 @@
 .bar-button:disabled { opacity: .38; }
 .bar-button--share { padding-inline: 14px; background: var(--accent-strong); color: #fff; }
 .bar-button--share:hover:enabled { background: #00807d; color: #fff; }
+/* Le nombre est un décor : le nom du bouton le dit déjà en toutes lettres. */
+.bar-badge::after { content: attr(data-count); }
 .bar-badge {
   position: absolute;
   top: 1px;

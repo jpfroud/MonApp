@@ -24164,7 +24164,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           <BarButton id="board-help" label={t('Aide')} icon={<CircleQuestionMark size={20} aria-hidden="true"/>} popup="menu" expanded={barMenu?.id === 'help'} onClick={toggleBarMenu('help')}/>
           <BarButton label={t('Mon compte{unreadLabel}', { unreadLabel })} hint={user.name} className="account-button" icon={<Avatar name={user.name} color={ownColor} decorative/>} popup="menu"
             expanded={barMenu?.id === 'account'} onClick={toggleBarMenu('account')}
-            badge={inbox.unread > 0 && <span className="bar-badge" aria-hidden="true">{inbox.unread > 99 ? '99+' : inbox.unread}</span>}/>
+            badge={inbox.unread > 0 && <span className="bar-badge" aria-hidden="true" data-count={inbox.unread > 99 ? '99+' : inbox.unread}/>}/>
         </>}
         {facilitation?.tool === 'voting' && !loggingOut && !accessLost && <VotingSetupWindow title={facilitationTitles.voting} close={() => closeFacilitation(true)}>
           <VotingSetup draft={votingDraft} trace={draft => { closeFacilitation(false); setVotingDraft({ ...draft, tracing: true }); }} objects={objects} selectedIds={selectedIds} busy={voting.busy} error={voting.error}

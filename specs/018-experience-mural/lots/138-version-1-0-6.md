@@ -133,6 +133,8 @@ Trois agents neufs. **Un bloquant**, d’effet modéré ; côté sécurité, rie
 | Vue « Tableau » ajoutée : dates sous leur forme brute, à l’écran, à la lecture et dans un export | `table-column-views`, rouge sans le correctif |
 | Sauvegarde préparée pendant qu’un masque ou un droit change : elle ne part plus | `covered-elsewhere` |
 | Sauvegardes de plusieurs tableaux : la règle des étapes masquées vaut déjà au serveur ; un essai la garde, et la page dit combien manquent | `covered-elsewhere` |
+| Vu par la CI. Import Mural d’un espace : son salon neuf y inscrivait l’importateur, ce qui bloquait l’import. Un salon préparé pour les tableaux d’autres personnes reste fermé à qui le crée | `mural-import`, `editor-invitations`, rouges sans le correctif |
+| Vu par la CI. La pastille du nombre de notifications contredisait le nom annoncé du bouton « Mon compte » | `comment-preview`, rouge sans le correctif |
 | Hors connexion, qui anime ne pouvait plus exporter un tableau à étapes masquées ; le fichier part, avec un avis | Sans essai |
 
 Laissé, au choix d’une personne : les droits d’inviter et de créer un salon s’ouvrent dès la mise à jour, comme le propriétaire l’a accepté, et les nouveautés le disent ; l’export CSV du journal ne signale pas une ligne retenue ; changer les règles des membres s’inscrit sans dire laquelle. L’aperçu d’un déplacement ne dit pas encore qu’un espace conserve le tableau : le refus vient à la confirmation, sans rien modifier. Une date dont un mot est mis en forme reste brute.
@@ -207,9 +209,20 @@ Ensemble réuni, tous les lots de la 1.0.6. Une correction du groupement est ven
 | Accusé, 95ᵉ centile | 169 à 199 ms | 156 à 181 ms |
 | Arrivée, 95ᵉ centile | 1 245 à 1 252 ms | 887 à 979 ms |
 
+Après l’arrivée du lot 131 (`ec3f904f`), graines 18001, 18002, 18021, 18031 à 18034 et 18041 à 18043 : sans défaut, dont 8 verts sur 8 au hasard et cinq pages croisées sur cinq.
+
 ## Page d’une version, serveur de l’autre
 
 - Vraie 1.0.5 (`1fe58579`) et tête (`724aca30`), lots 122, 125 et 136 : cinq parcours sur cinq, dans les deux sens. Rejoué sur l’ensemble (`231b1384`) : cinq sur cinq.
+
+## Étape 0007 en vrai, k3s à trois nœuds
+
+Paquet d’essai de `ec3f904f`, vrais ZIP de la 1.0.5 et de la 1.0.4. Le banc (`changement-postgres`) vérifie maintenant qu’une table ajoutée arrive vide, et qu’un réglage des membres fait en 1.0.6 se retrouve après le retour et la remontée. À refaire au gel sur l’image publiée.
+
+| Départ | Mise à jour, retour, remontée | Coupure la plus longue |
+|---|---|---|
+| 1.0.5, plusieurs pods | 229 tables identiques à chaque passage, réglage gardé | 0 ms |
+| 1.0.4, un pod | 229 tables identiques à chaque passage, réglage gardé | 9 s |
 
 ## Failles, relevé du 29 décembre 2026, à refaire au gel
 

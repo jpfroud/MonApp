@@ -12,9 +12,9 @@ const { SITE: site, SQL: container, MONTER: forward, REVENIR: back, MEME_POSTGRE
 const shell = (command, input = '') => execFileSync('bash', ['-c', command], { input, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['pipe', 'pipe', 'pipe'] }).trim();
 const sql = (text, base = 'canevif') => shell(`${container} psql --no-psqlrc -v ON_ERROR_STOP=1 -qAt ${base}`, text);
 const say = text => console.log(`${new Date().toISOString().slice(11, 19)} ${text}`);
-const ask = async (path, options = {}, status = 200) => {
+const ask = async (path, { account, ...options } = {}, status = 200) => {
   for (let turn = 0; ; turn++) {
-    const answer = await request(site, path, { ...options, headers: { Origin: site } }).catch(error => ({ status: 0, data: error.message }));
+    const answer = await request(site, path, { ...options, headers: { Origin: site, ...(account && { 'X-Canevif-Account': account }) } }).catch(error => ({ status: 0, data: error.message }));
     if (answer.status === status) return answer;
     if (turn === 60 || ![0, 429, 502, 503].includes(answer.status)) throw new Error(`${path} : ${answer.status} ${JSON.stringify(answer.data)}`);
     await pause(1000);
@@ -78,8 +78,11 @@ async function change(label, command) {
   shell(command);
   await ask('/api/ready');
   const after = print();
-  assert.deepEqual(after, before);
-  say(`${label} : ${Object.keys(after).length} tables identiques, ${Object.values(after).reduce((sum, line) => sum + Number(line.split(' ')[0]), 0)} lignes, en ${Math.round((Date.now() - began) / 1000)} s`);
+  // Une étape de schéma peut ajouter des tables : neuves, elles sont vides, et aucune autre ne change.
+  const added = Object.keys(after).filter(name => !(name in before));
+  for (const name of added) assert.match(after[name], /^0 /u, name);
+  assert.deepEqual(Object.fromEntries(Object.entries(after).filter(([name]) => !added.includes(name))), before);
+  say(`${label} : ${Object.keys(after).length} tables identiques, ${Object.values(after).reduce((sum, line) => sum + Number(line.split(' ')[0]), 0)} lignes, en ${Math.round((Date.now() - began) / 1000)} s${added.length ? ` ; ajoutées, vides : ${added.join(', ')}` : ''}`);
 }
 
 await fill(6);
@@ -89,6 +92,15 @@ const current = await state('Après');
 (same ? assert.equal : assert.notEqual)(current, former);
 assert.equal(sql(`SELECT count(*) FROM pg_collation WHERE collname = 'und-x-icu' AND collversion IS DISTINCT FROM pg_collation_actual_version(oid)`), '0');
 await fill(3);
+/** Un réglage que l’ancienne version ne connaît pas : il se retrouve tel quel après le retour et la remontée. */
+const [{ cookie: keeper, id: keeperId }] = people;
+const { data: { organization } } = await ask('/api/organizations', { cookie: keeper, method: 'POST', body: { name: 'Règles' } }, 201);
+const rules = `/api/organizations/${organization.id}/member-rules`;
+const readRules = () => ask(rules, { cookie: keeper, account: keeperId }).then(({ data }) => data);
+const chosen = { editorsInvite: false, membersCreateRooms: false };
+// À plusieurs pods, l’ancienne version s’éteint après l’arrivée de la nouvelle : elle répond 404 jusque-là.
+for (let turn = 0; turn < 60 && (await request(site, rules, { cookie: keeper, headers: { Origin: site, 'X-Canevif-Account': keeperId } }).catch(() => ({}))).status !== 200; turn++) await pause(1000);
+await ask(rules, { cookie: keeper, account: keeperId, method: 'PUT', body: { ...chosen, expectedRevision: 0 } });
 await state('Écrit par la nouvelle');
 await change('Retour', back);
 assert.equal(await state('Revenu'), former);
@@ -96,3 +108,5 @@ await fill(1);
 await state('Écrit après le retour');
 await change('Nouvelle mise à jour', forward);
 assert.equal(await state('Remonté'), current);
+assert.partialDeepStrictEqual(JSON.parse(JSON.stringify(await readRules())), { rules: chosen });
+say('Le réglage fait avant le retour est toujours là.');

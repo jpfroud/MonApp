@@ -121,7 +121,7 @@ export default function BulkMuralImport({ organizationId, accountId, refreshRoom
         const to = view.destinations.get(groupOf.get(entry.id)!.key)!;
         try {
           if (to.startsWith('new:') && !spaces.has(to)) {
-            const { space } = await call<{ space: { id: string } }>('spaces', signal, { name: to.slice(4) });
+            const { space } = await call<{ space: { id: string } }>('spaces', signal, { name: to.slice(4), outside: true });
             spaces.set(to, space.id);
           }
           const spaceId = to === 'none' ? null : spaces.get(to) ?? to;

@@ -129,6 +129,9 @@ test('the rule of the space reserves invitations and rooms; every member creates
   assert.equal(inRoom.status, 201, JSON.stringify(inRoom.data));
   assert.equal((await f.call(f.outsider, `${space}/spaces`, 'POST', { name: 'Intrus' })).status, 404);
   assert.equal((await f.call(f.owner, `${space}/spaces`, 'POST', { name: 'Salon de direction' })).data.space.role, 'editor');
+  // Préparé pour les tableaux d’autres personnes : l’administration n’y entre pas. Un simple membre, lui, entre toujours dans le sien.
+  assert.equal((await f.call(f.owner, `${space}/spaces`, 'POST', { name: 'Salon d’import', outside: true })).data.space.role, null);
+  assert.equal((await f.call(f.editor, `${space}/spaces`, 'POST', { name: 'Second salon', outside: true })).data.space.role, 'editor');
   const flag = async person => (await f.call(person, '/api/organizations')).data.organizations[0].createsRooms;
   assert.equal(await flag(f.editor), true);
 

@@ -64,8 +64,8 @@ test('seul le propriétaire de l’espace importe, et rien ne va à qui n’est 
 
 test('le tableau appartient à sa personne, l’importateur n’y entre pas et le journal le nomme', async t => {
   const f = await workspace(t);
-  const { space } = await f.ok(f.owner, `${f.path}/spaces`, 'POST', { name: 'Recherche' });
-  f.sql('DELETE FROM private_space_members WHERE space_id = ?', space.id); // Un importateur sans accès au salon.
+  const { space } = await f.ok(f.owner, `${f.path}/spaces`, 'POST', { name: 'Recherche', outside: true });
+  assert.equal(space.role, null); // Créé pour l’import : l’importateur n’y entre pas.
   assert.equal((await f.send({ spaceId: space.id })).status, 201);
   const [board] = await f.boards(f.member);
   assert.deepEqual([board.name, board.ownerId, board.spaceId], ['Atelier repris', f.member.id, space.id]);

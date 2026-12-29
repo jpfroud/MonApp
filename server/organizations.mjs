@@ -619,7 +619,8 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
           .filter(space => administers(role) || space.role !== null);
       }, 'DEFERRED');
     },
-    createSpace(organizationId, userId, name, principal, requestId) {
+    /** `outside` : salon préparé pour les tableaux d’autres personnes, comme un import. Qui administre l’espace n’y entre pas en le créant. */
+    createSpace(organizationId, userId, name, principal, requestId, { outside = false } = {}) {
       return transaction(() => {
         const { role } = requireOrganizationWithSso(organizationId, userId, principal);
         refuseGuest(role);
@@ -642,8 +643,9 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
         statement.createSpace.run(id, organizationId, name);
         audit.record(organizationId, { type: 'space.created', actorId: userId, spaceId: id });
         // Le salon est vide : y écrire n’ouvre aucun tableau existant. « Salon créé » nomme déjà cette personne au journal.
-        statement.setSpaceMember.run(organizationId, id, userId, 'editor');
-        return { id, organizationId, name, role: 'editor' };
+        const joins = !outside || !administers(role);
+        if (joins) statement.setSpaceMember.run(organizationId, id, userId, 'editor');
+        return { id, organizationId, name, role: joins ? 'editor' : null };
       });
     },
     spaceMembers(spaceId, userId, principal) {

@@ -1927,9 +1927,9 @@ export function createCanevifServer({
         const principal = administrationPrincipal(request, user, hash, { requireAccountPin: true, pinRequired: store.administrationInstalled() });
         if (method === 'GET') return json(response, 200, { spaces: store.roomNotes.annotate(user.id, store.organizations.listSpaces(organizationId, user.id, principal)), roomNotes: true });
         if (method === 'POST') {
-          const { name, requestId } = await readJson(request, false, 1024);
+          const { name, requestId, outside } = await readJson(request, false, 1024);
           requirePrincipalSession(request, principal);
-          const space = store.organizations.createSpace(organizationId, user.id, nameText(name, 'Le nom du salon', 120), principal, requestId == null ? undefined : identifier(requestId));
+          const space = store.organizations.createSpace(organizationId, user.id, nameText(name, 'Le nom du salon', 120), principal, requestId == null ? undefined : identifier(requestId), { outside: outside === true });
           return json(response, 201, { space: store.roomNotes.annotate(user.id, [space])[0] });
         }
       }
