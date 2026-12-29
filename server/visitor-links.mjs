@@ -450,6 +450,23 @@ export const expiredLinkBatch = 10;
 export function createVisitorLinks(db, { transaction, linkKey, requireOwner, accountActive, privateRound, breakoutActive = () => false, readBackground, readStartView, readTags = () => [],
   iterateObjects, objectBytes, projectionRevisions, projectionObjects, projectTextFormat, mutateNote, mutateNoteHistory, edits, requireReceiptTarget, organizationPolicy, allowsVisitors = () => true, requireCurrentSession,
   visitorComments, requireCommentTarget, recordEvent = () => {}, hidesObject = () => false, allowPen = () => false, hiddenTools = () => [], contributionEnabled = false, historyV13Available = () => false, historyV13StylesEnabled = false, readOutlineCovers = () => [], readCanvasBounds = () => null, readAvatars = () => 'animals', now = Date.now }) {
+  // Pour une lecture de plusieurs visites dans un même instantané : la même question sur le tableau ou son propriétaire ne se pose qu’une fois.
+  // Rien n’en reste après elle, et rien de ce qui est propre à une visite n’y entre.
+  let known = null;
+  const once = read => { const own = Symbol(); return (...args) => {
+    if (!known) return read(...args);
+    let answers = known.get(own);
+    if (!answers) known.set(own, answers = new Map());
+    const key = JSON.stringify(args);
+    if (!answers.has(key)) answers.set(key, read(...args));
+    return answers.get(key);
+  }; };
+  const readTogether = work => transaction(() => {
+    known = new Map();
+    try { return work(); } finally { known = null; }
+  }, 'DEFERRED');
+  [accountActive, privateRound, breakoutActive, readBackground, readStartView, readAvatars, readOutlineCovers, readCanvasBounds, allowPen, hiddenTools]
+    = [accountActive, privateRound, breakoutActive, readBackground, readStartView, readAvatars, readOutlineCovers, readCanvasBounds, allowPen, hiddenTools].map(once);
   const activeBoard = `FROM board_visitor_links l JOIN boards b ON b.id = l.board_id AND b.owner_id = l.owner_id AND b.archived = 0
     LEFT JOIN organization_boards o ON o.board_id = b.id
     LEFT JOIN board_visitor_link_organizations g ON g.link_id = l.id`;
@@ -797,11 +814,16 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
   }
 
   /** Les objets touchés depuis la dernière révision reçue, tels que la lecture complète les donnerait. `null` : il faut cette lecture. */
-  function wideProjection(boardId, basis, revision, boardEdits, budgetLeft) {
-    const touched = widelyTouchedObjects(projectionRevisions(boardId, basis.revision, revision, wideProjectionRevisions + 1), basis.revision, revision);
+  const wideProjection = (boardId, basis, revision, boardEdits, budgetLeft) => {
+    // Ce que lisent les visites de mêmes droits, au même instant, depuis la même révision. La pile et les droits de chacun n’y sont pas.
+    const wide = sharedProjection(boardId, basis.revision, revision, Boolean(boardEdits), Boolean(boardEdits?.writable));
+    return !wide || wide.bytes > budgetLeft ? null : wide;
+  };
+  const sharedProjection = once((boardId, from, revision, edits, writable) => {
+    const touched = widelyTouchedObjects(projectionRevisions(boardId, from, revision, wideProjectionRevisions + 1), from, revision);
     if (!touched) return null;
     const missing = new Set(touched);
-    const projection = { objects: [], created: [], textFormats: [], textHighlights: [], ...(boardEdits && { notes: [], editable: [], linkedTexts: [] }) };
+    const projection = { objects: [], created: [], textFormats: [], textHighlights: [], ...(edits && { notes: [], editable: [], linkedTexts: [] }) };
     const rows = [];
     let bytes = 0;
     for (const row of projectionObjects(boardId, [...touched], wideProjectionPayloadBytes)) {
@@ -818,12 +840,12 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
       const object = portableObject(canonical);
       const storedFormat = storedTextFormat(row, canonical.text);
       projection.objects.push(object);
-      if (row.created_revision > basis.revision) projection.created.push(row.id);
-      if (boardEdits?.writable && !row.facilitator_locked && !row.linked && isVisitorEditable(canonical)) {
+      if (row.created_revision > from) projection.created.push(row.id);
+      if (writable && !row.facilitator_locked && !row.linked && isVisitorEditable(canonical)) {
         projection.editable.push([row.id, row.created_revision]);
         if (hasRichTextLinks(storedFormat)) projection.linkedTexts.push(row.id);
       }
-      const access = boardEdits && object.type === 'sticky' ? textAccess(object, row, storedFormat) : null;
+      const access = edits && object.type === 'sticky' ? textAccess(object, row, storedFormat) : null;
       if (access) projection.notes.push(access);
       const { marks, format } = shownTextFormat(object, storedFormat);
       if (marks.length) projection.textHighlights.push({ objectId: row.id, marks });
@@ -831,8 +853,8 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
     }
     projection.removed = [...missing];
     bytes = Buffer.byteLength(JSON.stringify(projection));
-    return bytes > wideProjectionPayloadBytes || bytes > budgetLeft ? null : { bytes, projection };
-  }
+    return bytes > wideProjectionPayloadBytes ? null : { bytes, projection };
+  });
 
   function readSnapshot(sessionHash, cachedVersion, linkPin, capabilities, withProjectionBasis = false) {
     return transaction(() => {
@@ -1129,8 +1151,18 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
       if (!linkId) throw accessUnavailable();
       return readSnapshot(sessionHash, null, linkId, projectionCapabilities(capabilities), true);
     },
+    /** La suite de plusieurs visites, lue dans un même instantané : chacune y relit son accès. `error` : ce que cette visite seule aurait levé. */
+    projectionDeltas(visits) {
+      return readTogether(() => visits.map(({ sessionHash, linkId, capabilities, basis }) => {
+        try { return this.projectionDelta(sessionHash, linkId, capabilities, basis); }
+        catch (error) {
+          if (!(error instanceof RequestError)) throw error;
+          return { error };
+        }
+      }));
+    },
     projectionDelta(sessionHash, linkId, capabilities, basis) {
-      return transaction(() => {
+      const read = () => {
         const session = linkId ? activeSession(sessionHash, linkId, now()) : null;
         if (!session) return { kind: 'ended' };
         const refresh = { kind: 'refresh' };
@@ -1188,10 +1220,11 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
         // The baseline already covers unchanged objects. Conservatively charge all replacement and history bytes.
         nextBasis.budget += bytes;
         return { kind: 'delta', basis: nextBasis, projection };
-      }, 'DEFERRED');
+      };
+      return known ? read() : transaction(read, 'DEFERRED');
     },
     liveStates(connections) {
-      return transaction(() => {
+      return readTogether(() => {
         const time = now();
         const boards = new Map();
         return connections.map(({ sessionHash, linkId }) => {
@@ -1204,7 +1237,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
           }
           return { ...state, contribution: Boolean(session.contribution), comments: Boolean(session.note_comments), writable: Boolean(session.contribution) && state.writable, expiresAt: session.expires_at, scope: liveScope(session, sessionHash) };
         });
-      }, 'DEFERRED');
+      });
     },
     /** Avant de lire ce qu’une visite envoie : peut-elle voter, ou commenter ? L’écriture revérifie tout. */
     requireSending(sessionHash, linkId, scope, comments) {

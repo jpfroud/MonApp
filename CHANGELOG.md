@@ -4,12 +4,27 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 
 ## 1.0.6 · en préparation
 
+**En bref**
+
+- **Un gros geste ne fait plus attendre les autres** : grande copie, tableau archivé rouvert, contenu posé, commentaire suivi par toute une salle.
+- **Beaucoup de visiteurs à la fois** : leurs gestes s’enregistrent bien plus vite.
+- **Kubernetes à un seul pod** : une demande partie pendant un redémarrage ne reste plus sans réponse jusqu’à deux minutes.
+- **Textes** : l’arabe et l’hébreu se lisent et s’écrivent dans le bon sens, et un texte commencé se perd moins facilement.
+
+**À savoir avant de mettre à jour** : sur Kubernetes à un seul pod, chaque redémarrage coupe environ trois secondes de plus. La première mise à jour depuis la 1.0.5 peut encore laisser une demande sans réponse : c’est l’ancienne version qui s’arrête.
+
 ### Nouveau
 
 - **Arabe et hébreu** : les textes se lisent, s’écrivent et s’exportent de droite à gauche, mêlés ou non de mots latins et de chiffres.
 
 ### Corrigé
 
+- **Atelier avec une centaine de visiteurs** : quand tous écrivent, un geste s’enregistre le plus souvent en moins d’une seconde, au lieu de cinq.
+- **Commentaires suivis par beaucoup de personnes** : une rafale de commentaires ne bloque plus le service.
+- **Dupliquer un tableau de plus de 10 000 objets, ou avec une vidéo**, et **rouvrir un grand tableau archivé** : les autres continuent de travailler pendant ce temps.
+- **Poser ou retirer un contenu de la bibliothèque, ranger des post-it en grille, mettre un tableau en favori** : le reste du service répond pendant le geste.
+- **Page restée sans réponse** : après cinq secondes de silence, une lecture, ou la création d’un tableau ou d’un commentaire, repart seule, sans doublon.
+- **Kubernetes à un seul pod** : éteint, Canevif refuse aussitôt les nouvelles demandes pendant trois secondes, le temps que Kubernetes cesse de lui en envoyer.
 - **Texte mis en gras sans connexion** : il n’empêche plus d’écrire ailleurs et part seul au retour. Refusé, il vous revient.
 - **Légende, étiquette ou lien refusés** : votre texte revient dans « Texte non ajouté ».
 - **Tableau protégé par votre organisation** : un texte commencé quand votre identité est à revérifier attend dans l’onglet, sans s’afficher, puis vous revient.

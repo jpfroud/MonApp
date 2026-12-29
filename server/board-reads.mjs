@@ -68,6 +68,9 @@ export const reads = {
     }
     return { href: resolveSyncedCellLink(projection, copyId, link), sources: projection.sources };
   } },
+  /** Page « Personnes » : la dernière modification de chacun se cherche dans tout le journal du tableau. */
+  people: { right: 'owner', play: (store, { boardId, userId, principal }) => written(store.boardPeople.list(boardId, userId, principal)) },
+  presentationSequence: { play: (store, { boardId, userId, principal }) => written({ sequence: store.presentationSequences.read(boardId, userId, principal) }) },
   editors: { right: ({ native }) => native ? 'open' : undefined, play: (store, { boardId, userId, principal, badgesOnly, native, blocked }) => written(store.readNoteLastEditors(boardId, userId, principal, badgesOnly, native, blocked)) },
 };
 

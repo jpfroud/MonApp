@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { rm, symlink } from 'node:fs/promises';
+import { readFile, rm, stat, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { describe, test } from 'node:test';
@@ -14,7 +14,7 @@ import { promisify } from 'node:util';
 import pg from 'pg';
 import { createBoardRequests } from '../../../server/board-requests.mjs';
 import { createNewsReader } from '../../../server/pod-news.mjs';
-import { openPods, podSettings } from '../../../server/pods.mjs';
+import { leaseBeat, openPods, podSettings } from '../../../server/pods.mjs';
 import { openDatabase } from '../../../server/database.mjs';
 import { createStore } from '../../../server/store.mjs';
 import { folder, pod, query, relay, root, serviceBase, until } from './support.mjs';
@@ -279,13 +279,22 @@ test('vingt pods entrent ensemble quand la limite le permet ; seize sans réglag
   const pods = [];
   // Quatre à la fois : vingt processus qui démarrent ensemble étoufferaient les essais voisins.
   const enter = async first => pods.push(...await Promise.all([0, 1, 2, 3].map(rank => pod(t, base.address(), `pod-${first + rank}`, { POD_MOST: '20' }))));
-  const count = async () => Number((await query('postgres', 'SELECT xact_commit AS total FROM pg_stat_database WHERE datname = $1', [base.name]))[0].total);
-  /** Demandes à PostgreSQL par seconde et par pod, quand personne ne fait rien. */
+  // Le journal de PostgreSQL, pour les liaisons de cette base : ses compteurs, eux, se rangent avec jusqu’à dix secondes de retard, et comptent alors l’ouverture des pods.
+  await query('postgres', `ALTER DATABASE ${base.name} SET log_statement = 'all'`);
+  const journal = join(folder, 'journal');
+  /**
+   * Quand personne ne fait rien, en dix secondes : renouvellements de bail par seconde et par pod, et demandes par renouvellement. Une machine
+   * chargée espace les renouvellements ; elle ne change pas ce que chacun demande.
+   */
   const idle = async () => {
     await pause(3000);
-    const [before, since] = [await count(), performance.now()];
+    const [from, since] = [(await stat(journal)).size, performance.now()];
     await pause(10_000);
-    return (await count() - before) / ((performance.now() - since) / 1000) / pods.length;
+    const seconds = (performance.now() - since) / 1000;
+    const ours = new Set((await query('postgres', 'SELECT pid::text FROM pg_stat_activity WHERE datname = $1', [base.name])).map(({ pid }) => pid));
+    const said = (await readFile(journal)).subarray(from).toString().split('\n').filter(line => ours.has(/ \[(\d+)\] LOG: {2}(?:statement|execute [^:]+): /u.exec(line)?.[1]));
+    const beats = said.filter(line => line.includes('UPDATE cv_pods SET expires')).length;
+    return { pace: beats / seconds / pods.length, asked: said.length / beats };
   };
   await enter(0);
   const few = await idle();
@@ -303,8 +312,10 @@ test('vingt pods entrent ensemble quand la limite le permet ; seize sans réglag
   await last.run('scoped', id, user, scope);
   assert.ok(Number((await query(base.name, 'SELECT sum(writes) AS total FROM cv_meta WHERE slot BETWEEN 320 AND 335'))[0].total) > 0);
   const crowded = await idle();
-  t.diagnostic(`à vide, par pod : ${few.toFixed(2)} demandes par seconde à quatre, ${crowded.toFixed(2)} à vingt`);
-  assert.ok(crowded < few * 1.3, 'un pod de plus ne fait pas travailler les autres');
+  t.diagnostic(['à quatre', few, 'à vingt', crowded].map(part => typeof part === 'string' ? part : `${part.pace.toFixed(2)} renouvellements par seconde et par pod, ${part.asked.toFixed(2)} demandes chacun`).join(' · '));
+  // Jamais plus souvent que prévu, à quatre comme à vingt : le nombre de demandes est donc borné, quelle que soit la machine.
+  for (const { pace } of [few, crowded]) assert.ok(pace > 0 && pace < 1.1 * 1000 / leaseBeat, `${pace} renouvellements par seconde`);
+  assert.ok(crowded.asked < few.asked * 1.3, 'un pod de plus ne fait pas travailler les autres');
   // La version précédente entre encore par sa propre porte, dans les seize premières places seulement.
   assert.deepEqual(await query(base.name, "SELECT given, place FROM cv_enroll('avant', 'x', 1, 5000)"), [{ given: null, place: null }]);
   await query(base.name, "INSERT INTO cv_pods SELECT 9000 + s, 'plein-' || s, s, 'x', 1, now() + interval '1 hour' FROM generate_series(21, 64) s");

@@ -61,3 +61,15 @@ test('la connexion demandée n’attend pas un serveur qui accepte la demande sa
   await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
   await expect(page.getByLabel('Adresse e-mail')).toBeVisible({ timeout: 2000 });
 });
+
+test('une lecture partie vers un serveur éteint, que personne ne refuse, repart seule', async ({ page }) => {
+  await registerByApi(page, 'Anne Muette');
+  await createBoardByApi(page, 'Tableau attendu');
+  let asked = 0;
+  // La première reste sans réponse, comme vers un pod qui vient de partir.
+  await page.route(url => url.pathname === '/api/boards', route => ++asked === 1 ? undefined : route.continue());
+  await page.goto('/');
+  await expect(page.getByText('Tableau attendu').first()).toBeVisible({ timeout: 12_000 });
+  expect(asked).toBeGreaterThan(1);
+  await expect(page.getByText(unreachable, { exact: false })).toHaveCount(0);
+});

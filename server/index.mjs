@@ -29,7 +29,7 @@ import { organizationVisitorOptionsInput } from './organization-visitor-options.
 import { organizationVisitorPolicyInput } from './organization-visitor-policy.mjs';
 import { audienceAdvanceInput, audienceCodeInput, audienceCookie, audienceIssueInput, audienceRequestHash, audienceScope, createAudienceRateLimits } from './activity-audience-http.mjs';
 import { createActivityWriteQueue, createBoardWriteQueues } from './activity-write-queue.mjs';
-import { reads, visits } from './asker.mjs';
+import { readAt, reads, visits } from './asker.mjs';
 import { createAuth, passwordRegistrationOpen, publicSessionId, sessionCookieName, sessionQuery } from './auth.mjs';
 import { boardAppearanceInput } from './board-appearance.mjs';
 import { boardCanvasBoundsInput } from './board-canvas-bounds.mjs';
@@ -133,7 +133,7 @@ import { spoken } from './phrase.mjs';
 import { createProcessKeys, processSecret } from './process-keys.mjs';
 import { createSharedLimits } from './shared-limits.mjs';
 import { searchTerms } from './library-search.mjs';
-import { ignoredSwitches, listeningPort, startupFailure } from './startup.mjs';
+import { departureDelay, ignoredSwitches, listeningPort, startupFailure } from './startup.mjs';
 import { previewShare } from './board-preview.mjs';
 import { previousAsset, previousStaticRoot } from './previous-assets.mjs';
 import { withPageLanguage } from './board-words.mjs';
@@ -575,6 +575,7 @@ export function createCanevifServer({
     sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls, visitorComments, visitorPresence, visitorAudience, commentRate, desks, pods, () => podRelay, () => podRights?.epoch() ?? 0);
   const boardRequests = createBoardRequests({ desks, lead: live.leadWrites, voters: live.voters, reaches: store.reaches });
   const creating = createBoardCreations({ desks, lead: live.leadWrites, told: boardRequests.told });
+  const inboxTurn = createReadTurns();
   const creationBodies = createTransferPlaces({ account: 4, total: Infinity,
     busy: () => new RequestError(429, 'rate_limited', 'Plusieurs contenus sont déjà en route. Réessayez dans une minute.'), pace: { ...defaultTransferPace, bytesPerSecond: 16 * 1024, ...transferPace } });
   /** La taille annoncée réserve la mémoire de tous : un envoi arrêté, ou presque, rend sa place. Un gros import par une liaison lente aboutit. */
@@ -619,7 +620,7 @@ export function createCanevifServer({
     limit: request => limitVisitors('live', ingress.clientAddress(request)),
     readStates: store.visitorLinks.liveStates,
     projectionSnapshot: store.visitorLinks.projectionSnapshot,
-    projectionDelta: store.visitorLinks.projectionDelta,
+    projectionDeltas: visits => store.visitorLinks.projectionDeltas(visits),
     visitorComments,
     canWatchComments: store.visitorLinks.canWatchComments,
     presence: visitorPresence,
@@ -1336,7 +1337,7 @@ export function createCanevifServer({
         principal: organizationMemberPrincipal(request, user, hash, { requireAccountPin: true }) });
     }
     if (isBoardTemplatesPath(path)) {
-      return answerBoardTemplates({ request, response, url, user, hash, templates: store.boardTemplates, breakoutActive: live.hasActiveBreakout, withinBudget, heavyReads, templateRate, json, readJson, segment,
+      return answerBoardTemplates({ request, response, url, user, hash, templates: store.boardTemplates, breakoutActive: live.hasActiveBreakout, withinBudget, heavyReads, templateRate, creating, json, readJson, segment,
         principal: organizationMemberPrincipal(request, user, hash, { requireAccountPin: true }) });
     }
     if (path === '/api/auth/sessions' && method === 'GET') {
@@ -1944,12 +1945,17 @@ export function createCanevifServer({
     if (path === '/api/notifications' && method === 'GET') {
       const principal = notificationPrincipal(request, user, hash);
       const query = notificationQuery(url.searchParams);
-      const page = store.notifications.list(user.id, query, principal);
-      // Les demandes d’accès accompagnent la première page ; elles ne se marquent pas comme lues.
-      const accessRequests = query.cursor || query.boardId ? null : store.accessRequests.notices(user.id, principal);
-      const spaceRequests = accessRequests ? store.spaceOpenings.waiting(principal) : [];
-      return json(response, 200, { ...page, ...(accessRequests && (accessRequests.received.length || accessRequests.accepted.length) && { accessRequests }),
-        ...(spaceRequests.length && { spaceRequests }) });
+      // Lu ici et envoyé aussitôt, droits compris ; quarante relevés demandés ensemble laissent passer le reste entre deux.
+      return void await inboxTurn(() => {
+        readAt(podRights?.withdrawn() ?? 0); // Tout se relit ici : un retrait survenu pendant l’attente ne coupe pas la réponse.
+        requirePrincipalSession(request, principal);
+        const page = store.notifications.list(user.id, query, principal);
+        // Les demandes d’accès accompagnent la première page ; elles ne se marquent pas comme lues.
+        const accessRequests = query.cursor || query.boardId ? null : store.accessRequests.notices(user.id, principal);
+        const spaceRequests = accessRequests ? store.spaceOpenings.waiting(principal) : [];
+        json(response, 200, { ...page, ...(accessRequests && (accessRequests.received.length || accessRequests.accepted.length) && { accessRequests }),
+          ...(spaceRequests.length && { spaceRequests }) });
+      }, () => response.destroyed);
     }
     const notificationMatch = /^\/api\/notifications\/([^/]+)$/.exec(path);
     if (notificationMatch && method === 'PATCH') {
@@ -2833,9 +2839,10 @@ export function createCanevifServer({
         const layout = section === 'area-layouts';
         const input = layout ? areaLayoutInput(body) : gridAreaPlanInput(body);
         requirePrincipalSession(request, principal);
-        const { receipt, commits } = layout ? store.writeAreaLayout(boardId, user.id, input, principal)
-          : store.writeGridAreaPlan(boardId, user.id, input, principal);
-        if (commits.length) live.publishOperations(boardId, commits.map(commit => ({ ...commit, op: publicOperation(commit.op) })));
+        const { receipt } = await boardRequests.write(boardId, layout ? 'areaLayout' : 'gridAreaPlan', member, [input, principal], result => {
+          if (result.commits.length) live.publishOperations(boardId, result.commits.map(commit => ({ ...commit, op: publicOperation(commit.op) })));
+          return result;
+        });
         return json(response, 200, { receipt });
       }
       case 'connector-steps': {
@@ -3099,7 +3106,7 @@ export function createCanevifServer({
           throw new RequestError(403, 'people_account_changed', 'Rouvrez cette page avec le compte actif.');
         }
         await signedIn(limitPeoplePage('read', user.id));
-        return json(response, 200, store.boardPeople.list(boardId, user.id, principal));
+        return sendWritten(response, await readBoard('people', reader, { boardId, principal }));
       }
       case 'membership': {
         if (itemId || url.search || (method !== 'GET' && method !== 'DELETE')) break;
@@ -3312,7 +3319,7 @@ export function createCanevifServer({
           return json(response, 200, store.editablePresentationScene(boardId, user.id, principal, { includeTextFormats: Boolean(formats), includePlanners: Boolean(planners),
             includeHighlights: readsHighlights(request) }));
         }
-        if (!itemId && method === 'GET') return json(response, 200, { sequence: store.presentationSequences.read(boardId, user.id, principal) });
+        if (!itemId && method === 'GET') return sendWritten(response, await readBoard('presentationSequence', reader, { boardId, principal }));
         if (!itemId && method === 'PATCH') {
           const input = presentationSequenceInput(await readJson(request, false, presentationSequenceBodyLimit));
           requirePrincipalSession(request, principal);
@@ -3399,8 +3406,12 @@ export function createCanevifServer({
           const { returnToSpaceId, ...unknown } = body;
           if (Object.keys(unknown).length) throw invalid('La restauration n’accepte que le salon annoncé.');
           const principal = organizationMemberPrincipal(request, user, hash);
-          return json(response, 200, { board: await boardRequests.write(boardId, 'restoreArchive', member, [principal,
-            returnToSpaceId === undefined ? undefined : identifier(returnToSpaceId)]) });
+          const spaceId = returnToSpaceId === undefined ? undefined : identifier(returnToSpaceId);
+          // La recherche d’un grand tableau se refait avant, sans retenir personne ; les droits se relisent quand il paraît.
+          const prepared = store.restoresInParts(boardId, user.id, principal)
+            ? await creating(member, { request, response }, create => create('prepareArchivedRestore', [boardId, principal, spaceId], boardId)) : undefined;
+          try { return json(response, 200, { board: await boardRequests.write(boardId, 'restoreArchive', member, [principal, spaceId, prepared]) }); }
+          catch (error) { if (prepared) store.forsakeArchivedRestore(prepared); throw error; }
         }
         break;
       case 'local-data-key': {
@@ -3423,7 +3434,7 @@ export function createCanevifServer({
       case 'favorite':
         if (!itemId && (method === 'PUT' || method === 'DELETE')) {
           const principal = organizationMemberPrincipal(request, user, hash);
-          return json(response, 200, { favorite: store.setFavorite(boardId, user.id, method === 'PUT', principal) });
+          return json(response, 200, { favorite: await boardRequests.write(boardId, 'favorite', member, [method === 'PUT', principal]) });
         }
         break;
       case 'scene-placements': {
@@ -4147,6 +4158,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   process.once('uncaughtException', failed);
   for (const line of ignoredSwitches(process.env)) console.error(line);
   port = listeningPort(process.env.PORT);
+  const departure = departureDelay(process.env.CANEVIF_DEPARTURE_MS);
   const groupCallRuntime = await startBoardCallGroup();
   if (groupCallRuntime?.adapter.groupRelay.available() === false) console.error('Canevif group calls: unavailable');
   const dbPath = configuredDatabase();
@@ -4167,8 +4179,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.log(`Canevif · ${https ? 'https' : 'http'}://${host}:${server.address().port}`);
   });
   let forced;
+  let leaving;
   async function stop() {
     forced ??= setTimeout(() => process.exit(1), forcedExit).unref();
+    leaving ??= setTimeout(() => {}, departure); // Le programme finit de lui-même quand plus rien ne l’occupe.
     await app.stop({ severalPods: Boolean(process.env.CANEVIF_POD_PORT) });
     clearTimeout(forced);
   }
