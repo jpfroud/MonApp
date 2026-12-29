@@ -49,15 +49,18 @@ Relecture générale : aucun bloquant, deux importants et neuf mineurs, tous tra
 - Après une invitation, l’espace rejoint s’ouvre une seule fois, et « Précédent » rend la page quittée.
 - Mineurs : liaisons posées avant un retrait par remplacement, texte mis en forme gardé si son retrait ne peut pas s’annuler, filtre d’espace gardé avec la recherche, filtre disparu remis à « tous », bouton « Actifs » toujours là, compte exact des objets privés, nom d’espace en cours de frappe gardé, liens préparés gardés avec leur rôle, panne de lecture du compte distinguée.
 
+Seconde relecture, sur ces corrections : un important et six mineurs, tous traités. Une entrée de visiteur rendue par le cache du navigateur garde son lien, sauf après une déconnexion ou dix minutes ; un lien oublié le dit ; un nom vidé exprès le reste ; une seconde invitation rouvre l’espace ; le statut choisi reste quand la recherche change d’espace ; « Rétablir » repose les liaisons d’un remplacement.
+
 Relecture de sécurité : ni critique ni élevé, deux moyens, cinq faibles.
 
-- Lien visiteur gardé pour « Précédent » : dix minutes au plus, et plus rien après une déconnexion.
+- Lien visiteur gardé pour « Précédent » : dix minutes au plus, et plus rien après une déconnexion, quel que soit l’onglet.
 - Nom du compte prérempli : gardé, comme Mural et comme demandé. La page dit d’où il vient et comment entrer sans le montrer. À confirmer par le propriétaire.
 - Texte cherché : en mémoire seulement, plus dans l’historique du navigateur.
 - Acceptés et notés dans TM-062, TM-063 et TM-072 : question « ce compte peut-il entrer ? » sans trace, lien d’invitation dans un message ouvert par le navigateur, ancien nom d’un espace absent du journal, faute de place en base.
 
 ## Reste
 
+- Quitter l’entrée d’un visiteur par une autre adresse, dans un navigateur qui ne garde pas la page, perd toujours le lien, comme avant : un essai du dépôt interdit de le garder dès l’arrivée. Il faut rouvrir le lien reçu.
 - Un visiteur qui vide un bloc de texte le laisse encore invisible : sa page ne retire que ce que son lien permet, par une autre commande.
 
 - Avatar du compte pour un visiteur connecté (K4) : il garde l’animal des visiteurs.

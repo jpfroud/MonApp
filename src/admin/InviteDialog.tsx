@@ -78,7 +78,7 @@ export default function InviteDialog({ organization, accountId, restoreFocus, cl
 
   async function copyAll() {
     try {
-      await navigator.clipboard.writeText(prepared.map(item => `${item.email}\t${invitationLink(item.token)}`).join('\n'));
+      await navigator.clipboard.writeText(prepared.map(item => [item.email, ...(organization.administrators ? [item.role === 'guest' ? t('Invité') : t('Membre')] : []), invitationLink(item.token)].join('\t')).join('\n'));
       setCopyStatus(plural(prepared.length, 'Lien copié avec son adresse.', '{count} liens copiés, chacun avec son adresse.', { count: prepared.length }));
     } catch { setCopyStatus(t('La copie a été refusée par le navigateur. Copiez les liens depuis la liste.')); }
   }

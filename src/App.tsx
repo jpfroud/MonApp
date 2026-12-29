@@ -1170,6 +1170,7 @@ export default function App() {
     setPendingInvitation(undefined);
     setLinkedObject(null);
     setLinkedComment(null);
+    shownInvitation = null;
     setInvitedOrganization(organizationId);
     setInvitationError(failure);
     setBoardError(null);
@@ -2351,7 +2352,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
       }}/>}
       {filtered && !roomArchives && (inSpace.length > 0 || place.view === 'search' && !!boards?.length) && <div className="library-filters">
         {place.view === 'search' && !!organizations.items?.length && <label className="library-select"><span>{t('Espace de travail')}</span><select value={searchSpace}
-          onChange={event => { const { value } = event.currentTarget; go('search', { query, ...(value !== 'all' && { searchSpace: value }) }); }}>
+          onChange={event => { const { value } = event.currentTarget; go('search', { query, ...(value !== 'all' && { searchSpace: value }) }); setStatusFilter(statusFilter); }}>
           <option value="all">{t('Tous les espaces')}</option>{organizations.items.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}<option value="">{t('Hors de tout espace')}</option>
         </select></label>}
         <label className="library-select"><span>{t('Filtrer par statut')}</span><select value={statusFilter} onChange={event => setStatusFilter(event.currentTarget.value as typeof statusFilter)}>
@@ -13756,7 +13757,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       accept();
       return true;
     };
-    if (!together && operations.every(({ kind }) => kind === 'delete')) settleLines(operations.map(operationObjectId));
+    const removing = together ? [] : operations.filter(({ kind }) => kind === 'delete');
+    if (removing.length) settleLines(removing.map(operationObjectId));
     const queued = enqueueOperations(operations, false, together ? completion : undefined, guarded ? completion : undefined);
     if (queued && !together && replaysText(sync, operations)) sync.textSteps.set(operations[0].id, redone.order);
     if (queued && !together && !guarded) accept();

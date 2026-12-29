@@ -4,6 +4,7 @@
  * page, qui l’efface en le lisant. Sur un poste partagé, il ne sert ni après quelques minutes, ni après une déconnexion.
  */
 const lifetime = 10 * 60_000;
+/** Pour tout le navigateur : une déconnexion faite dans un autre onglet compte aussi. */
 const closedAt = 'canevif:liens-oublies';
 
 export function keepForReload(fragment: Record<string, string>) {
@@ -16,17 +17,23 @@ export function withoutKept(): Record<string, unknown> {
   return state;
 }
 
+/** Vrai si un lien montré depuis `since` ne doit plus servir au retour sur sa page. */
+export function linkForgotten(since: number) {
+  let closed = 0;
+  try { closed = Number(window.localStorage.getItem(closedAt)); } catch { /* Sans stockage, la durée seule compte. */ }
+  const age = Date.now() - since;
+  return !(age >= 0 && age <= lifetime && since > closed);
+}
+
+/** Le lien gardé ; '' s’il l’a été mais ne doit plus servir ; `null` si cette étape n’en a pas. */
 export function takeKept() {
   const { canevifReload: kept, canevifReloadAt: at } = window.history.state ?? {};
   if (typeof kept !== 'string') return null;
   window.history.replaceState(withoutKept(), '');
-  let closed = 0;
-  try { closed = Number(window.sessionStorage.getItem(closedAt)); } catch { /* Sans stockage, la durée seule compte. */ }
-  const age = Date.now() - at;
-  return age >= 0 && age <= lifetime && at > closed ? kept : null;
+  return linkForgotten(at) ? '' : kept;
 }
 
-/** Une déconnexion rend inutilisables les liens gardés dans les étapes précédentes de cet onglet. */
+/** Une déconnexion rend inutilisables les liens gardés dans l’historique de chaque onglet. */
 export function forgetKeptLinks() {
-  try { window.sessionStorage.setItem(closedAt, String(Date.now())); } catch { /* La durée seule compte. */ }
+  try { window.localStorage.setItem(closedAt, String(Date.now())); } catch { /* La durée seule compte. */ }
 }

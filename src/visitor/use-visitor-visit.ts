@@ -23,20 +23,20 @@ function pinVisit(current: { current: string | undefined }, linkId: string) {
 const capabilities = ({ contribution }: VisitorSnapshot) => (['edits', 'noteComments'] as const).filter(name => contribution?.[name]);
 
 /** Pourquoi la visite s’est fermée. `refused` : le serveur ne la reconnaît plus, sans dire pourquoi. */
-export type VisitClosure = 'left' | 'expired' | 'replaced' | 'refused' | 'invalid';
+export type VisitClosure = 'left' | 'expired' | 'replaced' | 'refused' | 'invalid' | 'forgotten';
 /** Ce navigateur ne garde qu’une visite : ouvrir un autre lien ferme la précédente. */
 const openedLinks = 'canevif-visite';
 
 /** Ouvre le lien, relit le tableau et ferme la visite. Ne connaît ni les outils ni les gestes. */
-export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: string | null; invalidLink: boolean }) {
+export function useVisitorVisit({ initialToken, invalidLink, forgottenLink = false }: { initialToken: string | null; invalidLink: boolean; forgottenLink?: boolean }) {
   const [token, setToken] = useState(initialToken);
-  const [active, setActive] = useState(!initialToken && !invalidLink);
+  const [active, setActive] = useState(!initialToken && !invalidLink && !forgottenLink);
   const [snapshot, setSnapshot] = useState<VisitorSnapshot | null>(null);
   const currentSnapshot = useRef<VisitorSnapshot | null>(null);
   const [snapshotRead, setSnapshotRead] = useState<VisitorSnapshotRead>();
   const [appliedReads, setAppliedReads] = useState(0);
   const [canvasModule, setCanvasModule] = useState<CanvasModule>();
-  const [state, setState] = useState<'checking' | 'ready' | 'closed' | 'retry'>(invalidLink ? 'closed' : 'checking');
+  const [state, setState] = useState<'checking' | 'ready' | 'closed' | 'retry'>(invalidLink || forgottenLink ? 'closed' : 'checking');
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
   const [needsPassphrase, setNeedsPassphrase] = useState(false);
@@ -53,7 +53,7 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
   const refreshBoard = useRef<(full?: boolean) => number>(() => 0);
   const hurry = useRef<(revision: number) => void>(() => {});
   const refresh = useCallback((full?: boolean) => refreshBoard.current(full), []);
-  const [closure, setClosure] = useState<VisitClosure>('invalid');
+  const [closure, setClosure] = useState<VisitClosure>(forgottenLink ? 'forgotten' : 'invalid');
   const replaced = useRef(false);
   useEffect(() => {
     const channel = new BroadcastChannel(openedLinks);
@@ -360,6 +360,16 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
     }
   }
 
+  /** Le lien montré ne doit plus servir : la page demande de le rouvrir. */
+  const forget = useCallback(() => {
+    redemption.current?.abort();
+    setToken(null);
+    setNeedsPassphrase(false);
+    setFailure('');
+    setClosure('forgotten');
+    setState('closed');
+  }, []);
+
   function retry() {
     setState('checking');
     setFailure('');
@@ -367,6 +377,6 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
   }
 
   return { token, state, closure, busy, failure, setFailure, needsPassphrase, snapshot, currentSnapshot, snapshotRead, reads: appliedReads, canvasModule,
-    cameraCommand, setCameraCommand, contributionLink, liveLink, connection, readyEpoch, watchComments, refresh: refreshNow, confirmed, closeVisit, redeem, leave, retry };
+    cameraCommand, setCameraCommand, contributionLink, liveLink, connection, readyEpoch, watchComments, refresh: refreshNow, confirmed, closeVisit, redeem, leave, retry, forget };
 }
 export type VisitorVisit = ReturnType<typeof useVisitorVisit>;

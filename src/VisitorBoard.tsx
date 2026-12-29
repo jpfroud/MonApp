@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
-import { keepForReload } from './i18n/reload-link.ts';
+import { keepForReload, linkForgotten, withoutKept } from './i18n/reload-link.ts';
 import type { BoardObject } from './model';
 import type { VisitorCommentDraft } from './VisitorNoteComments';
 import type { VisitorEdit, VisitorScene } from './visitor/edits';
@@ -15,20 +15,21 @@ import VisitorWorkspace from './visitor/VisitorWorkspace';
 import './visitor-board.css';
 
 /** Page d’un lien visiteur : l’entrée, puis le tableau dans la coquille des membres. */
-export default function VisitorBoard({ initialToken, boardId = null, invalidLink }:
-{ initialToken: string | null; boardId?: string | null; invalidLink: boolean }) {
+export default function VisitorBoard({ initialToken, boardId = null, invalidLink, forgottenLink }:
+{ initialToken: string | null; boardId?: string | null; invalidLink: boolean; /** Un lien gardé pour un retour, qui ne doit plus servir. */ forgottenLink?: boolean }) {
   const sharedBoard = visitedBoard(boardId);
   const { asking, account } = useMemberEntry(sharedBoard);
-  const visit = useVisitorVisit({ initialToken, invalidLink });
+  const visit = useVisitorVisit({ initialToken, invalidLink, forgottenLink });
   const { snapshot, canvasModule } = visit;
-  // Rendue telle quelle par le navigateur, l’entrée montrerait encore le lien : rechargée, elle repasse par ce qui a été gardé.
-  const waiting = visit.token !== null;
+  // Rendue telle quelle par le navigateur, l’entrée garde son lien, sauf après une déconnexion ou une longue absence.
+  const { token, forget } = visit;
   useEffect(() => {
-    if (!waiting) return;
-    const shown = (event: PageTransitionEvent) => { if (event.persisted) window.location.reload(); };
+    if (!token) return;
+    const opened = Date.now();
+    const shown = (event: PageTransitionEvent) => { if (event.persisted && linkForgotten(opened)) { window.history.replaceState(withoutKept(), ''); forget(); } };
     window.addEventListener('pageshow', shown);
     return () => window.removeEventListener('pageshow', shown);
-  }, [waiting]);
+  }, [forget, token]);
   const fit = useCallback((edits: readonly VisitorEdit[], { objects, formats }: VisitorScene) => canvasModule
     ? fittedEdits(edits, objects, formats, (object: BoardObject, format?: BoardLabelTextFormat | null) => canvasModule.fittedTextHeight(object, format ?? undefined),
       canvasModule.fittedMindMapNode) : [...edits], [canvasModule]);
@@ -38,7 +39,7 @@ export default function VisitorBoard({ initialToken, boardId = null, invalidLink
   // Un texte que la visite n’a pas pu enregistrer reste lisible, même une fois le lien fermé.
   const [commentDraft, setCommentDraft] = useState<VisitorCommentDraft>();
   function rename(name: string) {
-    const next = { ...identity, name };
+    const next = { ...identity, name, named: true };
     setIdentity(next);
     saveVisitorIdentity(next);
   }

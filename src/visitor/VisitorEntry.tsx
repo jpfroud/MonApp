@@ -18,6 +18,7 @@ const closures: Record<VisitClosure, string> = {
   expired: t('Votre visite est arrivée à son terme. Rouvrez le lien reçu : s’il est encore ouvert, vous reviendrez au tableau.'),
   replaced: t('Un autre lien visiteur a été ouvert dans ce navigateur, qui n’en garde qu’un à la fois. Rouvrez celui-ci pour y revenir.'),
   refused: t('Votre accès a été fermé : le lien a pu être retiré, ou sa phrase secrète changée. Rouvrez le lien reçu pour réessayer.'),
+  forgotten: t('Par sécurité, cette page ne garde pas le lien longtemps, ni après une déconnexion. Rouvrez celui que vous avez reçu.'),
   invalid: t('Ce lien a expiré ou a été retiré.'),
 };
 
@@ -36,7 +37,7 @@ export default function VisitorEntry({ visit, signIn, account, identity, rename,
   children?: ReactNode;
 }) {
   const { token, state, closure, busy, failure, needsPassphrase } = visit;
-  const [name, setName] = useState(identity.name || cleanVisitorName(account?.name ?? ''));
+  const [name, setName] = useState(identity.named ? identity.name : cleanVisitorName(account?.name ?? ''));
   const passphraseField = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const clear = () => { if (passphraseField.current) passphraseField.current.value = ''; };
