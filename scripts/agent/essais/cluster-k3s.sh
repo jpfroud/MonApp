@@ -30,11 +30,13 @@ exec /bin/runc-vrai "$@"
 RELAIS
 chmod 755 "$folder/runc"; token=$(openssl rand -hex 16)
 docker network create "$network" > /dev/null
+# Le disque de la machine paraît plein à Kubernetes, qui effacerait les images inutilisées un instant ; aucun nœud ne peut les retélécharger.
+keep=(--kubelet-arg=image-gc-high-threshold=100 --kubelet-arg=image-gc-low-threshold=99)
 for node in "${nodes[@]}"; do
   role=(agent); more=(-e K3S_URL=https://k3s-a:6443)
   [ "$node" != k3s-a ] || { role=(server --disable traefik --disable metrics-server --tls-san 127.0.0.1); more=(-p 127.0.0.1:6443:6443); }
   docker create --name "$node" --hostname "$node" --label canevif.essai=k3s --privileged --network "$network" --tmpfs /run --tmpfs /var/run -e K3S_TOKEN="$token" "${more[@]}" \
-    -v "$folder/images:/var/lib/rancher/k3s/agent/images:ro" -v "$folder/partage:/partage" "rancher/k3s:$version" "${role[@]}" > /dev/null
+    -v "$folder/images:/var/lib/rancher/k3s/agent/images:ro" -v "$folder/partage:/partage" "rancher/k3s:$version" "${role[@]}" "${keep[@]}" > /dev/null
   docker cp -q "$node:/bin/runc" "$folder/runc-vrai"; docker cp -q "$folder/runc-vrai" "$node:/bin/runc-vrai"; docker cp -q "$folder/runc" "$node:/bin/runc"
   docker start "$node" > /dev/null
 done
