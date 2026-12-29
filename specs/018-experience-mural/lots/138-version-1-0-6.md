@@ -2,7 +2,7 @@
 
 **But.** Relire ensemble les lots réunis pour la 1.0.6, corriger, éprouver, puis geler avec la rigueur de la [1.0.5](132-version-1-0-5.md). La fusion et le bouton restent au pilotage et au propriétaire.
 
-**État.** En cours. Sur la branche : lots 122, 125, 127, 128, 130, 133, 134, 135, 136 et 137, grands gestes du 125 compris, et 131.
+**État.** Gelée sur `678fa2ee`. Passe verte, image et essais réels réussis. Publication en attente d’un accord du propriétaire. Détail : [contrôles](../../../docs/operations/publication/controles.md).
 
 **Règle d’arrêt.** Bloque un défaut nouveau par rapport à la 1.0.5, ou une perte par un geste ordinaire. Le reste va dans les limites connues.
 
@@ -217,16 +217,19 @@ Après l’arrivée du lot 131 (`ec3f904f`), graines 18001, 18002, 18021, 18031 
 
 ## Étape 0007 en vrai, k3s à trois nœuds
 
-Paquet d’essai de `ec3f904f`, vrais ZIP de la 1.0.5 et de la 1.0.4. Le banc (`changement-postgres`) vérifie maintenant qu’une table ajoutée arrive vide, et qu’un réglage des membres fait en 1.0.6 se retrouve après le retour et la remontée. À refaire au gel sur l’image publiée.
+Paquet d’essai de `ec3f904f`, vrais ZIP de la 1.0.5 et de la 1.0.4. Le banc (`changement-postgres`) vérifie maintenant qu’une table ajoutée arrive vide, et qu’un réglage des membres fait en 1.0.6 se retrouve après le retour et la remontée. Refait au gel, avec la 1.0.0 à un pod.
 
 | Départ | Mise à jour, retour, remontée | Coupure la plus longue |
 |---|---|---|
 | 1.0.5, plusieurs pods | 229 tables identiques à chaque passage, réglage gardé | 0 ms |
 | 1.0.4, un pod | 229 tables identiques à chaque passage, réglage gardé | 9 s |
 
-## Failles, relevé du 29 décembre 2026, à refaire au gel
+## Gel sur `678fa2ee`
 
-Image d’essai de `302bcd04` : EXC-06 seule. PostgreSQL : les 18 acceptées (EXC-07, EXC-08), aucune autre.
+- **Passe `52535227202`**, verte au premier essai : Chromium 3 817, Firefox 3 774, WebKit 3 778, aucun échec. Image de la CI `sha256:e5ef9d54…`.
+- **Essais réels**, sur cette image et ses ZIP : [contrôles](../../../docs/operations/publication/controles.md).
+- **PowerShell tué à chaque commande** : 21 reprises sur 21. Le banc donnait toujours à PowerShell le même numéro de processus, ce qu’un PC ne fait pas : un conteneur resté de la coupure d’avant portait alors le même nom. Il le change maintenant à chaque lancement.
+- **Failles** : EXC-06 seule pour l’image de Canevif. Pour celle de PostgreSQL, les 18 acceptées et une nouvelle, CVE-2026-160591 dans `vim`, publiée le 27 décembre, présente aussi avec la 1.0.5. Accord demandé au propriétaire.
 
 ## Décisions prises en autonomie
 
