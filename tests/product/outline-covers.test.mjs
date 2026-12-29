@@ -229,7 +229,7 @@ test('a member cannot delete a hidden step, and one that is restored comes back 
   assert.deepEqual((await f.covered()).toSorted(), [answer.id, solution.id].toSorted());
   assert.deepEqual((await f.read()).steps.map(step => step.id), [answer.id, idea.id, area.id, solution.id]);
 
-  // Le plan réécrit entre-temps ne perd pas le rideau, seulement la place.
+  // Le plan réécrit entre-temps ne perd ni le rideau ni la place : l’étape était la première.
   await f.write(owner, removal(answer));
   await status(f.change(f.owner, 'move', area, { anchorId: idea.id, side: 'before' }), 200);
   assert.deepEqual((await f.read()).steps.map(step => step.id), [area.id, solution.id, idea.id]);
@@ -237,7 +237,7 @@ test('a member cannot delete a hidden step, and one that is restored comes back 
   const reopened = await f.open();
   await f.write(reopened, { kind: 'create', object: answer });
   assert.deepEqual((await f.covered()).toSorted(), [answer.id, solution.id].toSorted());
-  assert.deepEqual((await f.read()).steps.map(step => step.id), [area.id, solution.id, idea.id, answer.id]);
+  assert.deepEqual((await f.read()).steps.map(step => step.id), [answer.id, area.id, solution.id, idea.id]);
   // Une suppression groupée et son annulation ne dévoilent rien non plus.
   const together = [solution, area].map(source => ({ ...source, ...(source === solution && { frameParentId: area.id }) }));
   for (const operations of [together.map(removal), together.toReversed().map(source => ({ id: randomUUID(), kind: 'create', object: source }))]) {
@@ -246,15 +246,14 @@ test('a member cannot delete a hidden step, and one that is restored comes back 
     assert.equal((await done).type, 'op', (await done).message);
   }
   assert.deepEqual((await f.covered()).toSorted(), [answer.id, solution.id].toSorted());
-  await f.pin(area);
-  assert.deepEqual((await f.read()).steps.map(step => step.id), [idea.id, answer.id, area.id, solution.id]);
+  assert.deepEqual((await f.read()).steps.map(step => step.id), [answer.id, area.id, solution.id, idea.id]);
   await status(f.cover(f.owner, 'reveal', answer), 200);
 
-  // Une étape visible reste modifiable par les éditeurs ; rétablie, elle ne revient pas seule dans le plan.
+  // Une étape visible reste modifiable par les éditeurs ; rétablie, elle revient à son rang.
   const member = await f.open(f.editor);
   await f.write(member, removal(idea));
   await f.write(member, { kind: 'create', object: idea });
-  assert.deepEqual((await f.read()).steps.map(step => step.id), [answer.id, area.id, solution.id]);
+  assert.deepEqual((await f.read()).steps.map(step => step.id), [answer.id, area.id, solution.id, idea.id]);
   assert.deepEqual(await f.covered(), [solution.id]);
   await refuse(member, { type: 'op', op: removal(solution) });
   await f.animate(f.editor);

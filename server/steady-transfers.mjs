@@ -5,11 +5,15 @@
 import { transferPace } from './transfer-pace.mjs';
 export { transferPace };
 
-export function createTransferPlaces({ account, total = 16, share = 12, busy, pace = transferPace, now = () => performance.now(), checkMs = 1_000 }) {
+/**
+ * `yields` : un compte ou une part pleine rend lui aussi la place de son transfert le plus lent, au lieu de refuser.
+ * Le débit se juge alors transfert par transfert : une seule personne ne garde pas cent places presque arrêtées.
+ */
+export function createTransferPlaces({ account, total = 16, share = 12, yields = false, busy, pace = transferPace, now = () => performance.now(), checkMs = 1_000 }) {
   const active = new Set();
   let timer;
   /** Les transferts simultanés d’un compte se partagent sa liaison. */
-  const together = ({ accountId }) => { let found = 0; for (const place of active) if (place.accountId === accountId) found++; return Math.max(1, found); };
+  const together = ({ accountId }) => { if (yields) return 1; let found = 0; for (const place of active) if (place.accountId === accountId) found++; return Math.max(1, found); };
   /**
    * Ajoute à chaque place ce qu’elle doit pour le temps écoulé, au partage du moment : la fin d’un transfert voisin n’alourdit pas le passé.
    * `reached` retient le dû d’affluence au dernier octet passé : un tampon de réseau se vide par paquets, et attendre le suivant n’est pas de la lenteur.
@@ -26,10 +30,10 @@ export function createTransferPlaces({ account, total = 16, share = 12, busy, pa
     for (const place of active) if (place.bytes !== place.seen) Object.assign(place, { seen: place.bytes, reached: place.crowdDue });
   }
   const rate = ({ bytes, started }, time) => bytes / Math.max(1, time - started);
-  function slowerThanCrowd(time) {
+  function slowerThanCrowd(time, among = () => true) {
     const { crowded } = pace;
     accrue(time);
-    return [...active].filter(place => place.cut && time - place.started > crowded.graceMs
+    return [...active].filter(place => among(place) && place.cut && time - place.started > crowded.graceMs
       && (time - place.last > crowded.silentMs || place.bytes < place.reached)).sort((left, right) => rate(left, time) - rate(right, time))[0];
   }
   function stop(place) {
@@ -55,14 +59,22 @@ export function createTransferPlaces({ account, total = 16, share = 12, busy, pa
     if (!active.size) { clearInterval(timer); timer = undefined; }
   }
   return function take(accountId, shareId) {
-    const count = (key, value) => { let found = 0; for (const place of active) if (place[key] === value) found++; return found; };
+    // Ceux qui céderont leur place : aucun n’est coupé avant de savoir que l’arrivant entre.
+    const leaving = new Set();
+    const count = (key, value) => { let found = 0; for (const place of active) if (place[key] === value && !leaving.has(place)) found++; return found; };
     // Le même compte ou le même espace attend ses propres transferts, sans couper ceux des autres.
-    if (count('accountId', accountId) >= account || shareId && count('shareId', shareId) >= share) throw busy();
-    if (active.size >= total) {
-      const slowest = slowerThanCrowd(now());
+    for (const [key, value, most] of [['accountId', accountId, account], ...shareId ? [['shareId', shareId, share]] : []]) {
+      if (count(key, value) < most) continue;
+      const slowest = yields && slowerThanCrowd(now(), place => place[key] === value && !leaving.has(place));
       if (!slowest) throw busy();
-      stop(slowest);
+      leaving.add(slowest);
     }
+    if (active.size - leaving.size >= total) {
+      const slowest = slowerThanCrowd(now(), place => !leaving.has(place));
+      if (!slowest) throw busy();
+      leaving.add(slowest);
+    }
+    for (const place of leaving) stop(place);
     const started = now();
     const place = { accountId, shareId, started, last: started, bytes: 0, seen: 0, checked: started, due: 0, crowdDue: 0, reached: 0, cut: undefined };
     active.add(place);

@@ -242,3 +242,36 @@ test('a private round and a facilitator lock leave the same page as a whole read
   assert.equal(f.full().snapshot.contribution.notes.some(({ id }) => id === f.linked.id), false);
   await settle();
 });
+
+test('visitors read together get exactly what each would read alone, and nothing of another board, right or history', async t => {
+  const f = await fixture(t);
+  const { store, owner, board, note, link } = f;
+  const enter = opened => ({ sessionHash: visitorSessionHash({ headers: { cookie: `__Host-canevif_visitor=${store.visitorLinks.redeem(opened.token, null).token}` } }), linkId: opened.link.id });
+  const [writer, reader, left] = [enter(link), enter(link), enter(link)];
+  // Un autre tableau, au même numéro de version, ouvert en lecture par le même propriétaire.
+  const otherNote = make('sticky', { text: 'Ailleurs', color: '#fff1a5' });
+  const other = store.importBoard(owner.id, 'Autre tableau', [otherNote], {}, undefined, { sessionHash: 'a'.repeat(64) });
+  const elsewhere = enter(store.visitorLinks.create(other.id, owner.id, lifetime, null, 'read'));
+  const { draftScope } = store.snapshot(other.id, owner.id);
+  const base = visit => store.visitorLinks.projectionSnapshot(visit.sessionHash, visit.linkId, caps).basis;
+  const visits = [writer, reader, left, elsewhere].map(visit => ({ ...visit, capabilities: caps, basis: base(visit) }));
+  assert.equal(visits[0].basis.revision, visits[3].basis.revision);
+
+  const scope = store.visitorLinks.liveStates([writer])[0].scope;
+  const [, generation] = f.full().snapshot.contribution.edits.objects.find(([id]) => id === note.id);
+  store.visitorLinks.writeNote(writer.sessionHash, writer.linkId, { id: randomUUID(), kind: 'edit', operations: [{ kind: 'update', objectId: note.id, createdRevision: generation, expected: { x: note.x }, patch: { x: 25 } }] }, scope);
+  store.applyOperation(other.id, owner.id, { id: randomUUID(), kind: 'update', objectId: otherNote.id, patch: { x: 90 } }, draftScope);
+  store.visitorLinks.leave(left.sessionHash);
+
+  const together = store.visitorLinks.projectionDeltas(visits);
+  assert.deepEqual(together, visits.map(({ sessionHash, linkId, capabilities, basis }) => store.visitorLinks.projectionDelta(sessionHash, linkId, capabilities, basis)));
+  assert.deepEqual(together.map(({ kind }) => kind), ['delta', 'delta', 'ended', 'delta']);
+  assert.ok(together[0].projection.editsHistory.undo, 'sa propre reprise');
+  assert.equal(together[1].projection.editsHistory.undo, null, 'jamais celle d’une autre visite');
+  assert.deepEqual(together[3].projection.objects.map(({ id }) => id), [otherNote.id]);
+  assert.ok(!('editable' in together[3].projection), 'un lecteur n’apprend pas ce qui se modifie');
+
+  // Ce qui change ensuite se relit : rien ne survit à la lecture d’ensemble.
+  store.visitorLinks.revoke(board.id, owner.id, link.link.id);
+  assert.deepEqual(store.visitorLinks.projectionDeltas(visits).map(({ kind }) => kind), ['ended', 'ended', 'ended', 'delta']);
+});

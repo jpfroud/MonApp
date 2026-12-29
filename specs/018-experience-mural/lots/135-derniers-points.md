@@ -1,0 +1,63 @@
+# Lot 135 · T154 — Derniers points de confidentialité et de charge
+
+**But.** Version 1.0.6. Aucun changement de schéma, aucune option allumée.
+
+**État.** Points 1 à 9 faits. Point 10 pas commencé : voir « Reprise ».
+
+## Fait
+
+| Sujet | Règle retenue | Essais |
+|---|---|---|
+| Fichier d’un tableau téléchargé | Une ligne au journal par personne, tableau et jour UTC, seul, dans un lot ou en PowerPoint modifiable ; écrite avant l’envoi, dans sa propre réserve | `board-export-audit` |
+| Inscriptions | Cent par réseau en cinq minutes, contre 500 connexions, réglable (`CANEVIF_REGISTRATIONS_PER_NETWORK`). Après vingt réponses « déjà un compte », un refus qui ne nomme plus l’adresse ; les adresses neuves passent encore | `sign-in-shares` |
+| Phrase d’un lien visiteur | Seules les fausses comptent. Un lien assailli garde une part aux réseaux qui ne se sont pas trompés | `passphrase-tries`, `visitor-links` |
+| Déconnexion | Le navigateur oublie l’usage du compte, dans tous ses onglets ; un travail pas encore envoyé reste chiffré et revient à son auteur | parcours `account-traces` |
+| IA fermée hors des espaces | Créer son espace ne la rouvre plus : l’exploitation nomme les espaces autorisés (`CANEVIF_AI_SPACES`) | `board-ai` |
+| Tableaux et versions intégrés (options éteintes) | Une réponse par publication, préparée dans un poste ; droit relu à chaque demande et après la préparation. 250 lecteurs par réseau, 300 par publication, 900 en tout ; au-delà, le transfert presque arrêté cède sa place. Un contenu partagé ne compte qu’une fois en mémoire, et les contenus successifs retenus par des lecteurs lents ont 96 Mio au plus | `embed-answers`, `version-embeds` |
+| Étapes masquées dans les exports | PNG, JPEG, SVG, PDF, PowerPoint et CSV : contenu pour qui peut révéler, rideau pour les autres. Table des cartes, Kanban, chronologie, accessibilité, images et prototype ne montrent pas non plus ce qu’on ne peut pas révéler. Un document sous une étape masquée ne s’exporte pas non plus | parcours `hidden-step-exports`, `presentation-pptx-editable-endpoint` |
+| Tableau gelé | Sa transcription ne se retire ni ne se remplace | `attachment-transcripts` |
+| Table des droits | 29 demandes ajoutées, dont deux variantes d’une même adresse | `access-matrix` |
+| Exports par zone, partie tracée | Coupés aux limites du canevas, comme « Tout le tableau » ; une zone du dehors n’a pas de page | parcours `hidden-content-exports` |
+
+**Aucun droit faux** trouvé par la table complétée. `PATCH …/versions/{id}` y figurait déjà ; il y manquait le rétablissement d’un texte.
+
+**Déjà réglé avant ce lot** : le lien visiteur comptait par réseau (lot 109), mais comptait aussi les phrases justes.
+
+## Décisions prises en autonomie
+
+- **Fermer l’IA hors des espaces demande une liste.** Une installation réglée ainsi sans liste perd l’IA dans tous ses espaces à la mise à jour. Autre option : garder l’IA dans les espaces déjà créés, sans pouvoir distinguer les bons. Retour : `authorized`, `server/ai/board-ai.mjs`.
+- **Message neutre après vingt « déjà un compte »**, choix du pilotage. Le plafond d’inscriptions continue de s’appliquer.
+- **Un tableau long à préparer sert la même image quatre fois ce temps, deux secondes au plus.** Une étape qu’on masque ou un droit retiré n’attendent jamais ; un objet supprimé, ou glissé dans une étape déjà masquée, peut attendre ces deux secondes.
+- **Lectures de tableaux intégrés : 6 000 par minute et par réseau** en direct, 1 200 pour une version. À 400, une salle de quarante lecteurs s’arrêtait. Le jeton se vérifie avant de prendre une place.
+- **Une première transcription s’ajoute à un tableau gelé** : elle ne détruit rien.
+- **« Déjà vu » du guide d’accueil gardé** à la déconnexion, sans quoi il se rouvrirait chaque fois. Les réglages d’outils restent aussi ; le tri de l’accueil s’oublie.
+- **Exports par zone** : remplace la décision du lot 111 qui gardait chaque zone entière. JSON et CSV gardent tout.
+- **Vues de tableau gardées dans le navigateur** : chiffrées, elles restent après la déconnexion, comme le travail pas encore envoyé. « Identité vérifiée » aussi, qui ne contient qu’une date.
+- **PowerPoint modifiable** : les objets entièrement dehors sont retirés ; un objet à cheval reste entier, faute de pouvoir le couper.
+
+## Relectures de sécurité
+
+Cinq relectures indépendantes, en lecture seule, dont deux par un agent neuf. Tous les points bloquants et importants sont corrigés. Les dernières corrections, sur l’affichage des étapes masquées, n’ont pas été relues. Les mineurs restants sont suivis par le pilotage.
+
+## Limites
+
+- **Images, PDF, CSV et JSON préparés dans le navigateur** : aucune trace au journal, le serveur ne les voit pas.
+- **Image d’une zone ou d’une sélection**, demandée depuis sa barre : pas d’avertissement préalable pour la personne qui anime.
+- **CSV des votes** : un contenu masqué y reste « Contenu masqué », même pour qui anime.
+- **CSV, organigramme, Mermaid et Visio d’une sélection** ne suivent pas les limites du canevas ; le PDF de zones choisies ne dit pas qu’une zone du dehors a été laissée.
+- **Plafond d’inscriptions** : derrière un relais qui cache l’adresse des personnes, toute l’installation le partage.
+- **Table des droits** : elle prouve les refus ; pour les admis, elle prouve seulement que le droit ne bloque pas.
+
+## Reprise
+
+- À accorder avec le lot 131, une fois celui-ci fusionné.
+- **F29, I27, I30, export modifiable (F50)** : ni reproduits ni mesurés.
+
+## Contrôles, 28 décembre 2026
+
+- Preuve par l’échec : les essais serveur échouent sur la version d’avant. Les deux parcours navigateur n’y ont pas été joués.
+- `account-traces`, `hidden-content-exports` et `last-view` sous Chromium, Firefox et WebKit ; `pdf-text`, `frame-image-export`, `replication-exports`, `board-ai`, `account-sessions` et `kept-typing` sous Chromium.
+- `pnpm check`, compilation, `pnpm check:texts`, détection de secrets. `version-embed` et `version-embed-frame` sous les trois moteurs.
+- **250 lecteurs d’une publication** : plus long arrêt 46 ms en direct, 50 ms pour une version, clients d’essai compris. L’ancien code en refusait une partie (429).
+- **Suite produit entière**, 29 décembre 2026, avec la 1.0.5 et le lot 125 : 4 305 essais, 4 242 réussis, 58 ignorés, cinq écarts attendus, aucun autre échec. Après la fusion du lot 122, seuls les fichiers touchés sont rejoués.
+- `hidden-step-exports`, un essai par format : chacun échouait avant la correction. Sous les trois moteurs, avec `card-table`, `kanban`, `timeline`, `board-accessibility`, `images-panel` et `prototype`.

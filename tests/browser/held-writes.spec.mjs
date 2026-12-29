@@ -92,6 +92,35 @@ test('droit de modifier retiré pendant une coupure : un simple déplacement per
   } finally { await f.close(); }
 });
 
+test('un trait dessiné hors ligne, puis refusé, se copie et se colle sur un autre tableau', async ({ browser, page, context, baseURL, browserName }) => {
+  if (browserName === 'chromium') await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const ownerContext = await browser.newContext({ baseURL });
+  const owner = await ownerContext.newPage();
+  const link = await slowReceipts(page);
+  await registerByApi(owner, 'Olga Propriétaire');
+  const email = await registerByApi(page, 'Camille Dessine');
+  try {
+    const { board } = await (await owner.request.post('/api/boards/import', { data: { name: 'Droits', objects: [note(-480)] } })).json();
+    await grantByApi(owner, board.id, email, 'editor');
+    await openAtStartView(page, board.id, undefined, owner);
+    const box = await page.getByTestId('board-canvas').boundingBox();
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await link.down();
+    await page.keyboard.press('d');
+    await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 60, y + 80, { steps: 5 }); await page.mouse.move(x + 160, y + 20, { steps: 5 }); await page.mouse.up();
+    await grantByApi(owner, board.id, email, 'viewer');
+    link.up();
+    await page.getByRole('button', { name: 'Copier l’objet', exact: true }).click({ timeout: 20_000 });
+    await expect(page.getByText('Objet copié.', { exact: false })).toBeVisible();
+    await page.getByRole('button', { name: 'Abandonner', exact: true }).click();
+    const { board: own } = await (await page.request.post('/api/boards/import', { data: { name: 'Le sien', objects: [note(-480)] } })).json();
+    await openAtStartView(page, own.id);
+    await page.mouse.click(x, y);
+    await page.keyboard.press('Control+v');
+    await expect.poll(async () => (await (await page.request.get(`/api/boards/${own.id}`)).json()).objects.map(({ type }) => type).sort()).toEqual(['pen', 'sticky']);
+  } finally { await ownerContext.close(); }
+});
+
 test('la file d’un onglet fermé est reprise par l’autre, sans passer sur un travail plus récent', async ({ page, context }) => {
   const link = await slowReceipts(page);
   await registerByApi(page, 'Anne Onglets');

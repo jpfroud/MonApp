@@ -109,6 +109,8 @@ const sourceVersionsBackfill = `
     ON CONFLICT DO NOTHING;
 `;
 
+export const maximumSyncedCopies = 200;
+
 export function initializeBoardSyncedCopies(db) {
   db.exec(boardSyncedCopiesSchema);
   const name = 'source-versions-1';
@@ -543,7 +545,22 @@ export function createBoardSyncedCopies(db) {
       AND placement.organization_id IS @organizationId AND (@personalOwnerId IS NULL OR b.owner_id = @personalOwnerId)
       AND (@afterBoardId IS NULL OR (copy.board_id, copy.id) > (@afterBoardId, @afterObjectId))
     ORDER BY copy.board_id, copy.id LIMIT 51`);
+  const moveTarget = db.prepare('UPDATE board_synced_copies SET revision = ? WHERE board_id = ? AND id = ? AND revision = ?');
+  const moveSource = db.prepare(`UPDATE board_synced_copies SET source_generation = ?
+    WHERE source_board_id = ? AND source_object_id = ? AND source_generation = ?`);
+  const watchSource = db.prepare(`INSERT INTO board_synced_copy_source_versions (board_id, id, generation, revision) VALUES (?, ?, ?, 1) ON CONFLICT DO NOTHING`);
   return {
+    /**
+     * Une copie, ou son original, vient d’être remise à l’identique après sa suppression : le lien suit sa nouvelle création. Il ne rouvre
+     * rien : chaque lecture vérifie encore les droits sur les deux tableaux, leur espace et la réplication.
+     */
+    rejoin(boardId, id, former, generation) {
+      if (count.get(boardId).count < maximumSyncedCopies) moveTarget.run(generation, boardId, id, former);
+    },
+    rejoinSource(boardId, { id, type }, former, generation) {
+      moveSource.run(generation, boardId, id, former);
+      if (scalarSourceTypes.includes(type)) watchSource.run(boardId, id, generation);
+    },
     find(boardId, id) { return receipt.get(boardId, id); },
     tableEditReceipt(userId, id) { return tableEditReceipt.get(userId, id); },
     recordTableEdit(userId, id, boardId, copyId, digest, revision) {

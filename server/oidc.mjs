@@ -49,8 +49,8 @@ function loginProfile(issuer, subject, verifiedAt, claims) {
 
 function secureUrl(value) {
   let url;
-  try { url = new URL(value); } catch { throw new Error('OIDC requires HTTPS URLs'); }
-  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw new Error('OIDC requires HTTPS URLs');
+  try { url = new URL(value); } catch { throw new Error('CANEVIF_OIDC_ISSUER et CANEVIF_PUBLIC_ORIGIN doivent être des adresses https:// complètes, sans compte ni paramètre.'); }
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw new Error('CANEVIF_OIDC_ISSUER et CANEVIF_PUBLIC_ORIGIN doivent être des adresses https:// complètes, sans compte ni paramètre.');
   return url;
 }
 
@@ -85,17 +85,17 @@ export function oidcOptions(env, secureCookies, test) {
   const { CANEVIF_OIDC_ISSUER: issuer, CANEVIF_OIDC_CLIENT_ID: clientId, CANEVIF_PUBLIC_ORIGIN: origin,
     CANEVIF_OIDC_CLIENT_SECRET: directSecret, CANEVIF_OIDC_CLIENT_SECRET_FILE: secretFile } = env;
   const automatic = env.CANEVIF_OIDC_AUTO_LOGIN;
-  if (automatic !== undefined && automatic !== '0' && automatic !== '1') throw new Error('CANEVIF_OIDC_AUTO_LOGIN requires 0 or 1');
+  if (automatic !== undefined && automatic !== '0' && automatic !== '1') throw new Error('CANEVIF_OIDC_AUTO_LOGIN doit être 0 ou 1.');
   const autoLogin = automatic === '1';
   if (!autoLogin && issuer === undefined && clientId === undefined && directSecret === undefined && secretFile === undefined && !test) return null;
-  if (directSecret !== undefined && secretFile !== undefined) throw new Error('OIDC requires only one client secret source');
+  if (directSecret !== undefined && secretFile !== undefined) throw new Error('Connexion d’entreprise : donner CANEVIF_OIDC_CLIENT_SECRET ou CANEVIF_OIDC_CLIENT_SECRET_FILE, pas les deux.');
   if (!issuer || !clientId || (!directSecret && secretFile === undefined) || !origin || !secureCookies) {
-    throw new Error('OIDC requires issuer, client ID, client secret, HTTPS public origin and secure cookies');
+    throw new Error('Connexion d’entreprise : il faut ensemble CANEVIF_OIDC_ISSUER, CANEVIF_OIDC_CLIENT_ID, un secret (CANEVIF_OIDC_CLIENT_SECRET_FILE), CANEVIF_PUBLIC_ORIGIN en https:// et CANEVIF_SECURE_COOKIES=1.');
   }
   const issuerUrl = secureUrl(issuer);
   const publicOrigin = secureUrl(origin);
   if (issuerUrl.pathname.includes('/.well-known/') || publicOrigin.pathname !== '/') {
-    throw new Error('OIDC requires the issuer identifier and an origin without a path');
+    throw new Error('CANEVIF_OIDC_ISSUER est l’identifiant du fournisseur, sans « /.well-known/… » ; CANEVIF_PUBLIC_ORIGIN n’a pas de chemin.');
   }
   if (test && (process.env.NODE_ENV !== 'test' || issuerUrl.hostname !== '127.0.0.1' || publicOrigin.hostname !== '127.0.0.1'
     || typeof test.fetch !== 'function' || (test.now !== undefined && typeof test.now !== 'function'))) {
@@ -428,7 +428,8 @@ export function createOidc(config, auth, store, state, startKey) {
         if (!user) return refused('oidc_account_not_linked');
         if (!await finish()) return fail();
         const { previous } = auth.startSession(request, response, user, 'oidc', { issuer: iss, subject: sub, verifiedAt });
-        return { location: '/', previous };
+        // La marque distingue ce retour d’une arrivée ordinaire : lui seul reprend une invitation gardée dans l’onglet.
+        return { location: '/?oidc=signed', previous };
       } catch (error) {
         return refused(reasonOf(error));
       } finally {

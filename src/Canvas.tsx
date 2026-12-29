@@ -151,6 +151,7 @@ import { clickedText } from './typing/clicked-text';
 import { clipboardWriting } from './clipboard';
 import { createDraftHistory } from './typing/draft-history';
 import type { KeptText } from './typing/kept-typing';
+import { catchTypedTail, stillWriting } from './typing/unasked-close.ts';
 import { useCloseUp } from './typing/use-close-up';
 import { useTypingField } from './typing/use-typing-field';
 import { selectedRanges, type TableCellsControl, type TableCellSelection } from './table-cells/table-cells-model';
@@ -1796,6 +1797,17 @@ function hitOutsideLabel(object: BoardObject, band: FrameBounds, point: Vector, 
 }
 
 /** `linking` : une liaison vise le symbole seul ; son libellé, peint dessous, laisse passer ce qu’il recouvre. */
+/** Forme sans fond ni texte : elle entoure sans couvrir. */
+const isHollow = (object: BoardObject) => (object.type === 'rect' || object.type === 'ellipse') && object.fill === 'transparent' && !object.text?.trim()
+  && !object.linkUrl && object.prototypeTargetId === undefined && !object.prototypeBranch && !object.prototypeControl && !bpmnObjectGeometry(object);
+const encloses = (outer: BoardObject, { x, y, w, h }: BoardObject) => x >= outer.x && y >= outer.y && x + w <= outer.x + outer.w && y + h <= outer.y + outer.h;
+/** Vrai loin de son contour, dans ce que la forme laisse voir. */
+function insideHollow(object: BoardObject, point: Vector, zoom: number, objects: Map<string, BoardObject>) {
+  const edge = 7 / zoom + (object.strokeWidth ?? 1.8);
+  const { x, y, w, h } = object;
+  return w > 2 * edge && h > 2 * edge && hitObject({ ...object, x: x + edge, y: y + edge, w: w - 2 * edge, h: h - 2 * edge }, point, Infinity, objects);
+}
+
 function hitObject(object: BoardObject, point: Vector, zoom: number, objects: Map<string, BoardObject>, context?: CanvasRenderingContext2D | null,
   linking = false) {
   if (lineObject(object)) {
@@ -5061,8 +5073,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const activeEdit = editing.current;
     if (activeEdit && !activeEdit.connectorLabel && (lineObject(activeEdit.object) || activeEdit.object.type === 'card')
       && !hasEditableTextTarget(activeEdit.object)) {
-      keepDraft(activeEdit);
-      stopEditing(false);
+      if (props.canEdit && !props.placePrivateNote) closeUnsaved(activeEdit, objectsById.current.has(activeEdit.object.id) ? 'unable' : 'object');
+      else {
+        keepDraft(activeEdit);
+        stopEditing(false);
+      }
     }
     // Objet supprimé ou verrouillé par quelqu’un pendant la frappe : rien ne pourra plus s’enregistrer, le texte revient tout de suite.
     if (!editing.current) editedPresent.current = undefined;
@@ -5979,14 +5994,22 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (!pointReachable(point)) return;
     const objects = orderedObjects.current;
     const context = surface.current?.getContext('2d');
+    // Une forme sans fond laisse prendre ce qu’elle entoure ; choisie, prise par son bord ou vide, elle se prend elle-même.
+    let around: BoardObject | undefined;
     for (let index = objects.length - 1; index >= 0; index -= 1) {
       const object = projections ? presentedObject(objects[index], projections) : objects[index];
       if (paintedOnly && object.opacity === 0) continue;
       if (omitStrokes && object.type === 'pen') continue;
       if (omitLines && (lineObject(object) || object.type === 'pen' || object.type === 'frame')) continue;
-      if (hitObject(object, point, viewport.current.zoom, objectsById.current, context, omitLines)) return object;
+      if (around && (object.type === 'frame' || !encloses(around, object))) continue;
+      if (!hitObject(object, point, viewport.current.zoom, objectsById.current, context, omitLines)) continue;
+      if (!omitLines && isHollow(object) && !current.current.selectedIds.includes(object.id) && insideHollow(object, point, viewport.current.zoom, objectsById.current)) {
+        around ??= object;
+        continue;
+      }
+      return object;
     }
-    return undefined;
+    return around;
   }
 
   /** Le vide d'une zone lui appartient : un clic la sélectionne, un glisser la déplace. Une zone verrouillée reste un fond. */
@@ -7374,13 +7397,18 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     nesting?: { frame: BoardObject; parentId: string | null }, observations?: Map<string, CanvasNoteObservation>, keepParent = false,
     known?: ReadonlySet<string>) {
     const { onOperation, onOperations, layoutObjects, notePermissions } = current.current;
+    // Une grille emporte ses post-it : choisis avec elle, ils ne comptent pas à part.
+    const grids = new Set(ids.filter(id => isGridArea(objectsById.current.get(id))));
+    const several = ids.length > 1;
+    if (grids.size && !notePermissions && areaGesturesActive()) ids = ids.filter(id => !grids.has(objectsById.current.get(id)?.frameParentId ?? ''));
+    const movable = grids.size > 0 && !notePermissions && areaGesturesActive() && several;
     if (ids.some(id => {
       const object = objectsById.current.get(id);
-      return object && (isGridArea(object) || gridAreaParent(object));
+      return object && (isGridArea(object) && !movable || gridAreaParent(object));
     })) {
       return current.current.onInteractionError?.(t('Déplacez la zone ou ses post-it individuellement.'));
     }
-    const area = prepared ? undefined : observeAreaDrag(ids, known);
+    const area = movable ? prepareAreaDrag(currentAreas(), ids, known) : prepared ? undefined : observeAreaDrag(ids, known);
     if (area?.ok && (area.drag.carried.size || area.drag.objects.some(object => object.type === 'frame') || movesByArea(resolveAreaDrag(area.drag, dx, dy, keepParent)))) {
       return dropArea({ ids, drag: area.drag }, dx, dy, keepParent);
     }
@@ -8313,14 +8341,24 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   /** Quelqu’un vient de supprimer ou de verrouiller l’objet : son texte ne pourra plus s’enregistrer. */
   function closeUnsaved({ object, value, rich }: Edit, reason: DropReason) {
     if (rich?.saving) interruptedSaves.current.add(rich.session);
+    const writing = stillWriting(editor.current);
     clearRichComposition();
     stopEditing(false);
-    if (rich?.saving || value === fieldText(object) || !value.trim()) return;
+    if (rich?.saving) return;
     const { onDraftKept, ownWrites } = props;
-    if (onDraftKept || !ownWrites) { keepDraft({ object, value }); return; }
+    const typed = value !== fieldText(object) && value.trim() !== '';
     // La suite de la phrase rejoint le texte rendu : le champ n’a plus le curseur quand elle arrive.
-    surface.current?.focus({ preventScroll: true });
-    ownWrites.returnText(value, reason, true);
+    if (writing || typed && !onDraftKept) surface.current?.focus({ preventScroll: true });
+    if (typed && !onDraftKept) ownWrites?.returnText(value, reason, true, writing);
+    else {
+      if (typed) onDraftKept?.(value, object);
+      // Rien d’écrit encore : ce qui se tape maintenant visait ce champ, et revient avec le texte qu’il montrait.
+      if (writing) catchTypedTail(value, whole => {
+        if (whole.trim() === value.trim()) return;
+        if (onDraftKept) onDraftKept(whole, object, typed ? value : undefined);
+        else ownWrites?.returnText(whole, reason);
+      });
+    }
   }
 
   // Le tableau disparaît avec l’accès de la personne : ce qu’elle écrivait lui revient.

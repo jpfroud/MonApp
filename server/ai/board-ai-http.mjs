@@ -11,7 +11,7 @@ const pulse = 10_000;
  * proposition et `error` dit pourquoi il n’y en a pas. Fermer la page ou annuler arrête aussitôt la demande au modèle.
  */
 export async function answerBoardAi({ request, response, feature, boardId, assistant, boardAi, principal, readJson, requirePrincipalSession }) {
-  const input = { ...aiRequestInput(feature, await readJson(request, false, 32 * 1024)), personalBoards: assistant.personalBoards };
+  const input = { ...aiRequestInput(feature, await readJson(request, false, 32 * 1024)), offer: assistant.offer };
   requirePrincipalSession(request, principal);
   const userId = principal.accountId;
   const leave = assistant.enter(userId);

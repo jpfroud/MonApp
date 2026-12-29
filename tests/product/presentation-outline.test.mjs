@@ -219,7 +219,8 @@ test('a pinned editor registers notes in their own CAS outline without changing 
   assert.deepEqual((await status(f.call(f.owner, `${boardPath(id)}/presentation-sequence`), 200)).sequence, frameSequence);
 });
 
-test('a recovered post-it has a new generation and does not inherit the deleted presentation step', async t => {
+// Avant la 1.0.6, l’étape et sa consigne se perdaient : décision renversée au lot 136, l’objet remis tel quel les retrouve.
+test('a recovered post-it has a new generation and keeps its presentation step, while a different object under its id does not', async t => {
   const f = await fixture(t);
   const note = object('sticky', 'Note d’origine');
   const id = await f.importBoard([note]);
@@ -247,9 +248,17 @@ test('a recovered post-it has a new generation and does not inherit the deleted 
   const fresh = await f.scene(id);
   assert.deepEqual(fresh.objects, [{ ...note, x: 120, text: 'Note déplacée' }]);
   const { outline: afterRecovery } = await status(f.read(id), 200);
-  assert.deepEqual(afterRecovery.steps, []);
-  await status(f.patch(id, f.owner, command(afterRecovery, previous, note)), 409, 'presentation_outline_object_changed');
-  const { outline: readded } = await status(f.patch(id, f.owner, command(afterRecovery, fresh, note)), 200);
+  assert.deepEqual(afterRecovery.steps.map(step => step.id), [note.id]);
+  assert.ok(afterRecovery.steps[0].generation > added.steps[0].generation);
+  await status(readInstruction(original), 409, 'presentation_outline_object_changed');
+  assert.deepEqual(await status(readInstruction(afterRecovery.steps[0]), 200), { instruction: saved.instruction, outlineVersion: afterRecovery.version });
+
+  await f.write(client, { kind: 'delete', objectId: note.id });
+  await f.write(client, { kind: 'create', object: { ...note, text: 'Un autre contenu sous le même identifiant' } });
+  const { outline: afterReplacement } = await status(f.read(id), 200);
+  assert.deepEqual(afterReplacement.steps, []);
+  await status(f.patch(id, f.owner, command(afterReplacement, previous, note)), 409, 'presentation_outline_object_changed');
+  const { outline: readded } = await status(f.patch(id, f.owner, command(afterReplacement, await f.scene(id), note)), 200);
   assert.deepEqual(readded.steps.map(step => step.id), [note.id]);
   assert.ok(readded.steps[0].generation > added.steps[0].generation);
   assert.deepEqual(await status(readInstruction(readded.steps[0]), 200), {
@@ -468,28 +477,35 @@ test('outline descendants retain titles and instructions while their parents are
   await status(f.instruction(leaf), 409, 'presentation_outline_object_changed');
 });
 
-test('a nested area is pinned again under its new generation, only while the area that holds it is in the plan', async t => {
+// Avant la 1.0.6, il fallait la détacher puis l’épingler de nouveau (lot 136).
+test('a restored nested area returns to its rank under its parent with its new generation', async t => {
   const f = await nestedFixture(t);
   await f.attach('chapter', 'root');
   const previous = await f.read();
   const chapter = previous.steps[1];
   const deletion = await f.write(f.client, { kind: 'delete', objectId: chapter.id });
+  assert.equal(ids(await f.read()).includes(chapter.id), false);
   await status(f.call(f.owner, `${boardPath(f.id)}/history/${deletion.revision}`, 'POST',
     { draftScope: f.client.snapshot.draftScope, operationId: randomUUID() }), 200);
   const after = await f.read();
-  assert.equal(ids(after).includes(chapter.id), false);
+  const { generation } = after.steps[1];
+  assert.ok(generation > chapter.generation);
+  assert.deepEqual(after.steps[1], { ...chapter, generation });
+  assert.deepEqual(ids(after), ids(previous));
   await status(f.instruction(chapter), 409, 'presentation_outline_object_changed');
   await status(f.patch(previous, 'remove', chapter.id), 409, 'presentation_outline_changed');
-  const add = async () => f.patch(after, 'add', chapter.id, { kind: 'frame', observedRevision: (await f.scene()).revision });
-  await status(f.patch(after, 'add', chapter.id, { kind: 'frame' }), 409, 'presentation_outline_object_changed');
-  const { outline } = await status(add(), 200);
-  const again = outline.steps.find(({ id }) => id === chapter.id);
-  assert.ok(again.generation > chapter.generation);
-  assert.equal(again.parentId, 'root');
-  // Sans la zone qui la tient, elle n’aurait pas de place au plan.
+});
+
+test('a nested area joins the plan again under the area that holds it, never without it', async t => {
+  const f = await nestedFixture(t);
+  await f.attach('chapter', 'root');
   const seen = { observedRevision: (await f.scene()).revision };
-  const alone = await f.edit(await f.edit(outline, 'remove', chapter.id, seen), 'remove', 'root', seen);
-  await status(f.patch(alone, 'add', chapter.id, { kind: 'frame', ...seen }), 409, 'presentation_outline_object_changed');
+  const without = await f.edit(await f.read(), 'remove', 'chapter', seen);
+  const again = await f.edit(without, 'add', 'chapter', { kind: 'frame', ...seen });
+  assert.equal(again.steps.find(({ id }) => id === 'chapter').parentId, 'root');
+  // Sans la zone qui la tient, elle n’aurait pas de place au plan.
+  const alone = await f.edit(await f.edit(again, 'remove', 'chapter', seen), 'remove', 'root', seen);
+  await status(f.patch(alone, 'add', 'chapter', { kind: 'frame', ...seen }), 409, 'presentation_outline_object_changed');
 });
 
 test('one shape, card, grid or drawing makes a step for pages that know it, and keeps its place for the others', async t => {

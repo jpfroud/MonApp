@@ -21,6 +21,8 @@ interface CardTableProps {
   members: Member[];
   canEdit: boolean;
   canReplicateContent?: boolean;
+  /** Ce que le fichier contiendra de plus que l’écran ne le laisse croire. */
+  exportNote?: string;
   /** Absent quand l’animation a retiré les cartes. */
   addCard?: (name: string) => string | null;
   openCard: (id: string) => void;
@@ -49,7 +51,7 @@ function formattedMetric(stats: CardTableStats, metric: Metric) {
   return value === null || !stats.estimated ? '—' : plural(value, '1 point', '{value} points', { value: numberFormat.format(value) });
 }
 
-export default function BoardCardTable({ boardName, initialCardId, objects, members, canEdit, canReplicateContent = true, addCard, openCard, update, assign }: CardTableProps) {
+export default function BoardCardTable({ boardName, initialCardId, objects, members, canEdit, canReplicateContent = true, exportNote, addCard, openCard, update, assign }: CardTableProps) {
   const [options, setOptions] = useState(initialOptions);
   const [page, setPage] = useState(1);
   const [metric, setMetric] = useState<Metric>('sum');
@@ -219,6 +221,7 @@ export default function BoardCardTable({ boardName, initialCardId, objects, memb
         <option value="none">{t('Aucun groupe')}</option><option value="status">{t('État')}</option><option value="priority">{t('Priorité')}</option>
       </select></label>
       <button type="button" className="button button-secondary" disabled={!canReplicateContent || !projection.cards.length} onClick={exportCsv}>{t('Exporter les cartes en CSV')}</button>
+      {exportNote && canReplicateContent && <p>{exportNote}</p>}
       {canEdit && addCard && createTitle === null && <button type="button" className="button button-primary" disabled={dirty || pending}
         onClick={() => { setCreateTitle(''); setFailure(''); }}>{t('Ajouter une carte')}</button>}
     </div>

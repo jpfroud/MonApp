@@ -214,3 +214,50 @@ test('video withdrawal suspends captions and active copies get independent versi
   assert.equal(final.revision, initial.revision);
   assert.deepEqual(final.objects, initial.objects);
 });
+
+test('un tableau gelé garde sa transcription : ni retrait, ni remplacement', { timeout: 20_000 }, async t => {
+  const database = await temporaryDatabase();
+  const app = await start(database.path);
+  t.after(async () => { try { await app.close(); } finally { await database.close(); } });
+  const owner = await account(app.url, 'Propriétaire');
+  const call = async (path, method = 'GET', body, headers = {}) => {
+    const { status, data } = await request(app.url, path, { method, body, cookie: owner.cookie, headers: { 'X-Canevif-Account': owner.id, ...headers } });
+    return { status, data };
+  };
+  const org = `/api/organizations/${(await call('/api/organizations', 'POST', { name: 'Espace gelé' })).data.organization.id}`;
+  const { board: { id: boardId } } = (await call('/api/boards', 'POST', { name: 'Vidéo gelée', organizationId: org.split('/').at(-1) })).data;
+  const board = `/api/boards/${boardId}`;
+  let { draftScope } = (await call(board)).data;
+  const upload = async name => {
+    const sent = await fetch(`${app.url}${board}/attachments/${randomUUID()}`, { method: 'PUT', body: videoBytes, headers: { Cookie: owner.cookie, 'X-Canevif-Account': owner.id,
+      'X-Canevif-Draft-Scope': draftScope, 'X-Canevif-File-Name': name, 'Content-Type': 'application/octet-stream' } });
+    assert.equal(sent.status, 201);
+    return (await sent.json()).file;
+  };
+  const [file, silent] = [await upload('avant.webm'), await upload('muette.webm')];
+  const captions = (method, body, target = file) => call(`${board}/attachment-transcripts/${target.id}`, method, body, { 'X-Canevif-Draft-Scope': draftScope, 'If-Match': `"${target.version}"` });
+  const { transcript } = (await captions('PUT', { expectedVersion: null, cues })).data;
+  const expectedVersion = transcript.version;
+
+  // Seul un tableau archivé se gèle ; restauré, il s’écrit de nouveau et reste gelé.
+  const hold = async (held, version) => call(`${org}/retention/${boardId}`, 'PUT', { held, expectedVersion: version });
+  assert.equal((await call(board, 'DELETE')).status, 200);
+  const { version } = (await call(`${org}/retention`)).data.boards[0];
+  assert.equal((await hold(true, version)).status, 200);
+  assert.equal((await call(`${board}/restore`, 'POST', {})).status, 200);
+  ({ draftScope } = (await call(board)).data);
+  const other = [{ ...cues[0], text: 'Autre chose.' }];
+  for (const [method, body] of [['DELETE', { expectedVersion }], ['PUT', { expectedVersion, cues: other }]]) {
+    const refused = await captions(method, body);
+    assert.equal(refused.status, 409, method);
+    assert.equal(refused.data.code, 'board_retention_hold', method);
+  }
+  assert.deepEqual((await captions('GET')).data.transcript, transcript);
+  // Rejouer la même transcription ne change rien, et une première s’ajoute.
+  assert.equal((await captions('PUT', { expectedVersion, cues })).data.changed, false);
+  assert.equal((await captions('PUT', { expectedVersion: null, cues }, silent)).data.changed, true);
+
+  const released = (await call(`${org}/retention`)).data.boards[0];
+  assert.equal((await hold(false, released.version)).status, 200);
+  assert.equal((await captions('DELETE', { expectedVersion })).data.changed, true);
+});

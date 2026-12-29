@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { planBoard } from './planned-board.mjs';
+import { continueAsEditor, planBoard } from './planned-board.mjs';
 import { chooseExport, createBoardByApi, openAtStartView, openExport, registerByApi } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -161,6 +161,7 @@ test('an SVG of a framed part carries nothing from outside the frame', async ({ 
   const under = note(-290, -40, { w: 60, h: 40, text: 'Sous le rideau' });
   const id = await open(page, 'Partie en SVG', [near, far, step, under]);
   await (await planBoard(page, id, [step])).cover('hide', step);
+  await continueAsEditor(page, id);
   await expect(page.getByRole('img', { name: 'Étape masquée', exact: true })).toHaveCount(1);
   const dialog = await openExport(page, 'Exporter en SVG');
   await radio(dialog, 'Une partie à cadrer').check();
@@ -174,7 +175,7 @@ test('an SVG of a framed part carries nothing from outside the frame', async ({ 
   await expect(dialog.getByText('Un objet coupé par le cadre garde tout son contenu dans le fichier SVG.', { exact: true })).toBeVisible();
   const text = (await download(page, button(dialog, 'Exporter cette partie en SVG'))).bytes.toString('utf8');
   expect(text).toContain('Visible');
-  for (const word of ['Salaires', 'confidentiels', 'masquée', 'rideau']) expect(text).not.toContain(word);
+  for (const word of ['Salaires', 'confidentiels', 'Réponse', 'rideau']) expect(text).not.toContain(word);
 });
 
 test('a PDF of a selected frame leaves out the content of a hidden step', async ({ page }) => {
@@ -183,6 +184,7 @@ test('a PDF of a selected frame leaves out the content of a hidden step', async 
   const shown = note(-260, -40, { frameParentId: outer.id, color: '#2255cc' });
   const id = await open(page, 'Zone et solution', [outer, answer, shown]);
   await (await planBoard(page, id, [answer])).cover('hide', answer);
+  await continueAsEditor(page, id);
   await expect(page.getByRole('img', { name: 'Étape masquée', exact: true })).toHaveCount(1);
   const box = await page.getByTestId('board-canvas').boundingBox();
   await page.mouse.click(box.x + box.width / 2 - 290, box.y + box.height / 2 - 210, { button: 'right' });

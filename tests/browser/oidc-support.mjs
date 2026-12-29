@@ -20,7 +20,7 @@ function close(server) {
   return new Promise(resolve => server.close(resolve));
 }
 /** Canevif et un fournisseur d’identité imité, en HTTPS local. `state.requests` garde tout ce que le fournisseur a reçu. */
-export async function runWithProvider(browser, execute) {
+export async function runWithProvider(browser, execute, { autoLogin = '1' } = {}) {
   test.skip(!certificates, 'Requires short-lived loopback HTTPS fixture certificates.');
   const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
   const db = await temporaryDatabase();
@@ -53,11 +53,11 @@ export async function runWithProvider(browser, execute) {
   try {
     const [origin, idp] = await Promise.all([listen(website), listen(authority)]);
     const issuer = idp + '/realm', clientId = randomUUID(), clientSecret = randomUUID();
-    provider = createOidcTestProvider({ issuer, clientId, clientSecret, loginScope: 'openid email profile',
+    provider = createOidcTestProvider({ issuer, clientId, clientSecret, ...autoLogin === '1' && { loginScope: 'openid email profile' },
       identity: () => ({ subject: state.subject, claims: state.claims, invalidSignature: state.failed }),
       redirectUri: origin + '/api/auth/oidc/callback' });
     const env = { CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_OIDC_ISSUER: issuer, CANEVIF_OIDC_CLIENT_ID: clientId,
-      CANEVIF_OIDC_CLIENT_SECRET: clientSecret, CANEVIF_OIDC_AUTO_LOGIN: '1', CANEVIF_VISITOR_LINKS: '1' };
+      CANEVIF_OIDC_CLIENT_SECRET: clientSecret, CANEVIF_OIDC_AUTO_LOGIN: autoLogin, CANEVIF_VISITOR_LINKS: '1' };
     const previous = process.env.NODE_ENV;
     process.env.NODE_ENV = 'test';
     try {

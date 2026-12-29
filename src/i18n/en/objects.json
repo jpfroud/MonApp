@@ -1366,5 +1366,6 @@
   "Événement de début": "Start event",
   "Événement de fin": "End event",
   "Événement intermédiaire": "Intermediate event",
-  "Événement temporisé": "Timer event"
+  "Événement temporisé": "Timer event",
+  "La sélection copiée n’a pas de texte. Sortez du champ, puis collez-la sur le tableau.": "The copied selection has no text. Leave the field, then paste it on the board."
 }

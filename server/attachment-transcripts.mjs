@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { boardUnderRetentionHold } from './board-retention.mjs';
 import { audioLimitMs } from './attachment-transcription.mjs';
 import { invalid, requireRecord, RequestError } from './validation.mjs';
 
@@ -73,6 +74,11 @@ function project(row) {
 export function createAttachmentTranscripts(db, { requireBoard, requireWriteBoard, requireReplication, requireVideo, requireOpenWriting, transaction }) {
   const get = db.prepare(`SELECT version, previous_version, writer_id, cues
     FROM board_attachment_transcripts WHERE board_id = ? AND attachment_id = ?`);
+  const held = db.prepare(`SELECT ${boardUnderRetentionHold('?')} AS held`);
+  /** Un tableau gelé garde ce qui a été transcrit : ni retrait, ni remplacement. Ajouter une première transcription reste possible. */
+  function requireUnheld(boardId) {
+    if (held.get(boardId).held) throw new RequestError(409, 'board_retention_hold', 'Ce tableau est gelé par son organisation : ses sous-titres ne peuvent être ni modifiés ni retirés.');
+  }
   const write = db.prepare(`INSERT INTO board_attachment_transcripts (board_id, attachment_id, version, previous_version, writer_id, cues)
     VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (board_id, attachment_id) DO UPDATE SET version = excluded.version,
       previous_version = excluded.previous_version, writer_id = excluded.writer_id, cues = excluded.cues`);
@@ -101,6 +107,7 @@ export function createAttachmentTranscripts(db, { requireBoard, requireWriteBoar
         }
         if (current?.cues === payload) return { transcript: project(current), changed: false };
         requireOpenWriting(boardId);
+        if (previous !== null) requireUnheld(boardId);
         const version = randomUUID();
         write.run(boardId, id, version, expectedVersion, userId, payload);
         return { transcript: { version, language: 'fr', cues }, changed: true };
@@ -116,6 +123,7 @@ export function createAttachmentTranscripts(db, { requireBoard, requireWriteBoar
           if (current.writer_id !== userId) throw changed();
           return { transcript: null, changed: false };
         }
+        requireUnheld(boardId);
         retire.run(userId, boardId, id);
         return { transcript: null, changed: true };
       });

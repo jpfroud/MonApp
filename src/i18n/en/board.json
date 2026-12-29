@@ -869,6 +869,30 @@
   "équilibreur load balancer": "balancer load balancing",
   "équipe utilisateurs users": "team users",
   "événement notification event publish": "event notification publish",
+  "Un objet changé ou supprimé depuis reste tel quel. | {count} objets changés ou supprimés depuis restent tels quels.": {
+    "one": "One object changed or deleted since stays as it is.",
+    "other": "{count} objects changed or deleted since stay as they are."
+  },
+  "Un objet changé ou supprimé depuis par une autre personne reste tel quel. | {count} objets changés ou supprimés depuis par une autre personne restent tels quels.": {
+    "one": "One object changed or deleted since by someone else stays as it is.",
+    "other": "{count} objects changed or deleted since by someone else stay as they are."
+  },
+  "Un objet dessiné ou importé n’a pas été enregistré. Copiez-le pour le coller sur un autre tableau. | {count} objets dessinés ou importés n’ont pas été enregistrés. Copiez-les pour les coller sur un autre tableau.": {
+    "one": "One drawn or imported object wasn’t saved. Copy it to paste it on another board.",
+    "other": "{count} drawn or imported objects weren’t saved. Copy them to paste them on another board."
+  },
+  "Copier l’objet | Copier les objets": {
+    "one": "Copy the object",
+    "other": "Copy the objects"
+  },
+  "Objet copié. Collez-le sur un tableau que vous pouvez modifier. | Objets copiés. Collez-les sur un tableau que vous pouvez modifier.": {
+    "one": "Object copied. Paste it on a board you can edit.",
+    "other": "Objects copied. Paste them on a board you can edit."
+  },
+  "Le document portait une suggestion en attente. Elle est effacée, et « Annuler » ne la rendra pas. | Le document portait {count} suggestions en attente. Elles sont effacées, et « Annuler » ne les rendra pas.": {
+    "one": "The document had one pending suggestion. It’s deleted, and Undo won’t bring it back.",
+    "other": "The document had {count} pending suggestions. They’re deleted, and Undo won’t bring them back."
+  },
   "Reconnectez le tableau avant de couper une zone et son contenu.": "Reconnect the board before cutting an area and its content.",
   "Les textes écrits hors connexion sur cet objet sont réunis. Relisez-le.": "The texts written offline on this object have been joined. Read it again.",
   "Crayon et gomme": "Pencil and eraser",

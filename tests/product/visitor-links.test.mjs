@@ -1307,6 +1307,17 @@ test('only a contribution link learns the avatar theme, and no link may change i
   assert.equal(Object.hasOwn(await seen(reader), 'avatars'), false);
 });
 
+test('une salle entière entre avec la bonne phrase depuis la même adresse', { timeout: 60_000 }, async t => {
+  const f = await fixture(t);
+  const owner = await f.account('Animatrice de la salle');
+  const board = await f.board(owner, 'Salle de recette');
+  const passphrase = randomUUID();
+  const { data: { token } } = await issue(f, board.id, owner, 1, passphrase);
+  for (let person = 0; person < 25; person++) assert.equal((await redeem(f, token, undefined, passphrase)).status, 200, `personne ${person + 1}`);
+  for (let index = 0; index < 20; index++) assert.equal((await redeem(f, token, undefined, randomUUID())).status, 401);
+  assert.equal((await redeem(f, token, undefined, randomUUID())).status, 429);
+});
+
 test('prolonger un lien plusieurs fois ne porte jamais une visite au-delà de sept jours', { timeout: 20_000 }, async t => {
   const f = await fixture(t);
   const owner = await f.account('Nour');
