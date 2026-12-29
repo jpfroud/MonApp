@@ -48,7 +48,7 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 
 ### Exploiter
 
-- **Inscriptions par mot de passe** : cent par adresse réseau en cinq minutes. `CANEVIF_REGISTRATIONS_PER_NETWORK` change ce nombre.
+- **Inscriptions par mot de passe** : 300 par adresse réseau en cinq minutes, de quoi inscrire une salle entière. `CANEVIF_REGISTRATIONS_PER_NETWORK` change ce nombre.
 
 ## 1.0.5 · 29 décembre 2026
 

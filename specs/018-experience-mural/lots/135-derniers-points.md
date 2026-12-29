@@ -9,7 +9,7 @@
 | Sujet | Règle retenue | Essais |
 |---|---|---|
 | Fichier d’un tableau téléchargé | Une ligne au journal par personne, tableau et jour UTC, seul, dans un lot ou en PowerPoint modifiable ; écrite avant l’envoi, dans sa propre réserve | `board-export-audit` |
-| Inscriptions | Cent par réseau en cinq minutes, contre 500 connexions, réglable (`CANEVIF_REGISTRATIONS_PER_NETWORK`). Après vingt réponses « déjà un compte », un refus qui ne nomme plus l’adresse ; les adresses neuves passent encore | `sign-in-shares` |
+| Inscriptions | 300 par réseau en cinq minutes (cent jusqu’au lot 138), contre 500 connexions, réglable (`CANEVIF_REGISTRATIONS_PER_NETWORK`). Après vingt réponses « déjà un compte », un refus qui ne nomme plus l’adresse ; les adresses neuves passent encore | `sign-in-shares` |
 | Phrase d’un lien visiteur | Seules les fausses comptent. Un lien assailli garde une part aux réseaux qui ne se sont pas trompés | `passphrase-tries`, `visitor-links` |
 | Déconnexion | Le navigateur oublie l’usage du compte, dans tous ses onglets ; un travail pas encore envoyé reste chiffré et revient à son auteur | parcours `account-traces` |
 | IA fermée hors des espaces | Créer son espace ne la rouvre plus : l’exploitation nomme les espaces autorisés (`CANEVIF_AI_SPACES`) | `board-ai` |
