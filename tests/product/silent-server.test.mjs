@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { reach } from '../../src/error-text.ts';
 
-const brief = { again: 150, last: 300 };
+const brief = { again: 150, grace: 300, last: 300, longest: 600 };
 
 /** `mute` : les premières demandes restent sans réponse. `path` garde la forme que voit la page. */
 async function service(t, mute, delay = 0) {
@@ -71,7 +71,7 @@ test('a slow answer still arrives: the first reading is never cut, whoever set a
   assert.equal(asked.stopped, 1, 'et s’arrête');
 });
 
-test('the server gone meanwhile, the second attempt ends the wait at once', async t => {
+test('the server gone meanwhile, the wait ends soon after the second attempt', async t => {
   await service(t, Infinity);
   const real = globalThis.fetch;
   let count = 0;
@@ -79,4 +79,28 @@ test('the server gone meanwhile, the second attempt ends the wait at once', asyn
   const from = performance.now();
   await assert.rejects(reach('/api/boards', { signal: AbortSignal.timeout(5000) }, brief), { name: 'TypeError', message: /ne répond pas/u });
   assert.ok(performance.now() - from < 1000);
+});
+
+test('a stopping server refuses the second attempt but still answers the first, which wins', async t => {
+  for (const refusal of [() => new Response('', { status: 503 }), () => new Response('', { status: 429 }), () => { throw new TypeError('fetch failed'); }]) {
+    await t.test(async inner => {
+      await service(inner, 0, 300);
+      const real = globalThis.fetch;
+      let count = 0;
+      globalThis.fetch = async (path, init) => ++count === 1 ? real(path, init) : refusal();
+      assert.equal(await (await reach('/api/boards', {}, brief)).text(), 'oui');
+      assert.equal(count, 2);
+    });
+  }
+});
+
+test('refused twice, the refusal is told as it came; a wait without any limit of its own still ends', async t => {
+  await service(t, Infinity);
+  const real = globalThis.fetch;
+  let count = 0;
+  globalThis.fetch = async (path, init) => ++count === 1 ? real(path, init) : new Response('', { status: 503 });
+  assert.equal((await reach('/api/boards', {}, brief)).status, 503);
+  globalThis.fetch = real;
+  await assert.rejects(reach('/api/boards', { signal: new AbortController().signal }, brief), { name: 'TimeoutError' });
+  await assert.rejects(reach('/api/boards', { signal: AbortSignal.abort() }, brief), { name: 'AbortError' });
 });

@@ -157,6 +157,7 @@ test('plusieurs pods : jamais un pod de moins, un arrêt qui tient dans son dél
     const pod = podOf(objects), app = appOf(objects);
     assert.deepEqual(spec.strategy, { type: 'RollingUpdate', rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } });
     assert.equal('replicas' in spec, false, 'le nombre de pods appartient à l’autoscaler');
+    assert.equal(setting(app, 'CANEVIF_DEPARTURE_MS'), '0', 'preStop fait déjà attendre le pod');
     assert.ok(app.readinessProbe.periodSeconds * app.readinessProbe.failureThreshold >= 15, 'une base muette un instant ne retire pas tous les pods');
     const pause = Number(/(\d+)\)$/u.exec(app.lifecycle.preStop.exec.command.at(-1))[1]) / 1000;
     assert.ok(pause >= 5 && pod.terminationGracePeriodSeconds >= pause + forcedExit / 1000 + 10);

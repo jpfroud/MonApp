@@ -9,7 +9,14 @@ export function errorText(error: unknown, fallback = t('Une erreur est survenue.
 export const unreachable = () => t('Le serveur ne répond pas. Vérifiez votre connexion, puis réessayez.');
 
 /** Pendant un redémarrage, une demande peut partir vers un serveur déjà éteint : personne ne la refuse, et le navigateur attendrait deux minutes. */
-const patience = { again: 5_000, last: 60_000 };
+const patience = {
+  again: 5_000,
+  /** Un serveur qui s’arrête finit ses réponses en cours pendant douze secondes (drain, server/index.mjs), et refuse les nouvelles demandes. */
+  grace: 12_000,
+  last: 60_000,
+  /** Quand l’appelant peut arrêter la demande : assez pour la plus longue attente qu’un écran se donne. */
+  longest: 180_000,
+};
 /** Ces créations portent un `requestId` : le serveur rend la première réponse à qui les renvoie. */
 const repeatable = /^\/api\/boards(?:\/[^/?]+\/comments)?$/u;
 function repeats(path: string, { method = 'GET', body }: RequestInit) {
@@ -18,14 +25,20 @@ function repeats(path: string, { method = 'GET', body }: RequestInit) {
   return typeof (JSON.parse(body) as { requestId?: unknown }).requestId === 'string';
 }
 
+type Attempt = { answer: Promise<Response>; stop: () => void };
+type Outcome = { from: Attempt; sound: boolean; response?: Response; error?: unknown };
+/** Un refus de passage, comme pendant un arrêt, ne vaut pas une réponse : l’autre essai peut encore en donner une. */
+const outcomeOf = (from: Attempt): Promise<Outcome> => from.answer.then(
+  response => ({ from, response, sound: response.status !== 429 && response.status < 500 }), error => ({ from, error, sound: false }));
+
 /**
  * Restée muette `again` millisecondes, la demande repart une fois sur une autre liaison, sans arrêter la première : un serveur lent garde tout son temps.
- * La première réponse l’emporte, l’autre s’arrête. Le second essai, lui, tranche s’il échoue : le serveur est là, et refuse, ou n’y est plus.
+ * La première bonne réponse l’emporte et l’autre essai s’arrête. Si l’un échoue, l’autre a encore `grace` pour répondre.
  */
-async function askTwice(path: string, init: RequestInit, { again, last }: typeof patience) {
+async function askTwice(path: string, init: RequestInit, { again, grace, last, longest }: typeof patience) {
   const timers: ReturnType<typeof setTimeout>[] = [];
   const after = (ms: number) => new Promise<undefined>(resolve => { timers.push(setTimeout(resolve, ms, undefined)); });
-  const attempt = (more?: RequestInit) => {
+  const attempt = (more?: RequestInit): Attempt => {
     const stop = new AbortController();
     const answer = fetch(path, { ...init, ...more, signal: init.signal ? AbortSignal.any([init.signal, stop.signal]) : stop.signal });
     answer.catch(() => {}); // L’essai arrêté n’intéresse plus personne.
@@ -37,19 +50,16 @@ async function askTwice(path: string, init: RequestInit, { again, last }: typeof
     if (early) return early;
     // Sans `no-store`, le navigateur ferait attendre cette lecture derrière la première.
     const second = attempt({ cache: 'no-store' });
-    const bySecond = second.answer.then(response => ({ response, other: first }));
-    const byFirst = first.answer.then(response => ({ response, other: second }), () => bySecond);
-    try {
-      // Qui a donné son propre délai le garde.
-      const won = await Promise.race([byFirst, bySecond, ...(init.signal ? [] : [after(last)])]);
-      if (!won) throw new DOMException(unreachable(), 'TimeoutError');
-      won.other.stop();
-      return won.response;
-    } catch (error) {
-      first.stop();
-      second.stop();
-      throw error;
+    const outcomes = [outcomeOf(first), outcomeOf(second)];
+    let won = await Promise.race([...outcomes, after(init.signal ? longest : last)]);
+    if (won && !won.sound) {
+      const other = await Promise.race([outcomes[won.from === first ? 1 : 0], after(grace)]);
+      if (other?.sound) won = other;
     }
+    for (const one of [first, second]) if (!won?.response || one !== won.from) one.stop();
+    if (!won) throw new DOMException(unreachable(), 'TimeoutError');
+    if (!won.response) throw won.error;
+    return won.response;
   } finally { timers.forEach(clearTimeout); }
 }
 

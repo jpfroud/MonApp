@@ -102,16 +102,18 @@ La cadence du serveur n’a pas bougé : 0,60 à 0,70 renouvellement par seconde
 **Correction.**
 
 - `CANEVIF_DEPARTURE_MS`, 3 000 dans `kubernetes/base` : éteint, Canevif reste en vie sans écouter. Une demande neuve est refusée aussitôt, le temps que la sonde, à présent deux échecs d’une seconde, retire le pod du Service. Sans ce réglage, avec Docker ou un manifeste d’avant, rien ne change. À plusieurs pods, `preStop` fait déjà ce travail : réglage à zéro, sonde d’avant.
-- La page renvoie une fois, après cinq secondes de silence, une lecture ou la création d’un tableau ou d’un commentaire, qui portent un identifiant reconnu par le serveur. Le premier essai n’est pas coupé : la première réponse l’emporte. Aucune autre écriture ne repart seule, pour ne pas la doubler ; elle garde le délai qu’elle avait.
+- La page renvoie une fois, après cinq secondes de silence, une lecture ou la création d’un tableau ou d’un commentaire, qui portent un identifiant reconnu par le serveur. Le premier essai n’est pas coupé : la première bonne réponse l’emporte. Si l’un est refusé, comme pendant un arrêt, l’autre a encore douze secondes. Aucune autre écriture ne repart seule, pour ne pas la doubler ; elle garde le délai qu’elle avait.
 
 | Vrai serveur de Canevif, liaisons neuves toutes les 15 ms | Avant | Après |
 |---|---|---|
 | Demandes restées muettes | 19 en 5 redémarrages, 71 à 135 s | 0 en 14 |
 | Coupure à chaque redémarrage | 6,6 à 7,0 s | 8,6 à 9,6 s |
 
-**Prix.** Environ trois secondes de coupure en plus à chaque redémarrage à un pod. Retour : retirer le réglage et remettre la sonde à trois échecs de cinq secondes.
+**Montée depuis la 1.0.5 et retour**, manifestes réels des deux versions, code réel, sans l’étape de schéma ni les scripts Windows : dix remplacements, 337 tableaux écrits pendant ce temps, aucun perdu. Le réglage arrive et repart avec le manifeste. Retours à la 1.0.5 et redémarrages : aucune demande muette. **La montée depuis la 1.0.5 peut encore en laisser**, 17 en quatre montées sous cette sonde serrée : c’est l’ancienne version qui s’éteint alors, sans ce réglage.
 
-**Contrôles.** `silent-server` (six essais), `http-connections`, `surcouches` 18 sur 18 ; parcours serveur injoignable, serveur calé, chargement manqué et liaison muette sous les trois moteurs. Relecture `enterprise-reviewer` : aucun bloquant ; deux importants corrigés, lecture lente coupée et sonde trop sensible à plusieurs pods. Sa correction n’a pas été relue.
+**Prix.** Environ trois secondes de coupure en plus à chaque redémarrage à un pod. Retenu par le pilotage, à revoir par le propriétaire (A-125.1). Retour : retirer le réglage et remettre la sonde à trois échecs de cinq secondes.
+
+**Contrôles.** `silent-server` (huit essais), `http-connections`, `surcouches` 18 sur 18 ; parcours serveur injoignable, serveur calé, chargement manqué et liaison muette sous les trois moteurs. Relecture `enterprise-reviewer` : aucun bloquant ; deux importants corrigés, lecture lente coupée et sonde trop sensible à plusieurs pods. Seconde relecture, neuve : un important, le refus du second essai arrêtait un premier essai encore bon ; corrigé avec ses essais, sans nouvelle relecture.
 
 **Non essayé.** OpenShift et sa Route à un pod ; Docker Desktop. Les réglages Kubernetes demandent une validation humaine.
 
