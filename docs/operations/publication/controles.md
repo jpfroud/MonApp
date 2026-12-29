@@ -19,12 +19,12 @@
 
 | Essai, avec les vrais ZIP | Docker | Un pod | Plusieurs pods |
 |---|---|---|---|
-| Depuis la 1.0.4 : `-MettreAJour` | Réussi | @KUN@ | Réussi |
+| Depuis la 1.0.4 : `-MettreAJour` | Réussi | En cours | Réussi |
 | Depuis la 1.0.3 et la 1.0.0 : `-MettreAJour`, sur un état un peu plus ancien du code | Réussi | Réussi | Réussi |
 | Chaque fois : retour, nouvelle mise à jour, puis version suivante | Réussis | Réussis | Réussis |
-| Copie de 6 000 objets coupée net, puis retour, sur un état un peu plus ancien du code | Réussi | Réussi | @GROS@ |
+| Copie de 6 000 objets coupée net, puis retour, sur un état un peu plus ancien du code | Réussi | Réussi | En cours |
 | Comptes, tableaux, jetons et liens visiteurs d’avant | Gardés | Gardés | Gardés |
-| Plus longue coupure | Pas mesurée | @COUPURE@ | Aucune : 0,3 s d’attente au plus |
+| Plus longue coupure | Pas mesurée | En cours | Aucune : 0,3 s d’attente au plus |
 
 - **Reconnexion** : aucune depuis la 1.0.4. Une fois depuis la 1.0.3, en HTTPS.
 - **Page d’une version, serveur de l’autre**, dans les deux sens, et deux pods de versions différentes : ce qui est fait pendant l’arrêt s’enregistre, série privée de 60 post-it comprise. Fait sur un état un peu plus ancien du code.
