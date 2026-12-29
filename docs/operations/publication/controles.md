@@ -15,17 +15,18 @@
 
 **Scripts d’installation, sur un vrai Windows**, PowerShell 5.1 et 7, avec Docker et Kubernetes imités : réussis.
 
-**Image et ZIP de ce commit**, joués sous Linux, avec PowerShell 7 et un Kubernetes jetable à trois nœuds, qui imite celui de Docker Desktop. L’adresse de GitHub y est remplacée par un serveur local : la page n’existait pas encore.
+**Image et ZIP de ce commit**, bâtis deux fois, ici et par la [CI du dépôt](https://github.com/jpfroud/canevif/actions/runs/52427783753) : même contenu, sauf quatre fichiers de suivi de la construction. Joués sous Linux, avec PowerShell 7 et un Kubernetes jetable à trois nœuds, qui imite celui de Docker Desktop. L’adresse de GitHub y est remplacée par un serveur local : la page n’existait pas encore.
 
 | Essai, avec les vrais ZIP | Docker | Un pod | Plusieurs pods |
 |---|---|---|---|
-| Depuis la 1.0.4 : `-MettreAJour` | Réussi | En cours | Réussi |
+| Depuis la 1.0.4 : `-MettreAJour` | Réussi | Réussi | Réussi |
 | Depuis la 1.0.3 et la 1.0.0 : `-MettreAJour`, sur un état un peu plus ancien du code | Réussi | Réussi | Réussi |
 | Chaque fois : retour, nouvelle mise à jour, puis version suivante | Réussis | Réussis | Réussis |
 | Copie de 6 000 objets coupée net, puis retour, sur un état un peu plus ancien du code | Réussi | Réussi | En cours |
 | Comptes, tableaux, jetons et liens visiteurs d’avant | Gardés | Gardés | Gardés |
-| Plus longue coupure | Pas mesurée | En cours | Aucune : 0,3 s d’attente au plus |
+| Plus longue coupure | Pas mesurée | 8 secondes | Aucune : 0,3 s d’attente au plus |
 
+- **Coupure à un pod** : 7 à 8 secondes, mesurées par une demande neuve deux fois par seconde. Dans d’autres essais de cette mise à jour, une demande partie à l’instant de l’arrêt est restée sans réponse 39 à 72 secondes. Cause non établie ; le cluster simulé est soupçonné.
 - **Reconnexion** : aucune depuis la 1.0.4. Une fois depuis la 1.0.3, en HTTPS.
 - **Page d’une version, serveur de l’autre**, dans les deux sens, et deux pods de versions différentes : ce qui est fait pendant l’arrêt s’enregistre, série privée de 60 post-it comprise. Fait sur un état un peu plus ancien du code.
 - **Image** : démarrage sans privilège et en lecture seule ; sauvegarde rendue ; installation neuve avec Docker, HTTPS, lien visiteur, IA imitée et administration générale.
