@@ -42,6 +42,7 @@ Un agent neuf. **Aucun bloquant** : six importants, trois mineurs.
 | Un visiteur coupait un tableau qui porte un lien sous un mot, et ne pouvait plus le coller | `visitor-table-links` |
 | Tableau intégré : les adresses sous les mots, les vues et les choix absents des cellules ne sont plus publiés | `table-extras` |
 | Modèle : les choix d’une colonne « Personne » n’y entrent plus | `table-extras` |
+| Vue ajoutée : un mot en lien s’ouvrait sans montrer son adresse. Elle s’affiche en entier, puis un second geste l’ouvre, comme sur le tableau blanc ; visiteurs compris | `table-word-links` |
 | Un geste de visiteur rétabli n’ajoute aucun lien | `visitor-table-links`, sur la règle seule |
 
 Laissé : un très grand tableau aux réglages presque pleins peut dépasser 8 192 points et se faire refuser à la copie. Rare, non reproduit.
