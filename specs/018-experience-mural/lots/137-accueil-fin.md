@@ -73,4 +73,4 @@ Relecture de sécurité : ni critique ni élevé, deux moyens, cinq faibles.
 - Parcours Chromium : 484 dans 66 fichiers après la première tranche, un échec (`private-workshop:882`), passé trois fois sur trois rejoué, avec et sans le lot. 218 sur 218 dans 27 fichiers après les premières corrections.
 - Après fusion de la 1.0.5 (`1fe58579`) : huit fichiers sous les trois moteurs, 221 sur 222. L’échec, `home:194` sous Firefox, passe six fois sur six rejoué seul.
 - `languages-visitors:19` a échoué deux fois sous WebKit dans un lot de fichiers, et passe cinq fois sur cinq seul, avec et sans le lot. Cause non établie.
-- Écrans regardés à 1440 et 390 px : salons, archivés, résultats de recherche. Pas les fenêtres d’invitation, de nom d’espace ni de demande de modification.
+- Écrans regardés à 1440 et 390 px : salons, archivés, résultats de recherche, nom d’espace, invitation par adresses. Pas la demande de modification d’un visiteur.
