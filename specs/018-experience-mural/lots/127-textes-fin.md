@@ -99,6 +99,6 @@ Les essais du droit retiré, de la page fermée, de la suppression refusée, de 
 - Firefox et WebKit, 23 fichiers touchés, avant la fusion : 212 verts sous Firefox ; 210 verts et 2 rouges sous WebKit.
   - `right-to-left` : l’essai lisait le curseur sans attendre qu’il soit posé. Il attend maintenant ; huit passages verts.
   - `private-workshop:1010` (« Tab chains private notes ») : une note mesurée hors de l’écran, une seule fois. Huit passages verts ensuite, cause non établie.
-- Après la fusion, dix fichiers de saisie sous Chromium et Firefox : 104 verts chacun. Sous WebKit, huit fichiers et `private-workshop:1010`, verts.
+- Après la fusion, dix fichiers de saisie sous Chromium et Firefox : 104 verts chacun. Sous WebKit, sept fichiers et `private-workshop:1010`, verts.
 - Suite produit après la fusion, jouée seule : 4 205 verts, 58 ignorés, et les 5 écarts attendus.
 - Non rejoué depuis la fusion : la suite Chromium entière. Les toutes dernières corrections de la troisième relecture n’ont pas été relues.
