@@ -164,6 +164,8 @@ export function createFacilitatorLocks(db) {
   const claim = db.prepare('SELECT created_revision, token FROM board_facilitator_locks WHERE board_id = ? AND object_id = ?');
   // Deux rangements, une seule réponse : la table pour les post-it, textes et ellipses, une ligne masquée pour les autres types.
   const active = { get: (boardId, objectId) => claim.get(boardId, objectId) ?? holds.get(boardId, objectId) };
+  const claimed = db.prepare(`SELECT /* board ?0 */ 1 AS one FROM board_facilitator_locks
+    WHERE board_id = ? AND object_id IN (SELECT value FROM json_each(?)) LIMIT 1`);
   const assigneeAt = db.prepare('SELECT assignee_id FROM board_card_assignees WHERE board_id = ? AND object_id = ?');
   const objectAt = db.prepare('SELECT payload, deleted, created_revision FROM board_objects WHERE board_id = ? AND id = ?');
   const insert = db.prepare('INSERT INTO board_facilitator_locks (board_id, object_id, created_revision, token) VALUES (?, ?, ?, ?)');
@@ -197,6 +199,11 @@ export function createFacilitatorLocks(db) {
       if (active.get(boardId, objectId)) {
         throw objectLocked();
       }
+    },
+    /** `requireMutable` pour tous les objets d’un geste, en deux demandes. */
+    requireAllMutable(boardId, objectIds) {
+      const ids = JSON.stringify(objectIds);
+      if (claimed.get(boardId, ids) || holds.any(boardId, ids)) throw objectLocked();
     },
     listV3(boardId, after, bounds) {
       const rows = v3Claims.all(boardId, after ?? '');

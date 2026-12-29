@@ -42,7 +42,9 @@ Aucun changement de schéma ne paraît nécessaire ; à confirmer au premier ess
 
 - **Grouper et dissocier : fait**, de 201 à 600 objets (`op-batch-group`, `server/group-batch.mjs`), sans changement de schéma.
 - **Borne à 600 et non 2 000, choix à revoir.** Pendant qu’un autre compte écrit, 600 objets arrêtent le service 0,2 s et 2 000 l’arrêtent 0,7 s, au-delà du but du lot. Le reste tient surtout aux déclencheurs et aux index, joués ligne par ligne. Une seule valeur à changer de chaque côté : `groupBatchLimit` et `groupMemberLimit`.
-- **Pose par ensembles et copie enrichie au-delà de 200 : non commencées.**
+- **Pose par ensembles : faite** (`server/scene-placement-sets.mjs`), sans changement de schéma. À 180 post-it, un autre compte attend 88 à 96 ms au lieu de 128 à 146 pour la pose, 94 à 119 ms au lieu de 156 à 177 pour l’annulation (quatre passes, même machine). Zones et leur contenu, grilles, tableaux, cartes, images, mises en forme, cartes mentales et prototypes gardent le chemin d’un seul objet, comme tout tableau qui a une étape masquée ou, pour la pose, une personne aux outils limités.
+- **Borne laissée à 200.** À 600 post-it, la pose retient les autres 0,24 à 0,43 s et l’annulation 0,17 à 0,22 s : les déclencheurs et les index, joués ligne par ligne, en prennent l’essentiel. **Rétablir** une pose annulée reste écrit objet par objet : 0,4 à 0,5 s à 180 objets (0,64 à 0,73 s avant), 1,7 à 2 s à 600.
+- **Copie enrichie au-delà de 200 : non commencée.** Elle attend d’abord un rétablissement par ensembles.
 
 ### Relecture de sécurité de « Grouper »
 

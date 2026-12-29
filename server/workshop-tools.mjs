@@ -323,6 +323,8 @@ export function createWorkshopTools(db, { transaction, requireBoard, requireWrit
         formatDigest, previousId ?? null).changes === 1;
     },
     isHidden,
+    /** Vrai si l’atelier limite les outils de cette personne : chacune de ses créations se vérifie alors à part. */
+    limits: (boardId, userId) => Boolean(limitedMember.get(boardId, userId)),
     toolsOf,
     requireTool(boardId, userId, tool) {
       if (isHidden(boardId, userId, tool)) throw workshopToolRestriction();

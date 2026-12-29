@@ -138,6 +138,7 @@ import { changedComment, commentRevisionSchema, deletedComment } from './comment
 import { commentPlaceSummary, createObjectThreads, decodeCommentPoint, sameCommentPlace } from './comment-places.mjs';
 import { createContentLibrary } from './content-library.mjs';
 import { createScenePlacements } from './scene-placement.mjs';
+import { createScenePlacementSets } from './scene-placement-sets.mjs';
 import { createBoardTemplates } from './board-templates.mjs';
 import { templateScene } from './template-scene.mjs';
 import { portableScene } from './portable-scene.mjs';
@@ -2260,7 +2261,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         }
       }
       // Une révélation tire ses identifiants au sort : aucun de ses objets n’est déjà venu ici.
-      const textFormat = options?.revealed ? undefined : returningTextFormat(boardId, operation);
+      // Sous le permis de l’appelant, qui écrit lui-même la mise en forme, rien n’attend de retour : `returningTextFormat` ne le dirait qu’après deux lectures.
+      const textFormat = options?.revealed || options?.formatFollows ? undefined : returningTextFormat(boardId, operation);
       const changes = textFormat !== undefined ? boardRichText.withPermit(boardId, operation.object.id, () => {
         const written = write();
         boardRichText.write(boardId, operation.object.id, revision, textFormat);
@@ -3990,6 +3992,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     ON target.board_id = c.board_id AND target.id = c.id
     AND target.created_revision = c.revision AND target.deleted = 0
     WHERE c.source_board_id = ? AND c.source_object_id = ? AND c.source_generation = ? LIMIT 1`);
+  const copiedAmong = db.prepare('SELECT 1 FROM board_synced_copies WHERE source_board_id = ? AND source_object_id IN (SELECT value FROM json_each(?)) LIMIT 1');
   /** Sans copie, le geste reste dans son tableau : lire la cible d’une copie fait attendre tous les autres. */
   const isLinkedStep = (boardId, objectId, generation) => Boolean(copiedStep.get(boardId, objectId, generation) && linkedStep.get(boardId, objectId, generation));
 
@@ -7083,6 +7086,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (left.length) librarySearch.removeObjects(boardId, left);
     },
     requireTool: (boardId, userId) => workshopTools.requireTool(boardId, userId, 'library'),
+    hasCurtain: boardId => presentationOutline.curtain(boardId) !== null, limitsTools: workshopTools.limits,
+    sets: createScenePlacementSets(db, {
+      requireAllMutable: facilitatorLocks.requireAllMutable, watchPlanner: (...change) => plannerWrites.watch(...change),
+      leaveThreads: (...departure) => objectThreads.leave(...departure),
+    }),
     withGridPermits(boardId, ids, write) {
       if (ids.some(id => gridAreas.heldByUndo(boardId, id))) throw gridAreaManaged();
       return gridAreas.withPermits(boardId, ids, write);
@@ -7100,8 +7108,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (gridCutProtectedMetadata.get({ boardId, targets: ids, protectReactions: 1 }) || clusterComment.get(boardId, ids)
         || externalObjectLinks.get({ targets: ids, boardId, excluded: ids, structures: 1 })
         || outlinedObject.get(boardId, ids)
-        || targets.some(({ object, generation }) => isLinkedStep(boardId, object.id, generation)
-          || visitorComments.has(boardId, object.id, generation))) throw referenced();
+        || copiedAmong.get(boardId, ids) && targets.some(({ object, generation }) => isLinkedStep(boardId, object.id, generation))
+        || visitorComments.among(boardId, ids) && targets.some(({ object, generation }) => visitorComments.has(boardId, object.id, generation))) throw referenced();
     },
     inVote: (boardId, objectIds) => voting.covers(boardId, objectIds),
     tables: {
