@@ -65,7 +65,7 @@ if (/^\/participer\/?$/u.test(window.location.pathname)) {
     const tokens = fragment.getAll('visiteur');
     const token = tokens.length === 1 && /^[A-Za-z0-9_-]{43}$/u.test(tokens[0]) ? tokens[0] : null;
     if (receivedLink) window.history.replaceState({ ...window.history.state, canevifVisitorLink: null }, '', '/visiteur');
-    return { initialToken: token, boardId: token && fragment.get('tableau'), invalidLink: receivedLink && token === null };
+    return { initialToken: token, boardId: token && fragment.get('tableau'), invalidLink: receivedLink && token === null, forgottenLink: !receivedLink && kept === '' };
   }
   let visit = readVisit();
   let mount = 0;

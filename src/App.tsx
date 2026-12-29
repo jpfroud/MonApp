@@ -144,6 +144,7 @@ import VotingBar from './facilitation/VotingBar';
 import { objectsInArea, votingFocus } from './facilitation/voting-focus';
 import PrivateBar, { PrivateSetup } from './facilitation/PrivateBar';
 import { addedText, copiedTextTypes, onlyRemoves, refusedWriting, writesText } from './facilitation/carried-text';
+import { asObject } from './facilitation/private-object';
 import PrivateNotes, { privateObjects, PrivateNoteBar } from './facilitation/PrivateNotes';
 import HeldImages from './facilitation/HeldImages';
 import { afterRound, holdImages, mixedAfterRound, restAfterRound, waitsForRound } from './facilitation/held-images';
@@ -173,6 +174,7 @@ import { signInReference } from './sign-in-reference';
 import { openedByInvitation, rememberInvitation } from './sharing/used-invitations';
 import ArchiveLibrary from './ArchiveLibrary';
 import { RequestBoardAccess } from './AccessRequests';
+import SuspendedNotice from './home/SuspendedNotice';
 import { ArrivalNotice } from './sharing/ArrivalNotice';
 import { forgetBoardIntent, rememberBoardIntent, takeBoardIntent } from './sharing/board-sign-in';
 import { enterBoard } from './sharing/enter-board';
@@ -322,8 +324,10 @@ import { boardStatusLabels, boardStatuses, isBoardStatus } from './board-status'
 import { accountSections, type AccountSection } from './account/account-place';
 import AccountPage from './account/AccountPage';
 import AccountSidebar from './account/AccountSidebar';
+import { forgetKeptLinks } from './i18n/reload-link.ts';
 import { forgetAccountTraces } from './account-traces';
-import { addressHeld, adminSections, pageFromUrl, peopleHref, personHref, forgetAdminAddress, useAdminAddress, type AdminSection } from './admin/admin-place';
+import { forgetHomeSearches, forgetKeptPlace, keptPlace, useKeptScroll } from './home/home-history';
+import { addressHeld, adminSections, pageFromUrl, pageHref, peopleHref, personHref, forgetAdminAddress, useAdminAddress, type AdminSection } from './admin/admin-place';
 import AdminSidebar from './admin/AdminSidebar';
 import InviteDialog from './admin/InviteDialog';
 import ApplicationSidebar from './application/ApplicationSidebar';
@@ -361,7 +365,7 @@ import SpacesView from './home/SpacesView';
 import { LeaveOrganizationDialog, LeaveRoomDialog, RemoveRoomDialog, RenameRoomDialog } from './home/DepartureDialogs';
 import ArchivedBoardView, { type ArchivedScene } from './ArchivedBoard';
 import { readHomePlace, readHomePreferences, rememberHome } from './home/home-place';
-import { organizeLibraryBoards, type BoardLibraryOwnership, type BoardLibrarySort } from './board-library-results';
+import { boardOwners, organizeLibraryBoards, type BoardLibraryOwnership, type BoardLibrarySort } from './board-library-results';
 import { joinSketch, newSketch } from './drawing/sketch';
 import { sameTrace, strokePieces } from './drawing/stroke-cut';
 import { useDrawingTools } from './drawing/use-drawing-tools';
@@ -861,7 +865,7 @@ export default function App() {
   const hiddenReads = useRef(0);
   /** Compte quitté volontairement, ici ou dans un autre onglet : ses traces s’effacent une fois ses écrans fermés, qui en écrivent en partant. */
   const departed = useRef<string>(undefined);
-  const leaveTraces = (account: string) => { departed.current = account; forgetAccountTraces(account); };
+  const leaveTraces = (account: string) => { departed.current = account; forgetAccountTraces(account); forgetHomeSearches(); forgetKeptLinks(); };
   useEffect(() => {
     // Un compte entre : un départ précédent ne doit plus rien effacer.
     if (!user && departed.current) forgetAccountTraces(departed.current);
@@ -949,7 +953,7 @@ export default function App() {
   /** La session a pris fin ici, un texte caché attend : la même personne s’est peut-être reconnectée dans un autre onglet. */
   const readSessionAgain = useCallback(() => {
     void request<{ user: User | null }>('/auth/me').then(({ user: present }) => {
-      if (present && !currentBoardIdentity.current.accountId) { setSessionLost(false); enter(present); }
+      if (present && !currentBoardIdentity.current.accountId && !lostWriting.awaitsOther(present.id)) { setSessionLost(false); enter(present); }
     }).catch(() => {});
   }, [enter]);
   const blocked = useRef(verificationBlocked);
@@ -1240,6 +1244,7 @@ export default function App() {
     setPendingInvitation(undefined);
     setLinkedObject(null);
     setLinkedComment(null);
+    shownInvitation = null;
     setInvitedOrganization(organizationId);
     setInvitationError(failure);
     setKeptInvite(null);
@@ -1479,9 +1484,21 @@ export default function App() {
 
   const loseSession = useCallback(() => {
     if (!signedOut.current) setSessionLost(true);
+    const leaving = currentBoardIdentity.current;
     endCurrentSession();
     // L’annonce d’un autre compte a pu passer avant que ce tableau se ferme.
     confirmHidden(false);
+    if (!leaving.accountId || !leaving.boardId || signedOut.current) return;
+    const place = { accountId: leaving.accountId, boardId: leaving.boardId };
+    // Une fenêtre du tableau rend son texte en se fermant, juste après : le voile l’attend.
+    lostWriting.veil(place);
+    const ask = () => {
+      if (!lostWriting.veils(place)) return;
+      void request<{ user: User | null }>('/auth/me')
+        .then(({ user: present }) => { if (lostWriting.veils(place) && (!present || present.id === place.accountId)) lostWriting.reveal(); })
+        .catch(() => { window.setTimeout(ask, 3000); });
+    };
+    ask();
   }, [confirmHidden, endCurrentSession]);
 
   async function logout(onStarted?: () => void) {
@@ -1601,6 +1618,7 @@ export default function App() {
   if (boardError) return <main className="loading-page"><Mark large/><div role="alert"><h1 className="loading-page__title" tabIndex={-1} ref={focusIfLost}>{boardError.message}</h1></div>
     <HiddenWriting boardId={boardId}/>
     {boardError instanceof ApiRequestError && [403, 404].includes(boardError.status) && <RequestBoardAccess key={boardId} boardId={boardId} accountId={user.id}/>}
+    {boardError instanceof ApiRequestError && boardError.status === 404 && <SuspendedNotice accountId={user.id}/>}
     <div className="button-row"><button className="button button-secondary" onClick={() => openBoard(null)}>{t('Mes tableaux')}</button><button className="button button-primary" onClick={() => { setBoardError(null); setLoadAttempt(value => value + 1); }}>{t('Réessayer')}</button></div></main>;
   if (!snapshot || snapshot.board.id !== boardId || !canvasModule) return <main className="loading-page"><Mark large/><p role="status">{t('Ouverture du tableau…')}</p></main>;
   return <AccountColorPaletteProvider key={`${user.id}:${boardId}`} accountId={user.id} request={request} active={!loggingOut}>
@@ -1619,10 +1637,12 @@ function ClassificationBadge({ label, inHeader = false }: { label: Classificatio
     aria-label={t('Niveau de classification {name}', { name: label.name })} title={label.description || undefined}>{label.name}</span>;
 }
 
-type HomePlace = { view: HomeView; organizationId: string; roomId?: string; query?: string; section?: AdminSection; accountSection?: AccountSection; applicationSection?: ApplicationSection; boardId?: string; personId?: string };
+type HomePlace = { view: HomeView; organizationId: string; roomId?: string; query?: string; /** Espace auquel se limite la recherche : absent, tous ; '', ce qui n’en a pas. */ searchSpace?: string; section?: AdminSection; accountSection?: AccountSection; applicationSection?: ApplicationSection; boardId?: string; personId?: string };
 type CardDialogKind = 'share' | 'details' | 'move' | 'archive';
 /** Page quittée pour ouvrir un tableau : le retour à l’accueil la retrouve. */
 let lastHomePlace: { accountId: string; place: HomePlace } | undefined;
+/** Espace de l’invitation déjà montré à l’accueil. */
+let shownInvitation: string | null = null;
 /** Ce que l’accueil annonce en s’ouvrant, quand la page précédente n’est plus là pour le dire. */
 let homeNotice = '';
 
@@ -1682,8 +1702,12 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
   const [boards, setBoards] = useState<BoardSummary[] | null>(null);
   const compact = useCompactHome();
   const [place, setPlace] = useState<HomePlace>(() => {
-    if (initialOrganizationId) return { view: 'rooms', organizationId: initialOrganizationId };
     const page = pageFromUrl();
+    // « Précédent » depuis un tableau, ou une page rechargée : l’historique sait quelle page il montrait.
+    const kept = keptPlace<HomePlace>(user.id);
+    if (kept && pageHref(kept) === (page ? pageHref(page) : '')) return kept;
+    // Une invitation acceptée ouvre l’espace une fois ; revenir d’un tableau rend ensuite la page quittée.
+    if (initialOrganizationId && shownInvitation !== initialOrganizationId) return { view: 'rooms', organizationId: initialOrganizationId };
     return page ? { organizationId: '', ...page }
       : lastHomePlace?.accountId === user.id ? lastHomePlace.place : readHomePlace(user.id);
   });
@@ -1745,11 +1769,14 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
   const [sessionsTrigger, setSessionsTrigger] = useState<HTMLButtonElement | null>(null);
   const [archiveTrigger, setArchiveTrigger] = useState<HTMLButtonElement | null>(null);
   const [error, setError] = useState('');
-  const [search, setSearch] = useState('');
+  /** Le geste que « Réessayer » refait ; sans lui, la liste se relit. */
+  const [again, setAgain] = useState<{ run: () => void } | null>(null);
+  const [search, setSearch] = useState(() => place.view === 'search' ? place.query ?? '' : '');
   const [statusFilter, setStatusFilter] = useState<BoardStatus | 'all' | 'unset'>('all');
-  const [ownership, setOwnership] = useState<BoardLibraryOwnership>('all');
+  const [chosenOwner, setOwnership] = useState<BoardLibraryOwnership>('all');
+  const [roomArchives, setRoomArchives] = useState(false);
   const [librarySort, setLibrarySort] = useState<BoardLibrarySort>(preferences.sort);
-  const [roomMenu, setRoomMenu] = useState<HTMLButtonElement | null>(null);
+  const [roomMenu, setRoomMenu] = useState<{ room: Room; trigger: HTMLButtonElement; tile: boolean } | null>(null);
   const [departure, setDeparture] = useState<{ trigger: HTMLButtonElement } & ({ kind: 'rename' | 'remove' | 'leave-room'; room: Room } | { kind: 'leave-space'; organization: Organization }) | null>(null);
   const [searchSort, setSearchSort] = useState<BoardLibrarySort | 'opened'>('opened');
   const [favoriteRequests, setFavoriteRequests] = useState<Set<string>>(() => new Set());
@@ -1805,12 +1832,18 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
     requestAnimationFrame(() => document.querySelector<HTMLElement>('.library-empty .button')?.focus({ preventScroll: true }));
   };
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const go = useCallback((view: HomeView, change: Partial<HomePlace> = {}) => {
+  const keptScroll = useKeptScroll(user.id, place);
+  const returning = useRef(false);
+  const go = useCallback((view: HomeView, change: Partial<HomePlace> = {}, back = false) => {
+    keptScroll.leave();
+    returning.current = back;
     archiveBatch.current?.abort();
     setPlace(current => ({ organizationId: current.organizationId, ...change, view }));
     setRoomSettingsOpen(false);
     setStatusFilter('all');
     setOwnership('all');
+    setRoomArchives(false);
+    setRoomMenu(null);
     setSelectedBoardIds(null);
     setSelectionAnchor(undefined);
     setCardAction(null);
@@ -1819,18 +1852,26 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
     setRefusedSpace('');
     // Un échec d’étoile ou de lecture ne suit pas la personne d’une page à l’autre.
     setError('');
-    if (view !== 'search') setSearch('');
+    setSearch(view === 'search' ? change.query ?? '' : '');
     setLoadAttempt(value => value + 1);
     window.scrollTo({ top: 0 });
-  }, []);
+  }, [keptScroll]);
   const spaceRefused = Boolean(refusedSpace) && !organizations.items?.some(({ id }) => id === refusedSpace);
-  useAdminAddress(place, go, spaceRefused ? refusedSpace : undefined);
+  useAdminAddress(user.id, place, go, spaceRefused ? refusedSpace : undefined);
+  const arrived = useRef(place);
+  useLayoutEffect(() => {
+    if (arrived.current === place) return;
+    arrived.current = place;
+    keptScroll.arrive(returning.current);
+    returning.current = false;
+  }, [place, keptScroll]);
   const openRoom = (room: Room) => go('room', { roomId: room.id, organizationId: place.organizationId && room.organizationId });
   useEffect(() => {
     lastHomePlace = { accountId: user.id, place: place.view === 'search' ? { view: 'home', organizationId: place.organizationId } : place };
     rememberHome(user.id, place, { sort: librarySort, roomFilter });
   }, [place, user.id, librarySort, roomFilter]);
   useEffect(() => { if (place.view === 'room' && place.roomId) rememberOpening(user.id, place.roomId, 'rooms'); }, [place.view, place.roomId, user.id]);
+  useEffect(() => { shownInvitation = initialOrganizationId; }, [initialOrganizationId]);
   const origin = useRef(initialOrganizationId);
   const refreshOrganizations = organizations.refresh;
   useEffect(() => {
@@ -1846,6 +1887,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
   useEffect(() => {
     const administered = place.view === 'organization';
     if (administered && (lostOrganization || lostSettings)) forgetAdminAddress();
+    else if (lostOrganization || lostRoom || lostSettings) forgetKeptPlace();
     if (lostOrganization) {
       go(place.view === 'room' || administered ? 'rooms' : place.view, { organizationId: '', accountSection: place.accountSection, applicationSection: place.applicationSection, boardId: place.boardId, personId: place.personId });
       // Une preuve d’identité expirée retire aussi l’espace de la liste : le message vaut pour tous et propose de la renouveler.
@@ -1898,7 +1940,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
       }
       forgetAdminAddress();
       onSessionEnded();
-    }).catch(error => { hideAccount(); loadFailed.current = true; setError(errorText(error)); });
+    }).catch(error => { hideAccount(); loadFailed.current = true; setAgain(null); setError(errorText(error)); });
   }, [hideAccount, onSessionEnded, refreshOrganizations]);
   useEffect(() => {
     const controller = new AbortController();
@@ -1929,6 +1971,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
         if (error instanceof ApiRequestError && error.status === 401) { doubtSession(); return; }
         if (error instanceof ApiRequestError && error.status === 403) hideAccount();
         loadFailed.current = true;
+        setAgain(null);
         setError(errorText(error));
       });
     return () => controller.abort();
@@ -2001,16 +2044,22 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
     }
   }
 
+  function gestureFailed(error: unknown, run: () => void) {
+    // Une session finie se propose à la connexion par la relecture de la liste.
+    setAgain(error instanceof ApiRequestError && error.status === 401 ? null : { run });
+    setError(errorText(error));
+  }
+
   async function toggleRoom(room: Room) {
     setError('');
     try { await toggleRoomFavorite(room); }
-    catch (error) { setError(errorText(error)); }
+    catch (error) { gestureFailed(error, () => void toggleRoom(room)); }
   }
 
   async function toggleFavorite(board: BoardSummary) {
     setError('');
     try { await changeFavorite(board, !board.favorite); }
-    catch (error) { setError(errorText(error)); }
+    catch (error) { gestureFailed(error, () => void toggleFavorite(board)); }
   }
 
   async function importNativeBoard(name: string, objects: BoardObject[], importId: string) {
@@ -2064,15 +2113,20 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
 
   const query = place.view === 'search' ? place.query ?? '' : '';
   const inOrganization = boards?.filter(board => !organization || board.organizationId === organization.id) ?? [];
+  // Un espace quitté entre-temps ne laisse pas la recherche vide.
+  const searchSpace = !place.searchSpace || organizations.items?.some(({ id }) => id === place.searchSpace) ? place.searchSpace ?? 'all' : 'all';
+  const inSearchSpace = ({ organizationId = '' }: { organizationId?: string }) => searchSpace === 'all' || organizationId === searchSpace;
   const inSpace = place.view === 'room' ? inOrganization.filter(board => board.spaceId === place.roomId)
     : place.view === 'favorites' ? inOrganization.filter(board => board.favorite)
       : place.view === 'recent' ? openedBoards(inOrganization, openings)
-        : place.view === 'search' ? (boards ?? []).filter(board => matchesBoard(board, query)) : inOrganization;
+        : place.view === 'search' ? (boards ?? []).filter(board => inSearchSpace(board) && matchesBoard(board, query)) : inOrganization;
   const sort = place.view === 'search' ? searchSort : librarySort;
   const sections = homeSections(inOrganization, openings);
   /** Qui administre l’espace voit tous ses salons, pas leurs tableaux. */
   const closedRoom = place.view === 'room' && selectedSpace?.role === null && !inSpace.length;
   const filtered = place.view === 'boards' || place.view === 'favorites' || place.view === 'room' || place.view === 'search';
+  const owners = boardOwners(place.view === 'search' ? (boards ?? []).filter(inSearchSpace) : inSpace, user.id);
+  const ownership = chosenOwner.startsWith('person:') && !owners.some(({ id }) => chosenOwner === `person:${id}`) ? 'all' : chosenOwner;
   const results = filtered ? organizeLibraryBoards((sort === 'opened' ? openedFirst(inSpace, openings) : inSpace).filter(board => statusFilter === 'all' || (board.status ?? 'unset') === statusFilter),
     { accountId: user.id, ownership, sort: sort === 'opened' ? 'modified' : sort })
     : place.view === 'home' ? [...sections.opened, ...sections.changed] : place.view === 'recent' ? inSpace : [];
@@ -2080,7 +2134,9 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
   const roomNames = new Map(allRooms?.map(room => [room.id, room.name]));
   const placeOf = (board: BoardSummary) => (board.spaceId && roomNames.get(board.spaceId))
     || (board.ownerId === user.id ? board.spaceId ? t('Salon') : board.organizationId ? t('Sans salon') : t('Personnel') : t('Partagé avec vous'));
-  const matchingRooms = place.view === 'search' ? filterRooms(allRooms ?? [], 'all', query) : [];
+  const matchingRooms = place.view === 'search' ? filterRooms(allRooms ?? [], 'all', query).filter(inSearchSpace) : [];
+  const contentFilter = { ...(searchSpace !== 'all' && { space: searchSpace }), ...(ownership === 'owned' && { owner: user.id }), ...(ownership === 'others' && { except: user.id }),
+    ...(ownership.startsWith('person:') && { owner: ownership.slice(7) }) };
   const selectedBoards = selectedBoardIds ? results.filter(board => selectedBoardIds.has(board.id)) : [];
   const selectionBusy = favoriteBatchBusy || archiveProgress !== null;
   const anchorIndex = results.findIndex(board => board.id === selectionAnchor);
@@ -2125,9 +2181,9 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
     chooseBoard(boardId, extend);
   }
 
-  async function changeSelectedFavorites(desired: boolean) {
+  async function changeSelectedFavorites(desired: boolean, chosen = selectedBoards) {
     if (favoriteBatch.current || archiveBatch.current) return;
-    const targets = selectedBoards.filter(board => Boolean(board.favorite) !== desired);
+    const targets = chosen.filter(board => Boolean(board.favorite) !== desired);
     if (!targets.length || targets.some(board => favoriteRequests.has(board.id))) return;
     const batch = new AbortController();
     favoriteBatch.current = batch;
@@ -2136,6 +2192,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
     setError('');
     let updated = 0;
     let firstError: unknown;
+    const refused: BoardSummary[] = [];
     try {
       for (const board of targets) {
         if (batch.signal.aborted) return;
@@ -2144,10 +2201,11 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
           updated++;
         } catch (error) {
           firstError ??= error;
+          refused.push(board);
         }
       }
       if (batch.signal.aborted) return;
-      if (firstError) setError(errorText(firstError));
+      if (firstError) gestureFailed(firstError, () => void changeSelectedFavorites(desired, refused));
       setFavoriteBatchNotice(plural(updated, '1 tableau mis à jour.', '{updated} tableaux mis à jour.', { updated }));
     } finally {
       if (favoriteBatch.current === batch) favoriteBatch.current = undefined;
@@ -2250,20 +2308,27 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
     ...(compact ? [{ label: t('Aide (nouvel onglet)'), icon: <CircleQuestionMark size={16}/>, run: () => openHelp() }] : []),
     { group: t('Session'), label: t('Se déconnecter'), icon: <LogOut size={16}/>, run: () => {
       archiveBatch.current?.abort();
-      void logout().catch(error => setError(errorText(error)));
+      void logout().catch(error => gestureFailed(error, () => void logout().catch(failure => setError(errorText(failure)))));
     } },
   ] : [];
+  const chooseSpace = (id: string) => go(place.view === 'room' || place.view === 'spaces' || (place.view === 'organization' && !id) ? 'rooms' : place.view, { organizationId: id });
   function newRoom(trigger: HTMLElement | null) { setCreation({ kind: 'room', trigger }); }
 
-  const roomOwned = administers(organizations.items?.find(item => item.id === selectedSpace?.organizationId));
-  const roomAction = (kind: 'rename' | 'remove' | 'leave-room') => () => { if (selectedSpace && roomMenu) setDeparture({ kind, room: selectedSpace, trigger: roomMenu }); };
-  const roomActions: BoardContextAction[] = place.view !== 'room' || !selectedSpace ? [] : [
-    ...(selectedSpace.favorite === undefined ? [] : [{ group: t('Salon'), label: selectedSpace.favorite ? t('Retirer des favoris') : t('Ajouter aux favoris'),
-      icon: <Star size={16}/>, run: () => void toggleRoom(selectedSpace) }]),
-    ...(roomOwned ? [{ group: t('Salon'), label: selectedSpace.description === undefined ? t('Renommer le salon') : t('Nom et description'), icon: <Pencil size={16}/>, run: roomAction('rename') }] : []),
-    ...(selectedSpace.role ? [{ group: t('Retrait'), label: t('Quitter le salon'), icon: <LogOut size={16}/>, danger: true, run: roomAction('leave-room') }] : []),
-    ...(roomOwned ? [{ group: t('Retrait'), label: t('Supprimer le salon'), icon: <Trash2 size={16}/>, danger: true, run: roomAction('remove') }] : []),
-  ];
+  function roomActionsOf(room: Room): BoardContextAction[] {
+    const owned = administers(organizations.items?.find(item => item.id === room.organizationId));
+    const depart = (kind: 'rename' | 'remove' | 'leave-room') => () => { if (roomMenu) setDeparture({ kind, room, trigger: roomMenu.trigger }); };
+    return [
+      ...(room.favorite === undefined ? [] : [{ group: t('Salon'), label: room.favorite ? t('Retirer des favoris') : t('Ajouter aux favoris'),
+        icon: <Star size={16}/>, run: () => void toggleRoom(room) }]),
+      ...(owned ? [{ group: t('Salon'), label: room.description === undefined ? t('Renommer le salon') : t('Nom et description'), icon: <Pencil size={16}/>, run: depart('rename') }] : []),
+      ...(room.role ? [{ group: t('Retrait'), label: t('Quitter le salon'), icon: <LogOut size={16}/>, danger: true, run: depart('leave-room') }] : []),
+      ...(owned ? [{ group: t('Retrait'), label: t('Supprimer le salon'), icon: <Trash2 size={16}/>, danger: true, run: depart('remove') }] : []),
+    ];
+  }
+  const toggleRoomMenu = (tile: boolean) => (room: Room, trigger: HTMLButtonElement) => setRoomMenu(current => current?.trigger === trigger ? null : { room, trigger, tile });
+  const listedMenuRoom = roomMenu && allRooms?.find(room => room.id === roomMenu.room.id);
+  const roomCards = { boards: boards ?? [], accountId: user.id, coverUrl: boardCoverUrl, open: openRoom, toggleFavorite: (room: Room) => void toggleRoom(room),
+    hasMenu: (room: Room) => roomActionsOf(room).length > 0, menuOf: roomMenu?.tile ? roomMenu.room.id : undefined, toggleMenu: toggleRoomMenu(true) };
   /** Le salon ou l’espace n’est plus là : la page des salons, et les tableaux relus. */
   function departed(message: string) {
     setDeparture(null);
@@ -2336,7 +2401,11 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
       leave={() => { close(); go('home'); }} close={close}/> : <HomeSidebar create={!compact && createButtons} view={place.view} room={selectedSpace} rooms={rooms}
       counts={{ boards: inOrganization.length, favorites: inOrganization.filter(board => board.favorite).length + favoriteRooms.length }}
       organizations={organizations.items} suspended={suspendedSpaces} organizationId={place.organizationId}
-      chooseOrganization={id => go(place.view === 'room' || place.view === 'search' || place.view === 'spaces' || (place.view === 'organization' && !id) ? 'rooms' : place.view, { organizationId: id })}
+      chooseOrganization={id => {
+        if (place.view !== 'search') { chooseSpace(id); return; }
+        // La recherche en cours reste : elle se resserre sur l’espace choisi.
+        go('search', { query, organizationId: id, ...(id && { searchSpace: id }) });
+      }}
       createOrganization={trigger => { close(); setCreation({ kind: 'organization', trigger }); }}
       invite={(target, trigger) => { close(); setInvitation({ organization: target, trigger }); }}
       leave={(target, trigger) => { close(); setDeparture({ kind: 'leave-space', organization: target, trigger }); }}
@@ -2354,10 +2423,10 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
           {place.view === 'room' && selectedSpace && administers(organizations.items?.find(item => item.id === selectedSpace.organizationId))
             && <button type="button" className="button button-secondary" aria-expanded={roomSettingsOpen} onClick={() => setRoomSettingsOpen(value => !value)}>
               <Icon name="people" size={17}/>{' '}{t('Accès et réglages')}</button>}
-          {roomActions.length > 0 && <button type="button" className="button button-secondary room-menu-button" aria-label={t('Actions du salon')} title={t('Actions du salon')} aria-haspopup="menu" aria-expanded={!!roomMenu}
-            onClick={event => { const trigger = event.currentTarget; setRoomMenu(current => current ? null : trigger); }}><Ellipsis size={18} aria-hidden="true"/></button>}
-          {roomMenu && <BoardContextMenu anchor={roomMenu} align="end" downward label={t('Actions du salon')} actions={roomActions}
-            close={restoreFocus => { setRoomMenu(null); if (restoreFocus) roomMenu.focus({ preventScroll: true }); }}/>}
+          {place.view === 'room' && selectedSpace && roomActionsOf(selectedSpace).length > 0 && <button type="button" className="button button-secondary room-menu-button" aria-label={t('Actions du salon')} title={t('Actions du salon')} aria-haspopup="menu" aria-expanded={roomMenu?.tile === false}
+            onClick={event => toggleRoomMenu(false)(selectedSpace, event.currentTarget)}><Ellipsis size={18} aria-hidden="true"/></button>}
+          {roomMenu && listedMenuRoom && <BoardContextMenu key={roomMenu.room.id} anchor={roomMenu.trigger} align="end" downward label={t('Actions du salon')} actions={roomActionsOf(listedMenuRoom)}
+            close={restoreFocus => { setRoomMenu(null); if (restoreFocus) roomMenu.trigger.focus({ preventScroll: true }); }}/>}
         </div>
       </div>
       <IdentityNotice userId={user.id} request={request}/>
@@ -2366,7 +2435,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
       {identityVerified === true && <p className="identity-feedback" role="status">{t('Votre identité d’organisation a été vérifiée pour cette session.')}</p>}
       {identityVerified === false && <p className="error-banner" role="alert">{t('La vérification de votre identité d’organisation n’a pas pu être confirmée.')}</p>}
       {invitationError && <p className="error-banner" role="alert">{invitationError}</p>}
-      {error && <div className="error-banner" role="alert">{error} <button type="button" className="text-button" onClick={() => { setError(''); setLoadAttempt(value => value + 1); }}>{t('Réessayer')}</button></div>}
+      {error && <div className="error-banner" role="alert">{error} <button type="button" className="text-button" onClick={() => { setError(''); setAgain(null); if (again) again.run(); else setLoadAttempt(value => value + 1); }}>{t('Réessayer')}</button></div>}
       {spaceRefused && <div className="error-banner" role="alert">{t('Cet espace n’est pas accessible avec cette session.')}{verifyIdentity && <> <button type="button"
         className="text-button" onClick={event => verifyIdentity(event.currentTarget)}>{t('Vérifier mon identité')}</button></>}</div>}
       {(organizations.error || roomFailure) && <div className="error-banner" role="alert">{organizations.error || roomFailure} <button type="button" className="text-button"
@@ -2375,16 +2444,31 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
         ? <RoomAdministration key={selectedSpace.id} room={selectedSpace} accountId={user.id} refreshRooms={refreshRooms}/> : settingsFallback)}
       {place.view === 'organization' && !organizations.items && !organizations.error && <p className="muted" role="status">{t('Chargement de l’espace…')}</p>}
       {place.view === 'organization' && organization && administers(organization) && (AdminPage
-        ? <AdminPage key={organization.id} organization={organization} accountId={user.id} section={administration.id} rooms={roomsOf(organization.id)} roomError={roomFailure} refreshRooms={refreshRooms} openRooms={() => go('rooms')}
+        ? <AdminPage key={organization.id} organization={organization} accountId={user.id} section={administration.id} rooms={roomsOf(organization.id)} roomError={roomFailure} refreshRooms={refreshRooms} openRooms={() => go('rooms')} renamed={() => { refreshOrganizations(); refreshRooms(); }}
           onClassificationPublished={() => setLoadAttempt(value => value + 1)} onVerifyIdentity={verifyIdentity}/> : settingsFallback)}
       {place.view === 'application' && applicationRole !== false && (applicationRole && ApplicationPage ? <ApplicationPage accountId={user.id} section={applicationPage.id} onVerifyIdentity={verifyIdentity}/> : settingsFallback)}
-      {filtered && inSpace.length > 0 && <div className="library-filters">
+      {place.view === 'room' && (selectedSpace?.role || roomArchives) && <div className="home-chips" role="group" aria-label={t('Filtrer les tableaux du salon')}>
+        <button type="button" aria-pressed={!roomArchives} onClick={() => setRoomArchives(false)}>{t('Actifs')}</button>
+        <button type="button" aria-pressed={roomArchives} onClick={() => { resetBoardSelection(false); setRoomArchives(true); }}>{t('Archivés')}</button>
+      </div>}
+      {place.view === 'room' && selectedSpace && roomArchives && <ArchiveLibrary key={selectedSpace.id} request={request} room={selectedSpace} openBoard={(id, outcome) => {
+        if (!outcome) { openBoard(id); return; }
+        setRoomArchives(false);
+        setLoadAttempt(value => value + 1);
+        setNotice(outcome);
+      }}/>}
+      {filtered && !roomArchives && (inSpace.length > 0 || place.view === 'search' && !!boards?.length) && <div className="library-filters">
+        {place.view === 'search' && !!organizations.items?.length && <label className="library-select"><span>{t('Espace de travail')}</span><select value={searchSpace}
+          onChange={event => { const { value } = event.currentTarget; go('search', { query, ...(value !== 'all' && { searchSpace: value }) }); setStatusFilter(statusFilter); }}>
+          <option value="all">{t('Tous les espaces')}</option>{organizations.items.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}<option value="">{t('Hors de tout espace')}</option>
+        </select></label>}
         <label className="library-select"><span>{t('Filtrer par statut')}</span><select value={statusFilter} onChange={event => setStatusFilter(event.currentTarget.value as typeof statusFilter)}>
           <option value="all">{t('Tous les statuts')}</option><option value="unset">{t('Sans statut')}</option>
           {boardStatuses.map(value => <option key={value} value={value}>{boardStatusLabels[value]}</option>)}
         </select></label>
         <label className="library-select"><span>{t('Propriétaire')}</span><select value={ownership} onChange={event => setOwnership(event.currentTarget.value as BoardLibraryOwnership)}>
           <option value="all">{t('Tous les propriétaires')}</option><option value="owned">{t('Mes tableaux')}</option><option value="others">{t('Tableaux d’autres personnes')}</option>
+          {owners.map(({ id, name }) => <option key={id} value={`person:${id}`}>{name}</option>)}
         </select></label>
         <label className="library-select"><span>{t('Trier par')}</span><select value={sort} onChange={event => (place.view === 'search' ? setSearchSort : setLibrarySort)(event.currentTarget.value as BoardLibrarySort)}>
           {place.view === 'search' && <option value="opened">{t('Dernière ouverture')}</option>}
@@ -2420,15 +2504,15 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
         {inSpace.length > results.length && <button type="button" className="button button-secondary home-all" onClick={() => go('boards')}>{t('Voir les {count} tableaux', { count: inSpace.length })}</button>}
       </>}
       {place.view === 'search' && matchingRooms.length > 0 && <section className="home-section" aria-label={t('Salons trouvés')}><h2>{t('Salons')}</h2>
-        <RoomGrid rooms={matchingRooms} boards={boards ?? []} accountId={user.id} coverUrl={boardCoverUrl} open={openRoom} toggleFavorite={room => void toggleRoom(room)}/></section>}
+        <RoomGrid rooms={matchingRooms} {...roomCards}/></section>}
       {place.view === 'favorites' && favoriteRooms.length > 0 && <section className="home-section" aria-label={t('Salons favoris')}><h2>{t('Salons')}</h2>
-        <RoomGrid rooms={favoriteRooms} boards={boards ?? []} accountId={user.id} coverUrl={boardCoverUrl} open={openRoom} toggleFavorite={room => void toggleRoom(room)}/></section>}
-      {place.view !== 'home' && results.length > 0 && (place.view === 'favorites' && favoriteRooms.length > 0
+        <RoomGrid rooms={favoriteRooms} {...roomCards}/></section>}
+      {place.view !== 'home' && !roomArchives && results.length > 0 && (place.view === 'favorites' && favoriteRooms.length > 0
         ? <section className="home-section" aria-label={t('Tableaux favoris')}><h2>{t('Tableaux')}</h2>{tiles(results)}</section> : place.view === 'search'
         ? <section className="home-section" aria-label={t('Tableaux trouvés')}><h2>{t('Tableaux')}</h2>{tiles(results)}</section> : tiles(results))}
-      {filtered && inSpace.length > 0 && !results.length && <p className="muted" role="status">{t('Aucun tableau ne correspond aux filtres.')}</p>}
-      {place.view === 'search' && nothing && <p className="muted" role="status">{t('Aucun tableau ne porte ce nom.')}</p>}
-      {place.view === 'search' && <ContentResults accountId={user.id} query={query} request={request} open={openSearchResult}/>}
+      {filtered && !roomArchives && inSpace.length > 0 && !results.length && <p className="muted" role="status">{t('Aucun tableau ne correspond aux filtres.')}</p>}
+      {place.view === 'search' && nothing && <p className="muted" role="status">{searchSpace === 'all' ? t('Aucun tableau ne porte ce nom.') : t('Aucun tableau de cet espace ne porte ce nom.')}</p>}
+      {place.view === 'search' && <ContentResults accountId={user.id} query={query} filter={contentFilter} request={request} open={openSearchResult}/>}
       {place.view === 'people' && place.boardId && (PeoplePage ? <PeoplePage key={place.boardId} boardId={place.boardId} accountId={user.id} request={request} openBoard={() => openBoard(place.boardId!)}/> : settingsFallback)}
       {place.view === 'person' && place.personId && <PersonPage key={place.personId} personId={place.personId} accountId={user.id} request={request} boards={boards} tiles={tiles} editProfile={() => go('account', { accountSection: 'profil' })}/>}
       {place.view === 'account' && <AccountPage user={user} request={request} section={accountPage.id} onUser={inbox.onUser}/>}
@@ -2445,7 +2529,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
               {([['all', t('Tous')], ['create', t('J’y crée')], ['read', t('Je consulte')], ...(roomNotes ? [['favorites', t('Favoris')] as const] : [])] as const).map(([value, label]) => <button key={value} type="button"
                 aria-pressed={shownFilter === value} onClick={() => setRoomFilter(value)}>{label}</button>)}
             </div>
-            {shownRooms.length ? <RoomGrid rooms={shownRooms} boards={boards ?? []} accountId={user.id} coverUrl={boardCoverUrl} open={openRoom} toggleFavorite={room => void toggleRoom(room)}/>
+            {shownRooms.length ? <RoomGrid rooms={shownRooms} {...roomCards}/>
               : <p className="muted" role="status">{t('Aucun salon dans ce filtre.')}</p>}
           </>)}
       {welcoming && <WelcomePanel user={user} later={endWelcome} join={address => { endWelcome(); window.location.assign(address); }}
@@ -2454,7 +2538,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
           addOrganization(created);
           setNotice(t('« {name} » est prêt.', { name: created.name }));
         }}/>}
-      {nothing && !welcoming && place.view !== 'search' && (place.view === 'favorites'
+      {nothing && !welcoming && !roomArchives && place.view !== 'search' && (place.view === 'favorites'
         ? !favoriteRooms.length && <HomeEmpty icon={<Star size={30}/>} title={t('Aucun favori pour l’instant')} text={roomNotes ? t('L’étoile d’un tableau ou d’un salon le garde ici, à portée de main.') : t('L’étoile d’un tableau le garde ici, à portée de main.')}/>
         : place.view === 'recent' && inOrganization.length > 0
           ? <HomeEmpty icon={<Clock size={30}/>} title={t('Rien d’ouvert récemment')} text={t('Les tableaux que vous ouvrez dans ce navigateur apparaîtront ici.')}/>
@@ -7365,12 +7449,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
 
     /** Le tableau va se démonter : tout ce qu’il tient et que rien d’autre ne garde, relevé d’un coup, avant que l’accès se ferme. */
-    function gatherWriting(hidden: boolean) {
+    function gatherWriting(hidden: boolean, changed = false) {
       if (hidden) lostWriting.hide(place);
       const open = typing.unfinished();
       const lone = open && (hidden || !typing.keeper.keeps()) ? open : undefined;
       lostWriting.add([...returnedTexts.current, ...commentDrafts.take(), ...privateUnsent.current(),
-        ...[...presenterDrafts.current.values()].map(({ text }) => text), ...takeUnkeptTexts.current(hidden, lone?.objectId), ...lone ? [lone.text] : []]);
+        ...[...presenterDrafts.current.values()].map(({ text }) => text), ...takeUnkeptTexts.current(hidden, lone?.objectId), ...lone ? [lone.text] : []], changed && !hidden ? place : undefined, changed);
       presenterDrafts.current.clear();
       returnedTexts.current = [];
       if (hidden || lone) typing.keeper.finish();
@@ -7380,7 +7464,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     function endSession(changed = false) {
       // Tableau protégé : hors session, rien ne prouve plus qui regarde l’écran.
       const hidden = Boolean(organizationProofDeadline.current) || lostWriting.guards(place);
-      gatherWriting(hidden);
+      // Un autre compte est devant l’écran : ce qui revient à celui d’avant ne s’y montre pas.
+      gatherWriting(hidden, changed);
       if (changed && hidden) lostWriting.erase(place);
       loseAccess(false);
       onSessionEnded();
@@ -10835,6 +10920,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, reactionBursts);
   /** L’animation réserve les réactions à qui anime. */
   const reactionsClosed = followControls.reactionsMuted && !facilitating;
+  // Rendues ou coupées, le refus d’avant ne vaut plus.
+  useEffect(() => setReactionError(''), [reactionsClosed]);
   function sendReaction(kind: LiveReactionKind) {
     const connection = socket.current;
     if (reactionsClosed) {
@@ -11181,7 +11268,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!canEditOutline || !draftScope) return;
     const most = 100;
     // Volet fermé, le résultat se dit sur le tableau.
-    const say = outlineOpen ? setOutlineOrderStatus : setNotice;
+    const show = outlineOpen ? setOutlineOrderStatus : setNotice, scope = outlineScope.current;
+    let told = true;
+    const say = (message: string) => { told = Boolean(message); show(message); };
     if (ids.length > most) return say(t('Ajoutez {most} objets au plus à la fois.', { most }));
     say('');
     let added = 0;
@@ -11189,7 +11278,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     let stopped = false;
     const partly = (reason: string) => plural(added, 'Une étape ajoutée, pas toutes : {reason}', '{added} étapes ajoutées, pas toutes : {reason}', { added, reason });
     // Fermer le volet n’arrête pas l’ajout d’une zone déjà posée pour lui.
-    void runPresentationOutlineAction(outlineOpen && !named, async (signal, current) => {
+    const running = runPresentationOutlineAction(outlineOpen && !named, async (signal, current) => {
       let { outline } = await readPresentationOutline(signal);
       try {
         for (const id of ids) {
@@ -11211,6 +11300,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (stopped || waiting) say(added ? partly(reason) : t('Rien n’est ajouté au plan : {reason}', { reason }));
       else say(added ? plural(added, 'Étape ajoutée au plan.', '{added} étapes ajoutées au plan.', { added }) : t('Le plan contient déjà ces objets.'));
     }, error => say(added ? partly(errorText(error)) : errorText(error)));
+    // Coupure, manche privée ou droit perdu : le volet disparaît avec l’action, et le tableau dit où elle s’est arrêtée.
+    void running.then(() => {
+      if (told || outlineScope.current === scope || sync.terminal) return;
+      // La réponse au dernier envoi s’est peut-être perdue en route : le compte serait faux.
+      setNotice(t('L’ajout au plan s’est interrompu : la connexion ou vos droits ont changé. Vérifiez les étapes du plan.'));
+    });
   }
 
   /** Zone qui vient d’être posée autour d’objets pour le plan, puis étape à nommer. */
@@ -14328,7 +14423,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       accept();
       return true;
     };
-    if (operations.every(({ kind }) => kind === 'delete')) settleLines(operations.map(operationObjectId));
+    const removing = operations.filter(({ kind }) => kind === 'delete');
+    if (removing.length) settleLines(removing.map(operationObjectId));
     const queued = enqueueOperations(operations, false, together ? completion : undefined, guarded ? completion : undefined);
     if (queued && !together && replaysText(sync, operations)) sync.textSteps.set(operations[0].id, redone.order);
     if (queued && !together && !guarded) accept();
@@ -16413,6 +16509,25 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       tellKept();
     }
   }, [refuseLocked, heldRemoval, canEdit, commands, editGridArea, enqueueAtomic, enqueueOperations, facilitates, getSelection, leaveSelection, outlineCovers, removalReach, removeAreasAlone, replaceSelection, settleLines, sync, withMindMapBranches, withTables]);
+  /**
+   * Un bloc de texte vidé disparaît, et « Annuler » le rend avec son texte ; `dropEmptyText` s’occupe de celui qui n’a jamais été écrit. Un lien ou un fond le laisserait visible : il reste. `base` : le texte que la
+   * personne a vidé ; un autre reste. Changé sans que la page le sache encore, le serveur le garde (seen-writes.mjs). `probe` : dire seulement si le retrait peut partir.
+   */
+  const removeEmptiedText = useCallback((id: string, base: string | null, probe = false) => {
+    const object = getProjectedObject(sync, id);
+    if (!canEdit || object?.type !== 'text' || !object.text?.trim() || object.locked || object.linkUrl || sync.textBackgrounds.get(id) || linkedCopyIds.has(id) || (object.text ?? '') !== (base ?? '')) return false;
+    const formatted = sync.richTextFormats.has(id);
+    // Mis en forme, il part avec de quoi le rendre : seulement en direct, hors du mode privé.
+    if (formatted && (!sync.richDeleteBatches || !sync.ready || !sync.draftScope || sync.pending.size || cursorChatPrivate.current || breakoutNavigation.current
+      || socket.current?.readyState !== WebSocket.OPEN)) return false;
+    if (probe) return true;
+    settleLines([id]);
+    const sent = formatted ? enqueueOperations(richSelectionDeleteOperations([object]), true, { richSelection: { kind: 'delete', scene: selectionWithTextFormats([object], sync),
+      observedRevision: sync.revision, requireRecovery: true, localRecovery: true } }) : enqueueOperations([newOperation({ kind: 'delete', objectId: id })]);
+    if (!sent) return false;
+    leaveSelection(new Set([id]), commands.origin);
+    return true;
+  }, [canEdit, enqueueOperations, leaveSelection, linkedCopyIds, settleLines, sync, commands]);
   const removeSelected = useQueued(commands, removeNow, (content?: 'keep' | 'remove', _locked?: boolean) => {
     const waiting = `supprimer ${content}`; // hors traduction : clé de file d’attente
     // Supprimer une zone peut ouvrir une fenêtre : elle ne remplace pas celle que la personne a ouverte entre-temps.
@@ -18848,6 +18963,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const outlineObjects = useMemo(() => !searchedScene || !reachableScene ? [] : isSearching(activeSearch)
     ? findObjects(reachableScene, activeSearch, searchedText, searchedEditors, objectLabel) : searchedScene.objects,
     [activeSearch, reachableScene, searchedEditors, searchedScene, searchedText]);
+  // En mode privé, ses propres notes ne sont pas des objets du tableau : elles se cherchent à part.
+  const ownNotes = panel === 'outline' && isSearching(activeSearch) && !activeSearch.editor ? privateLayer?.notes : undefined;
+  const ownFound = useMemo(() => ownNotes?.length ? findObjects(searchScene({ objects: ownNotes.map(asObject), linkedCopyIds, syncedCopies, background }),
+    activeSearch, searchedText, undefined, objectLabel) : [], [activeSearch, background, linkedCopyIds, ownNotes, searchedText, syncedCopies]);
+  function showOwnNote(id: string) {
+    const note = ownNotes?.find(note => asObject(note).id === id);
+    if (!note) return;
+    replaceSelection([]);
+    selectPrivateNote(note.id);
+    if (isCompactBoard()) setPanel(null);
+    setCameraCommand(current => ({ action: 'center', bounds: { x: note.x, y: note.y, w: note.w, h: note.h }, token: (current?.token ?? 0) + 1 }));
+  }
   const foundText = useCallback((text: string) => searchedText.pattern ? searchedText.pattern.test(text) : foldSearch(text).includes(searchedText.folded), [searchedText]);
   const replaceable = useMemo(() => replacing && searchedText.pattern ? replaceableObjects(outlineObjects, linkedCopyIds, scene.richTextFormats) : [],
     [linkedCopyIds, outlineObjects, replacing, scene.richTextFormats, searchedText]);
@@ -19321,19 +19448,28 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setNotice(t('La mise en forme du texte a changé. Vérifiez les résultats avant de remplacer.')); return;
     }
     const operations: BoardOperation[] = [];
+    const emptied: string[] = [];
     for (const object of targets) {
       const previous = object.text ?? '';
       const text = replaceObjectText(previous, pattern, replacement);
       if (text === previous) continue;
       if (text.length > (object.type === 'table' ? tableTextLimit : 8192)) { setNotice(t('Le remplacement dépasse la longueur autorisée pour un objet.')); return; }
-      operations.push(newOperation({ kind: 'update', objectId: object.id, patch: { text }, expectedText: previous }));
+      // Un bloc de texte vidé serait invisible : il part, et « Annuler » le rend avec les autres.
+      const removed = object.type === 'text' && !text.trim() && !object.linkUrl && !sync.textBackgrounds.get(object.id);
+      if (removed) emptied.push(object.id);
+      operations.push(newOperation(removed ? { kind: 'delete', objectId: object.id } : { kind: 'update', objectId: object.id, patch: { text }, expectedText: previous }));
     }
     if (!operations.length) { setNotice(t('Le texte est identique après remplacement.')); return; }
-    const sent = enqueueOperations(operations, true, {
+    const replaced = operations.length - emptied.length;
+    if (emptied.length) settleLines(emptied);
+    // Un lot de textes n’accepte pas de retrait : ces gestes partent un à un, et s’annulent ensemble.
+    const sent = emptied.length ? enqueueOperations(operations) : enqueueOperations(operations, true, {
       // Le motif d’une commande abandonnée entre-temps reste lisible.
       accept: () => setNotice(current => Object.values(dropNotices).includes(current) ? current
         : plural(operations.length, 'Texte remplacé.', 'Texte remplacé dans {count} objets.', { count: operations.length })),
     });
+    if (sent && emptied.length) setNotice([replaced && plural(replaced, 'Texte remplacé.', 'Texte remplacé dans {count} objets.', { count: replaced }),
+      plural(emptied.length, 'Un texte vidé a été retiré.', '{count} textes vidés ont été retirés.', { count: emptied.length })].filter(Boolean).join(' '));
     if (!sent || all || !next || next === current) return;
     // Un objet réécrit quitte les résultats quand il ne contient plus le texte cherché : la page se compte sans lui.
     showOutlineResult(next.id, outlineObjects.filter(object => object !== current || pattern.test(replaceObjectText(object.text ?? '', pattern, replacement))));
@@ -24098,7 +24234,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           onMindMapAttach={mindMapLinksOpen ? attachMindMapBranch : undefined}
           onMindMapBranchSelection={(sync.mindMapBranchStyles || sync.shapeLinkChoices) && canPlaceNote && status === 'live' && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer ? selectMindMapBranch : undefined}
           selectedMindMapBranchId={mindMapBranchFormatting?.request !== undefined ? branchNode?.id : undefined}
-          onToolChange={setTool} onOperation={movingHeld ? operation => sendHeldMove([operation]) : enqueueCanvasOperation} onOperations={movingHeld ? sendHeldMove : enqueueAtomic} onSeparateOperations={movingHeld ? sendHeldMove : enqueueSeparately} ownWrites={ownWrites} onEraseStrokes={eraseStrokes} onLongStroke={addLongStroke} onDeleteSelection={() => removeSelected()} onImageRequest={workshopImagesAllowed ? chooseLocalImage : undefined} onOpenImage={openImage} onEditCaption={contextMenuEnabled ? editImageCaption : undefined}
+          onToolChange={setTool} onOperation={movingHeld ? operation => sendHeldMove([operation]) : enqueueCanvasOperation} onOperations={movingHeld ? sendHeldMove : enqueueAtomic} onSeparateOperations={movingHeld ? sendHeldMove : enqueueSeparately} ownWrites={ownWrites} onEraseStrokes={eraseStrokes} onLongStroke={addLongStroke} onDeleteSelection={() => removeSelected()} onTextEmptied={removeEmptiedText} onImageRequest={workshopImagesAllowed ? chooseLocalImage : undefined} onOpenImage={openImage} onEditCaption={contextMenuEnabled ? editImageCaption : undefined}
           stickyResizeRevision={sync.stickyResizeBatches ? scene.observedRevision : undefined}
           textResizeRevision={sync.textResize ? scene.observedRevision : undefined}
           textResizeBusy={sync.textResize && (!sync.ready || !sync.writeAllowed)}
@@ -24436,6 +24572,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         {panel === 'outline' && searchedScene && reachableScene && <SearchPanel field={outlineSearchInput} ready={contentReady} search={activeSearch} change={changeBoardSearch}
           scene={reachableScene} editors={objectEditors} results={{ total: outlineObjects.length, index: outlineResultIndex, enter: enterOutlineResult,
             step: activeOutlineResults && outlineObjects.length ? stepOutlineResult : undefined, selectAll: outlineCanvasMatches.length ? selectOutlineResults : undefined }}
+          own={ownNotes && { total: ownFound.length, list: ownFound.slice(0, outlinePageSize).map(object => <ObjectRow key={object.id} object={object} selected={object.id === `private:${privateLayer?.selectedId}`} select={showOwnNote} reveal={showOwnNote}/>) }}
           replacement={canEdit ? { open: replaceVisible, toggle: () => { showReplace(current => !current); setOutlinePage(1); }, text: replacement, change: setReplacement,
             replace: replaceable.length ? replaceSettled : undefined, readOnly: searchedText.pattern && replacing ? outlineObjects.length - replaceable.length : 0 } : undefined}
           pages={{ current: currentOutlinePage, count: outlinePageCount, show: setOutlinePage }}>

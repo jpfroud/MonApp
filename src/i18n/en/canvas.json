@@ -1080,6 +1080,7 @@
     "other": "{added} steps added, not all: {reason}"
   },
   "La zone est créée, mais pas ajoutée au plan : il ne peut plus être modifié pour l’instant.": "The area was created but not added to the outline: it cannot be edited right now.",
+  "L’ajout au plan s’est interrompu : la connexion ou vos droits ont changé. Vérifiez les étapes du plan.": "Adding to the outline was interrupted: your connection or permissions changed. Check the outline steps.",
   "Rien n’est ajouté au plan : {reason}": "Nothing was added to the outline: {reason}",
   "la connexion ou vos droits ont changé.": "the connection or your access changed.",
   "certains objets s’enregistrent encore. Recommencez dans un instant.": "some objects are still being saved. Try again in a moment.",

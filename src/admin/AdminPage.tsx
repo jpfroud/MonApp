@@ -17,6 +17,7 @@ import AuditLog from './AuditLog';
 import AiPolicy from './AiPolicy';
 import GuestFiles from './GuestFiles';
 import { accountRequest, useRead } from './shared';
+import SpaceName from './SpaceName';
 import SpaceOpening from './SpaceOpening';
 import SpaceColorSettings from './SpaceColorSettings';
 import VisitorOptions from './VisitorOptions';
@@ -34,9 +35,9 @@ function Kept({ open, children }: { open: boolean; children: ReactNode }) {
 }
 
 /** Page Administration d’un espace, réservée à qui l’administre. Le serveur vérifie ce droit à chaque lecture. */
-export default function AdminPage({ organization, accountId, section, rooms, roomError, refreshRooms, openRooms, onClassificationPublished, onVerifyIdentity }: {
+export default function AdminPage({ organization, accountId, section, rooms, roomError, refreshRooms, openRooms, renamed, onClassificationPublished, onVerifyIdentity }: {
   organization: Organization; accountId: string; section: AdminSection; rooms: readonly Room[] | null; roomError: string; refreshRooms: () => void;
-  openRooms: () => void; onClassificationPublished: () => void; onVerifyIdentity?: (button: HTMLButtonElement) => void;
+  openRooms: () => void; /** L’espace a un nouveau nom : les listes se relisent. */ renamed: () => void; onClassificationPublished: () => void; onVerifyIdentity?: (button: HTMLButtonElement) => void;
 }) {
   const path = `${organizationsPath}/${encodeURIComponent(organization.id)}`;
   const request = useMemo(() => accountRequest(accountId), [accountId]);
@@ -58,7 +59,8 @@ export default function AdminPage({ organization, accountId, section, rooms, roo
     {needsProof && onVerifyIdentity && <button type="button" className="button button-secondary workspace-fit"
       onClick={event => onVerifyIdentity(event.currentTarget)}>{t('Vérifier mon identité')}</button>}
     {section === 'apercu' && <div className="admin-section"><AdminOverview organizationId={organization.id} overview={overview.data} failure={overview.failure}
-      refresh={overview.refresh} openRooms={openRooms}/></div>}
+      refresh={overview.refresh} openRooms={openRooms}/>
+      <SpaceName key={organization.id} organization={organization} accountId={accountId} renamed={renamed}/></div>}
     <Kept open={section === 'membres'}>
       <AdminMembers visible={section === 'membres'} organization={organization} accountId={accountId} members={members.items} error={members.error} rooms={rooms} roomError={roomError}
         refreshRooms={refreshRooms} refresh={members.refresh}

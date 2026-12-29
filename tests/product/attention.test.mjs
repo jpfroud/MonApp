@@ -181,7 +181,8 @@ test('only the pressured recipient catches up to the latest full presence in a q
   t.mock.method(WebSocket.prototype, 'send', function (message, ...args) {
     if (typeof message === 'string') {
       if (message.startsWith('{"type":"snapshot"')) {
-        const role = JSON.parse(message).board.role;
+        // Un contenu complet part en morceaux : l’enveloppe d’abord, puis les octets de la scène.
+        const role = JSON.parse(message.endsWith('"objects":') ? `${message}[]}` : message).board.role;
         if (role === 'viewer') readerServerSocket = this;
         if (role === 'owner') ownerServerSocket = this;
       } else if (message.startsWith('{"type":"presence"')) {

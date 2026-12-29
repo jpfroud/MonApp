@@ -1069,7 +1069,7 @@ function serverWords(words: ReadonlyMap<string, TableWords> | undefined, id: str
 
 /** Base d’une cellule enrichie : ses réglages propres, sans le demi-gras de la première ligne. */
 function richCellBase(look: CellLook): Pick<CellTextObject, 'fontWeight' | 'fontStyle' | 'textAlign' | 'cellWeight'> {
-  return { cellWeight: look.weight === 700 ? 700 : 400, fontWeight: look.weight === 700 ? 'bold' : 'normal', fontStyle: look.italic ? 'italic' : 'normal', textAlign: look.align };
+  return { cellWeight: look.weight === 700 ? 700 : 400, fontWeight: look.weight === 700 ? 'bold' : 'normal', fontStyle: look.italic ? 'italic' : 'normal', textAlign: look.natural ? undefined : look.align };
 }
 
 /** Cellules qui touchent la surface peinte, et la partie découpée si elle est connue. */
@@ -3055,6 +3055,17 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const closeUp = useCloseUp(edit?.object.id, {
     target: () => cameraTarget('command'), move: to => setCamera(to, 'command'), touched: () => activePointer.current !== null,
   });
+  const writtenId = edit?.object.id;
+  // Une saisie ouverte au bord, ou en partie sous un volet, se montre : sinon on écrirait à l’aveugle.
+  useEffect(() => {
+    const object = writtenId ? objectsById.current.get(writtenId) : undefined;
+    if (!object || lineObject(object) || !initialViewEstablished.current) return;
+    const box = enclosingObjectBounds([object], objectsById.current);
+    if (!box) return;
+    const shown = shownArea();
+    // Plus grand que la vue, l’objet n’y tiendrait pas : on n’en demande qu’une bonne part.
+    revealBox({ x: box.x, y: box.y, w: box.width, h: box.height }, box.width <= shown.w && box.height <= shown.h);
+  }, [writtenId]);
 
   /** Appareil tourné pendant une saisie : l’éditeur reste au-dessus des barres et du clavier. */
   const turned = useRef({ shift: closeUp.shift, keepShown: () => {} });
@@ -8534,6 +8545,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     const permissions = current.current.notePermissions;
     if (save && object.type === 'text' && permissions && !permissions.freeTextWritable) return;
+    // Un bloc de texte vidé ne laisserait qu’un objet invisible : il part, sauf si quelqu’un d’autre vient d’y écrire.
+    const emptied = save && !leavingToUndo.current && object.type === 'text' && !value.trim() && current.current.canEdit && !current.current.typing?.overlay.byObject.has(object.id)
+      && current.current.onTextEmptied?.(object.id, object.text ?? null, true) === true;
     if (save && rich && sameScope) {
       if (rich.needsExplicitSave && !explicit && !current.current.holdRichText) return;
       if (richComposition.current) {
@@ -8559,7 +8573,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const needsRich = Boolean(afterSave && current.current.online !== false || formatted
         // Sans mise en forme, le texte attend dans la file commune, qui survit à une coupure et ne l’envoie jamais sous deux numéros.
         || (shape || current.current.placePrivateNote) && current.current.ownWrites?.awaits(object.id));
-      if (richDraftChanged(active, rich) && needsRich) {
+      if (richDraftChanged(active, rich) && needsRich && !emptied) {
         const task = shape ? new AbortController() : undefined;
         if (task) shapeRichTextSave.current = task;
         updateRichEdit({ saving: true, error: undefined });
@@ -8631,6 +8645,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           return;
         }
       }
+      if (emptied && !current.current.typing?.overlay.byObject.has(object.id) && current.current.onTextEmptied?.(object.id, object.text ?? null)) { afterSave?.(); return; }
       const accepted = notePermissions ? notePermissions.commit(operation, active.noteObservation) : current.current.onOperation(operation);
       if (accepted === false) {
         giveBack('unable');

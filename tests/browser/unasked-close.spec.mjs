@@ -96,6 +96,69 @@ test('un invité écrit un commentaire quand le post-it disparaît : la suite ne
   } finally { await board.close(); }
 });
 
+test('un invité hésite un instant quand le post-it commenté disparaît : la suite rejoint son commentaire', async ({ browser }) => {
+  test.skip(!visitorCertificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+  const note = { id: randomUUID(), type: 'sticky', text: 'À commenter', x: -100, y: -100, w: 200, h: 200, color: '#fff1aa' };
+  const board = await visitorBoard(browser, { objects: [note] });
+  try {
+    const { address } = await board.link({ noteComments: true });
+    const guest = await board.open();
+    await enterVisit(guest, address, { name: 'Invité' });
+    const writes = board.watchWrites(guest);
+    const member = await board.member();
+    await button(guest, 'Commentaire (C)').click();
+    await (await canvasStage(guest)).click(0, 0);
+    const thread = guest.getByRole('dialog', { name: 'Commentaires du post-it' });
+    await thread.getByRole('textbox').first().click();
+    await guest.keyboard.type('Une idée');
+    await member.erase(note.id);
+    await expect(thread).toHaveCount(0);
+    // Plus que l’attente d’une touche isolée, moins qu’une vraie pause : « n » est aussi le raccourci d’un post-it.
+    await guest.waitForTimeout(900);
+    await guest.keyboard.type(' neuve, non ?', { delay: 30 });
+    await expect(guest.getByLabel('Commentaire non publié')).toHaveValue('Une idée neuve, non ?');
+    expect(writes).toEqual([]);
+    expect((await board.scene()).objects).toEqual([]);
+    // La pause finie, le clavier est de nouveau au tableau : « n » prend l’outil, et n’entre pas dans le commentaire.
+    await guest.keyboard.press('Escape');
+    await guest.keyboard.press('n');
+    await expect(button(guest, 'Post-it (N)')).toHaveAttribute('aria-expanded', 'true');
+    await expect(guest.getByLabel('Commentaire non publié')).toHaveValue('Une idée neuve, non ?');
+  } finally { await board.close(); }
+});
+
+test('un invité garde un commentaire par fil, et la fin de sa phrase quand son lien est retiré', async ({ browser }) => {
+  test.skip(!visitorCertificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+  const note = (text, x) => ({ id: randomUUID(), type: 'sticky', text, x, y: -100, w: 200, h: 200, color: '#fff1aa' });
+  const [first, second] = [note('Premier', -300), note('Second', 100)];
+  const board = await visitorBoard(browser, { objects: [first, second] });
+  try {
+    const { id, address } = await board.link({ noteComments: true });
+    const guest = await board.open();
+    await enterVisit(guest, address, { name: 'Invité' });
+    const member = await board.member();
+    const stage = await canvasStage(guest);
+    const thread = guest.getByRole('dialog', { name: 'Commentaires du post-it' });
+    const write = async (x, words) => {
+      await button(guest, 'Commentaire (C)').click();
+      await stage.click(x, 0);
+      await thread.getByRole('textbox').first().click();
+      await guest.keyboard.type(words);
+    };
+    await write(-200, 'Sur le premier');
+    await member.erase(first.id);
+    await expect(guest.getByLabel('Commentaire non publié')).toHaveValue('Sur le premier');
+    await write(200, 'Sur le second');
+    await board.revoke(id);
+    await expect(thread).toHaveCount(0);
+    await guest.keyboard.type(', et la fin');
+    await expect(guest.getByLabel('Commentaire non publié 1 sur 2')).toHaveValue('Sur le premier');
+    await expect(guest.getByLabel('Commentaire non publié 2 sur 2')).toHaveValue('Sur le second, et la fin');
+    await guest.getByRole('button', { name: 'Fermer le brouillon de commentaire 1 sur 2', exact: true }).click();
+    await expect(guest.getByLabel('Commentaire non publié')).toHaveValue('Sur le second, et la fin');
+  } finally { await board.close(); }
+});
+
 test('« Texte non ajouté » ne se ferme que par un bouton : ni Échap, ni un clic à côté', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, viewport });
   try {

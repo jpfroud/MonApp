@@ -24,6 +24,14 @@ function createSceneEncoder() {
 }
 export const encodeLiveScene = createSceneEncoder();
 
+/**
+ * Le même contenu complet, sans recopier la scène : ses octets, encodés une fois, servent à toutes les pages qui arrivent. Rend les
+ * morceaux d’un seul message : l’enveloppe propre à la page, la scène commune, la fin.
+ */
+export function snapshotParts(metadata, scene) {
+  return [JSON.stringify(metadata).slice(0, -1) + ',"objects":', scene, '}'];
+}
+
 export function createLiveSnapshotEncoder() {
   const encodeScene = createSceneEncoder();
 

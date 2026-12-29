@@ -870,3 +870,9 @@ Retenu par le pilotage, par délégation, le 29 décembre 2026. **À revoir par 
 | Réf. | Choix | Autre option |
 |---|---|---|
 | A-125.1 | Sur Kubernetes à un seul pod, Canevif éteint reste trois secondes à refuser les demandes (`CANEVIF_DEPARTURE_MS`), et la sonde le retire du Service après deux échecs d’une seconde. Chaque redémarrage coupe environ trois secondes de plus ; plus aucune demande ne reste muette jusqu’à deux minutes | Garder la coupure la plus courte : retirer le réglage et remettre la sonde à trois échecs de cinq secondes |
+
+### [Lot 137 · Fin de l’accueil et du partage](../../specs/018-experience-mural/lots/137-accueil-fin.md)
+
+| ID | Choix retenu | Écarté |
+|---|---|---|
+| A-137.1 | Retenu par délégation (session de pilotage, 29 décembre 2026), **à revoir par le propriétaire** : une personne connectée qui ouvre un lien visiteur trouve son nom prérempli, comme dans Mural. La page dit que les autres le verront si le lien permet de modifier, et qu’elle peut le vider. Complète A-48.6 | Laisser le champ vide, comme le préférait la relecture de sécurité |

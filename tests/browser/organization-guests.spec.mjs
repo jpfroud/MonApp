@@ -51,7 +51,7 @@ test('an owner invites a guest, who enters as one, then becomes a member', async
     await look(owner, 'inviter');
     // Changer de choix retire le lien déjà créé : il ne correspondrait plus à ce qui est affiché.
     await inviting.getByRole('radio', { name: /^Membre/ }).check();
-    await expect(inviting.getByRole('textbox')).toHaveCount(0);
+    await expect(inviting.getByRole('textbox', { name: 'Lien d’invitation à usage unique', exact: true })).toHaveCount(0);
     await owner.keyboard.press('Escape');
     await owner.getByRole('tab', { name: 'Invitations', exact: true }).click();
     await expect(owner.getByRole('list', { name: 'Invitations en attente', exact: true })).toContainText('Invitation d’invité');

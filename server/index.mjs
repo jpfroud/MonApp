@@ -133,7 +133,7 @@ import { fallbackLanguage, fallbackLanguageCookie } from './language.mjs';
 import { spoken } from './phrase.mjs';
 import { createProcessKeys, processSecret } from './process-keys.mjs';
 import { createSharedLimits } from './shared-limits.mjs';
-import { searchTerms } from './library-search.mjs';
+import { searchFilter, searchTerms } from './library-search.mjs';
 import { departureDelay, ignoredSwitches, listeningPort, startupFailure } from './startup.mjs';
 import { previewShare } from './board-preview.mjs';
 import { previousAsset, previousStaticRoot } from './previous-assets.mjs';
@@ -862,7 +862,10 @@ export function createCanevifServer({
     try {
       const capture = await versionCapture.capture(boardId, anchor, { byteBudget, signal: lifetime.signal });
       lifetime.signal.throwIfAborted();
-      return store.versions.saveNamedCapture(boardId, userId, sessionHash, name, anchor, capture, principal, requestId);
+      return await boardRequests.write(boardId, 'saveVersion', { userId, sessionHash }, () => {
+        lifetime.signal.throwIfAborted(); // Partie pendant que l’écriture attendait son tour.
+        return [sessionHash, name, anchor, capture, principal, requestId];
+      });
     } finally {
       response.off('close', disconnected);
     }
@@ -1445,10 +1448,11 @@ export function createCanevifServer({
     }
     if (path === '/api/search' && method === 'POST') {
       const principal = libraryPrincipal(request, user, hash);
-      const { query } = await readJson(request, false, 2048);
+      const { query, ...narrowed } = await readJson(request, false, 2048);
+      const filter = searchFilter(narrowed);
       requirePrincipalSession(request, principal);
       if (searchTerms(query).length) await signedIn(searches.take(user.id));
-      const found = await readBoard('search', reader, { query, principal });
+      const found = await readBoard('search', reader, { query, principal, filter });
       if (!found) return;
       // Un tableau quitté pendant la recherche n’y paraît plus.
       const readable = desks.parallel && found.results.length ? store.stillReadable([...new Set(found.results.map(({ boardId }) => boardId))], user.id, principal) : undefined;
@@ -1530,7 +1534,7 @@ export function createCanevifServer({
       refreshOrganizationAccess(change, user.id);
       return json(response, 200, { organization: change.organization, ...change.inviteKept && { inviteKept: true } });
     }
-    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-options|visitor-link-policy|ai-policy|file-policy|color-palette|membership|administrators|ownership|suspensions|reactivation|mural-import|openings)(?:\/([^/]+))?$/.exec(path);
+    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-options|visitor-link-policy|ai-policy|file-policy|color-palette|name|membership|administrators|ownership|suspensions|reactivation|mural-import|openings)(?:\/([^/]+))?$/.exec(path);
     if (organizationMatch) {
       const [, encodedOrg, section, target] = organizationMatch;
       const organizationId = segment(encodedOrg);
@@ -1542,6 +1546,16 @@ export function createCanevifServer({
         }
         return json(response, 200, section === 'overview' ? { overview: store.organizationOverview.read(organizationId, principal) }
           : { members: store.organizationOverview.members(organizationId, principal) });
+      }
+      if (section === 'name') {
+        if (target || url.search || method !== 'PUT') return failNotFound();
+        const principal = departurePrincipal(request, user, hash);
+        roomRate(user.id);
+        const { name } = await readJson(request, false, 1024);
+        requirePrincipalSession(request, principal);
+        const { organization, people } = store.organizations.rename(organizationId, user.id, nameText(name, 'Le nom de l’organisation', 120), principal);
+        for (const id of people) live.publishOrganizationChange(id);
+        return json(response, 200, { organization });
       }
       if (section === 'mural-import') {
         if (url.search || method !== 'POST') return failNotFound();
@@ -2614,9 +2628,15 @@ export function createCanevifServer({
         return json(response, 200, { colors: store.organizationColorPalette.forBoard(boardId, user.id, principal) });
       }
       case 'general-access': {
-        if (itemId || url.search) break;
+        const asks = method === 'GET' && url.search === '?covered=1';
+        if (itemId || url.search && !asks) break;
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
         requireBoardAccount(principal, user.id);
+        if (asks) {
+          // Même limite que l’entrée : cette question ne permet pas d’essayer des adresses plus vite.
+          await signedIn(auth.limitBoardJoin(request, user.id));
+          return json(response, 200, { covered: store.generalAccess.covers(boardId, user.id, principal) });
+        }
         if (method === 'GET') return json(response, 200, store.generalAccess.read(boardId, user.id, principal));
         if (method === 'PUT') {
           const next = generalAccessInput(await readJson(request, false, 256));
@@ -3384,11 +3404,12 @@ export function createCanevifServer({
             throw invalid('La version des planificateurs du PowerPoint modifiable est invalide.');
           }
           requirePrincipalSession(request, principal);
-          const scene = () => store.editablePresentationScene(boardId, user.id, principal, { includeTextFormats: Boolean(formats), includePlanners: Boolean(planners),
-            includeHighlights: readsHighlights(request) });
-          const editable = scene();
+          const readSlides = () => readBoard('editable', reader, { boardId, principal, options: { includeTextFormats: Boolean(formats), includePlanners: Boolean(planners),
+            includeHighlights: readsHighlights(request) } });
+          let editable = await readSlides();
           // L’inscription au journal a pu attendre : les droits et les étapes masquées se relisent avant l’envoi.
-          return json(response, 200, recordExport([boardId], user.id) ? scene() : editable);
+          if (editable && recordExport([boardId], user.id)) editable = await readSlides();
+          return sendWritten(response, editable);
         }
         if (!itemId && method === 'GET') return sendWritten(response, await readBoard('presentationSequence', reader, { boardId, principal }));
         if (!itemId && method === 'PATCH') {

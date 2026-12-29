@@ -2,7 +2,7 @@
 
 **But.** Relire ensemble les lots réunis pour la 1.0.6, corriger, éprouver, puis geler avec la rigueur de la [1.0.5](132-version-1-0-5.md). La fusion et le bouton restent au pilotage et au propriétaire.
 
-**État.** En cours. Sur la branche : lots 122, 125, 127, 133, 134, 135 et 136.
+**État.** En cours. Sur la branche : lots 122, 125, 127, 128, 133, 134, 135 et 136.
 
 **Règle d’arrêt.** Bloque un défaut nouveau par rapport à la 1.0.5, ou une perte par un geste ordinaire. Le reste va dans les limites connues.
 
@@ -47,6 +47,43 @@ Un agent neuf. **Aucun bloquant** : six importants, trois mineurs.
 
 Laissé : un très grand tableau aux réglages presque pleins peut dépasser 8 192 points et se faire refuser à la copie. Rare, non reproduit.
 
+### Quatrième passage : lot 127, et ses rencontres
+
+Un agent neuf. **Aucun bloquant** : trois importants, trois mineurs.
+
+| Corrigé, nouveau depuis la 1.0.5 | Essai rouge sans le correctif |
+|---|---|
+| Un texte annoncé « gardé sur cet appareil » s’effaçait à la déconnexion faite depuis l’accueil. Il attend le retour de son auteur, chiffré, puis part | `writing-losses` |
+| Une page 1.0.5 du même navigateur l’effaçait après deux heures. Il se date maintenant de façon à durer ses quatorze jours | `writing-losses`, sur la date |
+| Session finie sur un tableau ordinaire : les textes commencés attendent leur auteur dans cet onglet | `hidden-writing` |
+| Cellule d’arabe ou d’hébreu : un mot en gras faisait passer la ligne à gauche | `right-to-left`, en SVG |
+
+Laissé : en SVG, une étiquette ou un nom de tableau qui mêle hébreu et ponctuation peut ne pas suivre l’ordre de l’écran ; une cellule quittée à l’instant où la session se renouvelle, puis est refusée, peut perdre son texte (déjà en 1.0.5, lu, non reproduit).
+
+### Cinquième passage : lot 128, et ses rencontres
+
+Un agent neuf. **Aucun bloquant, aucun important**, cinq mineurs. Quiz, minuteur et calcul des votes n’y ont pas été relus : le lot n’y touche pas côté serveur.
+
+| Corrigé | Essai rouge sans le correctif |
+|---|---|
+| « Fermer la visite » dans un onglet : un second onglet du même lien proposait de revenir au tableau, sans le lien | `workshop-ends` |
+| Ajout de plusieurs étapes au plan arrêté par une coupure : rien ne le disait | `workshop-ends` |
+| « L’animation a coupé les réactions » restait affiché une fois les réactions rendues | Sans essai |
+
+Laissé : une page 1.0.5 restée ouverte, qui anime aussi, garde les réactions coupées sans pouvoir les rendre ; recharger la page suffit. « Le plan contient déjà ces objets » peut aussi viser des objets supprimés entre-temps.
+
+### Sixième passage : les corrections du cinquième
+
+Un agent neuf. **Aucun bloquant**, trois importants et trois mineurs, tous vérifiés dans le code.
+
+| Corrigé | Essai |
+|---|---|
+| Même parcours, étendu aux textes des fenêtres | `hidden-writing`, rouge sans le correctif sous Chromium |
+| Même parcours : une page ouverte ailleurs effaçait ce texte. Apporté par la correction précédente, jamais publié | `hidden-writing`, même essai |
+| Texte rendu à son auteur : le tableau ordinaire passait pour protégé jusqu’au départ | `tests/product/hidden-writing` |
+| Onglet fermé pendant « Fermer la visite » : l’autre gardait ce départ sans limite de temps ; dix secondes maintenant | Sans essai |
+| Ajout au plan interrompu : le nombre annoncé pouvait être faux d’une étape. Le tableau demande de vérifier le plan | `workshop-ends` |
+
 ### Trouvé par la CI, nouveau, corrigé
 
 - « Texte non ajouté » montrait du texte technique autour de la phrase à rendre (lot 133) : `board-facilitators`.
@@ -77,6 +114,10 @@ Laissé : un très grand tableau aux réglages presque pleins peut dépasser 8 1
 | `handles-and-fields:71` | L’essai allait plus vite que la page ; même rouge avec la vraie 1.0.5 quand les réponses tardent de 250 ms |
 | `table-everyday:56`, WebKit, une fois | Non reproduit : 20 verts sur 20 ici et autant avec la vraie 1.0.5, machine chargée comprise ; clics écartés de 0 à 250 ms, verts aussi. La trace de la CI montre un second clic pris par la poignée du trait du bas, qui n’a pas ouvert la cellule. Le code de cette poignée est celui de la 1.0.5 ; rien ne se perd, un autre double-clic ouvre la cellule. Déclencheur exact non établi |
 | `focus-table:121`, vues « Colonnes » | Voulu, lot 134 : un menu remplace les boutons. L’essai y passe et vérifie toujours où va le clavier |
+| `private-workshop:592`, une fois | Le hasard. La place d’un texte repris sans auteurs se tire au sort sans regarder l’objet d’origine : elle tombe à moins de 60 de son bord 0,28 % du temps, mesuré sur 200 000 tirages. L’écarter trahirait l’auteur. Code inchangé depuis la 1.0.5 ; l’essai refuse maintenant la place exacte du bord |
+| `home:194`, Firefox, une fois | Un défaut, ancien : 7 fois sur 25 sous charge, 6 sur 25 avec la vraie 1.0.5. À la création du premier salon, le clavier allait par moments sur « Accès et réglages » et non sur le titre. L’accueil donnait le clavier au titre après l’affichage, parfois plus tard que `keep-focus` ; il le fait maintenant avec. 25 sur 25 ensuite |
+| `visitor-workshop:23`, WebKit, une fois au lot 130 et une ici | Un défaut. « Fermer la visite » pouvait afficher « Visite indisponible » : la liaison coupée relançait une lecture, refusée, qui remplaçait le départ. Un essai rejoue cette suite de réponses : rouge sans le correctif sous WebKit seul |
+| `private-workshop:1078`, WebKit chargé, une fois | L’essai. La fenêtre d’explication vient après 0,7 s de calme ; les clics envoyés de l’extérieur s’écartaient davantage sur une machine chargée. Ils partent maintenant de la page, à son heure. Rouge si les clics ne comptent plus comme activité |
 | `pod-trials`, suite entière chez le lot 134 | La charge. À charge égale, deux passages alternés avec la vraie 1.0.5 : tous verts, mêmes attentes ; la CI le passe |
 | `board-plain-text` | Voulu, lot 133 : 2 000 objets au lieu de 200 |
 | `live-health`, compte en dette, 370 ms | L’essai : sur une machine lente, il mesurait avant que la retenue commence. Il attend maintenant qu’elle ait commencé |
