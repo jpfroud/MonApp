@@ -70,7 +70,9 @@ Cinq relectures indépendantes, en lecture seule, dont deux par un agent neuf. T
 
 - À accorder avec le lot 131, une fois celui-ci fusionné.
 
-## Contrôles, 28 décembre 2026
+## Contrôles, 28 et 29 décembre 2026
+
+- **Point 10** : suite produit entière, avant la fusion des lots 133 et 138. Deux échecs du lot, dans des essais qui attendaient un contenu d’un seul bloc, accordés puis verts. Trois hors du lot : `user-guide`, réglé par la fusion, `organization-sso-runtime` et `scim-runtime`, présents aussi sur la branche commune à `773a0e56`. Après la fusion : fichiers touchés seulement. `board`, `present-together`, `presentation-pptx-editable` et `hidden-step-exports` sous les trois moteurs, avant la fusion.
 
 - Preuve par l’échec : les essais serveur échouent sur la version d’avant. Les deux parcours navigateur n’y ont pas été joués.
 - `account-traces`, `hidden-content-exports` et `last-view` sous Chromium, Firefox et WebKit ; `pdf-text`, `frame-image-export`, `replication-exports`, `board-ai`, `account-sessions` et `kept-typing` sous Chromium.
