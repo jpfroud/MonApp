@@ -498,10 +498,10 @@ test.describe('verrou du post-it à 390 pixels', () => {
       await page.keyboard.press('Escape');
       // Un membre ne le lève pas ; le propriétaire, si, en un geste.
       await button(toolbar(editor, true), 'Déverrouiller le post-it').click();
-      await expect(editor.getByText('Le verrou d’animation se gère dans les propriétés.', { exact: true })).toBeVisible();
+      await expect(editor.getByText('Seules les personnes qui animent le tableau peuvent lever ce verrou.', { exact: true })).toBeVisible();
       expect((await state()).revision).toBe(revision + 3);
-      // Sur téléphone, ce volet couvre le tableau : le refermer rend la barre.
-      await button(editor.getByRole('complementary', { name: 'Propriétés', exact: true }), 'Fermer le volet').click();
+      // Les Propriétés ne lui apprendraient rien : elles restent fermées.
+      await expect(editor.getByRole('complementary', { name: 'Propriétés', exact: true })).toHaveCount(0);
       await button(toolbar(page, true), 'Déverrouiller le post-it').tap();
       await expect(toolbar(editor)).toBeVisible();
       expect((await state()).revision).toBe(revision + 4);
@@ -749,7 +749,7 @@ test('ordinary single shape locks are available in the toolbar, context menu and
     await expectLocked(oval, true);
     await at(editorCanvas, center(oval), 'right');
     await item(editor, 'Déverrouiller').click();
-    await expect(editor.getByText('Le verrou d’animation se gère dans les propriétés.', { exact: true })).toBeVisible();
+    await expect(editor.getByText('Seules les personnes qui animent le tableau peuvent lever ce verrou.', { exact: true })).toBeVisible();
     await expectLocked(oval, true);
     await expect(editor.getByRole('dialog')).toHaveCount(0);
 
@@ -804,7 +804,7 @@ test('ordinary text lock is accessible directly and keeps facilitator protection
     await expectLocked(true);
     await at(editorCanvas, center(paragraph), 'right');
     await item(editor, 'Déverrouiller').click();
-    await expect(editor.getByText('Le verrou d’animation se gère dans les propriétés.', { exact: true })).toBeVisible();
+    await expect(editor.getByText('Seules les personnes qui animent le tableau peuvent lever ce verrou.', { exact: true })).toBeVisible();
     await expectLocked(true);
     await expect(editor.getByRole('dialog')).toHaveCount(0);
 

@@ -6,11 +6,14 @@ const workflow = await readFile(new URL('../../.github/workflows/product.yml', i
 
 test('la CI joue toutes les parties des parcours, sous les trois moteurs', () => {
   const [, browsers] = workflow.match(/^ +browser: \[(.+)\]$/mu);
-  const [, shards] = workflow.match(/^ +shard: \[(.+)\]$/mu);
+  // Les essais du serveur ont leurs propres parties, plus haut dans le fichier.
+  const [, shards] = workflow.slice(workflow.indexOf('\n  e2e:')).match(/^ +shard: \[(.+)\]$/mu);
   const [, total] = workflow.match(/CANEVIF_BROWSER_SHARD: \$\{\{ matrix\.shard \}\}\/(\d+)$/mu);
   assert.equal(browsers, 'chromium, firefox, webkit');
   // Une partie oubliée retirerait ses parcours de la CI sans qu’aucun contrôle n’échoue.
   assert.deepEqual(shards.split(', ').map(Number), Array.from({ length: Number(total) }, (_, index) => index + 1));
+  const [, unit, unitTotal] = workflow.match(/^ +shard: \[(.+)\]$[\s\S]*?^ +SHARD: \$\{\{ matrix\.shard \}\}\/(\d+)$/mu);
+  assert.deepEqual(unit.split(', ').map(Number), Array.from({ length: Number(unitTotal) }, (_, index) => index + 1));
   const [, weights] = workflow.match(/^ +PWTEST_SHARD_WEIGHTS: '([\d:]+)'$/mu);
   assert.equal(weights.split(':').filter(weight => Number(weight) > 0).length, Number(total), 'chaque partie a son poids');
 });

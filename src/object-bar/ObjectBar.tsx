@@ -433,6 +433,8 @@ export function PanelSurface({ trigger, role = 'group', label, id, className = '
 
   if (!host) return null;
   return createPortal(<div ref={surface} id={id} className={`object-bar__panel ${className}`.trimEnd()} role={role} aria-label={label}
+    // Firefox laisse à moitié cachée une commande que le bas du panneau coupe.
+    onFocus={event => { if (event.target.matches(':focus-visible')) event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }}
     onKeyDown={event => {
       if (event.key === 'Tab') {
         const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(focusable)).filter(item => item.offsetParent !== null);
