@@ -83,5 +83,6 @@ Vrais ZIP publiés, installés par `canevif-kubernetes.ps1` sous PowerShell 7, d
 
 ## Reste
 
+- **Catalogue où l’ordre des niveaux ne suit pas leurs restrictions** : un niveau plus haut mais plus permissif sur un point demande l’accord du propriétaire du tableau, et une analyse peut garder le niveau en place. À voir avec le catalogue du propriétaire.
 - Un atelier qui retire l’outil « Bibliothèque » refuse aussi une copie enrichie de plus de 200 objets, avec un message.
 - Une grande copie ne reprend pas les fichiers du tableau.

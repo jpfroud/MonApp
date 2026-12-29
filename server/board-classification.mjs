@@ -317,13 +317,15 @@ export function createBoardClassification(db, { archiveNow = Date.now, discovery
   /** Ce que l’ancien état interdisait et que le nouveau permet : copier et sortir le contenu, l’IA, les visiteurs. Un plancher interdit autant que le niveau affiché. */
   function liftedRestrictions(organizationId, before, after) {
     const { aiBlocks, visitorsAdmit } = ownerRules(organizationId);
+    // Sans niveau, un tableau attend son classement : il ne refuse les visiteurs que si aucun niveau ne les admet. Le premier niveau ne lève donc rien,
+    // et retirer celui qui les refuse compte.
+    const refuses = id => id === null ? !before.labels.some(label => visitorsAdmit(label.id)) : !visitorsAdmit(id);
     const closed = classification => {
       const { labelId: id, automatic } = classification, floor = automatic?.baseLabelId ?? null;
-      return { copy: labelFor(classification)?.restrictReplication === true, ai: aiBlocks(id) || floor !== null && aiBlocks(floor), visitors: !visitorsAdmit(id) || floor !== null && !visitorsAdmit(floor) };
+      return { copy: labelFor(classification)?.restrictReplication === true, ai: aiBlocks(id) || floor !== null && aiBlocks(floor), visitors: refuses(id) || floor !== null && refuses(floor) };
     };
     const [then, now] = [closed(before), closed(after)];
-    // Sans niveau, les visiteurs attendaient un classement : le premier peut les admettre.
-    return Object.keys(then).filter(name => then[name] && !now[name] && (name !== 'visitors' || before.labelId !== null));
+    return Object.keys(then).filter(name => then[name] && !now[name]);
   }
 
   function raiseClosed(organizationId, reader, current) {

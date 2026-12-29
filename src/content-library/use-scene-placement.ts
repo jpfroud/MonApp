@@ -146,6 +146,8 @@ export function useScenePlacement<History extends Entry, Selection>(options: {
     if (written !== undefined && typeof first.scene !== 'function') settle(first, first.scene, written, first.kept);
     forget([...written === undefined ? [first] : [], ...others].filter(({ previousId }) => !previousId));
     const outcome = texts[actionOf(first)][written === undefined ? 'dropped' : 'written'];
+    // Le retrait a déjà dit ce qui reste.
+    if (first.kept && !reason && !others.length) return;
     host.current.notify(reason ?? (others.length ? t('{outcome} Les gestes suivants sont abandonnés aussi.', { outcome }) : outcome));
   }, [forget, mark, settle]);
 

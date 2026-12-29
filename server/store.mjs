@@ -3997,6 +3997,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const externalGroupMember = db.prepare(`SELECT 1 FROM board_objects WHERE board_id = ? AND deleted = 0
     AND id NOT IN (SELECT value FROM json_each(?))
     AND json_extract(payload, '$.groupId') IN (SELECT value FROM json_each(?)) LIMIT 1`);
+  const externalGroups = db.prepare(`SELECT DISTINCT json_extract(payload, '$.groupId') AS groupId FROM board_objects WHERE board_id = ? AND deleted = 0
+    AND id NOT IN (SELECT value FROM json_each(?)) AND json_extract(payload, '$.groupId') IN (SELECT value FROM json_each(?))`);
   const rankedParentArea = db.prepare(`SELECT 1 FROM board_presentation_sequences manifest JOIN json_each(manifest.frames) rank
     WHERE manifest.board_id = ? AND json_extract(rank.value, '$.id') = ? AND json_extract(rank.value, '$.generation') = ? LIMIT 1`);
   const pinnedClusterFrame = db.prepare(`SELECT 1 FROM board_presentation_outlines outline
@@ -7187,12 +7189,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       return requireWriteBoardWithSso(boardId, userId, scope, principal);
     },
     /** `among` : ce qui part ensemble, dont les liens entre eux ne retiennent rien. */
-    /** Ceux de ces objets que le reste du tableau relie, ou qu’un fil commente, en deux lectures. */
+    /** Ceux de ces objets que le reste du tableau relie ou groupe, ou qu’un fil commente, en trois lectures. */
     referencedAmong(boardId, targets, among) {
       const [ids, excluded] = [targets, among].map(list => JSON.stringify(list.map(({ object }) => object.id)));
       const wanted = new Set(targets.map(({ object }) => object.id));
       const links = allExternalLinks.all({ targets: ids, boardId, excluded, structures: 1 }).flatMap(row => Object.values(row)).filter(id => wanted.has(id));
-      return new Set([...links, ...commentedAmong.all(boardId, ids).map(({ id }) => id)]);
+      // Quelqu’un a ajouté un objet à l’un de ces groupes : le groupe reste.
+      const groups = [...new Set(targets.flatMap(({ object }) => object.groupId ? [object.groupId] : []))];
+      const joined = new Set(groups.length ? externalGroups.all(boardId, excluded, JSON.stringify(groups)).map(row => row.groupId) : []);
+      return new Set([...links, ...commentedAmong.all(boardId, ids).map(({ id }) => id), ...targets.flatMap(({ object }) => joined.has(object.groupId) ? [object.id] : [])]);
     },
     requireUnreferenced(boardId, targets, referenced, among = targets) {
       const objects = targets.map(({ object }) => object);

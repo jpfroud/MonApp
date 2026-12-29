@@ -354,6 +354,12 @@ test('a first level on an unclassified board lifts nothing', t => {
   f.publish(1);
   f.init('new');
   assert.equal(f.assign('new', 0, 1, internal.id).lifted, undefined);
+  assert.equal(f.assign('new', 1, 1, secret.id).lifted, undefined);
+  assert.deepEqual(f.assign('new', 2, 1, null, 'Relu').lifted, { restrictions: ['visitors'] });
+  // Une analyse n’y revient pas non plus d’elle-même.
+  const auto = (classificationVersion, suggestedId) => f.transaction(() => f.service.applyAutomatic('new', 'org-a', { catalogVersion: 1, classificationVersion, suggestedId }));
+  assert.equal(auto(3, secret.id).changed, true);
+  assert.deepEqual(auto(4, null), { changed: false });
 });
 
 test('owner rules hold through an automatic change of level', t => {
