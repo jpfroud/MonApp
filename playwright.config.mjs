@@ -26,6 +26,7 @@ export default defineConfig({
     command: 'node server/index.mjs',
     url: `${baseURL}/api/health`,
     timeout: 20_000,
-    env: { PORT: String(port), HOST: '127.0.0.1', CANEVIF_DB: `${process.env.CANEVIF_TEST_FOLDER ?? '.local'}/qa-${randomUUID()}.sqlite` },
+    // Un seul serveur sert tous les parcours, chacun avec ses propres comptes.
+    env: { PORT: String(port), HOST: '127.0.0.1', CANEVIF_REGISTRATIONS_PER_NETWORK: '10000', CANEVIF_DB: `${process.env.CANEVIF_TEST_FOLDER ?? '.local'}/qa-${randomUUID()}.sqlite` },
   },
 });
