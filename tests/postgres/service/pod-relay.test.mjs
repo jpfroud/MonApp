@@ -98,6 +98,22 @@ describe('relais entre pods', { concurrency: 4 }, () => {
     far.socket.terminate();
   });
 
+  test('un favori se met et se retire depuis chaque pod, que le tableau soit tenu ici, ailleurs ou nulle part', options, async t => {
+    const { base, servers: [a, b], people: [{ cookie }], board } = await workshop(t);
+    const star = async (server, id, method) => {
+      const { status, data } = await request(server.url, `/api/boards/${id}/favorite`, { cookie, method });
+      assert.deepEqual({ status, data }, { status: 200, data: { favorite: method === 'PUT' } });
+      const { data: { boards } } = await request(a.url, '/api/boards', { cookie });
+      assert.equal(Boolean(boards.find(item => item.id === id).favorite), method === 'PUT');
+    };
+    const { data: { board: { id: idle } } } = await request(a.url, '/api/boards', { cookie, method: 'POST', body: { name: 'Jamais ouvert' } });
+    for (const server of [a, b]) for (const method of ['PUT', 'DELETE']) await star(server, idle, method);
+    const live = await open(a, board, cookie);
+    assert.equal(await holder(base, board), 'pod-a');
+    for (const server of [a, b]) for (const method of ['PUT', 'DELETE']) await star(server, board, method);
+    live.socket.terminate();
+  });
+
   test('le port interne refuse sans clé, avec une autre clé, en clair, et ne sert que les tableaux de son pod', options, async t => {
     const { servers: [a, b], people, board } = await workshop(t);
     await open(a, board, people[0].cookie);

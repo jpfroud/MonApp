@@ -1112,13 +1112,15 @@ export function createCanevifServer({
         const challenge = store.visitorLinks.passwordChallenge(token, previous);
         if (challenge) {
           if (passphrase === null) throw visitorPassphraseRequired();
-          let wrong;
-          if (!await visitorVerifier.verify(passphrase, challenge, { address, gone: () => response.destroyed, async before() {
-            wrong = await passphraseTries.admit(address, challenge.linkId);
-          } })) {
-            wrong?.();
-            throw visitorPassphraseRequired();
-          }
+          let trial;
+          try {
+            if (!await visitorVerifier.verify(passphrase, challenge, { address, gone: () => response.destroyed, async before() {
+              trial = await passphraseTries.admit(address, challenge.linkId);
+            } })) {
+              trial?.wrong();
+              throw visitorPassphraseRequired();
+            }
+          } finally { trial?.done(); }
           if (response.destroyed) return;
         }
         // Une visite précédente se ferme : ce qu’elle a déjà envoyé passe avant.
@@ -2088,7 +2090,8 @@ export function createCanevifServer({
         const busy = id => live.hasActiveBreakout(id);
         zip = (await readBoard('archives', reader, () => ({ boardIds, principal, busy: boardIds.filter(busy) })))?.body;
         if (zip && (pods || desks.parallel)) store.requireNativeArchiveBatch(boardIds, principal, busy);
-        if (zip && !response.destroyed) store.recordExport(boardIds, user.id);
+        // L’inscription au journal a pu attendre : les droits se relisent avant l’envoi.
+        if (zip && !response.destroyed && store.recordExport(boardIds, user.id)) store.requireNativeArchiveBatch(boardIds, principal, busy);
       } catch (error) { place(); throw error; }
       if (!zip || response.destroyed) return place();
       response.writeHead(200, {
@@ -2247,7 +2250,7 @@ export function createCanevifServer({
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: version >= 2 });
         const archive = await readBoard('archive', reader, { boardId, principal, version, options: { links: Boolean(links), shapeLabels, cellFormats,
           highlights: readsHighlights(request) } });
-        if (archive) store.recordExport([boardId], user.id);
+        if (archive && store.recordExport([boardId], user.id)) store.confirmRead({ userId: user.id, sessionHash: hash, boardId, principal, right: 'replicate' });
         return sendWritten(response, archive);
       }
       case 'object-lock': {
@@ -2741,6 +2744,7 @@ export function createCanevifServer({
         const principal = organizationMemberPrincipal(request, user, hash);
         if (method === 'POST' || method === 'PATCH') commentRate(user.id);
         if (method === 'POST' && !itemId) {
+          if (principal.accountPins) requireBoardAccount(principal, user.id);
           const input = await readJson(request);
           requirePrincipalSession(request, principal);
           const { text, parentId } = input;
@@ -3364,10 +3368,11 @@ export function createCanevifServer({
             throw invalid('La version des planificateurs du PowerPoint modifiable est invalide.');
           }
           requirePrincipalSession(request, principal);
-          const editable = store.editablePresentationScene(boardId, user.id, principal, { includeTextFormats: Boolean(formats), includePlanners: Boolean(planners),
+          const scene = () => store.editablePresentationScene(boardId, user.id, principal, { includeTextFormats: Boolean(formats), includePlanners: Boolean(planners),
             includeHighlights: readsHighlights(request) });
-          store.recordExport([boardId], user.id);
-          return json(response, 200, editable);
+          const editable = scene();
+          // L’inscription au journal a pu attendre : les droits et les étapes masquées se relisent avant l’envoi.
+          return json(response, 200, store.recordExport([boardId], user.id) ? scene() : editable);
         }
         if (!itemId && method === 'GET') return sendWritten(response, await readBoard('presentationSequence', reader, { boardId, principal }));
         if (!itemId && method === 'PATCH') {
