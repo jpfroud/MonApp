@@ -412,6 +412,8 @@ test('K51 · un lien copié à la main ne retient plus la fenêtre', async ({ pa
   await field.fill('ana@example.test');
   await dialog.getByRole('button', { name: 'Préparer 1 lien', exact: true }).click();
   const link = dialog.getByRole('list', { name: 'Liens préparés', exact: true }).getByRole('textbox');
+  // La page y met le clavier, une image plus tard : une copie faite avant le perdrait.
+  await expect(dialog.getByRole('button', { name: 'Copier le lien', exact: true })).toBeFocused();
   await link.focus();
   await link.selectText();
   await expect.poll(() => link.evaluate(input => input.selectionEnd - input.selectionStart)).toBeGreaterThan(20);
