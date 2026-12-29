@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { auditQuery, createOrganizationAudit, organizationAuditSchema } from '../../server/organization-audit.mjs';
 import { organizationSchema } from '../../server/organizations.mjs';
 
-const csvHeader = 'id,type,actor_id,subject_id,board_id,space_id,previous_role,role,created_at_utc';
+const csvHeader = 'id,type,actor_id,subject_id,board_id,space_id,previous_role,role,created_at_utc,board_withheld';
 const query = (input = '', exportFile = false) => auditQuery(new URLSearchParams(input), { exportFile });
 
 function fixture(t) {
@@ -122,7 +122,7 @@ test('preview and CSV use the same private filtered journal and keyset order', t
   assert.equal(finalPage.nextCursor, null);
 
   const csv = audit.exportCsv(organization, owner, fileQuery);
-  const orderedFields = ['id', 'type', 'actorId', 'subjectId', 'boardId', 'spaceId', 'previousRole', 'role', 'createdAt'];
+  const orderedFields = ['id', 'type', 'actorId', 'subjectId', 'boardId', 'spaceId', 'previousRole', 'role', 'createdAt', 'boardWithheld'];
   assert.equal(csv, [
     `\uFEFF${csvHeader}`,
     ...[...firstPage.events, ...finalPage.events].map(entry => orderedFields.map(key => `"${entry[key] ?? ''}"`).join(',')),

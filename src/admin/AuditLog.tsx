@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { ClassificationAudit } from '../board-classification';
 import { downloadFile } from '../board-files';
 import { errorText } from '../error-text';
@@ -33,6 +33,19 @@ type AuditPage = { events: AuditEvent[]; nextCursor: string | null };
 
 const roleLabels: Record<AuditRole, string> = { ...roomRoleLabels, owner: t('Propriétaire'), administrator: t('Administrateur'), member: t('Membre'), guest: t('Invité') };
 const auditDate = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
+
+const liftedLabels = { copy: t('Copie et sortie du contenu réservées'), ai: t('IA fermée'), visitors: t('Liens visiteurs refusés') };
+
+/** Ce qui protégeait le tableau, ce qui le protège encore ; sur la ligne d’un départ, quand et par qui la restriction était tombée. */
+function LiftedRestriction({ level, lifted, person }: { level: ClassificationAudit; lifted: NonNullable<ClassificationAudit['lifted']>; person: (id: string) => ReactNode }) {
+  const names = lifted.restrictions?.map(name => liftedLabels[name]).join(', ');
+  return <>
+    {lifted.at && <div><dt>{t('Restriction levée avant ce départ')}</dt><dd>{auditDate.format(new Date(lifted.at))} UTC{lifted.actorId && <>, {person(lifted.actorId)}</>}</dd></div>}
+    <div><dt>{t('Avant')}</dt><dd>{names ? <><bdi>{level.previous?.name ?? t('Non classifié')}</bdi> · {names}</> : t('Niveau restreint posé par l’analyse automatique')}</dd></div>
+    <div><dt>{t('Après')}</dt><dd><bdi>{level.label?.name ?? t('Non classifié')}</bdi> · {t('Restriction levée')}</dd></div>
+    {level.reason && <div><dt>{t('Motif')}</dt><dd>{level.reason}</dd></div>}
+  </>;
+}
 
 /** Journal d’audit : filtres, pages et fichier CSV. Les filtres appliqués survivent à un changement de rubrique, pas la lecture. */
 export default function AuditLog({ path, accountId, members, rooms, filters, setFilters }: {
@@ -179,7 +192,7 @@ export default function AuditLog({ path, accountId, members, rooms, filters, set
               </> : item.spaceId && <div><dt>{t('Salon')}</dt><dd>{room(item.spaceId)}</dd></div>}
               {(item.boardId || item.boardWithheld) && <div><dt>{t('Tableau')}</dt><dd>{item.boardId ?? t('Un tableau que vous n’ouvrez pas')}</dd></div>}
               {(item.previousRole || item.role) && <div><dt>{t('Rôle')}</dt><dd>{item.previousRole ? roleLabels[item.previousRole] : t('Aucun')} → {item.role ? roleLabels[item.role] : t('Aucun')}</dd></div>}
-              {item.classification && <>
+              {item.classification?.lifted ? <LiftedRestriction level={item.classification} lifted={item.classification.lifted} person={person}/> : item.classification && <>
                 {!item.boardWithheld && <div><dt>{t('Niveau précédent')}</dt><dd>{item.classification.previous?.name ?? emptyLevel}</dd></div>}
                 <div><dt>{t('Niveau attribué')}</dt><dd>{item.classification.label?.name ?? emptyLevel}</dd></div>
                 {item.classification.reason && <div><dt>{t('Motif')}</dt><dd>{item.classification.reason}</dd></div>}

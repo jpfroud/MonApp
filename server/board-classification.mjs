@@ -314,6 +314,17 @@ export function createBoardClassification(db, { archiveNow = Date.now, discovery
     return removed.some(({ id }) => aiBlocks(id) && !aiBlocks(heir(id)) || !visitorsAdmit(id) && visitorsAdmit(heir(id)));
   }
 
+  /** Ce que l’ancien niveau interdisait et que le nouveau permet : copier et sortir le contenu, l’IA, les visiteurs. */
+  function liftedRestrictions(organizationId, previous, label) {
+    const { aiBlocks, visitorsAdmit } = ownerRules(organizationId);
+    const [before, after] = [previous?.id ?? null, label?.id ?? null];
+    return [
+      previous?.restrictReplication === true && label?.restrictReplication !== true && 'copy',
+      aiBlocks(before) && !aiBlocks(after) && 'ai',
+      !visitorsAdmit(before) && visitorsAdmit(after) && 'visitors',
+    ].filter(Boolean);
+  }
+
   function raiseClosed(organizationId, reader, current) {
     const { before, kept, heir } = heirs(current);
     const moved = [];
@@ -485,7 +496,9 @@ export function createBoardClassification(db, { archiveNow = Date.now, discovery
       }
       writeAssignment(boardId, organizationId, configured, expected, next);
       if (classification.automatic) clearFloor.run(boardId, organizationId);
-      return { classification: boardState(boardId, organizationId).classification, label, previous, reason, changed: true };
+      const lifted = liftedRestrictions(organizationId, previous, label);
+      return { classification: boardState(boardId, organizationId).classification, label, previous, reason, changed: true,
+        ...(lifted.length && { lifted: { restrictions: lifted, ...(classification.automatic && { automatic: true }) } }) };
     },
     applyAutomatic(boardId, organizationId, { catalogVersion, classificationVersion, suggestedId }) {
       requireTransaction();

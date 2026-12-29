@@ -248,9 +248,9 @@ test('authorized assignments are audited, respect downgrade and version guards, 
   const exportPath = `${f.organizationPath}/audit/export${filter}&details=classification`;
   const csv = await expectStatus(f.call(f.owner, exportPath, 'GET', undefined, f.owner.id), 200);
   const [header, downgrade, upgradeRow] = csv.split('\r\n');
-  assert.match(header, /created_at_utc,previous_classification_id,previous_classification_name,classification_id,classification_name,classification_reason$/u);
-  assert.ok(downgrade.endsWith(`,"restricted","${restrictedLabel.name}","public","${publicLabel.name}","'${reason.replaceAll('"', '""')}"`));
-  assert.ok(upgradeRow.endsWith(`,"internal","${internalLabel.name}","restricted","${restrictedLabel.name}",""`));
+  assert.match(header, /created_at_utc,previous_classification_id,previous_classification_name,classification_id,classification_name,classification_reason,restrictions_lifted,restriction_lifted_at_utc,restriction_lifted_by,board_withheld$/u);
+  assert.ok(downgrade.endsWith(`,"restricted","${restrictedLabel.name}","public","${publicLabel.name}","'${reason.replaceAll('"', '""')}","","","",""`));
+  assert.ok(upgradeRow.endsWith(`,"internal","${internalLabel.name}","restricted","${restrictedLabel.name}","","","","",""`));
   await expectStatus(f.call(f.reader, exportPath, 'GET', undefined, f.reader.id), 403);
   await expectStatus(f.call(f.owner, `${exportPath}&details=classification`, 'GET', undefined, f.owner.id), 400);
   await expectStatus(f.call(f.owner, `${f.organizationPath}/audit${filter}&details=classification`), 400);

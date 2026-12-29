@@ -35,7 +35,7 @@ export const eventTypes = new Set([
   'organization.member.suspended', 'organization.member.reactivated', 'organization.member.converted', 'organization.reactivation.declined',
   'organization.member.joined', 'organization.join.accepted', 'organization.join.declined', 'organization.opening.listed', 'organization.opening.hidden', 'organization.entry.opened', 'organization.entry.closed',
   'organization.ownership.offered', 'organization.ownership.declined', 'organization.ownership.transferred', 'organization.ownership.assigned',
-  'organization.classification.published', 'organization.discovery.changed', 'board.classification.changed',
+  'organization.classification.published', 'organization.discovery.changed', 'board.classification.changed', 'board.restriction.lifted',
   'organization.activity_audience.enabled', 'organization.activity_audience.disabled',
   'organization.visitor_links.changed', 'organization.visitor_sso.allowed', 'organization.visitor_sso.closed',
   'organization.visitor_duration.changed', 'organization.file_policy.changed', 'organization.member_rules.changed', 'organization.identity_link.allowed', 'organization.color_palette.changed', 'organization.ai_policy.changed',
@@ -52,7 +52,9 @@ export const eventTypes = new Set([
   'board.facilitator.added', 'board.facilitator.removed', 'board.voting.deleted',
 ]);
 const roles = new Set(['owner', 'administrator', 'member', 'guest', 'editor', 'commenter', 'viewer', null]);
-const eventsWithClassification = new Set(['board.classification.changed', 'board.classification.automatic_changed', 'space.classification.default_changed']);
+const eventsWithClassification = new Set(['board.classification.changed', 'board.classification.automatic_changed', 'board.restriction.lifted', 'space.classification.default_changed']);
+/** Un départ rappelle la dernière restriction levée sur ce tableau, s’il y en a une. */
+const eventsThatMayRecallOne = new Set(['board.moved_out']);
 /**
  * Des réserves : un membre qui modifie ou partage en boucle ses propres tableaux ne chasse ni un retrait, ni un réglage de l’espace, ni le motif d’une classification.
  * Tout nouveau type `organization.*` ou `space.*` rejoint l’administration ; un type inconnu va avec les contenus.
@@ -97,11 +99,14 @@ const sharingEvents = [...eventTypes].filter(type => /^board\.(?:ownership|invit
 /** Un lien se crée et se coupe en boucle : à part, il ne chasse pas les autres partages. */
 const visitorLinkEvents = [...eventTypes].filter(type => type.startsWith('board.visitor_link.'));
 const classificationEvents = ['board.classification.changed', 'board.classification.automatic_changed'];
+/** Une restriction levée est ce qu’on cherche après une fuite : changer de niveau en boucle ne la chasse pas, et lever en boucle est compté. */
+const liftedEvents = ['board.restriction.lifted'];
+const liftsPerDay = 100;
 /** Modifier un modèle en boucle ne chasse pas la trace d’un modèle retiré. */
 const templateEvents = [['board.template_updated'], ['board.template_removed']];
 /** Télécharger se répète : une ligne par personne, tableau et jour, et une réserve qui ne chasse aucune modification. */
 const exportEvents = ['board.exported'];
-const auditReserveTypes = [ownershipEvents, removalEvents, reversibleEvents, arrivalEvents, openingEvents, accessEvents, transferEvents, departureEvents, administrationEvents, roomTextEvents, sharingEvents, visitorLinkEvents, classificationEvents, ...templateEvents, exportEvents];
+const auditReserveTypes = [ownershipEvents, removalEvents, reversibleEvents, arrivalEvents, openingEvents, accessEvents, transferEvents, departureEvents, administrationEvents, roomTextEvents, sharingEvents, visitorLinkEvents, classificationEvents, liftedEvents, ...templateEvents, exportEvents];
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/u;
 const queryKeys = new Set(['limit', 'cursor', 'from', 'to', 'actor', 'type', 'affected']);
@@ -111,6 +116,8 @@ const auditColumns = ['id', 'type', 'actor_id', 'subject_id', 'board_id', 'space
 const classificationColumns = [
   'previous_classification_id', 'previous_classification_name', 'classification_id', 'classification_name', 'classification_reason',
 ];
+/** Restrictions levées ; puis, sur un départ, quand et par qui. */
+const liftColumns = ['restrictions_lifted', 'restriction_lifted_at_utc', 'restriction_lifted_by'];
 
 function single(params, key) {
   const values = params.getAll(key);
@@ -181,13 +188,21 @@ export function auditChangesQuery(params) {
 }
 
 /**
+ * Qui administre l’espace doit savoir qu’une protection est tombée, même sur un tableau qu’il n’ouvre pas. Le niveau d’avant se nomme s’il venait
+ * d’une personne ; posé par l’analyse, il dirait ce que le contenu contient : la ligne dit alors seulement d’où il venait.
+ */
+function foreignLift({ previous, label, lifted }) {
+  return lifted.automatic ? { label, lifted: { automatic: true } } : { previous, label, lifted: { restrictions: lifted.restrictions } };
+}
+
+/**
  * Un tableau que cette personne n’ouvre pas : le journal dit ce qui s’y est passé, jamais lequel. De son classement, il ne garde que le niveau
  * choisi par une personne : l’ancien et le motif diraient ce qu’une analyse du contenu avait conclu.
  */
 function withheld(row) {
   if (!row.closed) return row;
   const details = JSON.parse(row.classification ?? 'null');
-  return { ...row, board_id: null, classification: details && JSON.stringify({ label: details.label }) };
+  return { ...row, board_id: null, classification: details && JSON.stringify(row.type === 'board.restriction.lifted' ? foreignLift(details) : { label: details.label }) };
 }
 
 const summary = ({ id, type, actor_id, subject_id, board_id, space_id, previous_role, role, created_at, classification, previous_space_id, previous_owner_id, closed }) => ({
@@ -202,13 +217,17 @@ const summary = ({ id, type, actor_id, subject_id, board_id, space_id, previous_
 
 function auditCsv(rows, withClassification) {
   const header = [...auditColumns.slice(0, -1), 'created_at_utc'];
-  if (withClassification) header.push(...classificationColumns);
+  if (withClassification) header.push(...classificationColumns, ...liftColumns);
+  // Comme à l’écran : une ligne dont le tableau est tu se distingue d’une ligne sans tableau.
+  header.push('board_withheld');
   const lines = rows.map(row => {
     const cells = auditColumns.map(column => row[column]);
     if (withClassification) {
       const details = JSON.parse(row.classification);
-      cells.push(details?.previous?.id, details?.previous?.name, details?.label?.id, details?.label?.name, details?.reason);
+      cells.push(details?.previous?.id, details?.previous?.name, details?.label?.id, details?.label?.name, details?.reason,
+        details?.lifted && (details.lifted.automatic && !details.lifted.restrictions ? 'automatic' : details.lifted.restrictions.join(' ')), details?.lifted?.at, details?.lifted?.actorId);
     }
+    cells.push(row.closed ? 'true' : '');
     return cells.map(value => csvCell(value ?? '')).join(',');
   });
   return [`\uFEFF${header.join(',')}`, ...lines, ''].join('\r\n');
@@ -267,6 +286,9 @@ export function createOrganizationAudit(db, { transaction, administrators, requi
     recentRooms: "SELECT count(*) AS count FROM organization_audit WHERE organization_id = ? AND actor_id = ? AND type = 'space.created' AND created_at > ?",
     recentDepartures: `SELECT count(*) AS count FROM organization_audit
       WHERE organization_id = ? AND actor_id = ? AND subject_id = actor_id AND type = 'organization.member.removed' AND created_at > ?`,
+    recentLifts: "SELECT count(*) AS count FROM organization_audit WHERE organization_id = ? AND type = 'board.restriction.lifted' AND actor_id = ? AND created_at > ?",
+    lastLift: `SELECT actor_id, created_at, (SELECT details FROM organization_classification_audit WHERE event_id = organization_audit.id) AS details
+      FROM organization_audit WHERE organization_id = ? AND type = 'board.restriction.lifted' AND board_id = ? ORDER BY ordinal DESC LIMIT 1`,
     exportedToday: `SELECT board_id FROM organization_audit
       WHERE organization_id = ? AND type = 'board.exported' AND actor_id = ? AND created_at >= ?`,
     insertClassification: 'INSERT INTO organization_classification_audit (event_id, details) VALUES (?, ?)',
@@ -324,7 +346,7 @@ export function createOrganizationAudit(db, { transaction, administrators, requi
     }) {
       if (!db.isTransaction) throw new Error('Audit mutation requires a transaction');
       if (!eventTypes.has(type) || !roles.has(previousRole) || !roles.has(role)) throw new Error('Unknown audit event or role');
-      if (eventsWithClassification.has(type) !== (classification !== null)) throw new Error('Invalid classification audit details');
+      if (eventsWithClassification.has(type) !== (classification !== null) && !eventsThatMayRecallOne.has(type)) throw new Error('Invalid classification audit details');
       // Pas de salon précédent pour un tableau rangé pour la première fois ; pas de salon après la suppression du sien.
       if (type === 'board.moved' ? !boardId || !(spaceId || previousSpaceId) : previousSpaceId !== null) {
         throw new Error('Invalid board move audit details');
@@ -401,6 +423,19 @@ export function createOrganizationAudit(db, { transaction, administrators, requi
       if (statement.recentDepartures.get(organizationId, userId, since).count >= departuresPerDay) {
         throw new RequestError(429, 'organization_return_limited', 'Vous avez quitté cet espace plusieurs fois aujourd’hui. Réessayez demain avec le même lien.');
       }
+    },
+    /** À appeler dans la transaction du geste. Refuser laisse le tableau protégé. */
+    admitLift(organizationId, actorId) {
+      if (statement.recentLifts.get(organizationId, actorId, new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()).count >= liftsPerDay) {
+        throw new RequestError(429, 'restriction_lift_limited', 'Vous avez levé beaucoup de restrictions aujourd’hui dans cet espace. Réessayez demain.');
+      }
+    },
+    /** Pour la ligne d’un départ, que l’espace quitté lit sans plus ouvrir le tableau : ce qu’il aurait lu de la levée, avec sa date et son auteur. */
+    lastLift(organizationId, boardId) {
+      const row = statement.lastLift.get(organizationId, boardId);
+      if (!row) return null;
+      const { previous = null, label, lifted } = foreignLift(JSON.parse(row.details));
+      return { previous, label, reason: null, lifted: { ...lifted, at: row.created_at, actorId: row.actor_id } };
     },
     /** Un membre sans responsabilité ne remplit pas à lui seul les salons de l’espace. */
     admitRoom(organizationId, userId) {

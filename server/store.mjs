@@ -8779,9 +8779,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (result.changed) {
             const basis = currentAutomaticBasis.get(boardId, board.organization_id);
             if (basis?.enabled === 1) rememberManual.run(boardId, board.organization_id, basisKey(basis));
-            recordBoardEvent(boardId, 'board.classification.changed', userId, {
-              classification: { previous: classificationIdentity(result.previous), label: classificationIdentity(result.label), reason: result.reason },
-            });
+            const classification = { previous: classificationIdentity(result.previous), label: classificationIdentity(result.label), reason: result.reason };
+            recordBoardEvent(boardId, 'board.classification.changed', userId, { classification });
+            if (result.lifted) {
+              organizationAudit.admitLift(board.organization_id, userId);
+              recordBoardEvent(boardId, 'board.restriction.lifted', userId, { classification: { ...classification, lifted: result.lifted } });
+            }
           }
           return result;
         });
@@ -8837,7 +8840,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             throw new RequestError(429, 'board_departure_limited', 'Vous avez sorti 20 tableaux de cet espace en une journée. Réessayez demain.');
           }
           // Dit à l’espace quitté avant que le tableau n’en sorte ; il n’y apprend ni l’espace ni le salon d’arrivée.
-          recordBoardEvent(boardId, 'board.moved_out', userId, { createdAt: new Date(time).toISOString() });
+          recordBoardEvent(boardId, 'board.moved_out', userId, { classification: organizationAudit.lastLift(board.organization_id, boardId), createdAt: new Date(time).toISOString() });
         }
         const changes = organizations.placeBoard(board, destination, plan);
         expireBoardInvites.run(boardId);

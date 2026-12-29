@@ -44,7 +44,7 @@ export function createBoardRequests({ desks, lead, voters = () => undefined, rea
   }
 
   /** `publish` reçoit la réponse avant tout ce que le fil principal écrit ensuite ; la promesse, elle, peut aboutir après. */
-  async function send(who, boardId, work, input, publish = value => value, userId) {
+  async function send(who, boardId, work, input, publish = value => value, userId, kind = 'write') {
     lead(boardId);
     const release = reserve(who);
     const { promise, resolve, reject } = Promise.withResolvers();
@@ -52,12 +52,14 @@ export function createBoardRequests({ desks, lead, voters = () => undefined, rea
       release();
       if (error) return reject(told(error, boardId, userId));
       try { resolve(publish(value)); } catch (thrown) { reject(thrown); }
-    }, 'write');
+    }, kind);
     return promise;
   }
   /** `args`, ou `args()` lu au départ du travail : l’état d’une salle (sous-groupes, présentation) vaut alors pour cette écriture-là. */
   const fresh = (first, args) => typeof args === 'function' ? () => [...first, ...args()] : [...first, ...args];
   const write = (boardId, name, member, args, publish) => send(member.userId, boardId, 'request', fresh([name, { ...member, language: pageLanguage() }], args), publish, member.userId);
+  /** À sa place derrière les gestes déjà reçus, sans rien écrire. */
+  const read = (boardId, name, member, args) => send(member.userId, boardId, 'request', fresh([name, { ...member, language: pageLanguage() }], args), undefined, member.userId, 'read');
   /** `sessionHash` désigne la visite ; le travail la reçoit en premier argument. */
   const visit = (boardId, name, sessionHash, args, publish) => send(sessionHash, boardId, 'visit', fresh([name, sessionHash], args), publish);
 
@@ -126,5 +128,5 @@ export function createBoardRequests({ desks, lead, voters = () => undefined, rea
   }
   /** Fait partir les participations qui attendent ; vrai s’il en reste en cours. */
   function flushGuests() { sendGuests(); return underway > 0; }
-  return { write, visit, vote, told, tokenNote, pass, guest, flushGuests, get parallel() { return desks.parallel; } };
+  return { write, read, visit, vote, told, tokenNote, pass, guest, flushGuests, get parallel() { return desks.parallel; } };
 }

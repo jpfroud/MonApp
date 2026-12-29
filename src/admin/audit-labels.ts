@@ -64,6 +64,7 @@ export const auditLabels: Record<string, string> = {
   'board.moved_in': t('Tableau venu d’un autre espace'),
   'board.details_changed': t('Informations du tableau modifiées'),
   'board.classification.changed': t('Niveau de classification modifié'),
+  'board.restriction.lifted': t('Restriction levée sur un tableau'),
   'board.group.role_changed': t('Accès du groupe modifié'),
   'board.replay.published': t('Parcours de version partagé'),
   'board.replay.revoked': t('Partage d’un parcours retiré'),
