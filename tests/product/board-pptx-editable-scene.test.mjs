@@ -17,7 +17,7 @@ test('editable slides follow the presentation order and retain only attached nat
   const orphan = frame('board-orphan-frame-id', { text: 'Ancien zone orphelin', frameParentId: 'missing-frame-id' });
   const note = child('board-native-text-id', opening.id, {
     type: 'text', shape: undefined, text: 'Février 💡\n"Une décision" &lt; & <fin>', layer: 6,
-    fontSize: 24, textColor: '#1A2b3C', textAlign: 'right', linkUrl: 'https://example.test/secret-note',
+    fontSize: 24, textColor: '#1A2b3C', textAlign: 'right', linkUrl: 'https://example.test/note',
   });
   const rect = child('board-native-shape-id', opening.id, { layer: 2, fill: '#BFD', stroke: '#ABCDEFff', strokeWidth: 3 });
   const tie = child('board-native-ellipse-id', opening.id, { layer: 2, type: 'ellipse', shape: undefined });
@@ -37,13 +37,13 @@ test('editable slides follow the presentation order and retain only attached nat
       title: 'Ouverture & <décision>', width: 340, height: 220, shapes: [
         { kind: 'rect', x: 14.5, y: 24.25, width: 100, height: 60, fill: '#bbffdd', stroke: '#abcdef', strokeWidth: 3 },
         { kind: 'ellipse', x: 14.5, y: 24.25, width: 100, height: 60, fill: '#ffffff', stroke: '#8065e9', strokeWidth: 1.8 },
-        { kind: 'text', x: 14.5, y: 24.25, width: 100, height: 60,
+        { kind: 'text', x: 14.5, y: 24.25, width: 100, height: 60, link: 'https://example.test/note',
           text: note.text, textColor: '#1a2b3c', fontSize: 24, textAlign: 'right' },
       ],
     },
     { title: 'Zone 2', width: 160, height: 240, shapes: [] },
   ]);
-  assert.doesNotMatch(JSON.stringify(slides), /board-[a-z-]+-id|example\.test|privée|Superposition|orphelin/u);
+  assert.doesNotMatch(JSON.stringify(slides), /board-[a-z-]+-id|privée|Superposition|orphelin/u);
 });
 
 test('native fill alpha, no-fill, no-stroke and effective shape types are represented', () => {
@@ -112,7 +112,6 @@ test('unsupported rendering and invisible content produce explicit refusals', ()
     [{ fontWeight: 'bold', text: 'Texte' }, /style de texte/u],
     [{ fontStyle: 'italic', text: 'Texte' }, /style de texte/u],
     [{ text: 'Littéral', textColor: '#0008' }, /invisible ou illisible/u],
-    [{ type: 'text', shape: undefined, text: ' \u200b\n' }, /objet texte est vide/u],
     [{ fill: 'transparent', strokeWidth: 0 }, /objet rattaché est invisible/u],
     [{ fill: 'var(--brand)' }, /couleur/u],
     [{ text: 'hidden\u0001character' }, /caractère incompatible/u],
@@ -247,4 +246,22 @@ test('a plain label is centered in its shape, with the margin the board gives a 
   assert.equal(label.textAnchor, 'center');
   assert.ok(label.textInset < 15, `marge ${label.textInset}`);
   assert.equal(slide.shapes.find(({ text }) => text === 'Libre').textAnchor, undefined);
+});
+
+test('les étiquettes et le lien d’un objet suivent dans PowerPoint, et un texte vide n’arrête plus l’export (A54, A53)', async () => {
+  const opening = frame('A');
+  const target = 'https://example.test/fiche';
+  const note = child('note', opening.id, { type: 'sticky', shape: undefined, text: 'Idée', x: -20, y: 40, w: 160, h: 160, tags: ['Urgent', 'Budget'], linkUrl: target });
+  const plain = child('plain', opening.id, { x: 160, text: 'Fiche', linkUrl: target });
+  const empty = child('vide', opening.id, { type: 'text', shape: undefined, text: ' \u200b\n' });
+  const colors = new Map([['urgent', '#c0392b']]);
+  const slides = buildEditablePowerPointScene([opening, note, plain, empty], undefined, new Set(), [], undefined, undefined, colors);
+  assert.equal(slides[0].shapes.length, 4);
+  const files = unzipSync(new Uint8Array(await (await renderEditableBoardPresentationPptx(slides)).arrayBuffer()));
+  const markup = strFromU8(files['ppt/slides/slide1.xml']);
+  assert.deepEqual([...markup.matchAll(/<a:t>(.*?)<\/a:t>/gu)].map(match => match[1]).sort(), ['Budget', 'Fiche', 'Idée', 'Urgent']);
+  assert.match(markup, /<a:srgbClr val="C0392B"\/>.*?<a:t>Urgent/u);
+  assert.equal(markup.match(/<p:cNvPr id="\d+" name="[^"]*"><a:hlinkClick r:id="rId2"\/><\/p:cNvPr>/gu)?.length, 2);
+  assert.match(strFromU8(files['ppt/slides/_rels/slide1.xml.rels']), /Id="rId2"[^>]*Target="https:\/\/example\.test\/fiche" TargetMode="External"/u);
+  for (const { x, y, width, height } of slides[0].shapes) assert.ok(x >= 0 && y >= 0 && x + width <= 340 && y + height <= 220);
 });

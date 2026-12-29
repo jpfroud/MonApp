@@ -1,5 +1,6 @@
 import { withFixedSigns } from './french-signs.ts';
 import { boardImageSides } from './board-export/largest-image.ts';
+import { lineAlign, readsRightToLeft } from './bidi.ts';
 import { normalizeObjectLink } from '../server/object-link.mjs';
 import { editablePresentationLimits } from '../server/presentation-limits.mjs';
 import type { BoardRichTextListParagraph, BoardRichTextSegmentStyle } from './board-rich-text-layout.ts';
@@ -27,11 +28,15 @@ export interface EditableBoardPresentationShape {
   /** Taille calculée d’un post-it « Auto » : trop petite pour PowerPoint, elle s’y arrête à la plus petite permise. */
   automaticSize?: boolean;
   textAlign?: 'left' | 'center' | 'right';
+  /** Personne n’a choisi l’alignement : une ligne lue de droite à gauche commence à droite. */
+  naturalAlign?: true;
   textInset?: number;
   textAnchor?: 'center';
   paragraphs?: () => Iterable<EditableBoardPresentationParagraph>;
   /** Titre d’une colonne de planificateur : il appartient à la colonne et ne compte pas comme un objet de plus. */
   caption?: true;
+  /** Lien associé à l’objet : toute sa forme y mène. */
+  link?: string;
 }
 
 export interface EditableBoardPresentationSlide {
@@ -262,30 +267,37 @@ function solidFill(color: string | null | undefined, allowAlpha = true) {
 // Use the corresponding installed Office fonts so the runs remain editable.
 const editableTypefaces = { sans: 'Arial', serif: 'Georgia', mono: 'Courier New' } as const;
 
+function linkMarkup(link: string, links: Map<string, string>) {
+  const target = normalizeObjectLink(link);
+  if (!target) throw new Error(t('Un lien de texte est incompatible avec PowerPoint.'));
+  let id = links.get(target);
+  if (id === undefined) {
+    id = `rId${links.size + 2}`; // rId1 is always the slide layout.
+    links.set(target, id);
+  }
+  return `<a:hlinkClick r:id="${id}"/>`;
+}
+
 function editableRun(run: EditableBoardPresentationParagraph['runs'][number], fontSize: number, links: Map<string, string>) {
   const marks = `${run.fontWeight >= 700 ? ' b="1"' : ''}${run.fontStyle === 'italic' ? ' i="1"' : ''}`
     + `${run.underline ? ' u="sng"' : ''}${run.strikethrough ? ' strike="sngStrike"' : ''}`;
   const family = run.family && editableTypefaces[run.family];
   const typeface = family ? `<a:latin typeface="${family}"/>` : '';
   const highlight = run.highlight && /^#[\da-f]{6}$/iu.test(run.highlight) ? `<a:highlight><a:srgbClr val="${run.highlight.slice(1).toUpperCase()}"/></a:highlight>` : '';
-  let hyperlink = '';
-  if (run.link !== undefined) {
-    const target = normalizeObjectLink(run.link);
-    if (!target) throw new Error(t('Un lien de texte est incompatible avec PowerPoint.'));
-    let id = links.get(target);
-    if (id === undefined) {
-      id = `rId${links.size + 2}`; // rId1 is always the slide layout.
-      links.set(target, id);
-    }
-    hyperlink = `<a:hlinkClick r:id="${id}"/>`;
-  }
+  const hyperlink = run.link === undefined ? '' : linkMarkup(run.link, links);
   return `<a:r><a:rPr sz="${fontSize}"${marks}>${solidFill(run.color, false)}${highlight}${typeface}${hyperlink}</a:rPr>`
     + `<a:t>${escapeXml(run.text)}</a:t></a:r>`;
 }
 
-function editableParagraphProperties(list: BoardRichTextListParagraph | undefined, align: keyof typeof paragraphAlignment,
+/** Alignement et sens d’un paragraphe : PowerPoint range lui-même les mots d’un texte lu de droite à gauche. */
+function paragraphDirection(line: string, align: keyof typeof paragraphAlignment, chosen: boolean) {
+  const rtl = readsRightToLeft(line);
+  return `algn="${paragraphAlignment[lineAlign(align, chosen ? align : undefined, rtl)]}"${rtl ? ' rtl="1"' : ''}`;
+}
+
+function editableParagraphProperties(list: BoardRichTextListParagraph | undefined, direction: string,
   fontSize: number) {
-  let properties = `algn="${paragraphAlignment[align]}"`;
+  let properties = direction;
   let bullet = '<a:buNone/>';
   if (list) {
     const indent = Math.round(fontSize * 127 * 1.1);
@@ -335,13 +347,13 @@ function editableTextBody(shape: EditableBoardPresentationShape, scale: number, 
         markup.push('<a:br/>' + runs);
       } else {
         const previous = markup.length ? '</a:p>' : '';
-        markup.push(previous + '<a:p>' + editableParagraphProperties(paragraph.list, align, fontSize) + runs);
+        markup.push(previous + '<a:p>' + editableParagraphProperties(paragraph.list, paragraphDirection(lines[markup.length], align, !shape.naturalAlign), fontSize) + runs);
       }
     }
     if (markup.length !== lines.length) throw new Error(t('Un paragraphe PowerPoint est manquant.'));
     paragraphs = markup.join('') + '</a:p>';
   } else {
-    paragraphs = text.split('\n').map(line => `<a:p><a:pPr algn="${paragraphAlignment[align]}"/><a:r>`
+    paragraphs = text.split('\n').map(line => `<a:p><a:pPr ${paragraphDirection(line, align, !shape.naturalAlign)}/><a:r>`
       + `<a:rPr sz="${fontSize}">${ink}</a:rPr><a:t>${escapeXml(withFixedSigns(line)).replaceAll('\r', '&#13;')}</a:t></a:r></a:p>`).join('');
   }
   const anchor = shape.textAnchor === 'center' ? ' anchor="ctr"' : '';
@@ -371,7 +383,7 @@ function editableShapePart(shape: EditableBoardPresentationShape, slide: Editabl
   const line = strokeColor && strokeWidth ? `<a:ln w="${lineWidth}">${strokeColor}</a:ln>` : '<a:ln><a:noFill/></a:ln>';
   const paint = solidFill(fill) || '<a:noFill/>';
   const textbox = kind === 'text' ? ' txBox="1"' : '';
-  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${escapeXml(t('Objet {number}', { number: id - 1 }))}"/><p:cNvSpPr${textbox}/><p:nvPr/></p:nvSpPr>`
+  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${escapeXml(t('Objet {number}', { number: id - 1 }))}"${shape.link === undefined ? '/>' : `>${linkMarkup(shape.link, links)}</p:cNvPr>`}<p:cNvSpPr${textbox}/><p:nvPr/></p:nvSpPr>`
     + `<p:spPr><a:xfrm><a:off x="${geometry.x + left}" y="${geometry.y + top}"/><a:ext cx="${w}" cy="${h}"/></a:xfrm>`
     + `<a:prstGeom prst="${editablePresets[kind]}"><a:avLst/></a:prstGeom>${paint}${line}</p:spPr>${editableTextBody(shape, scale, links)}</p:sp>`;
 }

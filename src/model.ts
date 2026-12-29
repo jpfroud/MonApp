@@ -538,6 +538,7 @@ export interface Snapshot {
   mindMapRichFontBatches?: boolean;
   stickyRichFontBatches?: boolean;
   objectRichFontBatches?: boolean;
+  richMarkBatches?: boolean;
   connectionStyleBatches?: boolean;
   shapeRotation?: boolean;
   /** Place des libellés sur les liaisons ; étiquettes et rattachement des cartes mentales. */
@@ -897,6 +898,11 @@ export interface CanvasProps {
   submitRichText?: (objectId: string, expectedText: string | null, expectedFormat: BoardLabelTextFormat | null,
     text: string, format: BoardLabelTextFormat | null, waitForCreation?: AbortSignal) => Promise<CanvasRichTextResult>;
   beginRichText?: (objectId: string) => NonNullable<CanvasProps['submitRichText']>;
+  /** Sans liaison : garde ce texte et sa mise en forme jusqu’au retour. Faux s’il peut partir tout de suite. */
+  holdRichText?: (objectId: string, before: { text: string | null; format: BoardLabelTextFormat | null },
+    after: { text: string; format: BoardLabelTextFormat | null },
+    /** Faux pour un texte simple : il n’attend ici que si une version précédente y attend déjà. */
+    formatted: boolean, submit?: NonNullable<CanvasProps['submitRichText']>) => boolean;
   /** Sans liaison : le suivant se pose sur l’appareil. */
   appendStickyOffline?: (sourceId: string) => BoardObject | undefined;
   appendSticky?: (sourceId: string, savedText: string, signal: AbortSignal, observed?: StickyContinuationSource) =>
@@ -1021,6 +1027,10 @@ export interface CanvasProps {
   onTextFinished?: () => void;
   /** L’écriture est fermée un instant et va se rouvrir : le champ ouvert reste ouvert, la frappe continue, rien ne part d’ici là. */
   writingReturns?: boolean;
+  /** Un texte autonome vient de se refermer vide. */
+  onEmptyText?: (objectId: string) => void;
+  /** Faux sans liaison : ce qui se pose attend sur l’appareil. */
+  online?: boolean;
   /** Un texte saisi ne peut plus être enregistré : le droit d’écrire ou le tableau s’est fermé pendant la frappe. */
   /** `replaces` : le début de ce texte, déjà rendu. */
   onDraftKept?: (text: string, object?: BoardObject, replaces?: string) => void;

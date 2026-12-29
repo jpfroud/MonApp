@@ -22,7 +22,7 @@ function confirmSources(store, { userId, principal }, { sources }) {
  */
 export const reads = {
   board: { long: ({ metadataOnly }) => !metadataOnly, play(store, { boardId, userId, principal, metadataOnly, includeMembers, extra, grants, ai }) {
-    const { boardNoteGrants, ...snapshot } = store.snapshot(boardId, userId, { metadataOnly, includeMembers }, principal);
+    const { boardNoteGrants, ...snapshot } = store.snapshot(boardId, userId, { metadataOnly, includeMembers, proof: true }, principal);
     return written({ ...snapshot, ...extra,
       ...(store.generalAccess.raises(boardId, userId, snapshot.board.role) && { generalAccessRaise: true }),
       // Dès la première image : sans cela, le contenu d’une étape masquée se verrait un instant à l’ouverture.

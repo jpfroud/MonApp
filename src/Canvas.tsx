@@ -79,7 +79,7 @@ import { mindMapBranchIds, mindMapNeighbour, resizedMindMapBox, type MindMapSide
 import { branchDrag, branchTarget, type BranchDrag } from './mind-map-tools/attach-branch';
 import MindMapTools, { type MindMapToolsHandle } from './mind-map-tools/MindMapTools';
 import { alignedLeft, drawLineMark, drawLineMarks, drawTextLine, forgetLineWidths, lineWidth, remember, writesText } from './distant-text';
-import { stickyTagBadge, stickyTagBadgeStyle, stickyTagChips, stickyTagsAt, tagChipOutline } from './sticky-tag-badge';
+import { stickyTagBadge, stickyTagBadgeStyle, stickyTagChips, stickyTagsAt, stickyTagTop, tagChipOutline } from './sticky-tag-badge';
 import { stickyTagKey } from './sticky-tags';
 import CanvasHint, { type CanvasHintHandle, type Hint } from './CanvasHint';
 import CaptionPencil, { type CaptionPencilHandle, type CaptionTarget } from './images/CaptionPencil';
@@ -106,7 +106,8 @@ import type { PlacementPointer } from './use-placement-drag';
 import { appendStickySketchPoint, eraseStickySketchStroke, pointOnStickySketch, projectStickySketch,
   sketchInk, stickySketchStrokeWidth } from './sticky-sketch';
 import type { SketchPoint, StickySketch } from '../server/sticky-sketch.mjs';
-import { clearRichCanvasLayouts, drawRichCanvasText, moveRichCanvasCaret, preloadRichCanvasFonts, readRichCanvasTextLayout,
+import { directedParts, lineAlign, lineDirections, readsRightToLeft, withDirection, writesRightToLeft } from './bidi';
+import { clearRichCanvasLayouts, drawRichCanvasText, followCaret, moveRichCanvasCaret, preloadRichCanvasFonts, readRichCanvasTextLayout,
   fittedMindMapNode, fittedTextHeight, plainCanvasBaseline, plainCanvasLines, plainLabelFormat, readRichCanvasTextLinkRegions, richCanvasCaret, richCanvasOffsetAt, richCanvasSelectionBoxes,
   resizedMindMapNode, textBoxHeight } from './board-rich-text-canvas';
 import { frameTitleLine } from './frame-title-line';
@@ -143,7 +144,7 @@ import { drawExportedTable, exportedTable, lanesLast, paperUnderName } from './d
 import DynamicTableLayer, { pickedCell } from './dynamic-table/DynamicTableLayer';
 import { calculatedColumn, checkedCell, chooseValue, dynamicStyleOf, isCheckValue, overlayView } from './dynamic-table/dynamic-table';
 import TableCellLayer from './table-cells/TableCellLayer';
-import { cellLinkInk, cellLinks, linkedLines, tableCellLinks, type CellLink } from './table-cells/table-cell-links';
+import { cellLinkInk, cellLinks, linkedLines, tableCellLinks, type CellLink, type LinePart } from './table-cells/table-cell-links';
 import { stuckTable, underStuck, type StuckTable } from './table-view';
 import { carriedPlaces, landingOnTables, tableContents, tablePoint } from './table-contents';
 import TableTools, { type TableToolsHandle } from './table-cells/TableTools';
@@ -441,7 +442,7 @@ function drawGrid(context: CanvasRenderingContext2D, viewport: Viewport, width: 
   context.fillRect(0, 0, width, height);
 }
 
-type WrappedLabel = { hides: boolean; lines: string[]; widths: number[]; baseline: number };
+type WrappedLabel = { rtl?: boolean[]; hides: boolean; lines: string[]; widths: number[]; baseline: number };
 const wrappedLabels = new Map<string, WrappedLabel>();
 /** Les longs, à part et moins nombreux : ils pèsent lourd. */
 const longLabels = new Map<string, WrappedLabel>();
@@ -470,22 +471,29 @@ function wrappedLabel(context: CanvasRenderingContext2D, font: string, text: str
   if (known) return known;
   context.font = font;
   const width = (value: string) => context.measureText(value).width;
-  const lines = plainCanvasLines(text, box, leading, width).map(line => line.replaceAll('\t', '    '));
-  const label = { lines, hides: hidesText(text, lines), widths: lines.map(line => Math.min(box.width, width(line))), baseline: plainCanvasBaseline(size, leading, context.measureText('Égj')) }; // hors traduction : mesure de la police
+  const raw = plainCanvasLines(text, box, leading, width);
+  const lines = raw.map(line => line.replaceAll('\t', '    '));
+  const label = { lines, rtl: lineDirections(text, raw), hides: hidesText(text, lines), widths: lines.map(line => Math.min(box.width, width(line))), baseline: plainCanvasBaseline(size, leading, context.measureText('Égj')) }; // hors traduction : mesure de la police
   return long ? remember(longLabels, key, label, 400) : remember(wrappedLabels, key, label);
 }
 
 function drawWrappedText(context: CanvasRenderingContext2D, font: string, text: string, box: Box, size: number, leading: number, zoom: number,
-  align: 'left' | 'center' | 'right' = 'left', centered = false, look?: CellLook, cell?: TableCellBox) {
+  align: 'left' | 'center' | 'right' = 'left', centered = false, look?: CellLook, cell?: TableCellBox, chosen?: string) {
   if (!text || box.width <= 0 || box.height <= 0) return;
-  const x = box.x + (align === 'center' ? box.width / 2 : align === 'right' ? box.width : 0);
   const kept = cell && cellDrawing(cell);
   const label = kept?.label ?? wrappedLabel(context, font, text, box, size, leading);
   if (kept) kept.label = label;
-  const { lines, widths, baseline: first } = label;
+  const { lines, widths, rtl, baseline: first } = label;
+  const x = box.x + (align === 'center' ? box.width / 2 : align === 'right' ? box.width : 0);
+  // Une ligne lue de droite à gauche commence à droite, sauf alignement choisi.
+  const placed = (index: number) => rtl?.[index] && lineAlign(align, chosen, true) !== align ? { align: 'right' as const, x: box.x + box.width } : { align, x };
   const baseline = box.y + first + (centered ? Math.max(0, (box.height - lines.length * leading) / 2) : 0);
   if (!writesText(size, zoom)) {
-    drawLineMarks(context, widths, width => alignedLeft(x, width, align), baseline, leading, size);
+    if (!rtl) drawLineMarks(context, widths, width => alignedLeft(x, width, align), baseline, leading, size);
+    else for (const [index, width] of widths.entries()) {
+      const line = placed(index);
+      drawLineMark(context, alignedLeft(line.x, width, line.align), baseline + index * leading, width, size);
+    }
     return;
   }
   context.save();
@@ -496,8 +504,13 @@ function drawWrappedText(context: CanvasRenderingContext2D, font: string, text: 
   context.rect(box.x, box.y, box.width, box.height);
   context.clip();
   for (const [index, line] of lines.entries()) {
-    context.fillText(line, x, baseline + index * leading);
-    if (look?.underline || look?.strikethrough) for (const rule of cellRules(look, size, box, baseline + index * leading, widths[index])) {
+    const at = rtl ? placed(index) : undefined;
+    if (at) {
+      context.direction = rtl![index] ? 'rtl' : 'ltr';
+      context.textAlign = at.align;
+    }
+    context.fillText(line, at?.x ?? x, baseline + index * leading);
+    if (look?.underline || look?.strikethrough) for (const rule of cellRules(at ? { ...look, align: at.align } : look, size, box, baseline + index * leading, widths[index])) {
       context.fillRect(rule.x, rule.y, rule.w, rule.h);
     }
   }
@@ -564,6 +577,7 @@ function drawStickyLabel(context: CanvasRenderingContext2D, object: BoardObject,
   const top = object.y + layout.paddingTop;
   const x = left + (layout.align === 'center' ? layout.width / 2 : layout.align === 'right' ? layout.width : 0);
   const baseline = top + layout.offset + layout.baseline;
+  const { rtl } = layout;
   if (!writesText(layout.size, zoom)) {
     context.fillStyle = textColor;
     drawLineMarks(context, layout.widths, width => alignedLeft(x, width, layout.align), baseline, layout.leading, layout.size);
@@ -580,6 +594,7 @@ function drawStickyLabel(context: CanvasRenderingContext2D, object: BoardObject,
   context.textBaseline = 'alphabetic';
   context.fillStyle = textColor;
   for (const [index, line] of layout.lines.entries()) {
+    if (rtl) context.direction = rtl[index] ? 'rtl' : 'ltr';
     context.fillText(line.replaceAll('\t', '    '), x, baseline + index * layout.leading);
   }
   context.restore();
@@ -1029,7 +1044,8 @@ function drawConnectionLabel(context: CanvasRenderingContext2D, object: BoardObj
   context.font = font;
   context.textAlign = 'center';
   context.textBaseline = 'middle';
-  for (const row of label.rows) context.fillText(row.text, label.center.x, row.y);
+  const rtl = lineDirections(object.text ?? '', label.rows.map(row => row.text));
+  for (const [index, row] of label.rows.entries()) withDirection(context, rtl?.[index], () => context.fillText(row.text, label.center.x, row.y));
 }
 
 type TableCellTextFormats = { scope: string; formats: ReadonlyMap<string, BoardLabelTextFormat> };
@@ -1104,7 +1120,7 @@ function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: 
     }
     const { links } = cellDrawing(cell);
     if (links.length) drawLinkedText(context, cell, links, labelBox, zoom);
-    else drawWrappedText(context, cellFont(look, font), text, labelBox, font, font * 1.35, zoom, look.align, false, look, cell);
+    else drawWrappedText(context, cellFont(look, font), text, labelBox, font, font * 1.35, zoom, look.align, false, look, cell, look.natural ? undefined : look.align);
   }
 }
 
@@ -1116,10 +1132,14 @@ function linkedCellParts(context: CanvasRenderingContext2D, cell: TableCellBox, 
 function placedCellParts(context: CanvasRenderingContext2D, { text, font, look }: TableCellBox, links: readonly CellLink[], box: Box) {
   const leading = font * 1.35;
   const width = (value: string) => context.measureText(value.replaceAll('\t', '    ')).width;
-  const baseline = box.y + plainCanvasBaseline(font, leading, context.measureText('Égj')); // hors traduction : mesure de la police
-  return linkedLines(text, plainCanvasLines(text, box, leading, value => context.measureText(value).width), links).flatMap((parts, index) => {
+  const baseline = box.y + plainCanvasBaseline(font, leading, context.measureText('Égj')); // hors traduction : mesure de la police
+  const lines = plainCanvasLines(text, box, leading, value => context.measureText(value).width);
+  const directions = lineDirections(text, lines);
+  return linkedLines(text, lines, links).flatMap((parts: (LinePart & { rtl?: boolean })[], index) => {
+    if (directions) parts = directedParts(parts, directions[index]);
     const widths = parts.map(part => width(part.text)), free = box.width - widths.reduce((sum, size) => sum + size, 0);
-    let x = box.x + (look.align === 'center' ? free / 2 : look.align === 'right' ? free : 0);
+    const align = lineAlign(look.align, look.natural ? undefined : look.align, directions?.[index]);
+    let x = box.x + (align === 'center' ? free / 2 : align === 'right' ? free : 0);
     return parts.map((part, rank) => {
       const placed = { ...part, x, y: box.y + index * leading, width: widths[rank], height: leading, baseline: baseline + index * leading };
       x += widths[rank];
@@ -1140,13 +1160,14 @@ function drawLinkedText(context: CanvasRenderingContext2D, cell: TableCellBox, l
   context.beginPath();
   context.rect(box.x, box.y, box.width, box.height);
   context.clip();
-  for (const { text, link, x, width, baseline } of parts) {
+  for (const { text, link, x, width, baseline, rtl } of parts) {
     // Une couleur de texte choisie reste celle du lien, qui garde son soulignement.
     context.fillStyle = look.color ?? (link ? inkOnFill(cell.paper, undefined, cellLinkInk) : INK);
     if (!written) {
       drawLineMark(context, x, baseline, width, font);
       continue;
     }
+    if (rtl !== undefined) context.direction = rtl ? 'rtl' : 'ltr';
     context.fillText(text.replaceAll('\t', '    '), x, baseline);
     for (const rule of cellRules({ ...look, underline: look.underline || Boolean(link), align: 'left' }, font, { x, width }, baseline, width)) {
       context.fillRect(rule.x, rule.y, rule.w, rule.h);
@@ -1398,7 +1419,7 @@ function drawObjectLabel(context: CanvasRenderingContext2D, object: BoardObject,
     background ? { surface: background, ink: textBackgroundInk(background) } : paper)) return;
   const label = isFrame ? frameTitleLine(text, labelBox.width, fontSize, value => lineWidth(context, font, value)) : text;
   const centered = centersShapeLabel(object);
-  drawWrappedText(context, font, label, labelBox, fontSize, fontSize * 1.35, zoom, textAlign, centered);
+  drawWrappedText(context, font, label, labelBox, fontSize, fontSize * 1.35, zoom, textAlign, centered, undefined, undefined, object.textAlign);
   if (!centered || labelBox.width <= 0 || labelBox.height <= 0) return;
   const { lines, hides } = wrappedLabel(context, font, label, labelBox, fontSize, fontSize * 1.35);
   if (hides) fadeLongText(context, labelBox, lines.length, fontSize * 1.35, objectBodyFill(object));
@@ -1583,7 +1604,7 @@ function drawObject(
     const tagSize = stickyTagBadgeStyle.size * (tag?.scale ?? 1);
     const writeTag = (label: string, x: number, middle: number, limit: number) => {
       const size = tagSize;
-      if (writesText(size, zoom)) context.fillText(label, x, middle, limit);
+      if (writesText(size, zoom)) withDirection(context, writesRightToLeft(label) ? readsRightToLeft(label) : undefined, () => context.fillText(label, x, middle, limit));
       else drawLineMark(context, x, middle + size * 0.26, Math.min(limit, lineWidth(context, `650 ${size}px ${BOARD_FONT}`, label)), size);
     };
     if (chips) {
@@ -4337,7 +4358,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (element.hidden === visible) element.hidden = !visible;
       if (!box || !corner || !visible) continue;
       const inside = box.width >= 60 && box.height >= 48;
-      const transform = `translate(${Math.round(corner.x)}px, ${Math.round(corner.y)}px) translate(-100%, ${inside ? '-100%' : '0'}) translate(${inside ? '-9px, -9px' : '0, 8px'})`;
+      // Les étiquettes d’un post-it occupent son bas : le bouton se pose au-dessus d’elles.
+      const tags = object?.type === 'sticky' && object.tags?.length ? (object.h - stickyTagTop(object)) * camera.zoom : 0;
+      const raised = inside && tags > 0 && box.height - tags >= 40 ? tags - 5 : 0;
+      const transform = `translate(${Math.round(corner.x)}px, ${Math.round(corner.y - raised)}px) translate(-100%, ${inside ? '-100%' : '0'}) translate(${inside ? '-9px, -9px' : '0, 8px'})`;
       if (element.style.transform !== transform) element.style.transform = transform;
     }
   }
@@ -7781,6 +7805,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return Boolean(bar && selectionToolbarEditsText && selectedIds.length === 1 && selectedIds[0] === active.object.id);
   }
 
+  const leavingToUndo = useRef(false);
+  /** Première ligne montrée d’un texte ouvert plus long que son objet. */
+  const textScroll = useRef<{ id: string; first: number; caret: number; text: string }>(undefined);
   /** Brouillon peint à la place du champ : la mise en forme, les listes et les liens restent visibles pendant la frappe. */
   function draftLabel(zoom: number) {
     const active = editing.current;
@@ -7807,7 +7834,19 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
       object = { ...object, ...grownSize.current.box };
     }
-    return paintedLabel(object, text, format, zoom);
+    const label = paintedLabel(object, text, format, zoom);
+    if (!label?.layout.overflows) { textScroll.current = undefined; return label; }
+    // Texte plus long que son objet : ce que l’on écrit reste sous les yeux.
+    const field = editor.current;
+    const chosen = field && document.activeElement === field ? textSelection(field) : rich.selection;
+    const caret = !chosen ? text.length : chosen.start === chosen.end || field?.selectionDirection !== 'backward' ? chosen.end : chosen.start;
+    const last = textScroll.current?.id === object.id ? textScroll.current : undefined;
+    // Ouvert avec tout son texte choisi, il se montre depuis le début.
+    const moved = last ? last.caret !== caret || last.text !== text : chosen?.start === chosen?.end;
+    const followed = followCaret(object, text, format, label.box, label.ink, label.paper, { first: last?.first ?? 0, ...(moved && { caret }) });
+    if (!followed) return label;
+    textScroll.current = { id: object.id, first: followed.first, caret, text };
+    return { ...label, layout: followed.layout };
   }
 
   function paintedLabel(object: BoardObject, text: string, format: BoardLabelTextFormat, zoom: number) {
@@ -7816,9 +7855,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const written = textBackgrounds?.get(object.id);
     const { box, ink, fontSize } = richLabelArea(object, paper, written);
     if (fontSize !== undefined && fontSize * zoom < 7) return;
-    const layout = readRichCanvasTextLayout(object, text, format, box, ink,
-      object.type === 'text' && written ? { surface: written, ink: textBackgroundInk(written) } : paper);
-    return layout?.lines.length && (fontSize !== undefined || layout.size * zoom >= 4) ? { object, format, layout, box, ink } : undefined;
+    const labelPaper = object.type === 'text' && written ? { surface: written, ink: textBackgroundInk(written) } : paper;
+    const layout = readRichCanvasTextLayout(object, text, format, box, ink, labelPaper);
+    return layout?.lines.length && (fontSize !== undefined || layout.size * zoom >= 4) ? { object, format, layout, box, ink, paper: labelPaper } : undefined;
   }
 
   /** Passage visé dans le texte peint. À côté des lignes : rien pour un clic, la fin du texte pour un double-clic. */
@@ -7842,7 +7881,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const textarea = editor.current;
     const layer = caretLayer.current;
     if (!textarea || !layer) return;
+    const scrolled = textScroll.current?.first;
     const draft = draftLabel(camera.zoom);
+    // Le curseur a fait défiler le texte : le canevas le repeint à sa nouvelle place.
+    if (textScroll.current?.first !== scrolled) requestDraw();
     if (textarea.hasAttribute('data-rich-preview') !== Boolean(draft)) {
       if (draft) textarea.setAttribute('data-rich-preview', 'true');
       else textarea.removeAttribute('data-rich-preview');
@@ -7860,7 +7902,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const focused = document.activeElement === textarea;
     const selection = focused ? textSelection(textarea) : editing.current?.rich?.selection ?? textSelection(textarea);
     const caret = focused && selection.start === selection.end ? richCanvasCaret(layout, box, selection.start) : undefined;
-    const passage = selection.start < selection.end ? richCanvasSelectionBoxes(layout, box, selection).map(local) : [];
+    const passage = selection.start < selection.end ? richCanvasSelectionBoxes(layout, box, selection)
+      .filter(({ y }) => layout.offset >= 0 && !textScroll.current || y > box.y - layout.leading / 2 && y < box.y + box.height - layout.leading / 2).map(local) : [];
     const height = Math.min(layout.leading, layout.ascent + layout.descent);
     paintTextCaret(layer, passage, caret && local({ x: caret.x, y: caret.y + (layout.leading - height) / 2, width: 0, height }), ink);
   }
@@ -7917,7 +7960,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   function movePaintedCaret(event: ReactKeyboardEvent<HTMLTextAreaElement>) {
     const { shiftKey, ctrlKey, metaKey, altKey } = event;
     if (['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) return false;
-    const key = metaKey && event.key === 'ArrowLeft' ? 'Home' : metaKey && event.key === 'ArrowRight' ? 'End' : event.key;
+    // Dans un paragraphe lu de droite à gauche, la ligne commence à droite.
+    const { value, selectionStart } = event.currentTarget;
+    const rtl = metaKey && readsRightToLeft(value.slice(value.lastIndexOf('\n', selectionStart - 1) + 1).split('\n', 1)[0]);
+    const key = metaKey && event.key === (rtl ? 'ArrowRight' : 'ArrowLeft') ? 'Home' : metaKey && event.key === (rtl ? 'ArrowLeft' : 'ArrowRight') ? 'End' : event.key;
     if (key !== 'ArrowUp' && key !== 'ArrowDown' && key !== 'Home' && key !== 'End') {
       caretColumn.current = undefined;
       return false;
@@ -8348,7 +8394,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   function leaveEditing() {
     const { canEdit, writingReturns, notePermissions, onDraftKept = notePermissions?.preserveDraft } = current.current;
     const active = editing.current;
-    if (active?.rich?.conflicted) return stopEditing(false);
+    if (active?.rich?.conflicted) return dropConflicted(active);
     // L’écriture revient dans un instant : la personne quitte le champ, et son texte part à ce moment-là.
     if (!canEdit && writingReturns && !onDraftKept && active && (active.rich ? richDraftChanged(active, active.rich) : active.value !== (active.object.text ?? ''))) {
       surface.current?.focus({ preventScroll: true });
@@ -8357,6 +8403,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     // Contribution en pause : le champ se ferme sans pouvoir enregistrer, son texte reste à copier.
     if (active?.rich && !canEdit && active.value !== (active.object.text ?? '')) onDraftKept?.(active.value, active.object);
     stopEditing(canEdit || !active?.rich, { explicit: true });
+  }
+
+  /** Ferme un brouillon refusé, par un geste ailleurs, Échap ou son bouton : il revient à son auteur. */
+  function dropConflicted(active: Edit) {
+    keepDraft(active);
+    stopEditing(false);
   }
 
   /** Le champ va se fermer sans pouvoir s’enregistrer : la personne retrouve ce qu’elle a tapé. */
@@ -8426,18 +8478,25 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       return;
     }
     const sameScope = !rich || current.current.richTextScope === rich.session.scope;
+    if (save && sameScope && object.type === 'text' && !value.trim() && !object.text?.trim() && !rich?.saving && current.current.canEdit) {
+      clearRichComposition();
+      beforeTextInput.current = null;
+      richInputSelection.current = null;
+      updateEdit(null);
+      requestDraw();
+      // Refermé vide, il ne se verrait plus : il disparaît, comme s’il n’avait pas été posé.
+      if (!leavingToUndo.current) current.current.onEmptyText?.(object.id);
+      afterSave?.();
+      return;
+    }
     if (save && rich?.conflicted) {
-      // Un geste ailleurs ferme ce brouillon refusé : la personne ne l’a pas abandonné, il lui revient. Échap et « Fermer le brouillon » passent à côté.
-      if (explicit && !afterSave) {
-        keepDraft(active);
-        stopEditing(false);
-      }
+      if (explicit && !afterSave) dropConflicted(active);
       return;
     }
     const permissions = current.current.notePermissions;
     if (save && object.type === 'text' && permissions && !permissions.freeTextWritable) return;
     if (save && rich && sameScope) {
-      if (rich.needsExplicitSave && !explicit) return;
+      if (rich.needsExplicitSave && !explicit && !current.current.holdRichText) return;
       if (richComposition.current) {
         richComposition.current.saveOnEnd = true;
         return;
@@ -8445,7 +8504,20 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (rich.saving || !current.current.canEdit) return;
       const { session, format } = rich;
       const shape = isRichShapeEdit(active);
-      const needsRich = Boolean(afterSave || format || session.expectedFormat || current.current.richTextFormats?.has(object.id)
+      const formatted = Boolean(format || session.expectedFormat || current.current.richTextFormats?.has(object.id));
+      if (richDraftChanged(active, rich)
+        && current.current.holdRichText?.(object.id, { text: object.text ?? null, format: session.expectedFormat }, { text: value, format }, formatted)) {
+        clearRichComposition();
+        beforeTextInput.current = null;
+        richInputSelection.current = null;
+        updateEdit(null);
+        requestDraw();
+        current.current.onTextFinished?.();
+        afterSave?.();
+        return;
+      }
+      if (rich.needsExplicitSave && !explicit) return;
+      const needsRich = Boolean(afterSave && current.current.online !== false || formatted
         // Sans mise en forme, le texte attend dans la file commune, qui survit à une coupure et ne l’envoie jamais sous deux numéros.
         || (shape || current.current.placePrivateNote) && current.current.ownWrites?.awaits(object.id));
       if (richDraftChanged(active, rich) && needsRich) {
@@ -8471,7 +8543,15 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
               error: shape ? t('Le libellé a changé. Vous pouvez copier votre brouillon avant de le fermer.')
                 : object.type === 'text' ? t('La zone de texte a changé. Vous pouvez copier votre brouillon avant de la fermer.')
                 : t('Le post-it a changé. Vous pouvez copier votre brouillon avant de le fermer.') });
-            else updateRichEdit({ saving: false, needsExplicitSave: true, error: t('Le texte n’est pas encore enregistré. Votre brouillon est conservé.') });
+            else {
+              updateRichEdit({ saving: false, needsExplicitSave: true, error: t('Le texte n’est pas encore enregistré. Votre brouillon est conservé.') });
+              // La liaison vient de tomber : le texte l’attend sans retenir la personne ici.
+              if (current.current.holdRichText?.(object.id, { text: object.text ?? null, format: session.expectedFormat }, { text: value, format }, true, session.submit)) flushSync(() => {
+                stopEditing(false);
+                current.current.onTextFinished?.();
+                afterSave?.();
+              });
+            }
           }
         };
         void Promise.resolve().then(() => session.submit(object.id, object.text ?? null, session.expectedFormat, value, format, task?.signal))
@@ -8516,7 +8596,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (accepted === false) {
         giveBack('unable');
       // Le champ se ferme : sans le nouveau texte dans la même image, l’objet se vide et sa barre bouge un instant.
-      } else current.current.onTextFinished?.();
+      } else {
+        current.current.onTextFinished?.();
+        afterSave?.();
+      }
     }, () => ({ changes: new Map([[object.id, patch]]), ghosts: [] }));
     waited = true;
   }
@@ -11740,7 +11823,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     objectId: edit.object.id, target: textTarget,
     focus: () => editor.current?.focus({ preventScroll: true }),
     commit: () => {
-      // Seuls « Fermer le brouillon » et Échap abandonnent un brouillon en conflit.
+      // Seuls « Fermer le brouillon » et Échap ferment un brouillon en conflit.
       if (editing.current?.rich?.conflicted) return;
       restoreSurfaceFocus.current = true;
       stopEditing(true, { explicit: true });
@@ -12061,7 +12144,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           data-yields-pinch="" className="canevif-canvas__editor"
           placeholder={edit && isMindMapNode(edit.object) ? edit.object.mindMapParentId === null ? t('Sujet') : t('Idée') : undefined}
           enterKeyHint={field.object.type === 'frame' ? 'done' : undefined}
-          data-testid={edit ? 'canvas-text-editor' : 'canvas-typing-field'}
+          data-testid={edit ? 'canvas-text-editor' : 'canvas-typing-field'} dir="auto"
           maxLength={8192}
           ref={editor}
           style={edit ? editorStyle(draftLabel(viewport.current.zoom)?.object ?? editedObject ?? edit.object, viewport.current, objectsById.current, dimensions.current, edit.value, isRichShapeEdit(edit), editTextBackground,
@@ -12184,7 +12267,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
             }
             if (onUndo && undoing) {
               event.preventDefault();
+              // Annuler retire lui-même le texte à peine posé.
+              leavingToUndo.current = true;
               leaveEditing();
+              leavingToUndo.current = false;
               surface.current?.focus({ preventScroll: true });
               onUndo();
               return;
@@ -12287,7 +12373,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
             onChange={format => updateRichEdit({ format, error: undefined })}
             onContinue={stickySequence ? () => { void saveAndContinueSticky(); } : undefined}
             continueDisabled={!edit.value.trim()}
-            onFinish={() => editing.current?.rich?.conflicted ? stopEditing(false) : stopEditing(true, { explicit: true })}/>
+            onFinish={() => stopEditing(true, { explicit: true })}/>
           {edit.rich.error && <span className="sr-only" role="status">{edit.rich.error}</span>}
         </div>}
       </>}

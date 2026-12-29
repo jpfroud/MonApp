@@ -9,6 +9,7 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Un gros geste ne fait plus attendre les autres** : grande copie, tableau archivé rouvert, contenu posé, commentaire suivi par toute une salle.
 - **Beaucoup de visiteurs à la fois** : leurs gestes s’enregistrent bien plus vite.
 - **Kubernetes à un seul pod** : une demande partie pendant un redémarrage ne reste plus sans réponse jusqu’à deux minutes.
+- **Textes** : l’arabe et l’hébreu se lisent et s’écrivent dans le bon sens, et un texte commencé se perd moins facilement.
 
 **À savoir avant de mettre à jour** : sur Kubernetes à un seul pod, chaque redémarrage coupe environ trois secondes de plus. La première mise à jour depuis la 1.0.5 peut encore laisser une demande sans réponse : c’est l’ancienne version qui s’arrête.
 
@@ -20,6 +21,7 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Tableau dynamique, choix** : les choix d’une colonne s’ajoutent, se renomment, se colorent, se rangent et se suppriment. Un choix encore utilisé dit à quelles lignes.
 - **Tableau dynamique, vues** : plusieurs vues « Tableau » et « Colonnes », chacune avec son regroupement, son tri, ses filtres et ses colonnes masquées.
 - **Mots d’une cellule** : gras, italique, code, couleur et lien sur les mots choisis ; « * » puis une espace commence une liste.
+- **Arabe et hébreu** : les textes se lisent, s’écrivent et s’exportent de droite à gauche, mêlés ou non de mots latins et de chiffres.
 
 ### Corrigé
 
@@ -30,6 +32,16 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Poser ou retirer un contenu de la bibliothèque, ranger des post-it en grille, mettre un tableau en favori** : le reste du service répond pendant le geste.
 - **Page restée sans réponse** : après cinq secondes de silence, une lecture, ou la création d’un tableau ou d’un commentaire, repart seule, sans doublon.
 - **Kubernetes à un seul pod** : éteint, Canevif refuse aussitôt les nouvelles demandes pendant trois secondes, le temps que Kubernetes cesse de lui en envoyer.
+- **Texte mis en gras sans connexion** : il n’empêche plus d’écrire ailleurs et part seul au retour. Refusé, il vous revient.
+- **Légende, étiquette ou lien refusés** : votre texte revient dans « Texte non ajouté ».
+- **Tableau protégé par votre organisation** : un texte commencé quand votre identité est à revérifier attend dans l’onglet, sans s’afficher, puis vous revient.
+- **Texte plus long que son objet** : la ligne où vous écrivez reste visible.
+- **Texte refermé vide** : il ne reste plus sur le tableau.
+- **Gras, italique ou couleur sur plusieurs textes** : les mots déjà mis en forme suivent.
+- **« Appliquer le style »** : la police, le souligné et le barré suivent aussi.
+- **Lignes collées en mode privé** : chacune devient un post-it privé.
+- **PowerPoint modifiable** : les étiquettes et les liens des objets suivent.
+- **Safari et clavier japonais** : valider un mot ne ferme plus le champ.
 - **Journal** : télécharger le fichier d’un tableau, seul, dans un lot ou en PowerPoint modifiable, y laisse une ligne par personne, tableau et jour.
 - **Lien visiteur avec phrase** : une salle entière entre avec la bonne phrase. Seules les phrases fausses comptent.
 - **Déconnexion** : ce navigateur oublie vos tableaux récents, vos dernières vues et vos lectures. Un travail pas encore envoyé vous attend, chiffré.
