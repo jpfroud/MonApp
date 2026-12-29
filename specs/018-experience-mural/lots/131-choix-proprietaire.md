@@ -78,8 +78,8 @@ Demande de la session parente du même jour, sans schéma : un tableau que la pe
 
 Sur l’état fusionné avec la 1.0.6 en préparation :
 
-- **Suite produit entière** : 4 310 essais, 58 ignorés, 5 échecs, les cinq écarts attendus entre SQLite et PostgreSQL.
-- **Parcours du lot et de ses voisins** : 24 fichiers, 184 scénarios, sous Chromium, Firefox et WebKit. Un délai dépassé sous WebKit (`private-workshop:1076`), réussi deux fois rejoué seul.
+- **Suite produit entière**, avant la fusion du lot 134 : 4 384 essais, 58 ignorés, 8 échecs : cinq écarts attendus entre SQLite et PostgreSQL, trois essais de la branche, accordés depuis par elle et rejoués verts. Après cette fusion : les essais touchés seulement, verts.
+- **Parcours du lot et de ses voisins** : 24 fichiers, 171 scénarios, sous Chromium, Firefox et WebKit. Un délai dépassé sous WebKit (`templates:170`), réussi deux fois rejoué seul. Après la fusion du lot 134 : tableaux dynamiques et étapes masquées, sous Chromium.
 - **Étape 0007** (`member-rules-step`), depuis la 1.0.4 et la 1.0.5 : posée pendant le service, deux versions côte à côte, retour puis remontée avec les réglages, sauvegardes d’avant et d’après restaurées. `version-return` joué avec la 1.0.5.
 - **Écrans** regardés à 1440 et 390 px le 28 décembre : partage d’un éditeur, règles des membres, nouveau salon, aperçu du déplacement, suivi par un visiteur, réglages du tableau, modèle suspendu, export, association.
 - Types, textes, détection de secrets.
