@@ -322,7 +322,8 @@ export function createBoardClassification(db, { archiveNow = Date.now, discovery
       return { copy: labelFor(classification)?.restrictReplication === true, ai: aiBlocks(id) || floor !== null && aiBlocks(floor), visitors: !visitorsAdmit(id) || floor !== null && !visitorsAdmit(floor) };
     };
     const [then, now] = [closed(before), closed(after)];
-    return Object.keys(then).filter(name => then[name] && !now[name]);
+    // Sans niveau, les visiteurs attendaient un classement : le premier peut les admettre.
+    return Object.keys(then).filter(name => then[name] && !now[name] && (name !== 'visitors' || before.labelId !== null));
   }
 
   function raiseClosed(organizationId, reader, current) {
@@ -516,9 +517,7 @@ export function createBoardClassification(db, { archiveNow = Date.now, discovery
       // Une analyse ne rouvre rien, ni la copie, ni l’IA, ni les visiteurs : ni un texte modifié, ni un réglage de la détection. Une personne lève la restriction.
       const currentId = classification.labelId;
       const rankOf = id => classification.labels.findIndex(label => label.id === id);
-      const reopens = (id, floor) => liftedRestrictions(organizationId, classification, { labels: classification.labels, labelId: id, ...(floor !== undefined && { automatic: { baseLabelId: floor } }) })
-        // Sans niveau, les visiteurs attendaient un classement : le premier peut les admettre.
-        .some(name => name !== 'visitors' || currentId !== null);
+      const reopens = (id, floor) => liftedRestrictions(organizationId, classification, { labels: classification.labels, labelId: id, ...(floor !== undefined && { automatic: { baseLabelId: floor } }) }).length > 0;
       if (reopens(next, automatic ? baseId : undefined)) {
         // Un niveau plus élevé, mais plus permissif, s’affiche ; l’ancien reste dessous, avec ses restrictions.
         if (!automatic || rankOf(next) <= rankOf(currentId) || reopens(next, currentId)) return { changed: false };

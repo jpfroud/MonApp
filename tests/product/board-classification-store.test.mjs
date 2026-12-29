@@ -348,6 +348,14 @@ test('on every installation, neither a detection change nor a new order of level
   assert.equal(f.assign('new', 1, catalogVersion, internal.id, 'Relu').changed, true);
 });
 
+test('a first level on an unclassified board lifts nothing', t => {
+  const f = fixture(t, ':memory:', { ownerRules: () => ({ aiBlocks: () => false, visitorsAdmit: id => id === internal.id }) });
+  f.save(0, { labels: [publicLabel, internal, secret], defaultId: null });
+  f.publish(1);
+  f.init('new');
+  assert.equal(f.assign('new', 0, 1, internal.id).lifted, undefined);
+});
+
 test('owner rules hold through an automatic change of level', t => {
   for (const rules of [{ aiBlocks: id => id === secret.id, visitorsAdmit: () => true }, { aiBlocks: () => false, visitorsAdmit: id => id !== secret.id }]) {
     const f = fixture(t, ':memory:', { ownerRules: () => rules });

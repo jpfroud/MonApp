@@ -8791,6 +8791,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (board.role !== 'owner' && result.previous?.restrictReplication && !result.label?.restrictReplication) {
             throw new RequestError(403, 'classification_replication_protected', 'Le propriétaire du tableau doit confirmer un niveau qui lève la restriction de réplication.');
           }
+          if (board.role !== 'owner' && result.lifted) {
+            throw new RequestError(403, 'classification_rules_protected', 'Ce niveau rouvrirait l’IA ou les liens visiteurs : seul le propriétaire du tableau peut le choisir.');
+          }
           if (result.changed) {
             const basis = currentAutomaticBasis.get(boardId, board.organization_id);
             if (basis?.enabled === 1) rememberManual.run(boardId, board.organization_id, basisKey(basis));
