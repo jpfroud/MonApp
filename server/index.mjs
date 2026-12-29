@@ -851,7 +851,10 @@ export function createCanevifServer({
     try {
       const capture = await versionCapture.capture(boardId, anchor, { byteBudget, signal: lifetime.signal });
       lifetime.signal.throwIfAborted();
-      return await boardRequests.write(boardId, 'saveVersion', { userId, sessionHash }, [sessionHash, name, anchor, capture, principal, requestId]);
+      return await boardRequests.write(boardId, 'saveVersion', { userId, sessionHash }, () => {
+        lifetime.signal.throwIfAborted(); // Partie pendant que l’écriture attendait son tour.
+        return [sessionHash, name, anchor, capture, principal, requestId];
+      });
     } finally {
       response.off('close', disconnected);
     }

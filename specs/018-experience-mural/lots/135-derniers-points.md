@@ -37,6 +37,8 @@ Même machine, quatre cœurs, PostgreSQL local, données inventées, une ou deux
 
 **I30, cause.** L’installation lançait `ANALYZE` sur des tables vides. PostgreSQL retenait « zéro ligne » et parcourait toute la table à chaque objet ajouté, jusqu’à la première analyse automatique, une minute environ. Sans mesure du tout, il suit la clé.
 
+**Relecture indépendante** : aucun bloquant ni important, cinq mineurs. Corrigé : une version ne s’écrit plus si la page est partie pendant l’attente. Laissés : un objet glissé sous une étape déjà masquée pendant la lecture d’un PowerPoint modifiable y figure encore, comme s’il avait été demandé un instant plus tôt ; plusieurs versions du même tableau demandées ensemble attendent en mémoire, 32 au plus par compte ; à plusieurs pods, une attribution retirée pendant une ouverture peut se voir jusqu’à la modification suivante ; les morceaux d’un gros tableau n’ont pas d’essai de coupure en plein envoi. Une base installée avant la 1.0.6 garde son « zéro ligne » jusqu’à la première analyse automatique.
+
 **Restent** : une version automatique s’écrit encore depuis le fil principal, car elle peut en retirer d’autres tableaux ; pendant qu’une version s’écrit, les autres tableaux attendent leur tour d’écriture, comme avant.
 
 ## Décisions prises en autonomie
