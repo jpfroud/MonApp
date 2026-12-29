@@ -72,6 +72,29 @@ test('deux nœuds ajoutés au même instant ne se recouvrent pas', async ({ page
   } finally { await close(); }
 });
 
+test('avec une étape masquée, un nœud allongé puis quitté par Tab grandit autour de son texte', async ({ page, browser, baseURL }) => {
+  const root = node('Centre', -440, -28), child = node('Suite', -210, -28, root);
+  const zone = { id: randomUUID(), type: 'frame', text: 'Réponses', x: 250, y: 100, w: 200, h: 200 };
+  const { id, all, read } = await openBoard(page, [root, child, zone]);
+  const plan = await planBoard(page, id, [zone]);
+  await plan.cover('hide', zone);
+  const { editor, close } = await editorOf(page, browser, baseURL, id);
+  try {
+    const long = 'Un titre bien plus long que prévu, qui doit tenir tout entier dans son nœud, sur autant de lignes qu’il en faut, sans rien laisser dépasser';
+    await editor.mouse.dblclick(...await at(editor, -350, 0));
+    await editor.keyboard.press('ControlOrMeta+a');
+    await editor.keyboard.insertText(long);
+    await editor.keyboard.press('Tab');
+    await expect.poll(async () => (await all()).length).toBe(4);
+    await editor.keyboard.press('Escape');
+    await expect.poll(async () => (await read(root.id)).text).toBe(long);
+    await expect.poll(async () => { const { w, h } = await read(root.id); return w * h; }).toBeGreaterThan(176 * 56 * 1.5);
+    await expect(editor.getByText('Attendez la fin de la synchronisation', { exact: false })).toHaveCount(0);
+    const nodes = (await all()).filter(({ type }) => type === 'rect');
+    for (const other of nodes) if (other.id !== root.id) expect(overlap(await read(root.id), other)).toBe(false);
+  } finally { await close(); }
+});
+
 test('un nœud ajouté près d’une étape masquée naît à découvert et reçoit la frappe', async ({ page, browser, baseURL }) => {
   const { id, all, read, middle, zone } = await coveredMap(page);
   const { editor, close } = await editorOf(page, browser, baseURL, id);

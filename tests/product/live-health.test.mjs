@@ -147,7 +147,13 @@ test('un compte en dette : une liaison neuve attend, puis des retenues courtes g
   const heavy = await Promise.all(Array.from({ length: 28 }, open));
   // La dette dure plusieurs secondes de plus que la mesure : une machine lente en laisse passer une partie avant de la commencer.
   for (let round = 0; round < 3; round++) for (const socket of heavy) socket.send(JSON.stringify({ type: 'op-inconnue', contenu: 'x'.repeat(1_000_000) }));
-  await new Promise(resolve => setTimeout(resolve, 300));
+  // La retenue a commencé quand plus rien ne part : une machine lente met plus longtemps à recevoir ces 84 Mo.
+  for (let still = 0, last; still < 3;) {
+    await new Promise(resolve => setTimeout(resolve, 100));
+    const waiting = heavy.reduce((total, socket) => total + socket.bufferedAmount, 0);
+    still = waiting === last ? still + 1 : 0;
+    last = waiting;
+  }
   const fresh = await open();
   let answers = 0, firstAt;
   fresh.on('message', raw => { if (JSON.parse(raw).type === 'error') { answers++; firstAt ??= performance.now(); } });

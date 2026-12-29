@@ -16439,11 +16439,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return true;
       }
       const width = 320;
-      const height = Math.max(64, text.split(/\r?\n/).reduce((lines, line) => lines + Math.max(1, Math.ceil(line.length / 24)), 0) * 32 + 20);
       const linkedText = address ? undefined : linkedSentence(text.replace(/\r\n?/gu, '\n'), window.location.origin);
-      const { made: at, show } = landing.room(point, width, height, 'text');
-      const pastedText: BoardObject = { id: crypto.randomUUID(), type: 'text', text: linkedText?.text ?? safeText, x: at.x - width / 2, y: at.y - height / 2, w: width, h: height };
       const withLinks = linkedText && sync.richCopyBatches && sync.richTextLinks && selectionReplicationAccess();
+      const pastedText: BoardObject = { id: crypto.randomUUID(), type: 'text', text: linkedText?.text ?? safeText, x: 0, y: 0, w: width, h: 64 };
+      // Mesurée d’emblée : une hauteur estimée serait corrigée plus tard, et l’annulation du collage refusée.
+      const height = pastedText.h = canvasModule.fittedTextHeight(pastedText, withLinks ? linkedText.format : undefined);
+      const { made: at, show } = landing.room(point, width, height, 'text');
+      Object.assign(pastedText, { x: at.x - width / 2, y: at.y - height / 2 });
       const links = new Set(linkedText?.format.label.runs?.flatMap(({ link }) => link ?? []));
       if (!withLinks && links.size === 1) pastedText.linkUrl = [...links][0];
       if (createObjects([pastedText], withLinks ? [{ objectId: pastedText.id, format: linkedText.format }] : undefined)) {
