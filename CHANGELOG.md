@@ -14,7 +14,7 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 
 **À faire avant de mettre à jour, si l’IA est réglée avec `CANEVIF_AI_PERSONAL_BOARDS=0`** : nommer les espaces autorisés dans `CANEVIF_AI_SPACES`. Sans cette liste, l’IA se ferme dans tous les espaces, et Canevif le dit à son démarrage. Avant, chacun la rouvrait en créant son propre espace. [Réglages de l’IA](docs/operations/ia-installation.md#limites).
 
-### Ajouté
+### Nouveau
 
 - **Tableau dynamique, colonnes** : nouveaux types Nombre, Paragraphe, Choix multiple et Adresse web. Changer de type ne modifie aucune valeur.
 - **Tableau dynamique, choix** : les choix d’une colonne s’ajoutent, se renomment, se colorent, se rangent et se suppriment. Un choix encore utilisé dit à quelles lignes.
