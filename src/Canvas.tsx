@@ -1069,7 +1069,7 @@ function serverWords(words: ReadonlyMap<string, TableWords> | undefined, id: str
 
 /** Base d’une cellule enrichie : ses réglages propres, sans le demi-gras de la première ligne. */
 function richCellBase(look: CellLook): Pick<CellTextObject, 'fontWeight' | 'fontStyle' | 'textAlign' | 'cellWeight'> {
-  return { cellWeight: look.weight === 700 ? 700 : 400, fontWeight: look.weight === 700 ? 'bold' : 'normal', fontStyle: look.italic ? 'italic' : 'normal', textAlign: look.align };
+  return { cellWeight: look.weight === 700 ? 700 : 400, fontWeight: look.weight === 700 ? 'bold' : 'normal', fontStyle: look.italic ? 'italic' : 'normal', textAlign: look.natural ? undefined : look.align };
 }
 
 /** Cellules qui touchent la surface peinte, et la partie découpée si elle est connue. */

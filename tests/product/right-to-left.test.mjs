@@ -114,3 +114,14 @@ test('SVG et PowerPoint gardent le sens, l’alignement et l’ordre des mots', 
   const markup = strFromU8(unzipSync(new Uint8Array(await (await renderEditableBoardPresentationPptx(slides)).arrayBuffer()))['ppt/slides/slide1.xml']);
   assert.match(markup, /<a:pPr algn="r" rtl="1"\/>.*?אחת שתיים\..*?<a:pPr algn="l"\/>.*?abc/u);
 });
+
+test('une cellule d’hébreu garde son côté en SVG quand un de ses mots est en gras', async () => {
+  const cell = 'אחת שתיים', table = { id: 'table', type: 'table', x: 0, y: 0, w: 400, h: 120, text: `canevif/table\n${JSON.stringify([['Nom'], [cell]])}` };
+  const ends = async tableWords => {
+    const markup = await (await renderBoardSvg([table], { tableWords })).text();
+    return Math.max(...[...markup.matchAll(/<text [^>]*?\bx="([\d.]+)"[^>]*direction="rtl"[^>]*>/gu)].map(([, x]) => Number(x)));
+  };
+  const plain = await ends(), bold = await ends(new Map([['table', new Map([['1:0', { version: 1, label: { basis: cell, runs: [{ start: 0, end: 3, bold: true }] } }]])]]));
+  // Le mot en gras se pose à part, par son bord gauche : un mot de moins, jamais l’autre côté.
+  assert.ok(plain > 300 && bold <= plain && plain - bold < 60, `${plain} ${bold}`);
+});

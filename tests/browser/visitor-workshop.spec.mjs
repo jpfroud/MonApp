@@ -75,6 +75,42 @@ test('E40 · fermer sa visite ne propose pas d’y revenir, même si l’annonce
   });
 });
 
+test('E18 · la liaison coupée juste après la réponse ne fait pas de ce départ un accès retiré', async ({ browser }) => {
+  await visiting(browser, {}, async ({ guest, address }) => {
+    await guest.addInitScript(() => {
+      const sockets = [], Native = window.WebSocket, network = window.fetch.bind(window);
+      window.WebSocket = class extends Native { constructor(...args) { super(...args); sockets.push(this); } };
+      let ended = false;
+      const answer = (status, body) => ({ ok: status === 200, status, headers: new Headers(), json: async () => body });
+      window.fetch = async (input, init) => {
+        // La liaison coupée fait relire le tableau, refusé : cette réponse arrive avant que la page se redessine.
+        if (ended) { window.refused = (window.refused ?? 0) + 1; return answer(401, { code: 'visitor_session_required' }); }
+        await undefined;
+        if (init?.method !== 'DELETE') return network(input, init);
+        await network(input, init);
+        ended = true;
+        void (async () => {
+          for (let turn = 0; turn < 20; turn++) await undefined;
+          for (const socket of sockets) socket.onclose?.(new CloseEvent('close', { code: 1008, reason: 'Access revoked' }));
+        })();
+        return answer(200, { ok: true });
+      };
+    });
+    await guest.reload();
+    await live(guest);
+    await leaveVisit(guest);
+    await expect(guest.getByRole('heading', { name: 'Visite terminée', exact: true })).toBeVisible();
+    expect(await guest.evaluate(() => window.refused)).toBeGreaterThan(0);
+    await guest.waitForTimeout(500);
+    await expect(guest.getByRole('heading', { name: 'Visite terminée', exact: true })).toBeVisible();
+    // Rouvrir le lien reçu reste possible.
+    await guest.goto('about:blank');
+    await guest.goto(address);
+    await button(guest, 'Entrer en visiteur').click();
+    await live(guest);
+  });
+});
+
 test('E16 · deux liens ouverts dans le même navigateur restent ouverts, et se rechargent chacun', async ({ browser }) => {
   await visiting(browser, { objects: [note('Premier', -80, -80)] }, async ({ board, guest }) => {
     const other = await (await board.owner.request.post('/api/boards', { headers: board.headers, data: { name: 'Autre atelier' } })).json();

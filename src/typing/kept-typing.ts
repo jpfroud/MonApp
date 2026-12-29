@@ -15,7 +15,10 @@ export const keptTypingLifetime = 2 * 60 * 60 * 1000;
 /** Un texte fini sans liaison n’est pas une saisie oubliée : il attend bien plus longtemps. */
 const heldTextLifetime = 14 * 24 * 60 * 60 * 1000;
 const heldPrefix = 'texte-';
-const lasts = (id: string) => id.startsWith(heldPrefix) ? heldTextLifetime : keptTypingLifetime;
+const isHeld = (id: string) => id.startsWith(heldPrefix);
+/** Une page 1.0.5 ouvre la même base et efface tout ce qui a plus de deux heures : un texte fini s’y date d’avance, pour durer ses quatorze jours. */
+const ahead = (id: string) => isHeld(id) ? heldTextLifetime - keptTypingLifetime : 0;
+const writtenAt = ({ id, savedAt }: Pick<KeptRecord, 'id' | 'savedAt'>) => savedAt - ahead(id);
 const saveInterval = 250;
 /** Au rechargement, l’ancienne page peut finir de se fermer après l’ouverture de la nouvelle. */
 const departureDelay = 1500;
@@ -80,7 +83,8 @@ export function watchDepartures(left: (account: unknown) => void) {
   channel.onmessage = ({ data }) => left(data);
   return () => channel.close();
 }
-/** Déconnexion volontaire : plus aucune saisie de ce compte sur cet appareil, et ses autres onglets n’en gardent plus. */
+/** Déconnexion volontaire : plus aucune saisie de ce compte sur cet appareil, et ses autres onglets n’en gardent plus. Un texte fini qui attend la liaison reste,
+ * comme le travail pas encore envoyé : la page l’a promis, et sa clé n’est rendue qu’à ce compte. */
 export async function forgetKeptTyping(userId: string) {
   for (const keeper of keepers) keeper.stop(userId);
   if (globalThis.BroadcastChannel) {
@@ -97,7 +101,7 @@ export async function forgetKeptTyping(userId: string) {
     request.onsuccess = () => {
       const cursor = request.result;
       if (!cursor) return;
-      if ((cursor.value as KeptRecord).userId === userId) cursor.delete();
+      if ((cursor.value as KeptRecord).userId === userId && !isHeld((cursor.value as KeptRecord).id)) cursor.delete();
       cursor.continue();
     };
   };
@@ -178,7 +182,7 @@ export function createTypingKeeper(userId: string, boardId: string, allowed: (ob
         const started = era;
         if (!kept || !await (held ??= hold(id, departureDelay))) continue;
         const key = await localBoardDataKey(userId);
-        const head = { id, userId, boardId, savedAt: Date.now(), iv: crypto.getRandomValues(new Uint8Array(12)) };
+        const head = { id, userId, boardId, savedAt: Date.now() + ahead(id), iv: crypto.getRandomValues(new Uint8Array(12)) };
         const ciphertext = await crypto.subtle.encrypt(params(head), key, encoder.encode(JSON.stringify(kept)));
         if (started !== era) continue;
         stored = true;
@@ -254,14 +258,15 @@ export function createTypingKeeper(userId: string, boardId: string, allowed: (ob
     stop(account: unknown) {
       if (account !== userId) return;
       stopped = true;
-      forget();
+      // Déjà sur l’appareil, un texte fini y attend le retour de son auteur.
+      if (!finished || written !== place) forget();
     },
     /** Saisies des pages fermées de ce compte sur ce tableau, la plus récente en dernier. Chacune s’efface avec son `forget`. */
     async read() {
       if (stopped) return [];
       closed = false;
-      const expired = ({ id: record, savedAt }: KeptRecord) => savedAt < Date.now() - lasts(record);
-      const records = (await select(texts => texts.getAll()) as KeptRecord[]).sort((a, b) => a.savedAt - b.savedAt);
+      const expired = ({ savedAt }: KeptRecord) => savedAt < Date.now() - keptTypingLifetime;
+      const records = (await select(texts => texts.getAll()) as KeptRecord[]).sort((a, b) => writtenAt(a) - writtenAt(b));
       await Promise.all(records.filter(expired).map(record => expire(record.id)));
       const mine = records.filter(item => !expired(item) && item.userId === userId && item.boardId === boardId && item.id !== id);
       const found: { kept: KeptText; forget: () => Promise<void> }[] = [];

@@ -475,3 +475,60 @@ test('quitter le tableau avec un commentaire commencé : il se rend, puis l’ac
     await expect(page.getByText('Vous avez quitté ce tableau.')).toHaveCount(0);
   } finally { await context.close(); }
 });
+
+for (const [changed, told] of [[true, true], [true, false], [false, true]]) test(`tableau ordinaire, commentaire commencé, ${told ? 'session dite finie' : 'liaison coupée'}, ${changed ? 'autre compte entré ailleurs : il attend son auteur' : 'session finie : il revient à la connexion'}`, async ({ page }) => {
+  const board = await guarded(page, { later: true });
+  await page.mouse.click(...board.at(300, 200), { button: 'right' });
+  await chooseContextCommand(boardActions(page), 'Ajouter un commentaire');
+  await commentField(bubble(page)).fill('Remarque pour moi');
+  if (changed) await enterBruno(page);
+  else await page.request.post('/api/auth/logout');
+  if (told) board.network.ends = 'Session ended';
+  await board.network.socket.close(told ? { code: 1008, reason: 'Session ended' } : { code: 1012, reason: 'Service restart' });
+  if (changed) {
+    await expect(page.getByTestId('board-canvas')).toHaveCount(0);
+    await expect(waiting(page)).toBeVisible();
+    await expect(page.locator('body')).not.toContainText('Remarque pour moi');
+    expect(await page.locator('textarea').evaluateAll(fields => fields.map(({ value }) => value))).not.toContain('Remarque pour moi');
+    // Son auteur revient dans cet onglet : le tableau le lui rend.
+    board.network.ends = undefined;
+    await board.login();
+    await expect(given(page)).toHaveValue('Remarque pour moi');
+  } else await expect(given(page)).toHaveValue('Remarque pour moi');
+});
+
+test('tableau ordinaire, texte d’une fenêtre, autre compte entré : il attend son auteur, même quand une page s’ouvre ailleurs', async ({ page, context }) => {
+  const board = await guarded(page, { later: true });
+  await exactly(page, 'Post-it (N)').click();
+  await exactly(page, 'Ajouter des post-it en série').click();
+  await page.getByRole('textbox', { name: 'Une idée par ligne', exact: true }).fill('Idée pour moi');
+  await enterBruno(page);
+  // Le serveur tarde à dire qui est entré.
+  let answer;
+  const answered = new Promise(resolve => { answer = resolve; });
+  await page.route('**/api/auth/me', async route => { await answered; await route.continue(); });
+  await page.evaluate(() => {
+    window.shown = 0;
+    const look = () => {
+      if (!document.querySelector('[data-testid="board-canvas"]') && (document.body.innerText.includes('Idée pour moi') || [...document.querySelectorAll('textarea')].some(({ value }) => value.includes('Idée pour moi')))) window.shown++;
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  board.network.ends = 'Session ended';
+  await board.network.socket.close({ code: 1008, reason: 'Session ended' });
+  await expect(waiting(page)).toBeVisible();
+  await page.waitForTimeout(300);
+  answer();
+  const second = await context.newPage();
+  await second.goto('/');
+  await expect(second.getByRole('button', { name: /Tableau vierge|Nouveau tableau/u }).first()).toBeVisible();
+  await expect(login(second)).toHaveCount(0);
+  await page.waitForTimeout(800);
+  await expect(login(page)).toBeVisible();
+  await expect(waiting(page)).toBeVisible();
+  expect(await page.evaluate(() => window.shown)).toBe(0);
+  board.network.ends = undefined;
+  await board.login();
+  await expect(given(page)).toHaveValue('Idée pour moi');
+});

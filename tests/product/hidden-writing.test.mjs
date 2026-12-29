@@ -95,3 +95,31 @@ test('texte refusé après la fermeture de son champ : il garde le tableau prot�
   giveWriting('dernière', place);
   assert.deepEqual(back.texts, ['étiquette', 'suivante', 'dernière']);
 });
+
+test('session d’un tableau ordinaire finie : rien ne se montre avant de savoir qui est là, même une fenêtre fermée après', () => {
+  lostWriting.add(['avant']);
+  lostWriting.veil(place);
+  lostWriting.add(['après']);
+  assert.deepEqual(lostWriting.read(), []);
+  assert.equal(lostWriting.awaitsOther('bruno'), true);
+  assert.equal(lostWriting.awaitsOther('anne'), false);
+  lostWriting.reveal();
+  assert.deepEqual(lostWriting.read(), ['avant', 'après']);
+  lostWriting.add(['ensuite']);
+  assert.deepEqual(lostWriting.read(), ['avant', 'après', 'ensuite']);
+});
+
+test('rendu à son auteur, le texte d’un tableau ordinaire ne fait pas de ce tableau un tableau protégé', () => {
+  lostWriting.add(['à moi']);
+  lostWriting.veil(place);
+  lostWriting.open('anne');
+  assert.deepEqual(opened(place).texts, ['à moi']);
+  assert.equal(lostWriting.guards(place), false);
+});
+
+test('un autre compte entre dans cette page : il ne reçoit rien', () => {
+  lostWriting.add(['à Anne']);
+  lostWriting.veil(place);
+  lostWriting.open('bruno');
+  assert.deepEqual([lostWriting.read(), lostWriting.hidden()], [[], undefined]);
+});

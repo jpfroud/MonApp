@@ -11,6 +11,14 @@ import { t } from '../i18n/text.ts';
 type CanvasModule = typeof import('../Canvas');
 const visitorLinkIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 const accessStatuses = [401, 403, 404, 410];
+/** Départ voulu : les autres onglets de la même visite se ferment comme celui-ci, sans proposer d’y revenir. */
+const departures = 'canevif-visit-left';
+function announceDeparture(linkId: string | undefined, leaving: boolean) {
+  if (!linkId || !globalThis.BroadcastChannel) return;
+  const channel = new BroadcastChannel(departures);
+  channel.postMessage({ linkId, leaving });
+  channel.close();
+}
 
 function pinVisit(current: { current: string | undefined }, linkId: string) {
   if (current.current === linkId) return;
@@ -60,6 +68,22 @@ export function useVisitorVisit({ initialToken, invalidLink, forgottenLink = fal
   const entered = useRef<string | null>(null);
   /** La personne ferme elle-même sa visite : le serveur peut l’annoncer avant de lui répondre. */
   const leaving = useRef(false);
+  useEffect(() => {
+    if (!globalThis.BroadcastChannel) return;
+    const channel = new BroadcastChannel(departures);
+    let timer = 0;
+    channel.onmessage = ({ data }) => {
+      if (!visit.current || data?.linkId !== visit.current || submitting.current) return;
+      leaving.current = data.leaving === true;
+      window.clearTimeout(timer);
+      // L’onglet qui partait s’est peut-être fermé avant la réponse : son départ ne vaut plus pour une fermeture bien plus tardive.
+      if (leaving.current) timer = window.setTimeout(() => { if (!submitting.current) leaving.current = false; }, 10_000);
+    };
+    return () => { window.clearTimeout(timer); channel.close(); };
+  }, []);
+  /** Visite fermée par la personne : la liaison, qui se coupe parfois juste après la réponse, n’a plus rien à en dire. */
+  const left = useRef(false);
+  useLayoutEffect(() => { if (active) left.current = false; }, [active]);
   const [returning, setReturning] = useState<'open' | 'protected' | 'unknown' | null>(null);
   const comeBack = useCallback(async (link: string) => {
     const controller = new AbortController();
@@ -89,10 +113,12 @@ export function useVisitorVisit({ initialToken, invalidLink, forgottenLink = fal
     setToken(link);
   }, []);
   const close = useCallback((reason: VisitClosure) => {
+    if (left.current) return;
     const end = currentSnapshot.current?.expiresAt;
     // Le serveur ferme aussi à l’échéance, souvent avant la page.
     const over = end !== undefined && Date.parse(end) <= Date.now() + 2_000;
     const why = leaving.current ? 'left' : reason === 'refused' && over ? 'expired' : reason;
+    left.current = why === 'left';
     setClosure(why);
     forgetLastViews(visitorViews);
     sessionEpoch.current++;
@@ -105,6 +131,7 @@ export function useVisitorVisit({ initialToken, invalidLink, forgottenLink = fal
     setState('closed');
     setFailure('');
     const link = entered.current;
+    leaving.current &&= submitting.current; // Un départ fait ailleurs ne vaut que pour cette visite.
     if (why === 'left') entered.current = null;
     else if (link) void comeBack(link);
   }, [comeBack]);
@@ -379,13 +406,15 @@ export function useVisitorVisit({ initialToken, invalidLink, forgottenLink = fal
     if (submitting.current) return;
     submitting.current = leaving.current = true;
     setBusy(true);
+    const linkId = visit.current;
+    announceDeparture(linkId, true);
     try {
       await request('/session', 'DELETE', undefined, AbortSignal.timeout(8000), visit.current);
       close('left');
     } catch (error) {
       if (error instanceof VisitorRequestError && error.status === 401) close('left');
       // Déjà fermée par l’annonce du serveur : la réponse perdue n’y change rien.
-      else if (visit.current) setFailure(t('La session de visite n’a pas pu être fermée.'));
+      else if (visit.current) { announceDeparture(linkId, false); setFailure(t('La session de visite n’a pas pu être fermée.')); }
     } finally {
       submitting.current = leaving.current = false;
       setBusy(false);

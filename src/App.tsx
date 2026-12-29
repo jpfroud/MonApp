@@ -953,7 +953,7 @@ export default function App() {
   /** La session a pris fin ici, un texte caché attend : la même personne s’est peut-être reconnectée dans un autre onglet. */
   const readSessionAgain = useCallback(() => {
     void request<{ user: User | null }>('/auth/me').then(({ user: present }) => {
-      if (present && !currentBoardIdentity.current.accountId) { setSessionLost(false); enter(present); }
+      if (present && !currentBoardIdentity.current.accountId && !lostWriting.awaitsOther(present.id)) { setSessionLost(false); enter(present); }
     }).catch(() => {});
   }, [enter]);
   const blocked = useRef(verificationBlocked);
@@ -1484,9 +1484,21 @@ export default function App() {
 
   const loseSession = useCallback(() => {
     if (!signedOut.current) setSessionLost(true);
+    const leaving = currentBoardIdentity.current;
     endCurrentSession();
     // L’annonce d’un autre compte a pu passer avant que ce tableau se ferme.
     confirmHidden(false);
+    if (!leaving.accountId || !leaving.boardId || signedOut.current) return;
+    const place = { accountId: leaving.accountId, boardId: leaving.boardId };
+    // Une fenêtre du tableau rend son texte en se fermant, juste après : le voile l’attend.
+    lostWriting.veil(place);
+    const ask = () => {
+      if (!lostWriting.veils(place)) return;
+      void request<{ user: User | null }>('/auth/me')
+        .then(({ user: present }) => { if (lostWriting.veils(place) && (!present || present.id === place.accountId)) lostWriting.reveal(); })
+        .catch(() => { window.setTimeout(ask, 3000); });
+    };
+    ask();
   }, [confirmHidden, endCurrentSession]);
 
   async function logout(onStarted?: () => void) {
@@ -7417,12 +7429,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
 
     /** Le tableau va se démonter : tout ce qu’il tient et que rien d’autre ne garde, relevé d’un coup, avant que l’accès se ferme. */
-    function gatherWriting(hidden: boolean) {
+    function gatherWriting(hidden: boolean, changed = false) {
       if (hidden) lostWriting.hide(place);
       const open = typing.unfinished();
       const lone = open && (hidden || !typing.keeper.keeps()) ? open : undefined;
       lostWriting.add([...returnedTexts.current, ...commentDrafts.take(), ...privateUnsent.current(),
-        ...[...presenterDrafts.current.values()].map(({ text }) => text), ...takeUnkeptTexts.current(hidden, lone?.objectId), ...lone ? [lone.text] : []]);
+        ...[...presenterDrafts.current.values()].map(({ text }) => text), ...takeUnkeptTexts.current(hidden, lone?.objectId), ...lone ? [lone.text] : []], changed && !hidden ? place : undefined, changed);
       presenterDrafts.current.clear();
       returnedTexts.current = [];
       if (hidden || lone) typing.keeper.finish();
@@ -7432,7 +7444,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     function endSession(changed = false) {
       // Tableau protégé : hors session, rien ne prouve plus qui regarde l’écran.
       const hidden = Boolean(organizationProofDeadline.current) || lostWriting.guards(place);
-      gatherWriting(hidden);
+      // Un autre compte est devant l’écran : ce qui revient à celui d’avant ne s’y montre pas.
+      gatherWriting(hidden, changed);
       if (changed && hidden) lostWriting.erase(place);
       loseAccess(false);
       onSessionEnded();
@@ -10883,6 +10896,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, reactionBursts);
   /** L’animation réserve les réactions à qui anime. */
   const reactionsClosed = followControls.reactionsMuted && !facilitating;
+  // Rendues ou coupées, le refus d’avant ne vaut plus.
+  useEffect(() => setReactionError(''), [reactionsClosed]);
   function sendReaction(kind: LiveReactionKind) {
     const connection = socket.current;
     if (reactionsClosed) {
@@ -11229,7 +11244,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!canEditOutline || !draftScope) return;
     const most = 100;
     // Volet fermé, le résultat se dit sur le tableau.
-    const say = outlineOpen ? setOutlineOrderStatus : setNotice;
+    const show = outlineOpen ? setOutlineOrderStatus : setNotice, scope = outlineScope.current;
+    let told = true;
+    const say = (message: string) => { told = Boolean(message); show(message); };
     if (ids.length > most) return say(t('Ajoutez {most} objets au plus à la fois.', { most }));
     say('');
     let added = 0;
@@ -11237,7 +11254,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     let stopped = false;
     const partly = (reason: string) => plural(added, 'Une étape ajoutée, pas toutes : {reason}', '{added} étapes ajoutées, pas toutes : {reason}', { added, reason });
     // Fermer le volet n’arrête pas l’ajout d’une zone déjà posée pour lui.
-    void runPresentationOutlineAction(outlineOpen && !named, async (signal, current) => {
+    const running = runPresentationOutlineAction(outlineOpen && !named, async (signal, current) => {
       let { outline } = await readPresentationOutline(signal);
       try {
         for (const id of ids) {
@@ -11259,6 +11276,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (stopped || waiting) say(added ? partly(reason) : t('Rien n’est ajouté au plan : {reason}', { reason }));
       else say(added ? plural(added, 'Étape ajoutée au plan.', '{added} étapes ajoutées au plan.', { added }) : t('Le plan contient déjà ces objets.'));
     }, error => say(added ? partly(errorText(error)) : errorText(error)));
+    // Coupure, manche privée ou droit perdu : le volet disparaît avec l’action, et le tableau dit où elle s’est arrêtée.
+    void running.then(() => {
+      if (told || outlineScope.current === scope || sync.terminal) return;
+      // La réponse au dernier envoi s’est peut-être perdue en route : le compte serait faux.
+      setNotice(t('L’ajout au plan s’est interrompu : la connexion ou vos droits ont changé. Vérifiez les étapes du plan.'));
+    });
   }
 
   /** Zone qui vient d’être posée autour d’objets pour le plan, puis étape à nommer. */
