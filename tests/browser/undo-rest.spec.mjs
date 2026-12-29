@@ -300,7 +300,7 @@ test('une copie mise en forme s’annule encore quand le retour d’un autre pos
   await f.undo();
   await expect.poll(f.texts).toEqual(['Au fond', 'Dessous', 'Une idée', 'Une idée']);
   // Remis entre deux post-it qui le chevauchent, il décale le rang de la copie.
-  expect((await f.read()).filter(({ text, layer }) => text === 'Une idée' && layer !== undefined)).toHaveLength(1);
+  await expect.poll(async () => (await f.read()).filter(({ text, layer }) => text === 'Une idée' && layer !== undefined).length).toBe(1);
   await f.undo();
   await expect.poll(f.texts).toEqual(['Au fond', 'Dessous', 'Une idée']);
   await f.redo();
