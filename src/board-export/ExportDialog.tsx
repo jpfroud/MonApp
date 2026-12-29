@@ -9,7 +9,7 @@ import './export-dialog.css';
 import { locale, plural, t } from '../i18n/text.ts';
 
 /** Ce qu’un fichier laisserait de côté. */
-export type ExportGaps = { zones: number; editable: number; laidOver: number; linked: number; covered: boolean };
+export type ExportGaps = { zones: number; editable: number; laidOver: number; linked: number; covered?: 'content' | 'curtain' };
 
 const sizeNames: Record<ImageSize, string> = { normal: t('Normale'), high: t('Haute') };
 const count = new Intl.NumberFormat(locale);
@@ -62,7 +62,8 @@ export default function ExportDialog({ refusal, hiddenSteps, offer, framesOnly, 
     format === 'svg' && content === 'part' && t('Un objet coupé par le cadre garde tout son contenu dans le fichier SVG.'),
     lost && t('La sélection n’existe plus. Choisissez ce qu’il faut exporter.'),
     gaps.linked > 0 && content !== 'selection' && linkedCopiesText(gaps.linked),
-    gaps.covered && !(format === 'json' && hiddenSteps > 0) && (content === 'board' || content === 'zones') && t('Les étapes masquées du plan sont exportées avec leur contenu.'),
+    gaps.covered === 'content' && t('Vous pouvez révéler les étapes masquées : ce fichier contiendra leur contenu.'),
+    gaps.covered === 'curtain' && format !== 'json' && t('Une étape masquée sort sous un rideau, sans son contenu.'),
     long && busy && t('Un export est déjà en cours.'),
   ].filter(Boolean);
 

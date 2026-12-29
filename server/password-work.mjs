@@ -64,8 +64,8 @@ export function createPasswordWork({ atOnce = 2, patience = 15_000, crowd = 60 }
 
   return {
     /** `most` : places de ce `kind` pour un réseau proche ; `refuse` : l’erreur sans place ; `before` : compter l’essai, une fois la place prise ;
-     * `gone` : la personne est partie, le calcul ne sert plus. */
-    async run({ address = '', kind, most = Infinity, refuse, before, gone = () => false }, action) {
+     * `due` : la revoir juste avant le calcul, car ceux qui sont passés devant ont pu épuiser la part ; `gone` : la personne est partie, le calcul ne sert plus. */
+    async run({ address = '', kind, most = Infinity, refuse, before, due, gone = () => false }, action) {
       const { near, wide } = networksOf(address);
       const key = `${kind}\0${near}`;
       await enter(key, most, refuse);
@@ -77,6 +77,7 @@ export function createPasswordWork({ atOnce = 2, patience = 15_000, crowd = 60 }
         started = true;
         leave(key);
         if (gone()) throw refuse();
+        await due?.();
         return await action();
       } finally {
         if (started) { running--; next(); } else leave(key);

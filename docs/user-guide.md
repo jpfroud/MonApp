@@ -304,6 +304,7 @@ An area marks out part of the board. What it contains moves with it.
 - In “Tables and areas”, “Planner” adds three columns: to do, in progress and done. Double-click in a column to add a sticky note to it.
 - Drag a sticky note from one column to another: its tag takes the name of the new one. Double-click a column’s title to rename it, and the tags follow.
 - Select the planner or a column: “Add a column” is in the toolbar. Drag a column by its title to change the order.
+- The “Properties” panel, which opens when you place the planner, also sets the title and the names and order of the columns.
 - If you delete a column and keep its content, its sticky notes land under the planner.
 
 **Use it**
@@ -586,7 +587,7 @@ Give each person the access they need.
 **Invite**
 
 - In “Share”, type the name of a workspace member and choose them: they’re in right away. For anyone else, type their email address, choose an access level, then “Invite”.
-- Canevif doesn’t send email. “Write” prepares the message in your own email app, “Copy” keeps the link. It works once, within 24 hours or 7 days depending on what you choose. The line that counts who has access then lists pending invitations and can cancel them.
+- Canevif doesn’t send email. “Write” prepares the message in your own email app, “Copy” keeps the link. It works once, within 24 hours or 7 days depending on what you choose. The board owner can open it to try it without using it up; anyone else uses it, even if they are already a member. The line that counts who has access then lists pending invitations and can cancel them.
 - An editor invites the same way. They see and cancel only their own invitations, which stop working if they lose that right. “Editors can invite people”, in “Board settings”, reserves this for the owner.
 - If you don’t know the address, use “Advanced settings”, “Invitations” tab: “Create an invitation link”.
 - To invite a team, “Choose a CSV file”, in the same place, takes a column of up to 50 addresses, with one access level for all. You see the lines set aside before you invite, then the outcome for each address.

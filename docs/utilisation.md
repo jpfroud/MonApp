@@ -304,6 +304,7 @@ Une zone délimite une partie du tableau. Ce qu’elle contient se déplace avec
 - Dans « Tableaux et zones », « Planificateur » pose trois colonnes : à faire, en cours et fait. Double-cliquez dans une colonne pour y ajouter un post-it.
 - Glissez un post-it d’une colonne à l’autre : son étiquette prend le nom de la nouvelle. Renommez une colonne d’un double-clic sur son titre, et les étiquettes suivent.
 - Choisissez le planificateur ou une colonne : « Ajouter une colonne » est dans la barre. Glissez une colonne par son titre pour changer l’ordre.
+- Le volet « Propriétés », ouvert à la pose, règle aussi le titre, les noms et l’ordre des colonnes.
 - Si vous supprimez une colonne en gardant son contenu, ses post-it se posent sous le planificateur.
 
 **S’en servir**
@@ -586,7 +587,7 @@ Donnez à chaque personne le droit dont elle a besoin.
 **Inviter**
 
 - Dans « Partager », tapez le nom d’un membre de l’espace de travail et choisissez-le : il entre aussitôt. Pour toute autre personne, tapez son adresse, choisissez un droit, puis « Inviter ».
-- Canevif n’envoie pas de courrier. « Écrire » prépare le message dans votre messagerie, « Copier » garde le lien. Il sert une seule fois, dans les 24 heures ou les 7 jours selon votre choix. La ligne qui compte les personnes ayant accès liste ensuite les invitations en attente et les annule.
+- Canevif n’envoie pas de courrier. « Écrire » prépare le message dans votre messagerie, « Copier » garde le lien. Il sert une seule fois, dans les 24 heures ou les 7 jours selon votre choix. Le propriétaire du tableau peut l’ouvrir pour l’essayer sans l’user ; toute autre personne l’utilise, même déjà membre. La ligne qui compte les personnes ayant accès liste ensuite les invitations en attente et les annule.
 - Un éditeur invite de la même façon. Il voit et annule ses seules invitations ; elles se ferment s’il perd ce droit. « Les éditeurs peuvent inviter », dans les « Réglages du tableau », le réserve au propriétaire.
 - Sans connaître l’adresse, passez par « Réglages avancés », onglet « Invitations » : « Créer un lien d’invitation ».
 - Pour inviter une équipe, « Choisir un fichier CSV », au même endroit, prend une colonne de 50 adresses au plus, avec un droit pour toutes. Vous voyez les lignes écartées avant d’inviter, puis la réponse de chaque adresse.

@@ -14,6 +14,8 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 
 **À savoir avant de mettre à jour** : sur Kubernetes à un seul pod, chaque redémarrage coupe environ trois secondes de plus. La première mise à jour depuis la 1.0.5 peut encore laisser une demande sans réponse : c’est l’ancienne version qui s’arrête. Les éditeurs peuvent inviter et les membres créer des salons dès la mise à jour : pour le réserver, « Administration de l’espace », « Ce que les membres peuvent faire ». Le retour à la 1.0.5 ne demande aucune commande.
 
+**À faire avant de mettre à jour, si l’IA est réglée avec `CANEVIF_AI_PERSONAL_BOARDS=0`** : nommer les espaces autorisés dans `CANEVIF_AI_SPACES`. Sans cette liste, l’IA se ferme dans tous les espaces, et Canevif le dit à son démarrage. Avant, chacun la rouvrait en créant son propre espace. [Réglages de l’IA](docs/operations/ia-installation.md#limites).
+
 ### Ajouté
 
 - **Inviter en tant qu’éditeur**, au plus avec son propre droit. Ses liens se ferment dès qu’il perd ce droit ; le propriétaire voit qui a créé chacun, et peut l’interdire dans les réglages du tableau.
@@ -39,6 +41,33 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Poser ou retirer un contenu de la bibliothèque, ranger des post-it en grille, mettre un tableau en favori** : le reste du service répond pendant le geste.
 - **Page restée sans réponse** : après cinq secondes de silence, une lecture, ou la création d’un tableau ou d’un commentaire, repart seule, sans doublon.
 - **Kubernetes à un seul pod** : éteint, Canevif refuse aussitôt les nouvelles demandes pendant trois secondes, le temps que Kubernetes cesse de lui en envoyer.
+- **Journal** : télécharger le fichier d’un tableau, seul, dans un lot ou en PowerPoint modifiable, y laisse une ligne par personne, tableau et jour.
+- **Lien visiteur avec phrase** : une salle entière entre avec la bonne phrase. Seules les phrases fausses comptent.
+- **Déconnexion** : ce navigateur oublie vos tableaux récents, vos dernières vues et vos lectures. Un travail pas encore envoyé vous attend, chiffré.
+- **Tableau gelé** : les sous-titres d’une vidéo ne se retirent plus et ne se remplacent plus.
+- **Exports par zone et d’une partie choisie** : ils s’arrêtent aux limites du canevas.
+- **Étapes masquées** : un export en image, PDF, PowerPoint ou CSV ne contient leur contenu que pour qui peut les révéler. Les autres obtiennent un cadre « Étape masquée » ; un export JSON part sans elles. La fenêtre d’export le dit avant.
+- **Tableaux intégrés à un site** : beaucoup de lecteurs à la fois ne ralentissent plus Canevif.
+- **Invitations** : règles des liens d’invitation resserrées. Après une connexion d’entreprise manuelle, vous revenez à votre invitation. Un message vous dit que votre propre lien, essayé, reste valable.
+- **Jetons de lecture sans HTTPS** : la fenêtre dit ce qui manque et avec quels réglages.
+- **Serveur sans place** : la page le dit, au lieu d’une erreur sans cause.
+- **Exploitation** : réglage faux au démarrage dit en français ; jeton d’annuaire expiré et appels de groupe perdus écrits au journal, avec quoi faire.
+- **Windows, Kubernetes** : une mise à jour efface l’image de la version qui ne sert plus au retour, et elle seule.
+- **Documents joints au ZIP** : plus de lien cassé.
+- **Guide à plusieurs pods** : quoi faire quand le nœud de PostgreSQL est perdu.
+
+- **Planificateur** : son volet règle le titre, les noms, l’ordre et l’ajout des colonnes. Il s’ouvre à la pose, sauf sur un petit écran.
+- **Plus de 200 objets choisis** : copier, couper et doubler vont jusqu’à 2 000 objets simples, en une seule annulation. Avec une grille, un tableau, un croquis ou un texte mis en forme, la limite reste de 200.
+- **Cartes mentales** : un nœud suit la taille de son texte et écarte ses voisins ; verrouiller une carte verrouille sa branche repliée ; deux ajouts au même instant ne se recouvrent plus.
+- **Zones** : « Zone seule » accepte un objet verrouillé ; plusieurs post-it entrent ensemble dans une grille ; une zone rangée dans une autre s’ajoute au plan, sous celle qui la tient.
+- **Flèche dont l’objet part avec sa zone** : elle reste où on la voyait, et l’annulation la rend.
+- **Recherche** : « Tout sélectionner » ouvre les branches repliées, « suivant » continue après une suppression, et un tableau montre la cellule trouvée.
+- **Pendant une saisie** : le bouton du milieu déplace la vue sans fermer le texte, et la barre ne couvre plus le champ.
+- **Annuler sur un texte importé** : il retrouve sa hauteur.
+
+### Exploiter
+
+- **Inscriptions par mot de passe** : cent par adresse réseau en cinq minutes. `CANEVIF_REGISTRATIONS_PER_NETWORK` change ce nombre.
 
 ## 1.0.5 · 29 décembre 2026
 

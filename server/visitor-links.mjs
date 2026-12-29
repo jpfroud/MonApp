@@ -305,7 +305,7 @@ const rateLimited = seconds => Object.assign(new RequestError(429, 'rate_limited
 export function createVisitorRateLimits(limits, name, { reads = 400, open = false } = {}) {
   // Le plafond d’un lien dépasse celui d’un réseau large : aucun réseau ne ferme seul un lien à toute la salle.
   // `write` compte les gestes, `object` et `image` ce qu’ils contiennent.
-  const most = { issue: 12, redeem: 120, 'redeem-link': 6000, leave: 600, read: reads, names: 400, write: 1800, object: 12_000, image: 200, live: 120, voting: 6000, 'password-ip': 20, 'password-link': open ? 600 : 60 };
+  const most = { issue: 12, redeem: 120, 'redeem-link': 6000, leave: 600, read: reads, names: 400, write: 1800, object: 12_000, image: 200, live: 120, voting: 6000 };
   const budgets = Object.fromEntries(Object.entries(most).map(([action, own]) => [action, [
     ...open && action !== 'issue' ? [networkBudget(limits, `${name}:${action}`, { most: own, wide: own * 12, window: 60_000, refuse: rateLimited })] : [
       limits.budget(`${name}:${action}`, { most: own, window: 60_000, refuse: rateLimited }),
@@ -599,11 +599,11 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
     const version = noteHistory.usesV13(session.id, author) ? { visitorHistoryVersion: 13 } : {};
     linkUsage.spend(session.link_id, written.reduce((bytes, { written: { operation } }) => bytes + Buffer.byteLength(JSON.stringify(operation)), 0));
     const commits = written.map(({ step, written: result }) => {
-      const { operation, broadcast, objectId, createdRevision, revision, time, textFormat, objectType } = result;
+      const { operation, broadcast, objectId, createdRevision, revision, time, textFormat, objectType, returnedBackground, returnedStep } = result;
       const payload = { ...operation, visitorObjectType: visitorEditHistoryType, visitorGesture: request.id, ...version,
         ...(historyAction && { visitorHistoryAction: historyAction }) };
       insertReceipt.run(session.id, revision, author, operation.id, digest, objectId, createdRevision, JSON.stringify(payload), time);
-      return { op: broadcast, revision, userId: author, objectType, ...(textFormat !== undefined && { textFormat }) };
+      return { op: broadcast, revision, userId: author, objectType, ...(textFormat !== undefined && { textFormat }), ...(returnedBackground && { returnedBackground }), ...(returnedStep && { returnedStep }) };
     });
     noteHistory.recordEdits(session.id, author, historyAction, written.map(({ step, written: result }) => ({ step, result })));
     if (!historyAction) noteHistory.trimEdits(session.id, author);

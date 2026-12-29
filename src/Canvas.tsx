@@ -151,6 +151,7 @@ import { clickedText } from './typing/clicked-text';
 import { clipboardWriting } from './clipboard';
 import { createDraftHistory } from './typing/draft-history';
 import type { KeptText } from './typing/kept-typing';
+import { catchTypedTail, stillWriting } from './typing/unasked-close.ts';
 import { useCloseUp } from './typing/use-close-up';
 import { useTypingField } from './typing/use-typing-field';
 import { selectedRanges, type TableCellsControl, type TableCellSelection } from './table-cells/table-cells-model';
@@ -1614,13 +1615,15 @@ function drawObject(
       const { padding, width } = stickyTextBox(object);
       const size = Math.min(11, padding - 2);
       if (size * zoom >= 7 && width * zoom >= 48) {
-        const x = box.x + padding;
         const y = box.y + padding - size - 1;
         const label = t('Édition · {name}', { name: noteEditor });
         context.font = `650 ${size}px ${BOARD_FONT}`;
         context.textAlign = 'left';
         context.textBaseline = 'top';
         const available = Math.min(context.measureText(label).width + 8, width);
+        // Le nom suit l’alignement du texte qu’il surmonte.
+        const align = object.textAlign ?? 'center';
+        const x = box.x + padding + (align === 'left' ? 0 : (width - available) / (align === 'right' ? 1 : 2));
         roundedRect(context, { x, y, width: available, height: size + 2 }, 3);
         context.fillStyle = '#f5f2ff';
         context.fill();
@@ -1794,6 +1797,17 @@ function hitOutsideLabel(object: BoardObject, band: FrameBounds, point: Vector, 
 }
 
 /** `linking` : une liaison vise le symbole seul ; son libellé, peint dessous, laisse passer ce qu’il recouvre. */
+/** Forme sans fond ni texte : elle entoure sans couvrir. */
+const isHollow = (object: BoardObject) => (object.type === 'rect' || object.type === 'ellipse') && object.fill === 'transparent' && !object.text?.trim()
+  && !object.linkUrl && object.prototypeTargetId === undefined && !object.prototypeBranch && !object.prototypeControl && !bpmnObjectGeometry(object);
+const encloses = (outer: BoardObject, { x, y, w, h }: BoardObject) => x >= outer.x && y >= outer.y && x + w <= outer.x + outer.w && y + h <= outer.y + outer.h;
+/** Vrai loin de son contour, dans ce que la forme laisse voir. */
+function insideHollow(object: BoardObject, point: Vector, zoom: number, objects: Map<string, BoardObject>) {
+  const edge = 7 / zoom + (object.strokeWidth ?? 1.8);
+  const { x, y, w, h } = object;
+  return w > 2 * edge && h > 2 * edge && hitObject({ ...object, x: x + edge, y: y + edge, w: w - 2 * edge, h: h - 2 * edge }, point, Infinity, objects);
+}
+
 function hitObject(object: BoardObject, point: Vector, zoom: number, objects: Map<string, BoardObject>, context?: CanvasRenderingContext2D | null,
   linking = false) {
   if (lineObject(object)) {
@@ -3828,7 +3842,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         // Le nom et les onglets restent à l’écran quand le tableau en déborde à gauche.
         style.setProperty('--bar-x', angle ? '0px' : `${clamp((8 - x) / camera.zoom, 0, Math.max(0, table.w - 160 / camera.zoom))}px`);
       }
-      if (layer === tableToolsLayer.current) style.visibility = action?.kind === 'resize' ? 'hidden' : '';
+      if (layer === tableToolsLayer.current || layer === tableLayer.current) style.visibility = action?.kind === 'resize' ? 'hidden' : '';
       style.transform = `translate(${x}px, ${y}px) scale(${camera.zoom})${angle
         ? ` translate(${table.w / 2}px, ${table.h / 2}px) rotate(${angle}deg) translate(${-table.w / 2}px, ${-table.h / 2}px)` : ''}`;
     }
@@ -4482,6 +4496,20 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return { reach: 28, cell: row === undefined ? undefined : { top: ys[row] * camera.zoom + camera.y, bottom: ys[row + 1] * camera.zoom + camera.y } };
   }
 
+  const fieldUnder = (event: ReactMouseEvent) => event.button === 1 && event.target instanceof HTMLElement
+    ? event.target.closest<HTMLElement>('textarea, input, [contenteditable="true"]') : null;
+  /** Bouton du milieu sur un texte en saisie : la vue se déplace comme partout ailleurs, et la saisie continue. */
+  function panFromField(event: ReactPointerEvent<HTMLElement>) {
+    if (!fieldUnder(event) || !surface.current) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const { pointerId, pointerType, isPrimary, clientX, clientY, screenX, screenY, button, buttons, ctrlKey, shiftKey, altKey, metaKey } = event;
+    surface.current.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId, pointerType, isPrimary, clientX, clientY, screenX, screenY,
+      button, buttons, ctrlKey, shiftKey, altKey, metaKey }));
+  }
+  /** Ni défilement automatique, ni collage de la sélection sous Linux. */
+  function keepFieldFromMiddle(event: ReactMouseEvent) { if (fieldUnder(event)) event.preventDefault(); }
+
   function positionSelectionToolbar(anchor: Box | undefined, parentTop?: number, obstacles?: readonly Box[], header?: ReturnType<typeof stuckHeader>, tableHandles?: ReturnType<typeof handlesOf>) {
     const toolbar = selectionToolbar.current;
     if (!toolbar) return;
@@ -4572,6 +4600,15 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (header && y < header.bottom) {
       const next = header.bottom + edge;
       y = next > maxTop || header.cell && header.cell.top < next + size.height && header.cell.bottom > next ? maxTop : next;
+    }
+    // Le champ en saisie reste lisible, même quand son objet remplit l’écran : la barre passe dessous, sinon dessus.
+    if (editing.current && editor.current && surface.current) {
+      const field = editor.current.getBoundingClientRect(), { top, left } = surface.current.getBoundingClientRect();
+      const [from, to] = [field.top - top, field.bottom - top];
+      if (field.left - left < x + size.width && x < field.right - left && from < y + size.height && y < to) {
+        if (to + edge <= maxTop) y = Math.max(minTop, to + edge);
+        else if (from - size.height - edge >= minTop) y = from - size.height - edge;
+      }
     }
     selectionToolbarBounds.current = { x: Math.round(x), y: Math.round(y), width: size.width, height: size.height };
     const transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
@@ -5036,8 +5073,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const activeEdit = editing.current;
     if (activeEdit && !activeEdit.connectorLabel && (lineObject(activeEdit.object) || activeEdit.object.type === 'card')
       && !hasEditableTextTarget(activeEdit.object)) {
-      keepDraft(activeEdit);
-      stopEditing(false);
+      if (props.canEdit && !props.placePrivateNote) closeUnsaved(activeEdit, objectsById.current.has(activeEdit.object.id) ? 'unable' : 'object');
+      else {
+        keepDraft(activeEdit);
+        stopEditing(false);
+      }
     }
     // Objet supprimé ou verrouillé par quelqu’un pendant la frappe : rien ne pourra plus s’enregistrer, le texte revient tout de suite.
     if (!editing.current) editedPresent.current = undefined;
@@ -5954,14 +5994,22 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (!pointReachable(point)) return;
     const objects = orderedObjects.current;
     const context = surface.current?.getContext('2d');
+    // Une forme sans fond laisse prendre ce qu’elle entoure ; choisie, prise par son bord ou vide, elle se prend elle-même.
+    let around: BoardObject | undefined;
     for (let index = objects.length - 1; index >= 0; index -= 1) {
       const object = projections ? presentedObject(objects[index], projections) : objects[index];
       if (paintedOnly && object.opacity === 0) continue;
       if (omitStrokes && object.type === 'pen') continue;
       if (omitLines && (lineObject(object) || object.type === 'pen' || object.type === 'frame')) continue;
-      if (hitObject(object, point, viewport.current.zoom, objectsById.current, context, omitLines)) return object;
+      if (around && (object.type === 'frame' || !encloses(around, object))) continue;
+      if (!hitObject(object, point, viewport.current.zoom, objectsById.current, context, omitLines)) continue;
+      if (!omitLines && isHollow(object) && !current.current.selectedIds.includes(object.id) && insideHollow(object, point, viewport.current.zoom, objectsById.current)) {
+        around ??= object;
+        continue;
+      }
+      return object;
     }
-    return undefined;
+    return around;
   }
 
   /** Le vide d'une zone lui appartient : un clic la sélectionne, un glisser la déplace. Une zone verrouillée reste un fond. */
@@ -7106,7 +7154,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const { gridAreaControls, layoutObjects, onInteractionError } = current.current;
     // Le point visé est celui du geste ; la grille et la note, celles d’à présent.
     const source = latestOwn(drag.source, since);
-    const preview = gridDropPreview({ ...drag, source: { ...source, x: drag.source.x, y: drag.source.y } }, dx, dy, keepParent);
+    // Une zone passée en grille pendant le geste reçoit aussi la note.
+    const candidates = previousObjects.current.filter(isGridArea).map(area => area.id);
+    const preview = gridDropPreview({ ...drag, candidates, source: { ...source, x: drag.source.x, y: drag.source.y } }, dx, dy, keepParent);
     const original = gridAreaParent(source);
     if (!isGridArea(source) && !original && !preview) return false;
     if (!gridAreaControls || gridAreaControls.busy) {
@@ -7128,6 +7178,28 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
       gridAreaControls.edit({ kind: 'note', source, destination: { outside: { x, y, parentId: parent?.id ?? null,
         ...(parent && { frame: { ...frameLayoutGuard(parent), w: parent.w, h: parent.h } }) } } });
+    }
+    return true;
+  }
+
+  /** Plusieurs post-it libres lâchés dans une grille s’y rangent de suite, dans leur ordre de lecture, à partir de la case visée par celui que l’on tient. */
+  function enterGridTogether(ids: readonly string[], start: Vector, dx: number, dy: number, since?: number) {
+    const { gridAreaControls, linkedCopyIds, onInteractionError } = current.current;
+    const notes = ids.map(id => objectsById.current.get(id));
+    if (!gridAreaControls || ids.length < 2 || !notes.every(note => note !== undefined && canOrganizeGridNote(note) && !gridAreaParent(note) && !linkedCopyIds?.has(note.id))) return false;
+    const held = (notes as BoardObject[]).filter(note => contains(bounds(note), start)).at(-1) ?? notes[0]!;
+    const drag = observeGridDrag(held, [held.id]);
+    const preview = drag && gridDropPreview(drag, dx, dy, false);
+    const area = preview && objectsById.current.get(preview.areaId);
+    if (!preview || !isGridArea(area)) return false;
+    if (gridAreaControls.busy) onInteractionError?.(t('Attendez que la zone soit prête pour reprendre ce déplacement.'));
+    else if ((notes as BoardObject[]).some(note => since !== undefined && current.current.ownWrites?.changedByOthers(note.id, since))) {
+      onInteractionError?.(t('La sélection a changé pendant le déplacement. Faites-la glisser de nouveau.'));
+    } else {
+      const noteIds = [...area.gridArea.noteIds];
+      const entering = ([...notes] as BoardObject[]).sort((a, b) => Math.abs(a.y - b.y) < Math.min(a.h, b.h) / 2 ? a.x - b.x : a.y - b.y);
+      noteIds.splice(preview.index, 0, ...entering.map(({ id }) => id));
+      gridAreaControls.edit({ kind: 'geometry', source: area, geometry: { x: area.x, y: area.y, w: area.w }, noteIds });
     }
     return true;
   }
@@ -7325,13 +7397,18 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     nesting?: { frame: BoardObject; parentId: string | null }, observations?: Map<string, CanvasNoteObservation>, keepParent = false,
     known?: ReadonlySet<string>) {
     const { onOperation, onOperations, layoutObjects, notePermissions } = current.current;
+    // Une grille emporte ses post-it : choisis avec elle, ils ne comptent pas à part.
+    const grids = new Set(ids.filter(id => isGridArea(objectsById.current.get(id))));
+    const several = ids.length > 1;
+    if (grids.size && !notePermissions && areaGesturesActive()) ids = ids.filter(id => !grids.has(objectsById.current.get(id)?.frameParentId ?? ''));
+    const movable = grids.size > 0 && !notePermissions && areaGesturesActive() && several;
     if (ids.some(id => {
       const object = objectsById.current.get(id);
-      return object && (isGridArea(object) || gridAreaParent(object));
+      return object && (isGridArea(object) && !movable || gridAreaParent(object));
     })) {
       return current.current.onInteractionError?.(t('Déplacez la zone ou ses post-it individuellement.'));
     }
-    const area = prepared ? undefined : observeAreaDrag(ids, known);
+    const area = movable ? prepareAreaDrag(currentAreas(), ids, known) : prepared ? undefined : observeAreaDrag(ids, known);
     if (area?.ok && (area.drag.carried.size || area.drag.objects.some(object => object.type === 'frame') || movesByArea(resolveAreaDrag(area.drag, dx, dy, keepParent)))) {
       return dropArea({ ids, drag: area.drag }, dx, dy, keepParent);
     }
@@ -8264,14 +8341,24 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   /** Quelqu’un vient de supprimer ou de verrouiller l’objet : son texte ne pourra plus s’enregistrer. */
   function closeUnsaved({ object, value, rich }: Edit, reason: DropReason) {
     if (rich?.saving) interruptedSaves.current.add(rich.session);
+    const writing = stillWriting(editor.current);
     clearRichComposition();
     stopEditing(false);
-    if (rich?.saving || value === fieldText(object) || !value.trim()) return;
+    if (rich?.saving) return;
     const { onDraftKept, ownWrites } = props;
-    if (onDraftKept || !ownWrites) { keepDraft({ object, value }); return; }
+    const typed = value !== fieldText(object) && value.trim() !== '';
     // La suite de la phrase rejoint le texte rendu : le champ n’a plus le curseur quand elle arrive.
-    surface.current?.focus({ preventScroll: true });
-    ownWrites.returnText(value, reason, true);
+    if (writing || typed && !onDraftKept) surface.current?.focus({ preventScroll: true });
+    if (typed && !onDraftKept) ownWrites?.returnText(value, reason, true, writing);
+    else {
+      if (typed) onDraftKept?.(value, object);
+      // Rien d’écrit encore : ce qui se tape maintenant visait ce champ, et revient avec le texte qu’il montrait.
+      if (writing) catchTypedTail(value, whole => {
+        if (whole.trim() === value.trim()) return;
+        if (onDraftKept) onDraftKept(whole, object, typed ? value : undefined);
+        else ownWrites?.returnText(whole, reason);
+      });
+    }
   }
 
   // Le tableau disparaît avec l’accès de la personne : ce qu’elle écrivait lui revient.
@@ -9631,8 +9718,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     // A compatibility mouse press must not steal focus after the touch opens the editor.
     if (touching && (editing.current || opensInlineEditor)) event.preventDefault();
     // A second contact can still turn this into navigation without blurring an open text editor.
-    // Pas plus qu’un pincement commencé sur une note privée ne ferme le texte qu’on y écrit.
-    if (!touching || !editing.current && !(isReturnedTouch(event.nativeEvent) && writesInField(document.activeElement))) canvas.focus({ preventScroll: true });
+    // Pas plus qu’un pincement commencé sur une note privée, ou que le bouton du milieu, ne ferme le texte qu’on y écrit.
+    const writing = Boolean(editing.current) || writesInField(document.activeElement) && Boolean(canvas.parentElement?.contains(document.activeElement));
+    if (touching ? !editing.current && !(isReturnedTouch(event.nativeEvent) && writesInField(document.activeElement)) : !(event.button === 1 && writing)) canvas.focus({ preventScroll: true });
     const screen = localPoint(event, canvas);
     const start = toWorld(screen, viewport.current);
     const spacing = snapToGrid ? visibleGridSpacing(viewport.current.zoom) : 0;
@@ -10768,6 +10856,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         current.current.onMoveFinished?.();
         return;
       }
+      if (autoParent && enterGridTogether(action.ids, action.start, dx, dy, released.since)) {
+        current.current.onMoveFinished?.();
+        return;
+      }
       if (action.frameSelection && action.ids.some(id => {
         const object = objectsById.current.get(id);
         return object && gridAreaParent(object);
@@ -11634,7 +11726,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const listKeys = Boolean(edit?.rich?.format?.label.list && !stickySequence && !isMindMapNode(edit.object));
 
   return (
-    <div className="canevif-canvas" style={props.background && props.background !== defaultBoardBackground ? { backgroundColor: boardBackgrounds[props.background].surface } : undefined}
+    <div className="canevif-canvas" onPointerDownCapture={panFromField} onMouseDownCapture={keepFieldFromMiddle} onAuxClickCapture={keepFieldFromMiddle} style={props.background && props.background !== defaultBoardBackground ? { backgroundColor: boardBackgrounds[props.background].surface } : undefined}
       onKeyDownCapture={event => {
         if (suggestion && event.key === 'Escape') {
           event.preventDefault();

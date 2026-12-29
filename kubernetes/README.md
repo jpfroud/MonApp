@@ -126,7 +126,7 @@ patches:
 - Quatre identités sont écrites : `12021:12001` pour Canevif, `12020:12000` pour le relais, `12000` pour le volume. Un projet OpenShift en admet d’autres : les changer **ensemble**, par un patch. Si l’accès du projet impose un espace d’identités propre au pod, y ajouter `hostUsers: false`.
 - Le Secret du relais absent n’empêche pas les tableaux de s’ouvrir : seuls les appels manquent. Les ports média se publient à part.
 - L’image se construit depuis ce dépôt : `docker build -f Dockerfile.call-relay -t canevif-relais:<version> .`, puis la pousser dans votre registre.
-- Si le relais perd son superviseur, ou si le conteneur `canevif` redémarre seul, les appels manquent alors que le pod reste prêt : remplacer le pod. [Vérifier les appels](../specs/006-appels-groupe/quickstart.md#5-qualification-openshift-distincte).
+- Si le relais perd son superviseur, ou si le conteneur `canevif` redémarre seul, les appels manquent alors que le pod reste prêt. Le journal de Canevif le dit, avec la commande : remplacer le pod. Le relais ne se relance pas seul, exprès : il garde la clé des entrées déjà données, et une personne retirée pourrait revenir dans l’appel. [Vérifier les appels](../specs/006-appels-groupe/quickstart.md#5-qualification-openshift-distincte).
 
 ## Plusieurs pods sur Docker Desktop
 

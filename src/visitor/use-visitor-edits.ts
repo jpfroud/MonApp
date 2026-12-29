@@ -547,11 +547,15 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
     drafting, notice, setNotice, dismissNotice: useCallback(() => setNotice(undefined), []), retry: resume, abandon,
     drafts, dropDraft, canRestoreDraft: (text: string) => draftTarget(text) !== undefined, restoreDraft,
     /** Texte que le canevas referme sans pouvoir l’enregistrer. */
-    keepDraft: useCallback((text: string, object?: BoardObject) => {
+    keepDraft: useCallback((text: string, object?: BoardObject, replaces?: string) => {
       if (!text.trim()) return;
       if (object) draftOrigins.current.set(text, { objectId: object.id, base: object.text ?? '' });
       else draftOrigins.current.delete(text);
-      setDrafts(current => current.includes(text) ? current : [...current, text].slice(-20));
+      if (replaces !== undefined) draftOrigins.current.delete(replaces);
+      setDrafts(current => {
+        const others = current.filter(draft => draft !== replaces);
+        return others.includes(text) ? others : [...others, text].slice(-20);
+      });
       setNotice({ text: t('Votre texte n’est pas enregistré. Copiez-le avant de fermer le brouillon.') });
     }, []),
   };

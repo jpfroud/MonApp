@@ -34,3 +34,13 @@ test('ce qui est rangé dans une zone écartée ne sort pas non plus, et un plan
   const notes = Array.from({ length: 31 }, (_, index) => ({ ...note, id: `n${index}` }));
   assert.equal(planPages(notes, [], notes, { limit: 30 }).length, 31, 'la limite se dit, au lieu d’un tableau sans zone');
 });
+
+test('une page hors du canevas ne compte pas dans la limite, et une page à cheval s’arrête au bord', () => {
+  const zone = (id, x) => ({ id, type: 'frame', text: id, x, y: 0, w: 100, h: 100 });
+  const zones = [zone('dedans', 0), zone('bord', 150), zone('dehors', 900)];
+  const seul = { id: 'seul', type: 'sticky', text: 'seul', x: 50, y: 50, w: 20, h: 20 };
+  const shown = ({ x, y, w, h }) => x >= 200 ? undefined : { x, y, w: Math.min(w, 200 - x), h };
+  const pages = planPages([...zones, seul], zones, [{ id: 'seul' }, ...zones], { limit: 3, shown });
+  assert.deepEqual(pages.map(({ id }) => id), ['seul', 'dedans', 'bord']);
+  assert.equal(pages[2].w, 50);
+});

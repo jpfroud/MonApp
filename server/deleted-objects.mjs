@@ -1,9 +1,11 @@
 import { identifier, invalid, requireRecord } from './validation.mjs';
+import { createParkedRemains } from './whole-return.mjs';
 
 export const deletedObjectRecoveryWindowMs = 30 * 60 * 1000;
 const maxItemBytes = 8 * 1024 * 1024;
 const retention = { boardCount: 100, boardBytes: 32 * 1024 * 1024, totalCount: 4096, totalBytes: 256 * 1024 * 1024 };
 const expiryBatchCount = 64;
+const sweepEvery = 5 * 60 * 1000;
 
 export const deletedObjectSchema = `
   CREATE TABLE IF NOT EXISTS board_object_preimages (
@@ -90,6 +92,8 @@ function eviction({ item_count, bytes }, incoming, maxCount, maxBytes, rows) {
 }
 
 export function createDeletedObjectRecovery(db, transaction, { now = Date.now, limits = retention } = {}) {
+  const remains = createParkedRemains(db);
+  let sweptAt = -Infinity;
   const boardUsage = db.prepare(`SELECT COUNT(*) AS item_count, COALESCE(SUM(byte_count), 0) AS bytes
     FROM board_object_preimages INDEXED BY board_object_preimages_by_board WHERE board_id = ?`);
   const totals = db.prepare('SELECT item_count, bytes FROM board_object_recovery_totals WHERE id = 1');
@@ -128,29 +132,36 @@ export function createDeletedObjectRecovery(db, transaction, { now = Date.now, l
 
   return {
     now,
+    remains,
+    expiry: () => now() + deletedObjectRecoveryWindowMs,
     /**
      * `room` appartient au lot qui supprime plusieurs objets d’un tableau dans une même transaction : la place restante,
-     * lue au premier objet, se suit ensuite par le calcul au lieu de se relire à chacun.
+     * lue au premier objet, se suit ensuite par le calcul au lieu de se relire à chacun. Rend vrai si la copie est gardée.
      */
     capture(boardId, objectId, deleteRevision, payload, extraBytes = 0, room = undefined) {
       const bytes = Buffer.byteLength(payload) + extraBytes;
-      if (bytes > Math.min(maxItemBytes, limits.boardBytes, limits.totalBytes)) return;
+      if (bytes > Math.min(maxItemBytes, limits.boardBytes, limits.totalBytes)) return false;
       const board = room?.board ?? { ...boardUsage.get(boardId) };
       const total = room?.total ?? { ...totals.get() };
       const adjust = ({ count, bytes: size }, ...usages) => { for (const usage of usages) { usage.item_count += count; usage.bytes += size; } };
       const forBoard = eviction(board, bytes, limits.boardCount, limits.boardBytes, () => room ? oldestOf(room, boardId) : boardOldest.iterate(boardId));
       if (forBoard) {
+        if (!room || (room.remains ??= remains.any(boardId))) remains.oldestOfBoard(boardId, forBoard.ordinal);
         trimBoard.run(boardId, forBoard.ordinal);
         adjust({ count: -forBoard.count, bytes: -forBoard.bytes }, board, total);
         room?.oldest.splice(0, forBoard.count);
       }
       const forGlobal = eviction(total, bytes, limits.totalCount, limits.totalBytes, () => globalOldest.iterate());
-      if (forGlobal) trimGlobal.run(forGlobal.ordinal);
+      if (forGlobal) {
+        remains.oldest(forGlobal.ordinal);
+        trimGlobal.run(forGlobal.ordinal);
+      }
       insert.run(boardId, objectId, deleteRevision, now() + deletedObjectRecoveryWindowMs, bytes, payload);
-      if (!room) return;
+      if (!room) return true;
       adjust({ count: 1, bytes }, board, total);
       // Une copie retirée pour tout le service peut venir de ce tableau : relire.
       Object.assign(room, forGlobal ? { board: undefined, total: undefined, oldest: undefined } : { board, total });
+      return true;
     },
     find(boardId, deleteRevision, cutoff = now()) { return find.get(boardId, deleteRevision, cutoff); },
     /** Type d’un objet supprimé dont la copie est encore gardée. */
@@ -169,16 +180,25 @@ export function createDeletedObjectRecovery(db, transaction, { now = Date.now, l
     },
     latestRevision(boardId, objectId, cutoff = now()) { return latest.get(boardId, objectId, cutoff)?.delete_revision; },
     clearObject(boardId, objectId) { clearObject.run(boardId, objectId); },
-    clearBoard(boardId) { clearBoard.run(boardId); },
+    clearBoard(boardId) {
+      remains.board(boardId);
+      clearBoard.run(boardId);
+    },
     /** `forget` retire ce qui accompagnait les objets de ces tableaux dont la copie vient d’expirer. */
     prune(forget = () => {}) {
       const cutoff = now();
+      // Ce qui attendait une grille coupée expire ici, comme ce qu’un pod d’une version précédente laisse derrière lui.
+      if (cutoff - sweptAt >= sweepEvery) {
+        if (remains.forgotten(cutoff)) transaction(() => remains.sweep(cutoff));
+        sweptAt = cutoff;
+      }
       if (!firstExpired.get(cutoff)) return;
       transaction(() => {
         let bytes = 0;
         const boards = new Set();
         for (const row of expired.all(cutoff, expiryBatchCount)) {
           if (bytes + row.byte_count > maxItemBytes) break;
+          remains.one(row.ordinal);
           removeOne.run(row.ordinal);
           bytes += row.byte_count;
           boards.add(row.board_id);

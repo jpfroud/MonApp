@@ -154,7 +154,8 @@ test('the prepared projection gets one receipt, preserves metadata and rolls bac
   assert.equal(f.read().crop.originalUrl, square);
 });
 
-test('deletion, recovery and leaving the image type cannot transfer a previous original', async t => {
+// Avant la 1.0.6, la partie rognée était perdue au retour de l’image (lot 136).
+test('recovery returns the original of a cropped image, while leaving the image type or its generation drops it', async t => {
   const f = await fixture(t);
   f.save(f.command());
   const old = f.read();
@@ -164,8 +165,9 @@ test('deletion, recovery and leaving the image type cannot transfer a previous o
   const restored = f.read();
   assert.notEqual(restored.generation, old.generation);
   assert.equal(restored.object.url, pixel);
-  assert.equal(restored.crop, null);
-  f.save(f.command({ crop: { sourceWidth: 1, sourceHeight: 1 } }));
+  assert.equal(restored.crop.originalUrl, square);
+  assert.deepEqual([restored.crop.left, restored.crop.top, restored.crop.width, restored.crop.height], [old.crop.left, old.crop.top, old.crop.width, old.crop.height]);
+  f.save(f.command());
 
   f.inspect(sql => {
     const updateType = sql.prepare("UPDATE board_objects SET payload = json_set(payload, '$.type', ?) WHERE board_id = ? AND id = ?");

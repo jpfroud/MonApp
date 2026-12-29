@@ -3,7 +3,7 @@ import { archiveRecoveryWindow } from './board-archive.mjs';
 import { RequestError } from './validation.mjs';
 import { selfAdvantage } from './organization-administrators.mjs';
 import { guestForbidden } from './organization-guests.mjs';
-import { organizationInviteId, revokeInvitesFrom } from './organization-invites.mjs';
+import { inviteAuthor, organizationInviteId, revokeInvitesFrom } from './organization-invites.mjs';
 import { accessSuspended } from './organization-suspensions.mjs';
 import { organizationSsoOrganizationVisibility } from './organization-sso-gate.mjs';
 import { phrase } from './phrase.mjs';
@@ -576,8 +576,10 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
         requireOrganizationSso(organization_id, userId, principal);
         const current = statement.organization.get(organization_id, userId);
         const membership = current && withRole(current, userId);
-        // Qui gère l’espace peut essayer son lien : il attend toujours la personne invitée. Un membre, lui, le consomme : gardé, il le ferait revenir après un retrait.
-        if (membership && administers(membership.role)) return { organization: organizationSummary(membership), boardIds: [], revokedBoardIds: [], notificationsChanged: false, changed: false };
+        // Qui gère l’espace peut essayer son propre lien : il attend toujours la personne invitée.
+        if (membership && administers(membership.role) && (invite.invited_by ?? inviteAuthor(db, organization_id, tokenHash)) === userId) {
+          return { organization: organizationSummary(membership), boardIds: [], revokedBoardIds: [], notificationsChanged: false, changed: false, inviteKept: true };
+        }
         // Le lien reste valable : la personne l’utilisera peut-être une fois réactivée, et rien ne l’a fait entrer.
         if (!membership && suspended.has(organization_id, userId)) throw accessSuspended();
         let change = { boardIds: [], revokedBoardIds: [], notificationsChanged: false };

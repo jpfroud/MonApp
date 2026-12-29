@@ -143,7 +143,7 @@ test('the backup window says whether hidden steps leave with the file, to whoeve
     for (const [page, kept] of [[owner, true], [editor, false]]) {
       const dialog = await openExport(page, 'Exporter le tableau (JSON)');
       await expect(dialog.getByText('Une étape masquée ne sera pas copiée.', { exact: true })).toHaveCount(kept ? 0 : 1);
-      await expect(dialog.getByText('Les étapes masquées du plan sont exportées avec leur contenu.', { exact: true })).toHaveCount(kept ? 1 : 0);
+      await expect(dialog.getByText('Vous pouvez révéler les étapes masquées : ce fichier contiendra leur contenu.', { exact: true })).toHaveCount(kept ? 1 : 0);
     }
   } finally { await context.close(); }
 });

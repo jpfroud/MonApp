@@ -1,5 +1,5 @@
 import { isFormerLivePage } from './former-name.mjs';
-import { errorName } from './error-name.mjs';
+import { errorName, placeLost } from './error-name.mjs';
 import { keepDynamicTable, keepTableView, refuseLargeTable } from './table-view-keep.mjs';
 import { randomUUID } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -7,7 +7,7 @@ import { spoken } from './phrase.mjs';
 import { createBoardCalls } from './board-calls.mjs';
 import { createBoardDesks } from './board-desks.mjs';
 import { comesBack, createWorkshopKeeper, returnDelay, tabName, touchInterval } from './live-workshops.mjs';
-import { isLeaseLost } from './database.mjs';
+import { databaseLinkLost, isLeaseLost } from './database.mjs';
 import { workshopToolsProjection } from './workshop-tools.mjs';
 import { connectedShapeBatchType, connectedShapeGuardInput } from './connected-shape.mjs';
 import { breakoutTypes, createBreakoutFrames } from './breakout-frames.mjs';
@@ -1163,6 +1163,20 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }
   }
 
+  function publishVisitorCommits(boardId, commits) {
+    const room = rooms.get(boardId);
+    const clears = ({ op }) => op.kind === 'update' && Object.entries(op.patch)
+      .some(([field, value]) => value === null && !['frameParentId', 'fromId', 'toId'].includes(field));
+    const operations = commits.map(({ op, revision, userId }) => ({ op, revision, userId }));
+    if (commits.some(clears)) return broadcastOperationBatch(room, operations, (target, message) => broadcastNoteStyleReset(target, message, null));
+    const formatted = commits.filter(({ textFormat }) => textFormat !== undefined);
+    const painted = commits.filter(({ returnedBackground }) => returnedBackground);
+    if (!formatted.length && !painted.length) return broadcastOperationBatch(room, operations, broadcastContribution);
+    const shapes = formatted.filter(({ objectType }) => richTextShapeLabelTypes.includes(objectType)).map(({ op }) => op.objectId);
+    broadcastRichBatch(room, operations, formatted.map(({ op, textFormat }) => ({ objectId: op.objectId ?? op.object.id, format: textFormat })),
+      false, false, new Set(shapes), [], painted.length ? new Map(painted.map(({ op, returnedBackground }) => [op.object.id, returnedBackground])) : undefined);
+  }
+
   function publishPresentationOutline(boardId, metadata) {
     const room = rooms.get(boardId);
     const message = JSON.stringify({ type: metadata ? `presentation-outline-${metadata}-changed` : 'presentation-outline-changed' });
@@ -1192,7 +1206,23 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     publishOutlineCovers(client.boardId, covers);
   }
 
-  function commitOperation(room, commit, textFormat, shapeLabel = richTextShapeLabelTypes.includes(commit.op.object?.type), richCell) {
+  /** Le fond d’un texte remis part avec lui, aux seules pages qui savent le peindre. */
+  function painting(backgrounds) {
+    const drawn = new Map();
+    const paint = entry => { const color = backgrounds.get(entry.op.object?.id); return color ? { ...entry, textBackground: color } : entry; };
+    return (client, payload) => {
+      if (!client.textBackgrounds) return send(client, payload);
+      if (!drawn.has(payload)) {
+        const message = JSON.parse(payload.toString());
+        drawn.set(payload, JSON.stringify(message.type === 'ops' ? { ...message, operations: message.operations.map(paint) } : paint(message)));
+      }
+      return send(client, drawn.get(payload));
+    };
+  }
+
+  function commitOperation(room, commit, textFormat, shapeLabel = richTextShapeLabelTypes.includes(commit.op.object?.type), richCell, backgrounds) {
+    if (backgrounds && textFormat === undefined && !richCell) return broadcastRichBatch(room, [commit], [], false, false, undefined, [], backgrounds);
+    const deliver = backgrounds ? painting(backgrounds) : send;
     announceRestoredCovers(room, [commit]);
     const affectsPresentation = room.sharedPresentation && presentations.affects(room, commit.op);
     const affectsBreakout = room.breakoutSession && breakouts.affects(room, commit.op);
@@ -1229,8 +1259,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
             projected = JSON.stringify({ ...applied, textFormat: projectEditableLabelFormat(textFormat, features) });
             byCapability.set(key, projected);
           }
-          send(client, projected);
-        } else if (canReceiveContribution(client)) send(client, raw);
+          deliver(client, projected);
+        } else if (canReceiveContribution(client)) deliver(client, raw);
       }
       if (affectsPresentation) refreshSharedPresentation(room, [commit]);
       if (affectsBreakout) refreshBreakouts(room, [commit]);
@@ -1277,7 +1307,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }
   }
 
-  function broadcastRichBatch(room, operations, formats, shapeUpdates = false, stickyFontUpdates = false, objectFontShapes, cellFormats = []) {
+  function broadcastRichBatch(room, operations, formats, shapeUpdates = false, stickyFontUpdates = false, objectFontShapes, cellFormats = [], backgrounds) {
+    const deliver = backgrounds ? painting(backgrounds) : send;
     const byId = new Map(formats.map(({ objectId, format }) => [objectId, format]));
     const cellsById = new Map(cellFormats.map(({ objectId, format }) => [objectId, format]));
     broadcastOperationBatch(room, operations, (currentRoom, frame) => {
@@ -1286,7 +1317,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       for (const client of currentRoom.clients) {
         if (!hasPresentationSession(client) || !workshopRights(client)) continue;
         if (!client.richTextSupported) {
-          send(client, plain);
+          deliver(client, plain);
           continue;
         }
         const features = client.richTextFeatures;
@@ -1310,7 +1341,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
             .map(message => Buffer.from(JSON.stringify(message)));
           byCapability.set(key, payloads);
         }
-        for (const payload of payloads) send(client, payload);
+        for (const payload of payloads) deliver(client, payload);
       }
     });
   }
@@ -1932,7 +1963,12 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }, publish, { batchId: id });
 
     function publish(result) {
-      const { duplicate, revisions, tableFields, tableTextFormats, textFormats, notificationRecipients, settled = [], keptFormats = [] } = result;
+      publishCommits(result);
+      tellConsequences(client, result);
+    }
+    function publishCommits(result) {
+      const { duplicate, revisions, tableFields, tableTextFormats, textFormats, returnedBackgrounds, notificationRecipients, settled = [], keptFormats = [] } = result;
+      const backgrounds = returnedBackgrounds && new Map(returnedBackgrounds);
       client.atomicOperations += settled.length;
       if (duplicate) {
         flushOperations(client.room);
@@ -1952,8 +1988,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         };
         if (colorBatch) {
           broadcastOperationBatch(client.room, commits, (room, message) => broadcastColors(room, message, colorBatch.backgrounds));
-        } else if (richCopyKind === 'create' && (richCopy.textFormats.length || keptFormats.length || tableTextFormats)) {
-          broadcastRichBatch(client.room, commits, written(richCopy.textFormats), false, false, undefined, tableTextFormats);
+        } else if (richCopyKind === 'create' && (richCopy.textFormats.length || keptFormats.length || tableTextFormats || backgrounds)) {
+          broadcastRichBatch(client.room, commits, written(richCopy.textFormats), false, false, undefined, tableTextFormats, backgrounds);
         } else if (stickyClearBatch) {
           broadcastRichBatch(client.room, commits, written(stickyClearFormats(stickyClearBatch)));
         } else if (mindMapRichFontBatch) {
@@ -1969,7 +2005,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           broadcastOperationBatch(client.room, commits, (room, message) => broadcastNoteStyleReset(room, message, 'mindMapStyleBatches'));
         } else if (connectionStyle && operations.some(operation => Object.values(operation.patch).includes(null))) {
           broadcastOperationBatch(client.room, commits, (room, message) => broadcastNoteStyleReset(room, message, 'connectionStyleBatches'));
-        } else if (textFormats || tableTextFormats) broadcastRichBatch(client.room, commits, textFormats ?? [], false, false, undefined, tableTextFormats);
+        } else if (textFormats || tableTextFormats || backgrounds) broadcastRichBatch(client.room, commits, textFormats ?? [], false, false, undefined, tableTextFormats, backgrounds);
         else if (store.resetsShapeTextSize(client.boardId, operations)) {
           broadcastOperationBatch(client.room, commits, (room, message) => broadcastNoteStyleReset(room, message, 'shapeSizeResets'));
         } else broadcastOperationBatch(client.room, commits);
@@ -1983,7 +2019,18 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (boardTags) broadcast(room, { type: 'board-tags', ...boardTags });
   }
 
+  /** Après les objets : le plan ouvert reprend l’étape revenue, et la personne qui supprime apprend ce qui ne reviendra pas. */
+  function tellConsequences(client, { clearedSuggestions: count, returnedStep }) {
+    if (returnedStep) publishPresentationOutline(client.boardId);
+    if (count) send(client, JSON.stringify({ type: 'document-suggestions-cleared', count }));
+  }
+
   function publishSingleOperation(client, operation, result) {
+    publishSingleCommit(client, operation, result);
+    tellConsequences(client, result);
+  }
+
+  function publishSingleCommit(client, operation, result) {
     client.atomicOperations += result.settled?.length ?? 0;
     broadcastBoardTags(client.room, result);
     if (result.duplicate) {
@@ -2020,14 +2067,15 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       };
       const commit = { op: publicOperation(operation), revision: result.revision, userId: client.session.user.id,
         ...(result.tableFields && { tableFields: result.tableFields }) };
+      const backgrounds = result.returnedBackground && new Map([[operation.object.id, result.returnedBackground]]);
       if (result.settled && operation.kind === 'update' && (result.textFormat !== undefined || richCell)) {
         // Un texte mis en forme a changé de hauteur sous une grille : elle s’ajuste juste après lui.
         commitOperation(client.room, commit, result.textFormat, result.shapeLabel, richCell);
         broadcastOperationBatch(client.room, result.settled);
-      } else if (result.settled && result.textFormat) {
-        broadcastRichBatch(client.room, [commit, ...result.settled], [{ objectId: operation.object.id, format: result.textFormat }]);
+      } else if (result.settled && (result.textFormat || backgrounds)) {
+        broadcastRichBatch(client.room, [commit, ...result.settled], result.textFormat ? [{ objectId: operation.object.id, format: result.textFormat }] : [], false, false, undefined, [], backgrounds);
       } else if (result.settled) broadcastOperationBatch(client.room, [commit, ...result.settled]);
-      else commitOperation(client.room, commit, result.textFormat, result.shapeLabel, richCell);
+      else commitOperation(client.room, commit, result.textFormat, result.shapeLabel, richCell, backgrounds);
       publishNotifications(result.notificationRecipients, client.boardId);
     }
   }
@@ -2082,7 +2130,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(batchId ? { type: 'batch-error', id: batchId } : { type: 'error', opId }),
       code: expected ? error.code : 'internal_error',
       ...(expected && Array.isArray(error.objectIds) && { objectIds: error.objectIds }),
-      ...spoken(expected ? error.spoken : 'L’opération n’a pas pu être enregistrée.'),
+      ...spoken(expected ? error.spoken : placeLost(error) ? 'Le serveur n’a plus de place : rien ne s’enregistre pour l’instant. Prévenez la personne qui gère Canevif.' : 'L’opération n’a pas pu être enregistrée.'),
     }));
   }
 
@@ -2950,6 +2998,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (error instanceof RequestError && error.code === 'organization_sso_required') return rejectUpgrade(socket, 403, 'Forbidden');
     if (error instanceof RequestError || error instanceof URIError) return rejectUpgrade(socket, 404, 'Not Found');
     console.error('Canevif live upgrade:', errorName(error));
+    // Base injoignable, comme pour les autres demandes : la page réessaie.
+    if (error.code === databaseLinkLost || isLeaseLost(error)) return rejectUpgrade(socket, 503, 'Service Unavailable');
     return rejectUpgrade(socket, 500, 'Internal Server Error');
   }
 
@@ -3183,9 +3233,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         send(client, messages.get(variant));
       }
     },
-    publishOperation(boardId, commit, textFormat, tableTextFormat) {
+    publishOperation(boardId, commit, textFormat, tableTextFormat, background) {
       const room = rooms.get(boardId);
-      if (room) commitOperation(room, commit, textFormat, undefined, tableTextFormat && { format: tableTextFormat });
+      if (room) commitOperation(room, commit, textFormat, undefined, tableTextFormat && { format: tableTextFormat },
+        background && new Map([[commit.op.object.id, background]]));
     },
     publishObjectConversion(boardId, { commit, shapeConversion, shapeTargetConversion, shapeParagraphConversion }) {
       const room = rooms.get(boardId);
@@ -3223,16 +3274,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     },
     /** Un geste d’invité arrive d’un bloc, avec ses mises en forme. Seul un style retiré demande une relecture complète. */
     publishVisitorEdits(boardId, commits) {
-      const room = rooms.get(boardId);
-      const clears = ({ op }) => op.kind === 'update' && Object.entries(op.patch)
-        .some(([field, value]) => value === null && !['frameParentId', 'fromId', 'toId'].includes(field));
-      const operations = commits.map(({ op, revision, userId }) => ({ op, revision, userId }));
-      if (commits.some(clears)) return broadcastOperationBatch(room, operations, (target, message) => broadcastNoteStyleReset(target, message, null));
-      const formatted = commits.filter(({ textFormat }) => textFormat !== undefined);
-      if (!formatted.length) return broadcastOperationBatch(room, operations, broadcastContribution);
-      const shapes = formatted.filter(({ objectType }) => richTextShapeLabelTypes.includes(objectType)).map(({ op }) => op.objectId);
-      broadcastRichBatch(room, operations, formatted.map(({ op, textFormat }) => ({ objectId: op.objectId ?? op.object.id, format: textFormat })),
-        false, false, new Set(shapes));
+      publishVisitorCommits(boardId, commits);
+      if (commits.some(({ returnedStep }) => returnedStep)) publishPresentationOutline(boardId);
     },
     publishVisitorNoteOperation(boardId, commit, textFormat, shapeColor, connectorField, freeTextStyle, stickyAppearanceField) {
       const { op } = commit;
