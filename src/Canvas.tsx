@@ -93,7 +93,7 @@ import { fadeLongText } from './note-overflow';
 import { hidesText } from './plain-text-lines.ts';
 import { forwardWheel } from './wheel-over-canvas.ts';
 import { defaultStickyColor, defaultStickyDimensions, followingNotes, roundedSticky, stickyBorderInk, stickySize } from './sticky-appearance';
-import { watchPinch } from './touch/pinch-handover';
+import { isReturnedTouch, watchPinch } from './touch/pinch-handover';
 import { isPinch, noteWheelDevice, wheelGesture, wheelNotches, type WheelGesture } from './wheel-device';
 import { nearbyStickyPaper } from './sticky-proximity';
 import StickyPalette, { type StickyChoice } from './StickyPalette';
@@ -467,8 +467,7 @@ function wrappedLabel(context: CanvasRenderingContext2D, font: string, text: str
   context.font = font;
   const width = (value: string) => context.measureText(value).width;
   const lines = plainCanvasLines(text, box, leading, width).map(line => line.replaceAll('\t', '    '));
-  const label = { lines, hides: hidesText(text, lines), widths: lines.map(line => Math.min(box.width, width(line))), baseline: plainCanvasBaseline(size, leading, context.measureText('Égj')) };
- // hors traduction : mesure de la police
+  const label = { lines, hides: hidesText(text, lines), widths: lines.map(line => Math.min(box.width, width(line))), baseline: plainCanvasBaseline(size, leading, context.measureText('Égj')) }; // hors traduction : mesure de la police
   return long ? remember(longLabels, key, label, 400) : remember(wrappedLabels, key, label);
 }
 
@@ -1108,8 +1107,7 @@ function linkedCellParts(context: CanvasRenderingContext2D, cell: TableCellBox, 
 function placedCellParts(context: CanvasRenderingContext2D, { text, font, look }: TableCellBox, links: readonly CellLink[], box: Box) {
   const leading = font * 1.35;
   const width = (value: string) => context.measureText(value.replaceAll('\t', '    ')).width;
-  const baseline = box.y + plainCanvasBaseline(font, leading, context.measureText('Égj'));
- // hors traduction : mesure de la police
+  const baseline = box.y + plainCanvasBaseline(font, leading, context.measureText('Égj')); // hors traduction : mesure de la police
   return linkedLines(text, plainCanvasLines(text, box, leading, value => context.measureText(value).width), links).flatMap((parts, index) => {
     const widths = parts.map(part => width(part.text)), free = box.width - widths.reduce((sum, size) => sum + size, 0);
     let x = box.x + (look.align === 'center' ? free / 2 : look.align === 'right' ? free : 0);
@@ -9682,8 +9680,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     // A compatibility mouse press must not steal focus after the touch opens the editor.
     if (touching && (editing.current || opensInlineEditor)) event.preventDefault();
     // A second contact can still turn this into navigation without blurring an open text editor.
-    // Le bouton du milieu déplace la vue sans fermer la saisie.
-    if (!editing.current || !touching && event.button !== 1) canvas.focus({ preventScroll: true });
+    // Pas plus qu’un pincement commencé sur une note privée, ou que le bouton du milieu, ne ferme le texte qu’on y écrit.
+    const writing = Boolean(editing.current) || writesInField(document.activeElement) && Boolean(canvas.parentElement?.contains(document.activeElement));
+    if (touching ? !editing.current && !(isReturnedTouch(event.nativeEvent) && writesInField(document.activeElement)) : !(event.button === 1 && writing)) canvas.focus({ preventScroll: true });
     const screen = localPoint(event, canvas);
     const start = toWorld(screen, viewport.current);
     const spacing = snapToGrid ? visibleGridSpacing(viewport.current.zoom) : 0;

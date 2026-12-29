@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { openAtStartView, openBoardSettings, registerByApi } from './support.mjs';
+import { openAtStartView, openBoardSettings, registerByApi, showObjectProperties } from './support.mjs';
 
 test.use({ actionTimeout: 10_000, reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } });
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -34,7 +34,7 @@ test('un outil quitté rend le clavier au tableau', async ({ page }) => {
   await held(page);
 });
 
-test('le dernier « Annuler » passe le clavier à son voisin', async ({ page }) => {
+test('le dernier « Annuler » garde le clavier dans sa barre, et une touche de plus ne quitte pas le tableau', async ({ page }) => {
   await board(page);
   await page.keyboard.press('r');
   await page.mouse.click(700, 420);
@@ -46,6 +46,45 @@ test('le dernier « Annuler » passe le clavier à son voisin', async ({ page })
   await expect(undo).toBeDisabled();
   await page.waitForTimeout(800);
   await held(page);
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(400);
+  await expect(canvas(page)).toBeVisible();
+  await expect(undo).toBeDisabled();
+});
+
+test('« Voter » éteint par le dernier vote : une touche de plus ne le reprend pas', async ({ page }) => {
+  const id = await board(page, [{ id: randomUUID(), type: 'sticky', x: 0, y: 0, w: 160, h: 160, text: 'Idée' }]);
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const started = await page.request.post(`/api/boards/${id}/voting`, { headers: { 'X-Canevif-Account': user.id },
+    data: { action: 'start', id: randomUUID(), name: 'Choix', votes: 1, closers: 'owner', kinds: ['sticky'], objectIds: null } });
+  expect(started.status()).toBe(200);
+  await button(page, 'Commencer à voter').click();
+  await button(page, 'Voter depuis une liste').click();
+  const list = page.getByRole('dialog', { name: 'Mes votes', exact: true });
+  const add = button(list, 'Voter pour « Idée »');
+  await reach(page, add);
+  await page.keyboard.press('Enter');
+  await expect(add).toBeDisabled();
+  await page.waitForTimeout(800);
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(500);
+  await expect(add).toBeDisabled();
+});
+
+test('Entrée restée enfoncée ne retire qu’une étiquette', async ({ page }) => {
+  const id = await board(page, [{ id: randomUUID(), type: 'sticky', x: -80, y: -80, w: 160, h: 160, text: 'Idée', tags: ['A', 'B', 'C'] }]);
+  const tags = async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects[0].tags;
+  await page.keyboard.press('Control+a');
+  const properties = await showObjectProperties(page, 'Étiquettes, liens et actions');
+  const remove = properties.getByRole('button', { name: /^Retirer l’étiquette/u }).first();
+  await reach(page, remove);
+  for (let press = 0; press < 12; press += 1) { await page.keyboard.down('Enter'); await page.waitForTimeout(60); }
+  await page.keyboard.up('Enter');
+  await page.waitForTimeout(500);
+  expect(await tags()).toEqual(['B', 'C']);
+  // Un nouvel appui, lui, est voulu.
+  await page.keyboard.press('Enter');
+  await expect.poll(tags).toEqual(['C']);
 });
 
 test('« Plus de couleurs » laisse le clavier dans les réglages', async ({ page }) => {
@@ -123,10 +162,10 @@ test('« Déplacer la sélection » au clavier rend les flèches au tableau', as
   await expect(canvas(page)).toBeFocused();
 });
 
-test('Suppr n’efface pas l’objet choisi quand le clavier revient seul au tableau', async ({ page }) => {
+for (const way of ['clavier', 'souris']) test(`Suppr n’efface pas l’objet choisi au ${way} quand le clavier revient seul au tableau`, async ({ page }) => {
   const id = await board(page, [{ id: randomUUID(), type: 'rect', x: 0, y: 0, w: 120, h: 80, text: '' }]);
   const count = async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects.length;
-  await page.keyboard.press('Control+a');
+  if (way === 'souris') await page.mouse.click(780, 490); else await page.keyboard.press('Control+a');
   // Un bandeau qui s’en va avec son propre bouton.
   await page.locator('.board-banners').evaluate(banners => {
     const leave = Object.assign(document.createElement('button'), { textContent: 'Fermer ce bandeau', onclick: () => leave.remove() });
@@ -134,7 +173,8 @@ test('Suppr n’efface pas l’objet choisi quand le clavier revient seul au tab
   });
   await reach(page, button(page, 'Fermer ce bandeau'));
   await page.keyboard.press('Enter');
-  await expect(canvas(page)).toBeFocused();
+  // Après la souris, le champ d’attente prend le curseur au canevas et lui rend ses touches.
+  await expect(way === 'souris' ? page.getByTestId('canvas-typing-field') : canvas(page)).toBeFocused();
   await page.keyboard.press('Delete');
   await page.waitForTimeout(500);
   expect(await count()).toBe(1);
@@ -162,4 +202,24 @@ test('un champ éteint le temps d’un envoi se corrige aussitôt', async ({ pag
   await expect(field).toBeFocused();
   await page.keyboard.press('Backspace');
   await expect(field).toHaveValue('Bonjour');
+});
+
+test('un bouton cliqué à la souris, puis éteint : le raccourci suivant reste au tableau', async ({ page }) => {
+  await board(page);
+  await page.locator('.board-banners').evaluate(banners => {
+    const bubble = document.createElement('section'), send = Object.assign(document.createElement('button'), { textContent: 'Envoyer la bulle' });
+    bubble.setAttribute('role', 'dialog');
+    // Au-dessus des barres, où la souris l’atteint.
+    bubble.style.cssText = 'position:fixed;left:600px;top:300px;z-index:9999;pointer-events:auto';
+    bubble.append(send);
+    send.onclick = () => { send.disabled = true; };
+    banners.append(bubble);
+  });
+  await button(page, 'Envoyer la bulle').click();
+  await expect(button(page, 'Envoyer la bulle')).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  await page.keyboard.press('n');
+  await page.mouse.click(700, 460);
+  await expect(page.getByTestId('canvas-text-editor')).toBeFocused();
 });

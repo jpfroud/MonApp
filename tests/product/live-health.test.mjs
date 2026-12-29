@@ -145,7 +145,8 @@ test('un compte en dette : une liaison neuve attend, puis des retenues courtes g
   const id = data.board?.id ?? data.id;
   const open = async () => { const page = connectBoard(app.url, id, owner.cookie); await once(page.socket, 'open'); return page.socket; };
   const heavy = await Promise.all(Array.from({ length: 28 }, open));
-  for (let round = 0; round < 2; round++) for (const socket of heavy) socket.send(JSON.stringify({ type: 'op-inconnue', contenu: 'x'.repeat(1_000_000) }));
+  // La dette dure plusieurs secondes de plus que la mesure : une machine lente en laisse passer une partie avant de la commencer.
+  for (let round = 0; round < 3; round++) for (const socket of heavy) socket.send(JSON.stringify({ type: 'op-inconnue', contenu: 'x'.repeat(1_000_000) }));
   await new Promise(resolve => setTimeout(resolve, 300));
   const fresh = await open();
   let answers = 0, firstAt;

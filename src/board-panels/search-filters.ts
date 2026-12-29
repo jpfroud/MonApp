@@ -224,7 +224,7 @@ export type TextQuery = { pattern: RegExp | null; folded: string; exact: boolean
 /** `exact` cherche le texte tel qu’il sera remplacé ; sinon la recherche ignore les accents et lit aussi les noms et les étiquettes. */
 export function textQuery({ text, matchCase, wholeWord }: BoardSearch, exact: boolean): TextQuery {
   const query = text.trim();
-  return exact || matchCase || wholeWord ? { pattern: textSearchPattern(query, matchCase, wholeWord), folded: '', exact }
+  return exact || matchCase || wholeWord ? { pattern: textSearchPattern(query, matchCase, wholeWord, exact), folded: '', exact }
     : { pattern: null, folded: foldSearch(query), exact };
 }
 

@@ -56,13 +56,14 @@ export function objectSearchInk(object: BoardObject, paper: BoardPaper,
   return [...colors];
 }
 
-export function textSearchPattern(query: string, matchCase: boolean, wholeWord: boolean) {
+/** `sameLine` : pour remplacer, une espace ne vaut pas un retour à la ligne, sinon deux lignes se réuniraient sans prévenir. */
+export function textSearchPattern(query: string, matchCase: boolean, wholeWord: boolean, sameLine = false) {
   if (!query.trim()) return null;
   const plain = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // Un « é » s’écrit d’un signe ou de deux : les deux formes se valent, et « e » ne trouve pas la moitié de la seconde.
   // Une apostrophe droite trouve la typographique, et une espace trouve l’insécable ou le retour à la ligne.
   const literal = query.normalize('NFC').replace(/\s+|\P{M}\p{M}*/gu, sign => {
-    if (/^\s+$/u.test(sign)) return '\\s+';
+    if (/^\s+$/u.test(sign)) return sameLine ? '[^\\S\\r\\n]+' : '\\s+';
     if (/^['‘’ʼ]$/u.test(sign)) return '[\'‘’ʼ]';
     const whole = sign.normalize('NFD');
     return whole === sign ? plain(sign) : `(?:${plain(sign)}|${plain(whole)})`;
