@@ -742,6 +742,19 @@ test('a connected object keeps its connector when it changes type', async t => {
   assert.deepEqual([line.fromId, line.toId], [note.id, other.id]);
 });
 
+test('a link added and removed since does not hold the inverse of a conversion', async t => {
+  const f = await fixture(t);
+  const owner = await f.open(f.owner);
+  const { object: note } = await f.add(owner, { type: 'sticky', linkUrl: undefined });
+  const done = await appliedConversion(f, f.owner, intent(await f.scene(), note, null, { target: 'text' }));
+  for (const linkUrl of ['https://exemple.test/', null]) {
+    assert.equal((await f.send(owner, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { linkUrl } })).type, 'op');
+  }
+  const scene = await f.scene();
+  await appliedConversion(f, f.owner, intent(scene, scene.objects[0], null, { target: 'sticky', previousId: done.requestId }));
+  assert.equal((await f.scene()).objects[0].type, 'sticky');
+});
+
 test('several objects change type together, once, or not at all', async t => {
   const f = await fixture(t);
   const [owner, editor, older] = await Promise.all([f.open(f.owner, true, true, true, true, looksCapability),

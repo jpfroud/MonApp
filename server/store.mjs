@@ -5,7 +5,7 @@ import { announcedTo, openDatabase, openScratchDatabase, runTransaction, transac
 import { accountColorPaletteSchema, installAccountColorPaletteTable } from './account-color-palette-schema.mjs';
 import { createAccountColorPalette } from './account-color-palette.mjs';
 import { setImmediate as yieldImportTurn } from 'node:timers/promises';
-import { atomicLifecycleMessageLimit, boardObjectInput, connectionStyleBatch, coordinate, detachVideoAttachment, hasCardDates, hasCardFields, identifier, invalid, isFormattingUpdate, mindMapStyleBatch, operationInput, requireRecord, RequestError, signature, stickyFormattingBatch, stickyStyleBatch, stickyResizeBatchRevision, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
+import { atomicLifecycleMessageLimit, boardObjectInput, connectionStyleBatch, coordinate, detachVideoAttachment, hasCardDates, hasCardFields, identifier, objectSignature, invalid, isFormattingUpdate, mindMapStyleBatch, operationInput, requireRecord, RequestError, signature, stickyFormattingBatch, stickyStyleBatch, stickyResizeBatchRevision, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLargeText, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
 import { withoutRestingFields } from './table-rest.mjs';
@@ -1742,7 +1742,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const recoverable = stored.type === 'table' || (stored.type === 'card' && stored.cardMirrorOf === undefined);
         const deletedRevision = recoverable && !verifiedRecovery ? deletedObjects.latestRevision(boardId, object.id) : undefined;
         const recovered = deletedRevision === undefined ? undefined : deletedObjects.find(boardId, deletedRevision);
-        const exactRecovery = verifiedRecovery || (recovered && signature(stored) === signature(JSON.parse(recovered.payload)));
+        const exactRecovery = verifiedRecovery || (recovered && objectSignature(stored) === objectSignature(JSON.parse(recovered.payload)));
         if (stored.type === 'card' && stored.cardMirrorOf === undefined && exactRecovery) {
           cardMirrors.recordRecovery(boardId, object, previous, revision);
         }
@@ -4533,7 +4533,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       throw new RequestError(409, 'object_conversion_unavailable', 'Sélectionnez un paragraphe, un post-it ou une forme simple autonome.');
     }
     const format = boardRichText.read(boardId, objectId, row.created_revision);
-    if (signature(original) !== signature(currentObject) || !seesFormat(format, currentFormat)
+    if (objectSignature(original) !== objectSignature(currentObject) || !seesFormat(format, currentFormat)
       || competingObjectChanges({ boardId, objectId, revision: observedRevision, field: 'all' }, null)) throw conversionChanged();
     if (original.type === 'sticky') requirePortableNoteForConversion(boardId, userId, original, row.created_revision, releases);
 
@@ -4550,7 +4550,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
 
     const scopeHash = createHash('sha256').update(draftScope).digest('hex');
-    const stateDigest = object => createHash('sha256').update(signature([object, format])).digest('hex');
+    const digest = text => createHash('sha256').update(text).digest('hex');
+    const stateDigest = object => digest(`[${objectSignature(object)},${signature(format)}]`);
+    // Une preuve d’avant la 1.0.6 compte aussi les champs vidés.
+    const proves = (proof, object) => [stateDigest(object), digest(signature([object, format]))].includes(proof);
     let shapeTargetConversion = isConversionShapeType(target);
     let shapeParagraphConversion = isConversionShapeType(original.type) && target === 'text';
     let style;
@@ -4563,7 +4566,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       // Supprimé puis remis par la même personne, l’objet a une nouvelle création : son contenu, comparé juste après, dit s’il est resté le même.
       const same = row.created_revision === proof?.generation || statement.operationAtRevision.get(boardId, row.created_revision)?.user_id === userId;
       if (!proof || target !== priorType || preceding.objectId !== objectId || proof.scopeHash !== scopeHash || !same
-        || preceding.patch.type !== original.type || (proof.lookDigest ?? proof.shapeParagraphDigest ?? proof.afterDigest) !== stateDigest(original)
+        || preceding.patch.type !== original.type || !proves(proof.lookDigest ?? proof.shapeParagraphDigest ?? proof.afterDigest, original)
         || (shapeParagraphConversion && original.type === 'text' && visibleTextBackground(boardId, objectId, row.created_revision))
         || statement.conversionContinued.get(boardId, userId, previousId)) throw conversionChanged();
       style = proof.inverseStyle;
@@ -6202,7 +6205,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   };
 
   function gridCopyObjectDigest(object, format) {
-    return createHash('sha256').update(signature([object, format ?? null])).digest('hex');
+    return createHash('sha256').update(`[${objectSignature(object)},${signature(format ?? null)}]`).digest('hex');
   }
 
   function requireIndependentCopyGroups(boardId, objects, incomplete = richCopyReferenced) {
@@ -6300,7 +6303,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         ? ['x', 'y', ...plannerWrites.settledTags(board.id, liveObject(board.id, raw.frameParentId), expected.objects[index].tags, object.tags) ? ['tags'] : []] : [];
       const placed = arranged.length ? { ...seen, ...Object.fromEntries(arranged.flatMap(field => object[field] === undefined && !Object.hasOwn(seen, field) ? [] : [[field, object[field]]])) } : wholeArea ? { ...seen, w: object.w, h: object.h }
         : !gridIds && inGrid(board.id, object) ? { ...seen, x: object.x, y: object.y } : seen;
-      if (signature(object) !== signature(placed) || !seesFormat(currentFormat, format)) throw richTextChanged();
+      if (objectSignature(object) !== objectSignature(placed) || !seesFormat(currentFormat, format)) throw richTextChanged();
       if (workshopBatch) {
         requireWorkshopCopyBackground(board.id, object, current.created_revision);
         const revision = workshopBatch.firstRevision + index;
@@ -6308,7 +6311,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const prior = created && JSON.parse(created.payload);
         const proof = prior && workshopTools.shapeCopyReceipt(board.id, userId, prior.id);
         if (created?.user_id !== userId || prior?.kind !== 'create' || prior.object?.id !== objectId || current.created_revision !== revision
-          || proof?.digest !== workshopBatch.digest || signature(prior.object) !== signature(object)
+          || proof?.digest !== workshopBatch.digest || objectSignature(prior.object) !== objectSignature(object)
           || proof.formatDigest !== digestCopyFormat(currentFormat)) throw workshopCopyConflict();
       }
       if (gridIds && !gridCut) {
@@ -6437,7 +6440,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const savedFormat = boardRichText.readDeleted(boardId, revision, cutoff);
       const { x, y, w, h } = object;
       const removed = boardObjectInput({ ...withoutGridArea(JSON.parse(saved.payload)), ...(gridPlace && { x, y }), ...(object.gridArea && { w, h }) });
-      if (signature(removed) !== signature(withoutGridArea(object))
+      if (objectSignature(removed) !== objectSignature(withoutGridArea(object))
         || !seesFormat(savedFormat, formats.get(object.id) ?? null)) throw richTextChanged();
       // Une page qui ne voit pas le surlignage rétablit le reste : il revient avec lui.
       if (savedFormat && signature(savedFormat) !== signature(formats.get(object.id) ?? null)) {

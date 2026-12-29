@@ -1,11 +1,11 @@
-import { signature } from './validation.mjs';
+import { objectSignature } from './validation.mjs';
 
 /** Où et comment l’objet est posé : Ctrl+Z peut le rendre ailleurs, par exemple hors d’une zone verrouillée depuis. */
 const placement = ['x', 'y', 'w', 'h', 'layer', 'frameParentId', 'groupId', 'locked', 'gridArea', 'cardAssigneeId'];
 const content = object => {
   const kept = { ...object };
   for (const field of placement) delete kept[field];
-  return signature(kept);
+  return objectSignature(kept);
 };
 
 /** Ce qu’un déclencheur efface avec l’objet, remis dans la même table sous son ancienne création : aucune lecture ne l’y trouve. */

@@ -1,7 +1,7 @@
 // Constats laissés par les lots 112 et 126 : ce qu’« Annuler », « Coller » et « Déplacer » laissaient de travers.
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { gridAreaByApi, openAtStartView, openBoardHistory, registerByApi, slowReceipts, undoReady, redoReady, withoutGuides } from './support.mjs';
+import { chooseContextCommand, gridAreaByApi, openAtStartView, openBoardHistory, registerByApi, slowReceipts, undoReady, redoReady, withoutGuides } from './support.mjs';
 import { item, pair } from './undo-support.mjs';
 
 test.use({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
@@ -257,4 +257,28 @@ test('une grille choisie avec ses seuls post-it se déplace aussi', async ({ pag
   await page.mouse.move(handle.x + 70, handle.y + 100, { steps: 6 });
   await page.mouse.up();
   await expect.poll(async () => { const now = await place(); return now[0] > x + 30 && now[1] > y + 60; }).toBe(true);
+});
+
+for (const mark of ['Surligner en bleu', 'Gras']) test(`un post-it mis en forme (${mark}), dupliqué puis vidé : tout s’annule et se rétablit`, async ({ page }) => {
+  const f = await alone(page, [item('sticky', -300, -80, 160, 160, { text: 'Une idée' })]);
+  const texts = async () => (await f.read()).map(({ text }) => text ?? '');
+  const bar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+  await page.mouse.click(...f.at(-220, 0));
+  if (mark === 'Gras') await button(bar, mark).click();
+  else { await button(bar, 'Format du texte').click(); await button(page, mark).click(); await page.keyboard.press('Escape'); }
+  await undoReady(page);
+  await page.keyboard.press('Control+d');
+  await expect.poll(texts).toEqual(['Une idée', 'Une idée']);
+  await undoReady(page);
+  await page.getByTestId('board-canvas').press('Shift+F10');
+  await chooseContextCommand(page.getByRole('menu').first(), 'Vider le contenu');
+  await expect.poll(async () => (await texts()).sort()).toEqual(['', 'Une idée']);
+  await f.undo();
+  await expect.poll(texts).toEqual(['Une idée', 'Une idée']);
+  await f.undo();
+  await expect.poll(texts).toEqual(['Une idée']);
+  await f.redo();
+  await expect.poll(texts).toEqual(['Une idée', 'Une idée']);
+  await f.redo();
+  await expect.poll(async () => (await texts()).sort()).toEqual(['', 'Une idée']);
 });
