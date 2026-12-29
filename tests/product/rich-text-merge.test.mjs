@@ -34,6 +34,12 @@ for (const [name, base, mine, theirs, expected] of cases) {
   test(`réunit : ${name}`, () => assert.deepEqual(mergeRichTextEdits(base, mine, theirs), expected));
 }
 
+test('mots identiques, mis en forme par l’autre : son style reste, sans conflit', () => {
+  const bold = styled('un deux', ['un', { bold: true }]);
+  assert.deepEqual(mergeRichTextEdits(plain('un'), plain('un deux'), bold), bold);
+  assert.deepEqual(mergeRichTextEdits(plain('un deux'), plain('un deux'), bold), bold);
+  assert.equal(mergeRichTextEdits(plain('un deux'), styled('un deux', ['un', { bold: false }]), styled('trois', ['trois', { bold: true }])), null);
+});
 test('le même enregistrement, déjà fait ailleurs, n’est pas un conflit', () => {
   const same = styled('un deux', ['un', { bold: true }]);
   assert.deepEqual(mergeRichTextEdits(plain('un'), same, same), same);

@@ -101,8 +101,10 @@ export function mergeRichTextEdits(base: RichTextState, mine: RichTextState, the
     const format = !hasDefaults && !runs.length && !list.length ? null : normalizeBoardTextFormat({ version: 1, label: {
       basis: text, ...(hasDefaults && { defaults }), ...(runs.length > 0 && { runs }), ...(list.length > 0 && { list }),
     } }, { kind: 'label', text });
-    const same = (state: RichTextState) => JSON.stringify(state.format) === JSON.stringify(theirs.format);
-    return text === saved && same({ text, format }) && (own !== saved || !same(mine)) ? null : { text, format };
+    const same = (left: BoardLabelTextFormat | null, right: BoardLabelTextFormat | null) => JSON.stringify(left) === JSON.stringify(right);
+    // Mes mots y sont déjà, ou je n’ai rien changé : sans style choisi ici, il n’y a pas de conflit, et celui de l’autre reste.
+    const kept = same(mine.format, theirs.format) || same(mine.format, untouched.format) && (own === saved || own === from);
+    return text === saved && same(format, theirs.format) && !(kept && (own === saved || own === from)) ? null : { text, format };
   } catch {
     return null;
   }

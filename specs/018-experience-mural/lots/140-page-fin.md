@@ -75,6 +75,14 @@ Rien de surprenant ailleurs : curseurs, texte vu pendant la frappe, branche dép
   - **Importants** : mots doublés quand un premier envoi était déjà arrivé (`text-edit-merge.test`, `rich-together`) ; lien ou style de l’autre perdu quand son mot est récrit ici (`rich-text-merge.test`).
   - **Mineurs** : cellule remplacée par l’un et complétée par l’autre ; avis de réunion absent après un refus du serveur, **sans essai** ; annulation en attente mal annoncée, **sans essai** ; taille des cases vides et fusions sur deux axes dans PowerPoint ; commande proposée dans un atelier limité à une zone, **sans essai**.
 - **Seconde** : deux bloquants, un important, deux mineurs, reproduits puis corrigés. Un texte gardé repartait sous un autre numéro, ce qui pouvait doubler des mots ; repris pendant son envoi, il pouvait effacer ceux de l’autre (`rich-together`, onze cas sous trois moteurs).
-- **Troisième** : aucun bloquant, un important, trois mineurs. Corrigés : mots doublés quand un premier envoi arrive tard (`text-edit-merge.test`) ; texte de cellule rendu en trop (`unsaved-writing`, en partie). Ces dernières corrections n’ont pas été relues.
+- **Troisième** : aucun bloquant, un important, trois mineurs. Corrigés : mots doublés quand un premier envoi arrive tard (`text-edit-merge.test`) ; texte de cellule rendu en trop (`unsaved-writing`, en partie). 
 - **Trouvé ensuite par les suites**, une fois sous WebKit : un texte simple fini à l’instant où l’autre le met en forme revenait dans « Texte non ajouté » au lieu de se réunir. Rejoué à coup sûr, corrigé (`rich-together`).
+- **Quatrième**, sur les dernières lignes : aucun bloquant, un important et trois mineurs. Corrigés : deux personnes écrivent les mêmes mots, l’une en gras, et ce gras pouvait disparaître (`rich-together`, `rich-text-merge.test`) ; plusieurs cellules collées à la fin d’une session, et ancien texte rendu avec le nouveau, **sans essai**. Laissé : un envoi arrivé tard puis complété par l’autre peut encore doubler un mot, sans rien effacer.
 - **Laissé** : une cellule refusée parce que le tableau a changé, puis la session finie pendant la seconde de reprise : son texte peut encore se perdre. Antérieur au lot, non reproduit.
+
+## Contrôles
+
+- **Suite serveur entière**, après la fusion du lot 139 : 4 552 essais, 4 487 verts, 58 ignorés, les 5 écarts attendus, et `pod-trials`, vert rejoué seul. Avant les dernières corrections de page ; les essais serveur touchés rejoués ensuite, 263 sur 263.
+- **Vingt parcours sous trois moteurs** au même état : 312, 310 et 311 verts. Les trois rouges : un vrai défaut, corrigé (texte rendu au lieu d’être réuni) ; deux essais trop rapides.
+- **PowerPoint** : fichier relu par `python-pptx` et rendu par LibreOffice, jamais par le vrai PowerPoint.
+- Écrans regardés à 1300 et 390 px.

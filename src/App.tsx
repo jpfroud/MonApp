@@ -5135,7 +5135,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const cellDraftDirty = useRef(false);
   const latestOpenedCells = useRef<TableCellSelection | null>(null);
   /** Textes de cellules pas encore dans la file d’envoi. */
-  const cellTexts = useRef(new Map<object, { cell: string; text: string }>());
+  const cellTexts = useRef(new Map<object, { cell: string; text: string }[]>());
   /** Cellule refusée que la personne a récrite depuis : son ancien texte ne lui revient plus. */
   const answeredCell = useRef<TableCellSelection | null>(null);
   const richTextView = useRef<{ scope?: string; epoch: number }>({ epoch: 0 });
@@ -12388,7 +12388,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const joinsRichText = (objectId: string, text: string) => {
     const confirmed = sync.objects.get(objectId);
     return Boolean(confirmed && richTextLabel(confirmed) && sync.richTextFormats.has(objectId) && text.trim() && sync.richTextTypes.includes(confirmed.type) && !confirmed.locked
-      && !sync.heldTexts.has(objectId) && !sync.pendingByObject.has(objectId) && !richTextLinkedCopies.current.has(objectId) && richTextScopeKey(sync) && !cursorChatPrivate.current);
+      && !sync.heldTexts.has(objectId) && !richTextLinkedCopies.current.has(objectId) && richTextScopeKey(sync) && !cursorChatPrivate.current);
   };
   const richTextScope = !accessLost && !loggingOut && !replication.current.revoked && editorRole && !presenting && !sharedCanvas
     && !privateRoundActive && !navigationFrame ? richTextScopeKey(sync) : undefined;
@@ -12634,7 +12634,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const waiting = latestOpenedCells.current, byCell = new Map<string, string>();
     if (waiting?.refused !== undefined && waiting !== answeredCell.current) byCell.set(place(waiting.id, waiting.anchor), waiting.refused);
     // Le dernier état de chaque cellule suffit ; celle qu’on écrit encore est rendue à part.
-    for (const { cell, text } of cellTexts.current.values()) byCell.set(cell, text);
+    for (const { cell, text } of [...cellTexts.current.values()].flat()) byCell.set(cell, text);
     if (except?.cell) byCell.delete(place(except.objectId, except.cell));
     const cells = [...byCell.values()].filter(text => text.trim());
     cellTexts.current.clear();
@@ -12718,6 +12718,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           // Un serveur chargé peut refuser un moment : les essais s’espacent.
           if (tries < 8 && saved === false && !sync.objects.get(id)?.locked) await new Promise(resolve => { window.setTimeout(resolve, 500 * tries); });
           // Le texte est arrivé par une autre voie : reste sa mise en forme.
+          else if (confirmed.text === latest.after.text && sameRichTextFormat(latest.before.format, latest.after.format)) setHeldText(id);
           else if (tries < 4 && confirmed.text === latest.after.text) setHeldText(id, { before: confirmed, after: latest.after });
           else giveBackHeldText(id, saved === false ? 'unable' : 'object');
         }
@@ -15348,7 +15349,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   });
   const enqueueCanvasOperation = useCallback<CanvasProps['onOperation']>((operation, localIntent) => {
     // Quelqu’un vient de mettre ce texte en forme, et le champ se ferme avant de l’avoir su : la file commune le refuserait.
-    if (operation.kind === 'update' && operation.expectedText !== undefined && Object.keys(operation.patch).join() === 'text' && joinsRichText(operation.objectId, operation.patch.text ?? '')) {
+    if (operation.kind === 'update' && operation.expectedText !== undefined && Object.keys(operation.patch).join() === 'text' && !sync.pendingByObject.has(operation.objectId) && joinsRichText(operation.objectId, operation.patch.text ?? '')) {
       setHeldText(operation.objectId, { before: { text: operation.expectedText, format: null }, after: { text: operation.patch.text ?? '', format: null } });
       void sendHeldTexts();
       return true;
@@ -16011,7 +16012,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     let kept = true, joined = false, inside = true;
     if (!edits.length) return kept;
     const written = edits.filter(edit => edit.text !== edit.before && edit.text.trim()).map(edit => edit.text).join('\n'), flight = {};
-    if (written) cellTexts.current.set(flight, { cell: `${id}/${edits[0].row}/${edits[0].column}`, text: written });
+    if (written) cellTexts.current.set(flight, edits.filter(edit => edit.text !== edit.before).map(({ row, column, text }) => ({ cell: `${id}/${row}/${column}`, text })));
     const reopened = latestOpenedCells.current;
     if (reopened?.refused !== undefined && reopened.id === id && edits.some(({ row, column }) => row === reopened.anchor.row && column === reopened.anchor.column)) answeredCell.current = reopened;
     if (editingOpens) {
@@ -16079,7 +16080,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         setNotice(t('{message} Corrigez le texte, ou appuyez sur Échap pour l’abandonner.', { message }));
       } else if ((held || edits.length === 1) && edits.some(edit => edit.text.trim())) {
         if (waiting?.refused?.trim()) {
-          returnTypedText(waiting.refused, message);
+          if (waiting !== answeredCell.current) returnTypedText(waiting.refused, message);
           const { refused: _given, ...cells } = waiting;
           latestOpenedCells.current = cells;
           setOpenedCells(cells);

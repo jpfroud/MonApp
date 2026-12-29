@@ -38,7 +38,8 @@ async function together({ page, browser, baseURL, prepare }, { text = 'Idées du
     const { objects, textFormats } = archive.scene ?? archive;
     return { text: objects[0]?.text, runs: textFormats?.[0]?.format.label.runs ?? [] };
   };
-  return { id, bruno, open, finish, saved, context };
+  const objects = async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects;
+  return { id, bruno, open, finish, saved, objects, context };
 }
 
 for (const type of ['sticky', 'text', 'rect']) test(`deux ajouts dans un même ${type} mis en forme se réunissent, gras compris`, async ({ page, browser, baseURL }) => {
@@ -104,6 +105,40 @@ test('un texte simple fini à l’instant où arrive le gras de l’autre se ré
     await Promise.all([busy, page.mouse.click(120, 420)]);
     await expect.poll(async () => (await f.saved()).text).toBe('Nos Idées du jour de juin');
     expect((await f.saved()).runs[0]).toMatchObject({ start: 0, bold: true });
+    await expect(returned(page)).toHaveCount(0);
+  } finally { await f.context.close(); }
+});
+
+test('deux personnes écrivent les mêmes mots, l’une en gras : le gras reste', async ({ page, browser, baseURL }) => {
+  let waiting, forward;
+  const f = await together({ page, browser, baseURL, prepare: view => view.routeWebSocket(/\/live/u, socket => {
+    const server = socket.connectToServer();
+    socket.onMessage(message => server.send(message));
+    forward = message => socket.send(message);
+    server.onMessage(message => { if (waiting) waiting.push(message); else socket.send(message); });
+  }) }, { format: null });
+  try {
+    await f.open(page, 'ControlOrMeta+End');
+    await page.keyboard.type(' de juin');
+    waiting = [];
+    await f.open(f.bruno, 'ControlOrMeta+End');
+    await f.bruno.keyboard.press('ControlOrMeta+b');
+    await f.bruno.keyboard.type(' de juin');
+    await f.finish(f.bruno);
+    await expect.poll(async () => (await f.saved()).text).toBe('Idées du jour de juin');
+    // Les messages et le clic arrivent pendant que la page est occupée : elle lit les uns, puis l’autre, avant de redessiner.
+    const busy = page.evaluate(() => { const end = performance.now() + 500; while (performance.now() < end); });
+    await new Promise(resolve => { setTimeout(resolve, 100); });
+    for (const message of waiting) forward(message);
+    waiting = undefined;
+    await new Promise(resolve => { setTimeout(resolve, 100); });
+    await Promise.all([busy, page.mouse.click(120, 420)]);
+    await expect(field(page)).toHaveCount(0);
+    // Un geste de plus, enregistré après tout ce que ce texte pouvait encore envoyer.
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(async () => (await f.objects())[0].x).toBeGreaterThan(-150);
+    expect(await f.saved()).toMatchObject({ text: 'Idées du jour de juin', runs: [{ bold: true }] });
     await expect(returned(page)).toHaveCount(0);
   } finally { await f.context.close(); }
 });
