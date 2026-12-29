@@ -457,7 +457,14 @@ test('quitter le tableau avec un commentaire commencé : il se rend, puis l’ac
     await chooseContextCommand(boardActions(page), 'Ajouter un commentaire');
     await commentField(bubble(page)).fill('Remarque en suspens');
     // La fermeture du direct devance la réponse au départ.
-    await page.route('**/membership', async route => { if (route.request().method() !== 'DELETE') return route.continue(); const response = await route.fetch(); await expect(page.getByText('Vous avez quitté ce tableau.')).toBeVisible(); await route.fulfill({ response }); });
+    await page.evaluate(() => {
+      const network = window.fetch;
+      window.fetch = async (input, init) => {
+        const response = await network(input, init);
+        if (String(input).endsWith('/membership') && init?.method === 'DELETE') while (!document.body.innerText.includes('Vous avez quitté ce tableau.')) await new Promise(done => { setTimeout(done, 20); });
+        return response;
+      };
+    });
     await exactly(page, 'Options du tableau').click();
     await exactly(page, 'Quitter le tableau').click();
     await page.getByRole('dialog').getByRole('button', { name: 'Quitter', exact: false }).last().click();
