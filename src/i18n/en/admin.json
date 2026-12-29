@@ -1107,9 +1107,6 @@
     "one": "{count} board",
     "other": "{count} boards"
   },
-  "{done} objets récupérés sur le tableau.": "{done} objects recovered on the board.",
-  "{done} objets récupérés sur {count}. Les autres ne sont plus récupérables.": "{done} of {count} objects recovered. The others can no longer be recovered.",
-  "{done} objets récupérés sur {count}. {reason}": "{done} of {count} objects recovered. {reason}",
   "{from} vous propose de devenir propriétaire de « {name} ». Vous en gérerez les membres et les réglages.": "{from} is offering you ownership of “{name}”. You would manage its members and settings.",
   "{hours} heures": "{hours} hours",
   "{mode}, {duration} au plus.": "{mode}, {duration} at most.",

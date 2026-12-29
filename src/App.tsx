@@ -402,6 +402,8 @@ import { readGridPreferences, saveGridPreferences, visibleGridSpacing, type Grid
 import { accountViews, forgetLastViews, readLastView, useLastView } from './last-view';
 import { readCanvasDragPans, readCanvasWheelMode, readConnectionPoints, saveCanvasDragPans, saveCanvasWheelMode, saveConnectionPoints } from './canvas-navigation-settings';
 import { readStickySize, saveStickySize } from './sticky-size-preference';
+import { percentText } from './percent';
+import { darkPaperInk, newLineInk } from './board-ink';
 import { canonicalFillColor, canvasInk, colorInput, creationInk, hasAutomaticInk, ownInk, labelInkAppearance, memberShapeStyle, objectBodyFill, paintedAreas, paperUnder, roomForText, textStyle } from './canvas-object-style';
 import { type AreaUnit, areaAround, areaContents, areaMemberLimit, areaUpdates, createArea, joinAreas, placedMembers, prepareAreaDrag, mapParents, releaseAreas, resizeArea, resolveAreaDrag, areaContentSelection, frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation, parentAreaRoots, sameAreaMembers } from './frame-layout';
 import { boardAreaScene } from './board-areas';
@@ -495,7 +497,9 @@ import { rebaseBoardRichTextDraft } from './board-rich-text-draft';
 import { nativeRichTextImportScene, normalizeNativeRichTextFormats, normalizeNativeTableTextFormats, normalizeNativeTextBackgrounds } from '../server/board-native-rich-text.mjs';
 import { gridNoteAppearance, needsGridNoteAppearance } from '../server/grid-area-command.mjs';
 import { touchHint } from './board-shell/touch-hint';
-import { isCompactBoard, useCompactBoard, usePhoneBoard, useTouchScreen } from './use-compact-board';
+import { useSpokenConnection, useSpokenHistory } from './keyboard/say-history';
+import { leaveOnceSaved, type LeaveGuard } from './leave-once-saved';
+import { isCompactBoard, useCompactBoard, useCompactHome, usePhoneBoard, useTouchScreen } from './use-compact-board';
 import { defaultBrushPresets } from './brush-settings';
 import { filedSequel } from './history-sequel';
 import { withNudge } from './history-nudge';
@@ -926,7 +930,7 @@ export default function App() {
   const initialUrl = useRef(window.location.href);
   const activeUrl = useRef(window.location.href);
   const verificationReturnConsumed = useRef(false);
-  const boardLeaveGuard = useRef<(() => boolean) | undefined>(undefined);
+  const boardLeaveGuard = useRef<LeaveGuard | undefined>(undefined);
   const currentBoardIdentity = useRef({ accountId: user?.id, boardId, loggingOut });
   currentBoardIdentity.current = { accountId: user?.id, boardId, loggingOut };
   const verificationBlocked = Boolean(boardVerification && boardVerification.accountId === user?.id && boardVerification.boardId === boardId);
@@ -975,7 +979,7 @@ export default function App() {
   // Le tableau quitté, par l’adresse ou par une commande : ce qui se ferme ensuite ne vient plus de lui.
   useLayoutEffect(() => () => lostWriting.leave(), [boardId, participation]);
 
-  const registerLeaveGuard = useCallback((guard: () => boolean) => {
+  const registerLeaveGuard = useCallback((guard: LeaveGuard) => {
     boardLeaveGuard.current = guard;
     return () => { if (boardLeaveGuard.current === guard) boardLeaveGuard.current = undefined; };
   }, []);
@@ -1416,7 +1420,7 @@ export default function App() {
   }, [inboxInterval, inboxRevision, inboxUserId, setInboxUnread]);
 
   function openBoard(id: string | null, commentId?: string, objectId?: string) {
-    if (id !== boardId && boardLeaveGuard.current?.() === false) return false;
+    if (id !== boardId && boardLeaveGuard.current?.(id === null ? () => { openBoard(null); } : undefined) === false) return false;
     setBoardError(null);
     setInvitationError('');
     setIdentityOutcome(null);
@@ -1594,7 +1598,7 @@ export default function App() {
       setArchivedScene(null);
       setLoadAttempt(value => value + 1);
     }}/></>;
-  if (boardError) return <main className="loading-page"><Mark large/><p role="alert">{boardError.message}</p>
+  if (boardError) return <main className="loading-page"><Mark large/><div role="alert"><h1 className="loading-page__title" tabIndex={-1} ref={focusIfLost}>{boardError.message}</h1></div>
     <HiddenWriting boardId={boardId}/>
     {boardError instanceof ApiRequestError && [403, 404].includes(boardError.status) && <RequestBoardAccess key={boardId} boardId={boardId} accountId={user.id}/>}
     <div className="button-row"><button className="button button-secondary" onClick={() => openBoard(null)}>{t('Mes tableaux')}</button><button className="button button-primary" onClick={() => { setBoardError(null); setLoadAttempt(value => value + 1); }}>{t('Réessayer')}</button></div></main>;
@@ -1676,7 +1680,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
   logout: () => Promise<void>; onSessionEnded: () => void; invitationError: string; inbox: InboxControls; initialOrganizationId: string | null; forgetInvitedOrganization: () => void; identity: IdentityConfig | undefined;
   identityOutcome: IdentityOutcome; identityVerified?: boolean; canRedirectForIdentity: () => boolean }) {
   const [boards, setBoards] = useState<BoardSummary[] | null>(null);
-  const compact = useCompactBoard();
+  const compact = useCompactHome();
   const [place, setPlace] = useState<HomePlace>(() => {
     if (initialOrganizationId) return { view: 'rooms', organizationId: initialOrganizationId };
     const page = pageFromUrl();
@@ -4250,6 +4254,9 @@ function branchedByOthers(state: SyncState, bodies: readonly OperationBody[]) {
     mindMapParentId && removed.has(mindMapParentId) && !removed.has(id) && state.foreign.has(id) ? [mindMapParentId] : []));
 }
 
+/** Page d’erreur : le lecteur d’écran part de son titre, sauf si la personne est déjà ailleurs. */
+const focusIfLost = (title: HTMLElement | null) => { if (title && document.activeElement === document.body) title.focus({ preventScroll: true }); };
+
 /** Un curseur n’a pas d’historique à lui : annuler et rétablir y visent le tableau. */
 function undoesFromSlider(event: KeyboardEvent) {
   return event.target instanceof HTMLInputElement && event.target.type === 'range' && (event.ctrlKey || event.metaKey) && !event.altKey && /^[zy]$/iu.test(event.key);
@@ -4340,6 +4347,10 @@ function commitOperation(state: SyncState, operation: BoardOperation, revision: 
   }
 }
 
+/** Au-delà, attendre le nom du dernier éditeur ferait croire que la touche n’a rien fait. */
+const lastEditorPatience = 500;
+/** Réponses après lesquelles la page renvoie l’écriture d’elle-même. */
+const resentCodes = new Set(['rate_limited', 'internal_error']);
 const outlinePageSize = 48;
 function accessibleCanvasSummary(objects: ReadonlyArray<BoardObject>) {
   if (!objects.length) return t('Aucun objet accessible dans cette vue.');
@@ -4931,7 +4942,7 @@ function demoObjects(): BoardObject[] {
   ];
 }
 
-function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibrary, openBoard, linkedObject, linkedComment, linkedPrototypeId, linkedReplayId, onReplayClosed, inbox, seedDemo, finishDemo, logout, onSessionEnded, loggingOut, logoutPending, registerLeaveGuard, onOrganizationVerificationRequired }: { initialSnapshot: BoardOpening; /** Ce navigateur avait déjà ouvert ce tableau. */ revisited: boolean; canvasModule: CanvasModule; user: User; openLibrary: () => void; openBoard: (id: string, commentId?: string, objectId?: string) => boolean; linkedObject: ObjectLink; linkedComment: CommentLink; linkedPrototypeId: string | null; linkedReplayId: string | null; onReplayClosed: () => void; inbox: InboxControls; seedDemo: boolean; finishDemo: () => void; logout: (onStarted?: () => void) => Promise<void>; onSessionEnded: () => void; loggingOut: boolean; logoutPending: { readonly current: boolean }; registerLeaveGuard: (guard: () => boolean) => () => void;
+function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibrary, openBoard, linkedObject, linkedComment, linkedPrototypeId, linkedReplayId, onReplayClosed, inbox, seedDemo, finishDemo, logout, onSessionEnded, loggingOut, logoutPending, registerLeaveGuard, onOrganizationVerificationRequired }: { initialSnapshot: BoardOpening; /** Ce navigateur avait déjà ouvert ce tableau. */ revisited: boolean; canvasModule: CanvasModule; user: User; openLibrary: () => void; openBoard: (id: string, commentId?: string, objectId?: string) => boolean; linkedObject: ObjectLink; linkedComment: CommentLink; linkedPrototypeId: string | null; linkedReplayId: string | null; onReplayClosed: () => void; inbox: InboxControls; seedDemo: boolean; finishDemo: () => void; logout: (onStarted?: () => void) => Promise<void>; onSessionEnded: () => void; loggingOut: boolean; logoutPending: { readonly current: boolean }; registerLeaveGuard: (guard: LeaveGuard) => () => void;
   onOrganizationVerificationRequired: (boardId: string, accountId: string) => void }) {
   const joinSpaceColors = useJoinSpaceColors();
   const { default: Canvas } = canvasModule;
@@ -5285,6 +5296,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [chosenToolPanel, setToolPanel] = useState<ToolPanelId | null>(null);
   const toolPanelTrigger = useRef<HTMLButtonElement | null>(null);
   const focusToolPanel = useRef(false);
+  /** Bouton « Plus d’outils » d’où s’est ouverte la copie liée. */
+  const syncedCopyOrigin = useRef<HTMLButtonElement | null>(null);
   const [overflowedTools, setOverflowedTools] = useState<string[]>([]);
   const [connectorChoice, setConnectorChoice] = useState<ConnectorChoice>(connectorChoices[2]);
   const [wireframeError, setWireframeError] = useState('');
@@ -5563,6 +5576,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [writtenSketch, setWrittenSketch] = useState<string>();
   const [lockedGesture, setLockedGesture] = useState<{ ids: string[]; message: string }>();
   const [canvasObjectAnnouncement, setCanvasObjectAnnouncement] = useState<{ attempt: number; text: string }>();
+  /** Description demandée dont le dernier éditeur se lit encore : toute annonce plus récente la remplace. */
+  const describing = useRef<AbortController>(undefined);
+  const announceOnBoard = useCallback((text: string) => {
+    describing.current?.abort();
+    setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text }));
+  }, []);
   const [walkedKind, setWalkedKind] = useState<WalkedKind>();
   const [undoHistory, setUndoHistory, undoHistoryShown] = useShownState<HistoryEntry[]>([]);
   const recoveryAttempts = useRef(new Map<string, RecoveryAttempt>());
@@ -6025,6 +6044,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const returnBranch = useRef<(operationId: string) => void>(() => {});
   const [refusedText, showRefusedText] = useState<{ texts: string[]; reason: string }>();
   const refusedTextShown = useRef(false);
+  /** Écritures refusées par le serveur depuis l’ouverture. */
+  const writeRefusals = useRef(0);
   const returnedTexts = useRef<readonly string[]>([]);
   returnedTexts.current = refusedText?.texts ?? [];
   refusedTextShown.current = Boolean(refusedText);
@@ -6186,6 +6207,26 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   // Les auteurs d’un grand tableau coûtent cher à lire : tant qu’aucun n’est choisi, leurs nombres peuvent attendre.
   const { latest: searchEditors, invalidate: searchEditorChange } = useNoteLastEditors(noteEditorScope && panel === 'outline'
     ? `${noteEditorScope}/${everyEditor ? 'every' : nativeEditorSearch ? 'objects' : 'all'}` : undefined, loadSearchEditors, authorizeNoteEditor, boardSearch.editor ? 140 : 5_000);
+  /**
+   * Dit la description et le dernier éditeur d’une seule phrase : une seconde annonce couperait la première. Sans réponse rapide, la
+   * description part seule. Rien en mode privé ; faux s’il n’y a personne à demander.
+   */
+  function sayWithLastEditor(object: BoardObject, described: string) {
+    if (!noteEditorScope || !authorizeNoteEditor()) return false;
+    const reading = new AbortController();
+    describing.current = reading;
+    const known = searchEditors?.revision === revision ? Promise.resolve<NoteEditorSnapshot | undefined>(searchEditors)
+      : loadSearchEditors(AbortSignal.any([reading.signal, AbortSignal.timeout(lastEditorPatience)]));
+    void known.catch(() => undefined).then(snapshot => {
+      if (reading.signal.aborted) return;
+      const editor = surfaceShown.current && snapshot ? readObjectEditors(snapshot, [object], { linkedCopyIds, bounds: declaredCanvasBounds }).get(object.id) : undefined;
+      const text = editor && editor.key !== 'unknown' ? `${described} ${t('Dernier éditeur\u00a0: {name}', { name: editor.name })}.` : described;
+      announceOnBoard(text);
+    });
+    return true;
+  }
+  const surfaceShown = useRef(false);
+  useLayoutEffect(() => { surfaceShown.current = Boolean(noteEditorScope); });
   const noteEditorChange = useCallback((changed?: number) => {
     noteEditorBadgeChange.current?.(changed);
     searchEditorChange.current?.(changed);
@@ -6279,9 +6320,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [voteBand, setVoteBand] = useState<HTMLElement | null>(null);
   const voteBoundary = useMemo(() => voteBand && { current: voteBand }, [voteBand]);
   const presentationBoundary = useMemo(() => presentationDock && { current: presentationDock }, [presentationDock]);
-  const desktopOutlineOpen = panel === 'presentation-outline' && !compactBoard && !canvasOnly && outlineAvailable && !remoteOutline;
+  // Tourner l’appareil pendant l’écriture d’un titre ou d’une consigne ne change pas la forme du plan : il se fermerait, et la saisie avec lui.
+  const [writtenPlan, setWrittenPlan] = useState<{ compact: boolean }>();
+  const compactPlan = writtenPlan?.compact ?? compactBoard;
+  const desktopOutlineOpen = panel === 'presentation-outline' && !compactPlan && !canvasOnly && outlineAvailable && !remoteOutline;
   const dialogOutlineRequested = dialog === 'presentation-outline';
-  const dialogOutlineOpen = dialogOutlineRequested && outlineAvailable && (compactBoard || remoteOutline);
+  const dialogOutlineOpen = dialogOutlineRequested && outlineAvailable && (compactPlan || remoteOutline);
   const outlineOpen = desktopOutlineOpen || dialogOutlineOpen || planPresentation;
   const outlineParagraphs = sync.presentationOutlineParagraphs && (!remoteOutline || sync.presentationOutlineParagraphFocus);
   const outlineFrames = outlineParagraphs && sync.presentationOutlineFrames && (!remoteOutline || sync.presentationOutlineFrameFocus);
@@ -6323,7 +6367,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         loadedOutlineScope.current = undefined;
         setPresentationOutline(undefined);
       }
-      if (outlineAvailable && !compactBoard) {
+      if (outlineAvailable && !compactPlan) {
         // Fenêtre élargie : « Plus de commandes » a disparu, le bouton du Plan reprend le focus.
         presentationOutlineOriginIsNav.current = true;
         presentationOutlineFocus.current = 'origin';
@@ -6344,7 +6388,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (!controller.signal.aborted && outlineScope.current === activeOutlineScope) setOutlineError(errorText(error));
     });
     return () => controller.abort();
-  }, [activeOutlineScope, compactBoard, dialogOutlineOpen, dialogOutlineRequested, outlineAvailable, outlineOpen, outlineRefresh, readPresentationOutline]);
+  }, [activeOutlineScope, compactPlan, dialogOutlineOpen, dialogOutlineRequested, outlineAvailable, outlineOpen, outlineRefresh, readPresentationOutline]);
   const milestonePath = `/boards/${encodeURIComponent(initialBoard.id)}/timeline-milestones`;
   const readMilestones = useCallback(async (signal: AbortSignal) => {
     const epoch = milestoneReadEpoch.current;
@@ -6401,8 +6445,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const cellsToWrite = useRef<(() => void)[]>([]);
   const hasRichTextWork = useCallback(() => cellsToWrite.current.length > 0 || sync.heldTexts.size > 0 || cellDraftDirty.current || richTextDraftDirty.current || richCellDraftDirty.current
     || Boolean(sync.richTextWrite || sync.richCellWrite), [sync]);
+  /** Titre d’une carte ou d’une zone, étiquette d’un trait : la saisie se fait sur le tableau, sans brouillon mis en forme. */
+  const textOpenOnBoard = () => Boolean(canvasPlacement.current?.unsaved());
   const hasLocalWork = useCallback(() => returnedTexts.current.length > 0 || !sync.terminal && (sync.pending.size > 0 || writingOpen() || fileJobs.current > 0 || filesOnTheirWay.current || waitingImages.current > 0 ||
-    noteClusterWriting.current || gridAreaWriting.current || scenePlacementWriting.current || Boolean(heldImagesRef.current) || hasPrivateWork() || hasConnectorStepWork() || hasPresenterDraft() || hasRichTextWork()),
+    noteClusterWriting.current || gridAreaWriting.current || scenePlacementWriting.current || Boolean(heldImagesRef.current) || hasPrivateWork() || hasConnectorStepWork() || hasPresenterDraft() || hasRichTextWork() || textOpenOnBoard()),
     [hasConnectorStepWork, hasPresenterDraft, hasPrivateWork, hasRichTextWork, sync]);
   /** Croquis refermés par leur auteur, enregistrés ou déjà repris : leurs traits n’ont plus à être gardés. */
   const endedSketches = useRef(new WeakSet<object>());
@@ -6422,15 +6468,31 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       : t('Attendez la confirmation du texte avant de quitter le tableau.');
     if (hasPrivateWork()) return privateLeaveNotice();
     if (heldImagesRef.current) return t('Des objets attendent d’être posés. Posez-les ou abandonnez-les avant de quitter le tableau.');
-    if (writingOpen()) return t('Enregistrez ou fermez votre saisie avant de quitter le tableau.');
+    if (writingOpen() || textOpenOnBoard()) return t('Enregistrez ou fermez votre saisie avant de quitter le tableau.');
     return hasPresenterDraft() ? t('Enregistrez ou abandonnez vos notes de présentation avant de quitter le tableau.')
       : t('Attendez la synchronisation des modifications avant de quitter le tableau.');
   }, [hasConnectorStepWork, hasLocalWork, hasPresenterDraft, hasPrivateWork, hasRichTextWork, hasSketch, privateLeaveNotice, sync]);
-  const canLeave = useCallback(() => {
+  /** Reste-t-il seulement de simples changements à confirmer ? Rien d’ouvert, rien que la personne doive décider, aucune commande dont le refus se dirait après coup. */
+  const onlySaving = useCallback(() => replication.current.connected && !fileJobs.current && !filesOnTheirWay.current && !waitingImages.current && !gridAreaWriting.current
+    && !noteClusterWriting.current && !scenePlacementWriting.current && !commandQueue.current?.size && !hasSketch() && !hasConnectorStepWork() && !hasPrivateWork() && !hasPresenterDraft() && !heldImagesRef.current
+    && !writingOpen() && !textOpenOnBoard() && !cellDraftDirty.current && !richTextDraftDirty.current && !richCellDraftDirty.current, [hasConnectorStepWork, hasPresenterDraft, hasPrivateWork, hasSketch]);
+  const awaitedLeave = useRef<() => void>(undefined);
+  const shownNotice = useRef(notice);
+  useLayoutEffect(() => { shownNotice.current = notice; }, [notice]);
+  useEffect(() => () => awaitedLeave.current?.(), []);
+  const canLeave = useCallback((leave?: () => void) => {
+    awaitedLeave.current?.();
     const obstacle = leaveObstacle();
-    if (obstacle) setNotice(obstacle);
-    return !obstacle;
-  }, [leaveObstacle]);
+    if (!obstacle) return true;
+    if (leave && onlySaving()) {
+      const { current: refusals } = writeRefusals, { current: said } = shownNotice;
+      awaitedLeave.current = leaveOnceSaved({ saved: () => !leaveObstacle(), waits: onlySaving, leave, refuse: () => setNotice(leaveObstacle() ?? ''),
+        failed: () => sync.terminal || refusedTextShown.current || writeRefusals.current !== refusals || Boolean(shownNotice.current) && shownNotice.current !== said,
+        told: () => sync.terminal || refusedTextShown.current || Boolean(shownNotice.current) && shownNotice.current !== said || !leaveObstacle() });
+    }
+    else setNotice(obstacle);
+    return false;
+  }, [leaveObstacle, onlySaving, sync]);
 
   const warnDraftStorage = useCallback(() => {
     if (draftWarningShown.current) return;
@@ -6444,7 +6506,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     function beforeUnload(event: BeforeUnloadEvent) {
       // « Recharger » pose la même question avant de décider : la page ne part pas encore.
       if (event.isTrusted) departure.leaves();
-      if (!returnedTexts.current.length && (sync.terminal || !heldImagesRef.current && !hasSketch() && !hasPrivateWork() && !hasConnectorStepWork() && !hasPresenterDraft() && !hasRichTextWork() && !fileJobs.current && !filesOnTheirWay.current && !waitingImages.current
+      if (!returnedTexts.current.length && (sync.terminal || !heldImagesRef.current && !hasSketch() && !hasPrivateWork() && !hasConnectorStepWork() && !hasPresenterDraft() && !hasRichTextWork() && !textOpenOnBoard() && !fileJobs.current && !filesOnTheirWay.current && !waitingImages.current
         && !gridAreaWriting.current && !scenePlacementWriting.current && !commandQueue.current?.size && [...sync.pending.keys()].every(id => sync.draftStatus.get(id) === 'saved'))) return;
       event.preventDefault();
       event.returnValue = true;
@@ -8075,7 +8137,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const receive = (event: MessageEvent) => {
         if (!alive || socket.current !== connection || !proofCurrent()) return;
         let data: ServerMessage;
-        try { data = JSON.parse(String(event.data)) as ServerMessage; if (data.type === 'error' || data.type === 'batch-error' || data.type === 'call-error') data.message = serverText(data) ?? data.message; }
+        try { data = JSON.parse(String(event.data)) as ServerMessage; if ((data.type === 'error' || data.type === 'batch-error') && !resentCodes.has(data.code ?? '')) writeRefusals.current++; if (data.type === 'error' || data.type === 'batch-error' || data.type === 'call-error') data.message = serverText(data) ?? data.message; }
         catch { return; }
         if (!data.type.startsWith('call-') && departure.holds(refusesText(data), () => receive(event))) return;
         switch (data.type) {
@@ -14354,6 +14416,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       ready: () => historySteps.current.historyReady(aimed(), aimed()?.redo ?? []) });
   }, [commands, redoPrivateNote, stepOvertaken, sync]);
   const performRedo = useCallback(() => requestRedo(), [requestRedo]);
+  const spokenSteps = (history: HistoryEntry[]) => history.map(({ order, follows, undo, redo, scenePlacement, workshopShapeCopy }) =>
+    ({ order, follows, undo, redo, placed: scenePlacement?.scene.objects, copies: workshopShapeCopy?.sourceIds.length }));
+  useSpokenHistory(useMemo(() => spokenSteps(undoHistory), [undoHistory]), useMemo(() => spokenSteps(redoHistory), [redoHistory]), id => getProjectedObject(sync, id),
+    text => announceOnBoard(text));
   useLayoutEffect(() => { again.current = { undo: requestUndo, redo: requestRedo }; });
   /** Depuis une note privée, Ctrl+Z suit le même ordre que depuis le tableau. */
   const privateSteps = { ...privateMode, undo: () => { performUndo(); return true; }, redo: () => { performRedo(); return true; } };
@@ -14910,7 +14976,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         case 'text': return { ...canvasModule.createCanvasObjectAt(start, 'paragraph'), text: t('Texte{number}', { number }) };
         case 'frame': return { ...canvasModule.createPanelObject('frame', start), text: t('Zone{number}', { number }) };
         case 'shape': return canvasModule.createCanvasObjectAt(start, 'rect');
-        case 'connector': return { id: crypto.randomUUID(), type: 'connector', ...start, w: 162, h: 0, color: creationInk };
+        case 'connector': return { id: crypto.randomUUID(), type: 'connector', ...start, w: 162, h: 0, color: newLineInk };
       }
     });
     try {
@@ -15040,7 +15106,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return content.operations.length ? enqueueAtomic([create, ...content.operations.map(newOperation)], true) : enqueue(create);
   }, [currentAreaScene, enqueue, enqueueAtomic, sync]);
 
-  const inkTools = useDrawingTools(tool, setTool, user.id);
+  const inkTools = useDrawingTools(tool, setTool, user.id, darkPaperInk(background));
   // Terminé, le croquis se présente comme un seul objet, prêt à être déplacé ; un autre outil garde la main.
   const sketch = useSketch(drawing, ids => {
     const drawn = ids.filter(id => getProjectedObject(sync, id));
@@ -17166,7 +17232,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const canvasFocused = isBoardCanvasSurface(event.target) || event.target === document.body;
       if (canvasFocused && event.ctrlKey !== event.metaKey && event.altKey && !event.shiftKey && !event.isComposing
         && !event.getModifierState('AltGraph')) {
-        if (event.code === 'Digit0') {
+        if (event.code === 'Digit0' || event.code === 'Numpad0') {
           event.preventDefault();
           if (!event.repeat) command('reset');
           return;
@@ -17271,7 +17337,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       if (event.key === 'Escape' && walkedKind) {
         setWalkedKind(undefined);
-        setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text: t('Tous les objets.') }));
+        announceOnBoard(t('Tous les objets.'));
         return;
       }
       if (event.key === 'Escape') { tapSelection.stop(); if (!viewHeld.current) resumeNavigation(); else if (!selectedIds.length) leaveHeldView(); onSelection([]); setTool('select'); setToolPanel(null); setMenu(false); return; }
@@ -18890,6 +18956,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const historyAwaited = historyBusy || commands.size > 0 || commands.acting || commands.undoing;
   const canUndo = undoHistory.length > 0 || commands.acting;
   const canRedo = redoHistory.length > 0 || commands.undoing;
+  const connectionSpoken = useSpokenConnection(status, t('Hors ligne'));
   const statusLabel = status === 'live' ? recoveringDrafts ? t('Récupération des brouillons…') : pendingCount || processingFiles ? t('Synchronisation') : t('En direct') : status === 'offline' ? t('Hors ligne') : t('Connexion…');
   const panelTitles: Record<Panel, string> = { outline: t('Rechercher'), 'presentation-outline': t('Plan de présentation'),
     properties: t('Propriétés'), people: t('Personnes'), comments: t('Commentaires'), discussion: t('Discussion du tableau'), history: t('Journal d’activité'), 'object-history': t('Activité de l’objet'), workshop: workshopTitles[workshopSection], shortcuts: t('Raccourcis clavier'), ai: t('IA') };
@@ -20654,7 +20721,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return;
       }
       return canvasPlacement.current?.place({ w: 162, h: 0, refusal: t('Déposez le connecteur à l’intérieur du canevas.'),
-        create: origin => createFromPanel({ id: crypto.randomUUID(), type: 'connector', ...origin, w: 162, h: 0, color: creationInk, ...choice.style }) },
+        create: origin => createFromPanel({ id: crypto.randomUUID(), type: 'connector', ...origin, w: 162, h: 0, color: newLineInk, ...choice.style }) },
       position, commit);
     }
     const { shape, w, h } = choice;
@@ -23035,7 +23102,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         run={() => {
           if (placeableTarget) { startNotePlacement(placeableTarget); return; }
           focusBoardSurface();
-          setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text: t('Déplacez avec les flèches, plus vite avec Maj.') }));
+          announceOnBoard(t('Déplacez avec les flèches, plus vite avec Maj.'));
         }}/>}
       {lock}
     </BarGroup>;
@@ -23154,7 +23221,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     zones: slideFrames.filter(({ id }) => !outlineRows.has(id) && outlineArrival(id)).map(frame => ({ id: frame.id, label: sourceLabel(frame) })),
     add: addOutlineSteps,
   } : undefined;
-  const presentationOutlineContent = outlineOpen && <PresentationOutline key={activeOutlineScope}
+  const presentationOutlineContent = outlineOpen && <PresentationOutline key={activeOutlineScope} writing={open => setWrittenPlan(open ? { compact: !desktopOutlineOpen } : undefined)}
     panel={desktopOutlineOpen ? { closeButton: presentationOutlineClose } : undefined} currentId={planPresentation ? activeShared?.frameId ?? presentedId : selected?.id ?? shownSketchStep ?? (coveredStepShown && coveredSteps.hidden.has(coveredStepShown) ? coveredStepShown : undefined)}
     areaObjects={outlineFrames ? mindMapView.objects.filter(object => object.frameParentId && object.opacity !== 0 && !linkedCopyIds.has(object.id)
       && (!declaredCanvasBounds || showOutsideCanvas || canvasBoundsContainTarget(declaredCanvasBounds, rotatedShapeBounds(object)))) : undefined}
@@ -23440,9 +23507,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         ] },
         { label: t('Options'), icon: <SlidersHorizontal size={16}/>, items: [[
           { label: t('Réglages du tableau'), icon: <Settings size={16}/>, opensDialog: true, run: () => openBoardSettings() },
-          { label: t('Gérer les personnes'), icon: <UsersRound size={16}/>, opensDialog: true, run: () => {
+          { label: t('Gérer les personnes'), icon: <UsersRound size={16}/>, opensDialog: !(board.role === 'owner' && initialSnapshot.peoplePage), run: () => {
             // La page entière du propriétaire s’ouvre à côté : le tableau et ce qui s’y écrit restent en place.
-            if (board.role === 'owner' && initialSnapshot.peoplePage) window.open(`/${peopleHref(board.id)}`, '_blank', 'noopener');
+            if (board.role === 'owner' && initialSnapshot.peoplePage) { boardOptionsButton.current?.focus({ preventScroll: true }); window.open(`/${peopleHref(board.id)}`, '_blank', 'noopener'); }
             else setDialog('people');
           } },
         ]] },
@@ -23851,6 +23918,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           openWireframe(trigger);
         } }] : []),
         ...(canInsertSyncedCopy ? [{ id: 'synced', label: t('Copie liée'), hint: t('Un contenu d’un autre tableau, tenu à jour'), icon: <Link2 size={18}/>, opensDialog: true, run: () => {
+          syncedCopyOrigin.current = toolPanelTrigger.current;
           setToolPanel(null);
           setSyncedPrefill(undefined);
           setDialog('synced-copy');
@@ -23895,7 +23963,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         {board.status && <span className="board-status board-status-identity" data-status={board.status}>{boardStatusLabels[board.status]}</span>}
         {!presenting && board.classification && (board.organizationId ? <button type="button" className="board-classification-button" aria-haspopup="dialog" title={t('Voir ou changer la classification')}
           onClick={() => setDialog('classification')}><ClassificationBadge label={board.classification} inHeader/></button> : <ClassificationBadge label={board.classification} inHeader/>)}
-        <div id="connection-status" className={`connection-status connection-${status}`} aria-live="polite"><span/>{statusLabel}</div>
+        <div id="connection-status" className={`connection-status connection-${status}`}><span/>{statusLabel}</div>
+        <span className="sr-only" role="status" data-testid="connection-announcement">{connectionSpoken}</span>
         <span className="board-bar__divider"/>
         {canEdit && <>
           <BarButton label={t('Annuler (Ctrl+Z)')} icon={<Undo2 size={19} aria-hidden="true"/>} onClick={performUndo} awaited={historyAwaited && !(privateRoundActive && privateMode.canUndo)}
@@ -24120,10 +24189,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           toolPanelFooter={canEdit && <button type="button" className="tool-panel__disclosure" onClick={openStickyBatch}>{t('Ajouter des post-it en série')}</button>}
           placement={canvasPlacement} onPaletteChoice={rememberChoice} onUndo={performUndo} onRedo={performRedo} connectorStyle={connectorChoice.style} connectionPoints={connectionPoints}
           containerNavigationScope={containerNavigationScope}
-          onKeyboardNavigationAnnouncement={text => setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text }))}
+          onKeyboardNavigationAnnouncement={text => announceOnBoard(text)}
           onSummarizeCanvas={scope => {
-            const text = accessibleCanvasSummary(scope);
-            setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text }));
+            const text = projectionVeiled ? t('Projection en pause.') : accessibleCanvasSummary(scope);
+            announceOnBoard(text);
           }}
           onNavigateToObject={(id, scoped) => {
             if (scoped) {
@@ -24132,10 +24201,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               setTool('select');
               if (scoped.announcement) {
                 const text = scoped.announcement;
-                setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text }));
+                announceOnBoard(text);
               }
               return true;
             }
+            if (projectionVeiled) return false;
             // Le clavier reste au tableau, même quand les propriétés sont ouvertes.
             const reached = selectAndCenter(id, panel ?? { frame: navigationFrame }, null);
             // Pendant un vote, rien ne se sélectionne : l’objet atteint est seulement montré et annoncé.
@@ -24146,6 +24216,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           snowing={snowing} background={board.background} gridStyle={presenting ? 'none' : grid.style} snapToGrid={!presenting && grid.snap} alignObjects={!presenting && grid.align} showCursors={!presenting && showCursors} showMinimap={!presenting && !canvasOnlyActive && showMinimap}
           keyboardKind={walkedKind} onKeyboardKind={setWalkedKind}
           onAnnounceObject={(object, spoken) => {
+            describing.current?.abort();
+            if (projectionVeiled) { announceOnBoard(t('Projection en pause.')); return; }
             let text = spoken?.selection ? describeSelection(spoken.selection) : t('Aucun objet accessible sélectionné.');
             if (object) {
               const displayed = resolveCardMirror(object, shownCards);
@@ -24153,10 +24225,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               const shown = objectRowLabel(displayed);
               // Un titre peut être le nom du type : « Zone ». Sinon, ce nom veut dire qu’il n’y a pas de texte.
               const label = shown === kind && displayed.text?.trim() !== kind ? undefined : shown;
-              text = linkedCopyIds.has(object.id) && !syncedCopies?.has(object.id) ? t('Copie liée. Contenu indisponible.')
-                : spoken?.whole ? readWhole(displayed, kind, label) : describeObject(displayed, { type: kind, label, ...spoken });
+              const unavailable = linkedCopyIds.has(object.id) && !syncedCopies?.has(object.id);
+              const end = (linked?: BoardObject | 'hidden') => {
+                if (linked === 'hidden') return t('un objet non accessible');
+                return linked && (linkedCopyIds.has(linked.id) && !syncedCopies?.has(linked.id) ? t('Copie liée') : objectRowLabel(resolveCardMirror(linked, shownCards)));
+              };
+              const ends = spoken?.ends && { from: end(spoken.ends.from), to: end(spoken.ends.to) };
+              text = unavailable ? t('Copie liée. Contenu indisponible.')
+                : spoken?.whole ? readWhole(displayed, kind, label) : describeObject(displayed, { ...spoken, type: kind, label, ends });
+              // Demandée exprès, la description finit par le dernier éditeur, si le serveur le dit vite.
+              if (!unavailable && spoken?.whole === false && sayWithLastEditor(object, text)) return;
             }
-            setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text }));
+            announceOnBoard(text);
           }}/>
         <span className="sr-only" aria-live="polite" aria-atomic="true" data-testid="canvas-object-announcement">
           {!accessLost && !loggingOut && canvasObjectAnnouncement && <span key={canvasObjectAnnouncement.attempt}>{canvasObjectAnnouncement.text}</span>}
@@ -24652,7 +24732,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }}>{t('Ouvrir la bibliothèque')}</button>}
     </div> : exportProgress ? <div className="toast">
       <span role="status">{notice || `${exportProgress.label}…`}</span>
-      {exportProgress.percent !== undefined && <span aria-hidden="true">{exportProgress.percent} %</span>}
+      {exportProgress.percent !== undefined && <span aria-hidden="true">{percentText(exportProgress.percent)}</span>}
       <button type="button" className="button button-secondary" onClick={cancelExport}>{t('Annuler l’export')}</button>
     </div> : writtenSketch && notice === sketchHoldsNote && canSwapStickyContent && stickySketchSource(writtenSketch)?.note.stickySketch?.length ? <div className="toast">
       <span role="status">{notice}</span>{' '}
@@ -24846,7 +24926,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       render={(content, busy) => <Dialog title={t('Verrou d’animation')} icon="shield" onClose={closeProtection} dismissible={!busy}
         restoreFocus={canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')}>{content}</Dialog>}/>}
     {dialog === 'templates' && !accessLost && !loggingOut && canEdit && !privateRoundActive && <TemplatesWindow accountId={user.id} restoreFocus={templatesTrigger.current}
-      hint={t('Cliquez sur un modèle : il se pose au centre de la vue. Annuler le retire en une fois.')} choose={template => { setChosenTemplate(template); setDialog(null); }} close={() => setDialog(null)}/>}
+      hint={touchScreen ? t('Touchez un modèle : il se pose au centre de la vue. Annuler le retire en une fois.') : t('Cliquez sur un modèle : il se pose au centre de la vue. Annuler le retire en une fois.')} choose={template => { setChosenTemplate(template); setDialog(null); }} close={() => setDialog(null)}/>}
     {dialog === 'template-publish' && canPublishTemplate && <PublishTemplate accountId={user.id} settled={pendingCount === 0 && processingFiles === 0} restoreFocus={boardOptionsButton.current}
       board={{ id: board.id, name: board.name, description: board.description ?? undefined, organizationId: board.organizationId, canEdit: editorRole, owned: boardOwner }}
       published={message => { setDialog(null); setNotice(message); }} close={abandoned => { setDialog(null); if (abandoned) setNotice(t('Publication abandonnée. Si le modèle apparaît quand même, retirez-le dans Modèles.')); }}/>}
@@ -25002,8 +25082,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return saved;
       }}/>
     </Dialog>}
-    {dialog === 'synced-copy' && canInsertSyncedCopy && <Dialog title={t('Insérer une copie liée')} icon="link" restoreFocus={syncedPrefill ? undefined : boardOptionsButton.current}
-      onClose={() => { setSyncedPrefill(undefined); setDialog(null); }}>
+    {dialog === 'synced-copy' && canInsertSyncedCopy && <Dialog title={t('Insérer une copie liée')} icon="link" restoreFocus={syncedPrefill ? undefined : syncedCopyOrigin.current ?? boardOptionsButton.current}
+      onClose={() => { syncedCopyOrigin.current = null; setSyncedPrefill(undefined); setDialog(null); }}>
       <SyncedCopyForm key={`${board.role}:${sync.draftScope}`} initialLink={syncedPrefill} getCenter={() => {
         const { made, show } = landing.room(getViewCenter(), 180, 110);
         showSyncedCopy.current = show;

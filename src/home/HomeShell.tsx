@@ -2,7 +2,7 @@ import { Menu, X } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { Mark } from '../ui';
-import { useCompactBoard } from '../use-compact-board';
+import { useCompactHome } from '../use-compact-board';
 import './home.css';
 import { t } from '../i18n/text.ts';
 
@@ -12,7 +12,7 @@ export default function HomeShell({ place, search, actions, sidebar, navigation 
   search: ReactNode; actions: ReactNode; /** Nom de la colonne pour les lecteurs d’écran. */ navigation?: string; sidebar: (close: () => void) => ReactNode; compactCreate: ReactNode;
   goHome: () => void; onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void; children: ReactNode;
 }) {
-  const compact = useCompactBoard();
+  const compact = useCompactHome();
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const side = useRef<HTMLElement>(null);

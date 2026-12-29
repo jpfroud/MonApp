@@ -1,5 +1,5 @@
 import type { BoardChart } from '../server/board-chart.mjs';
-import { locale, t } from './i18n/text.ts';
+import { language, locale, t } from './i18n/text.ts';
 
 type Box = { x: number; y: number; w: number; h: number };
 type Point = { x: number; y: number };
@@ -113,7 +113,7 @@ export function layoutBoardChart(chart: BoardChart, bounds: Box) {
   const labelSpace = Math.min((right - left) * .43, right - left - 38);
   const exactLabels = ticks.map(tick => format.format(tick));
   const tickLabels = labelWidth(exactLabels) <= labelSpace ? exactLabels : ticks.map(tick => {
-    if (tick !== 0 && Math.abs(tick) < .001) return tick.toExponential(1).replace('.', ',');
+    if (tick !== 0 && Math.abs(tick) < .001) { const short = tick.toExponential(1); return language === 'fr' ? short.replace('.', ',') : short; }
     return compactFormat.format(tick);
   });
   const showTicks = labelWidth(tickLabels) <= labelSpace;

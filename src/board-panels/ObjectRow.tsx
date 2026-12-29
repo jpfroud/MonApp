@@ -8,6 +8,7 @@ import { fileFormat, isFileTile } from '../files/file-tiles';
 import { isMindMapNode } from '../mind-map';
 import { objectBodyFill } from '../canvas-object-style';
 import type { BoardObject, DrawnShape } from '../model';
+import { dynamicStyleOf, shownTableName } from '../dynamic-table/dynamic-table.ts';
 import { shapeOptions } from '../shape-options';
 import { parseTableText } from '../table';
 import { Icon, type IconName } from '../ui';
@@ -35,6 +36,12 @@ export function objectLabel(object: BoardObject) {
   return isShape(object) ? shapeOptions[shapeOf(object)] : isFileTile(object) ? t('Fichier {label}', { label: fileFormat(object).label }) : objectLabels[object.type];
 }
 
+/** Titre d’un tableau dynamique ; un tableau simple n’en a pas. */
+function tableName(object: BoardObject) {
+  const dynamic = dynamicStyleOf(object);
+  return dynamic && shownTableName(dynamic);
+}
+
 /** Première cellule d’un tableau où se trouve le texte cherché : deux tableaux ne portent plus le même nom dans les résultats. */
 function foundCell(object: BoardObject, found?: (text: string) => boolean) {
   return found && parseTableText(object.text).flat().find(cell => found(cell))?.trim();
@@ -45,7 +52,7 @@ export function objectRowLabel(object: BoardObject, found?: (text: string) => bo
   return object.type === 'image' && object.imageAlt != null ? object.imageAlt || t('Image décorative')
     : object.type === 'document' ? boardDocumentPreview(object).title
     : object.type === 'chart' ? readBoardChart(object)?.title.trim() || type
-    : object.type === 'table' ? foundCell(object, found) || type : object.text?.trim() || type;
+    : object.type === 'table' ? foundCell(object, found) || (tableName(object) ?? type) : object.text?.trim() || type;
 }
 
 /** Un objet trouvé : le choisir, ou le montrer sur le canevas. */

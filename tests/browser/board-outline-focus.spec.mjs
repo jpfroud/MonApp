@@ -93,7 +93,7 @@ test('opening the Plan on desktop focuses its search and leaves the board contro
   await expect(tools(page)).toBeVisible();
   await expect(zoom(page)).toBeVisible();
   await expect(sticky(page)).toBeEnabled();
-  await page.setViewportSize({ width: 839, height: 800 });
+  await page.setViewportSize({ width: 740, height: 800 });
   await expect(tools(page)).toHaveAttribute('aria-orientation', 'horizontal');
   await expect(boardSearch(page)).toBeFocused();
   await expect(sticky(page)).toBeDisabled();

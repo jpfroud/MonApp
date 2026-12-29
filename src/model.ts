@@ -817,6 +817,8 @@ export type CanvasPlacementSurface = {
   writeSticky: (choice: NonNullable<LastPaletteChoices['sticky']>) => void;
   /** Un éditeur de texte est ouvert sur le canevas. */
   writing: () => boolean;
+  /** Le texte ouvert sur le tableau a changé et n’est pas enregistré. */
+  unsaved: () => boolean;
   /** Ferme la saisie ouverte sur cet objet sans l’enregistrer, et rend son texte. */
   takeText: (id: string) => string | undefined;
   /**
@@ -1158,7 +1160,8 @@ export interface CanvasProps {
   onKeyboardNavigationAnnouncement?: (announcement: string) => void;
   onSummarizeCanvas?: (objects: ReadonlyArray<BoardObject>) => void;
   /** `contents` : objets d’une zone. `rank` : place dans le parcours au clavier. */
-  onAnnounceObject?: (object?: BoardObject, spoken?: { whole?: boolean; selection?: ReadonlyArray<BoardObject>; contents?: ReadonlyArray<BoardObject>; rank?: { at: number; of: number }; outside?: boolean }) => void;
+  /** `ends` : ce que relie un connecteur ; `hidden` pour un bout que le parcours n’atteint pas. */
+  onAnnounceObject?: (object?: BoardObject, spoken?: { ends?: Record<'from' | 'to', BoardObject | 'hidden' | undefined>; whole?: boolean; selection?: ReadonlyArray<BoardObject>; contents?: ReadonlyArray<BoardObject>; rank?: { at: number; of: number }; outside?: boolean }) => void;
   /** Type d’objet choisi avec Alt+↑ ou Alt+↓ ; aucun quand le parcours les prend tous. */
   keyboardKind?: WalkedKind;
   onKeyboardKind?: (kind?: WalkedKind) => void;

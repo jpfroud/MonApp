@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { PlacementBox } from '../use-placement-drag';
+import { useTouchScreen } from '../use-compact-board';
 import PlacementPreview from './PlacementPreview';
 import type { ToolDrag } from './quick-place';
 import { t } from '../i18n/text.ts';
@@ -75,8 +76,9 @@ export default function ArmedPlacement({ toolId, label, drag, surface, cancel }:
     };
   }, [surface, toolId]);
 
+  const touch = useTouchScreen();
   return <>
     {box && <PlacementPreview surface={surface} box={box} {...drag.silhouette(box)}/>}
-    {createPortal(<div className="board-lens" role="status" data-armed>{label}<span>{t('Cliquez sur le tableau · Échap pour annuler')}</span></div>, surface.closest('.work-area')?.querySelector('.board-banners') ?? surface)}
+    {createPortal(<div className="board-lens" role="status" data-armed>{label}<span>{touch ? t('Touchez le tableau') : t('Cliquez sur le tableau · Échap pour annuler')}</span></div>, surface.closest('.work-area')?.querySelector('.board-banners') ?? surface)}
   </>;
 }

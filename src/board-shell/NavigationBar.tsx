@@ -1,3 +1,4 @@
+import { percentText } from '../percent.ts';
 import { Focus, Map, Maximize, Minus, Plus } from 'lucide-react';
 import { useCallback, useState, type Ref } from 'react';
 import BoardContextMenu from '../BoardContextMenu';
@@ -37,7 +38,7 @@ export default function NavigationBar({ percent, setZoom, zoomIn, zoomOut, fit, 
         onClick={event => setAnchor(anchor ? undefined : event.currentTarget)}>{percent}%</button>
       {anchor && <BoardContextMenu anchor={anchor} label={t('Niveaux de zoom')} focusChecked close={close}
         actions={zoomLevels.map(level => ({
-          label: level === 100 ? t('100 % · Taille réelle') : `${level} %`, icon: null, checked: percent === level, run: () => setZoom(level),
+          label: level === 100 ? t('100 % · Taille réelle') : percentText(level), icon: null, checked: percent === level, run: () => setZoom(level),
         }))}/>}
       <BarButton label={t('Augmenter le zoom')} className="bar-wide" icon={<Plus size={19} aria-hidden="true"/>} onClick={zoomIn}/>
       {focusMode && <BarButton ref={focusMode.ref} className="focus-mode-button" label={t('Mode concentration')} icon={<Focus size={19} aria-hidden="true"/>}

@@ -658,7 +658,7 @@ export function ActivityResults({ activity, results }: { activity: Activity; res
     <p className="activity-question">{activity.prompt}</p>
     <p className="workshop-muted">{(results.responseCount ? plural(results.responseCount, '1 réponse', '{count} réponses', { count: results.responseCount }) : t('0 réponse'))}</p>
     {kind === 'poll' && <p className="workshop-muted">{t('Total des sélections · {value}. Les pourcentages portent sur les répondants.', { value: numberFormat.format(results.selectionCount ?? 0) })}</p>}
-    {results.omittedEntryCount !== undefined && <p className="workshop-muted">{plural(results.omittedEntryCount, 'La synthèse conserve 100 libellés. {omittedEntryCount} autres libellés ont été écartés.', 'La synthèse conserve 100 libellés. {omittedEntryCount} autres libellés ont été écartés.', { omittedEntryCount: results.omittedEntryCount })}</p>}
+    {results.omittedEntryCount !== undefined && <p className="workshop-muted">{plural(results.omittedEntryCount, 'La synthèse conserve 100 libellés. {omittedEntryCount} autre libellé a été écarté.', 'La synthèse conserve 100 libellés. {omittedEntryCount} autres libellés ont été écartés.', { omittedEntryCount: results.omittedEntryCount })}</p>}
     {kind === 'scale' && typeof results.average === 'number' && <p className="activity-average">{t('Moyenne · {average} / {steps}', { average: numberFormat.format(results.average), steps: activity.settings.steps })}</p>}
     {kind === 'matrix' && results.matrix && <MatrixGrid settings={activity.settings} label={t('Comptage des réponses')} cell={(row, column) => results.matrix?.[row]?.[column] ?? 0}/>}
     {kind === 'quiz' && typeof results.correctOption === 'number' && <p className="activity-average">
