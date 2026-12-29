@@ -2467,7 +2467,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (create) {
         const column = JSON.parse(statement.objectById.get(boardId, patch.frameParentId).payload);
         const tag = isPlannerColumn(column) && columnTag(column.text);
-        const object = boardObjectInput({ id, type: 'sticky', ...create, ...patch, ...(tag && { tags: [tag] }) });
+        const object = boardObjectInput({ id, type: 'sticky', ...create, ...patch, ...(tag && { tags: [tag] }),
+          ...(restoredNote?.layer !== undefined && { layer: restoredNote.layer }) });
         if (restoredNote && objectSignature({ ...restoredNote, tags: null }) !== objectSignature({ ...object, tags: null })) throw gridAreaChanged();
         operations.push({ id: randomUUID(), kind: 'create', object });
         continue;
@@ -4550,7 +4551,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
 
     const scopeHash = createHash('sha256').update(draftScope).digest('hex');
-    const stateDigest = object => createHash('sha256').update(signature([object, format])).digest('hex');
+    const digest = text => createHash('sha256').update(text).digest('hex');
+    const stateDigest = object => digest(signature([object, format]));
+    const contentDigest = object => digest(`[${objectSignature(object)},${signature(format)}]`);
     let shapeTargetConversion = isConversionShapeType(target);
     let shapeParagraphConversion = isConversionShapeType(original.type) && target === 'text';
     let style;
@@ -4563,7 +4566,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       // Supprimé puis remis par la même personne, l’objet a une nouvelle création : son contenu, comparé juste après, dit s’il est resté le même.
       const same = row.created_revision === proof?.generation || statement.operationAtRevision.get(boardId, row.created_revision)?.user_id === userId;
       if (!proof || target !== priorType || preceding.objectId !== objectId || proof.scopeHash !== scopeHash || !same
-        || preceding.patch.type !== original.type || !recordedStates(original).some(object => (proof.lookDigest ?? proof.shapeParagraphDigest ?? proof.afterDigest) === stateDigest(object))
+        || preceding.patch.type !== original.type
+        // La 1.0.5 n’a noté que l’objet entier, rang compris.
+        || (proof.contentDigest === undefined ? !recordedStates(original).some(object => (proof.lookDigest ?? proof.shapeParagraphDigest ?? proof.afterDigest) === stateDigest(object)) : proof.contentDigest !== contentDigest(original))
         || (shapeParagraphConversion && original.type === 'text' && visibleTextBackground(boardId, objectId, row.created_revision))
         || statement.conversionContinued.get(boardId, userId, previousId)) throw conversionChanged();
       style = proof.inverseStyle;
@@ -4595,7 +4600,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const drawn = reshaping || [original, approved].some(object => isConversionShapeType(object.type) && !isPlainShape(object));
     const digestField = drawn ? 'lookDigest' : shapeParagraphConversion ? 'shapeParagraphDigest' : 'afterDigest';
     const payload = signature({ ...op, objectTypeConversion: { requestDigest, scopeHash, sourceType: original.type, inverseStyle,
-      generation: row.created_revision, [digestField]: stateDigest(approved), ...(drawn && shapeParagraphConversion && { shapeParagraph: true }), ...(previousId && { previousId }),
+      generation: row.created_revision, [digestField]: stateDigest(approved), contentDigest: contentDigest(approved), ...(drawn && shapeParagraphConversion && { shapeParagraph: true }), ...(previousId && { previousId }),
       ...(shapeTargetConversion && { shapeTargetConversion: true }) } });
     const time = revisionTime();
     const revision = board.revision + 1;

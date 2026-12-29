@@ -742,10 +742,10 @@ test('a connected object keeps its connector when it changes type', async t => {
   assert.deepEqual([line.fromId, line.toId], [note.id, other.id]);
 });
 
-test('a link added and removed since, or a new rank, does not hold the inverse of a conversion', async t => {
+for (const layer of [undefined, 1]) test(`a link added and removed since, or a new rank, does not hold the inverse of a conversion (rank ${layer})`, async t => {
   const f = await fixture(t);
   const owner = await f.open(f.owner);
-  const { object: note } = await f.add(owner, { type: 'sticky', linkUrl: undefined });
+  const { object: note } = await f.add(owner, { type: 'sticky', linkUrl: undefined, layer });
   const done = await appliedConversion(f, f.owner, intent(await f.scene(), note, null, { target: 'text' }));
   for (const patch of [{ linkUrl: 'https://exemple.test/' }, { linkUrl: null }, { layer: 0.5 }]) {
     assert.equal((await f.send(owner, { id: randomUUID(), kind: 'update', objectId: note.id, patch })).type, 'op');

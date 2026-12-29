@@ -1100,7 +1100,7 @@ const contentOf = object => Object.fromEntries(Object.entries(object)
 /** Pour comparer deux états d’un même objet. */
 export const objectSignature = object => signature(contentOf(object));
 /** États qu’une empreinte enregistrée a pu prendre pour ce contenu : elle compte aussi le rang et les champs vidés. */
-export const recordedStates = ({ layer, ...object }) => [layer === undefined ? object : { ...object, layer }, object, contentOf(object)];
+export const recordedStates = ({ layer, ...object }) => [object, contentOf(object)].flatMap(state => layer === undefined ? [state] : [{ ...state, layer }, state]);
 
 const objectTypes = new Set([
   'sticky', 'rect', 'ellipse', 'text', 'pen', 'line', 'arrow', 'frame', 'image', 'connector', 'card', 'table', 'code', 'document', 'chart', 'video',

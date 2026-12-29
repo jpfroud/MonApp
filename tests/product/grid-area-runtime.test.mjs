@@ -412,13 +412,13 @@ test('a new grid note whose link was added then removed can still be undone and 
   const owner = await f.open(f.owner, [['richText', '1']]);
   const id = randomUUID();
   const { data: { receipt } } = await f.apply(f.owner, addGridNote(initial, id));
-  for (const linkUrl of ['https://exemple.test/', null]) await liveEdit(owner, { kind: 'update', objectId: id, patch: { linkUrl } });
+  for (const patch of [{ linkUrl: 'https://exemple.test/' }, { linkUrl: null }, { layer: 0.5 }]) await liveEdit(owner, { kind: 'update', objectId: id, patch });
   const undone = await f.apply(f.owner, { id: randomUUID(), draftScope: initial.draftScope, ...receipt.inverse });
   assert.equal(undone.status, 200, JSON.stringify(undone.data));
   assert.equal(find(await f.snapshot(), id), undefined);
   const redone = await f.apply(f.owner, { id: randomUUID(), draftScope: initial.draftScope, ...undone.data.receipt.inverse });
   assert.equal(redone.status, 200, JSON.stringify(redone.data));
-  assert.ok(find(await f.snapshot(), id));
+  assert.equal(find(await f.snapshot(), id).layer, 0.5);
 });
 
 test('a new grid note publishes in one durable range and can be recreated after undoing its rich text', { timeout: 16_000 }, async t => {

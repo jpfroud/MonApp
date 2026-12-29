@@ -142,7 +142,9 @@ Laissé, mineur : un nouveau geste ne vide pas l’autre pile de « Rétablir »
 - Vaut aussi pour : changer de type, copie et coupe d’une grille, post-it ajouté dans une grille, création d’un invité.
 - Les empreintes enregistrées gardent le format de la 1.0.5 : un reçu d’avant la mise à jour, ou d’un pod en 1.0.5, reste valable.
 - Essais rouges avant : `undo-rest`, `object-conversion.test`, `grid-area-runtime.test`, `grid-area-clipboard-runtime.test`. La création d’un invité n’a **pas d’essai**.
-- Relecture neuve : aucun bloquant, deux importants (empreintes de grille, post-it ajouté dans une grille), corrigés. Ces deux corrections et celle du rang n’ont pas été relues à leur tour.
+- Deux relectures neuves : aucun bloquant, quatre importants, corrigés avec un essai rouge avant : empreintes de grille, post-it ajouté dans une grille, objet qui avait déjà un rang avant sa conversion, rang d’un post-it de grille refait. Les deux derniers n’ont pas été relus à leur tour.
+- Graine 13303 : rouge deux fois sur trois avec la première cause seule corrigée, verte six fois sur six ensuite.
+- **Limites** : rétablir une création d’invité ou une copie de grille rend le rang d’origine, pas le dernier. Une conversion faite en 1.0.5, sur un objet qui avait déjà un rang renuméroté depuis, reste refusée.
 
 **Effet du lot 117, vu ici** : `Suppr` ne faisait rien après un recadrage validé au clavier. Corrigé par le lot 132.
 
