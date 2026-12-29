@@ -23,6 +23,7 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Rechercher en mode privé** trouve aussi vos propres objets.
 - **Changer de nom pendant une présentation** : les autres voient aussitôt le nouveau.
 - **Commentaires résolus** : un vieux fil jamais ouvert ne paraît plus « Non lu » après la mise à jour ; une réponse neuve, si.
+- **Commentaire d’un visiteur** : si le post-it disparaît ou si le lien est retiré pendant la frappe, la phrase entière lui revient, et rien ne se pose sur le tableau. Commencer un autre commentaire n’efface plus le premier.
 
 ## 1.0.5 · 29 décembre 2026
 

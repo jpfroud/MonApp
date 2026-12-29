@@ -26,6 +26,7 @@ Les seize numéros ont été reproduits sur `173ab63d`. Les dix-sept essais neuf
 | K55 | « Voir mes espaces » toujours offert | `home-share-finish` |
 | D11 | Présentation et groupes d’atelier portent aussitôt le nouveau nom de qui les mène | `home-share-finish`, `breakout-frames` |
 | Lot 132 | Un vieux fil résolu, jamais ouvert, ne paraît plus « Non lu » après la mise à jour. Une réponse reçue juste avant la reprise compte aussi comme lue, une seule fois | `comment-old-resolved`, `comment-reads` |
+| Lot 130 | Un visiteur écrit un commentaire quand le fil se ferme sans lui (post-it supprimé, contribution arrêtée, lien retiré) : la suite rejoint son commentaire au lieu de devenir un raccourci. Un commentaire par fil : en commencer un autre n’efface plus le premier | `unasked-close` |
 
 La fiche 119 ne diffère de la consigne sur aucun numéro.
 
@@ -76,3 +77,5 @@ Relecture de sécurité : ni critique ni élevé, deux moyens, cinq faibles.
 - `languages-visitors:19` sous WebKit chargé : défaut de l’essai, pas du produit. Le service worker, installé assez tôt, répondait à la demande que l’essai devait retenir. Reproduit 6 fois sur 18 sous charge ; bloqué, 18 sur 18 sous la même charge.
 - Écrans regardés à 1440 et 390 px : salons, archivés, résultats de recherche, nom d’espace, invitation par adresses. Pas la demande de modification d’un visiteur.
 - Fil résolu : essai rouge puis vert sous les trois moteurs, avec les trois parcours de commentaires voisins, 28 sur 28 par moteur, sur la branche réunie à `366fff45`.
+- Commentaire d’un visiteur : cause établie par le lot 130, une touche arrivée plus de 700 ms après la précédente. L’essai neuf attend 900 ms : rouge à coup sûr avant, vert après, trois moteurs. Celui des deux fils l’est aussi, rouge vu sous Chromium. Sous la charge du lot 130, `unasked-close:72` passe 12 fois sur 12 sous WebKit ; à 8 échecs sur 50 avant, cela ne suffit pas à le prouver seul.
+- Relecture neuve de ces deux derniers points : un bloquant (commentaire effacé par le suivant, défaut ancien), un important et cinq mineurs, tous traités. Une saisie par accent composé ou clavier de téléphone n’est pas recueillie après la fermeture.

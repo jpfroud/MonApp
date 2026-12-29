@@ -54,6 +54,13 @@ export function withResolvedReads(reads: Reads, comments: readonly Comment[], us
   return { ...commentThreads(comments).reduce((next, thread) => thread.root.resolved && !next.unread.includes(thread.root.id) ? markedRead(next, thread, userId) : next, reads), resolved: true };
 }
 
+/** Un onglet resté sur la version d’avant récrit ces repères sans dire que les fils résolus y sont suivis : ce qu’on en savait reste. */
+function received(current: Reads, kept: Reads | undefined): Reads {
+  if (!kept) return current;
+  if (kept.resolved || !current.resolved) return kept;
+  return { ...kept, read: Object.fromEntries([...new Set([...Object.keys(current.read), ...Object.keys(kept.read)])].map(id => [id, later(current.read[id] ?? '', kept.read[id] ?? '')])), resolved: true };
+}
+
 /** `loaded` : les commentaires du tableau sont arrivés ; avant, leur absence ne dit rien. */
 export function useCommentReads(accountId: string, boardId: string, comments: readonly Comment[], loaded: boolean) {
   const key = storageKey(accountId, boardId);
@@ -72,14 +79,14 @@ export function useCommentReads(accountId: string, boardId: string, comments: re
   }, [key, loaded]);
   // Un fil lu, ou remis « non lu », dans un autre onglet l’est aussi dans celui-ci.
   useEffect(() => {
-    const changed = (event: StorageEvent) => { if (event.key === key) setReads(current => stored(key) ?? current); };
+    const changed = (event: StorageEvent) => { if (event.key === key) setReads(current => current ? received(current, stored(key)) : stored(key)); };
     window.addEventListener('storage', changed);
     return () => window.removeEventListener('storage', changed);
   }, [key]);
   const change = useCallback((next: (current: Reads) => Reads) => setReads(current => {
     if (!current) return current;
     // Un autre onglet a pu lire des fils entre-temps : partir de ce qui est enregistré garde ses repères.
-    const latest = stored(key) ?? current;
+    const latest = received(current, stored(key));
     const changed = next(latest);
     if (changed !== latest) store(key, changed);
     return changed;

@@ -75,6 +75,7 @@ import { useLastView, visitorViews } from '../last-view';
 import type { VisitorVisit } from './use-visitor-visit';
 import VisitorLeaveDialog from './VisitorLeaveDialog';
 import VisitorLinkDialog, { canBeLinked } from './VisitorLinkDialog';
+import { catchTypedTail, typedWithin } from '../typing/unasked-close.ts';
 import VisitorNameDialog from './VisitorNameDialog';
 import VisitorObjectBar from './VisitorObjectBar';
 import VisitorPeople from './VisitorPeople';
@@ -111,15 +112,16 @@ export function currentCommentTarget(snapshot: VisitorSnapshot | null, connectio
 }
 
 /** Le tableau d’un invité, dans la coquille des membres : mêmes barres, mêmes panneaux, mêmes gestes, moins ce que le serveur lui refuse. */
-export default function VisitorWorkspace({ visit, snapshot, module, editing, identity, rename, commentDraft, setCommentDraft }: {
+export default function VisitorWorkspace({ visit, snapshot, module, editing, identity, rename, commentDrafts, changeCommentDraft }: {
   visit: VisitorVisit;
   snapshot: VisitorSnapshot;
   module: CanvasModule;
   editing: VisitorEditing;
   identity: VisitorIdentity;
   rename: (name: string) => void;
-  commentDraft: VisitorCommentDraft | undefined;
-  setCommentDraft: (draft: VisitorCommentDraft | undefined) => void;
+  /** Un commentaire commencé par fil. */
+  commentDrafts: readonly VisitorCommentDraft[];
+  changeCommentDraft: (target: VisitorCommentTarget, draft: VisitorCommentDraft | undefined) => void;
 }) {
   const { default: Canvas } = module;
   const { connection, contributionLink, liveLink, snapshotRead, readyEpoch, currentSnapshot, watchComments, setCameraCommand, cameraCommand } = visit;
@@ -358,6 +360,22 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     return current !== undefined && sameCommentTarget(target, current);
   }, [currentSnapshot, readyEpoch]);
   const closeComments = useCallback(() => setCommentTarget(undefined), []);
+  const commentDraft = commentTarget && commentDrafts.find(({ target }) => sameCommentTarget(commentTarget, target));
+  const writtenComment = useRef({ commentTarget, commentDraft });
+  useLayoutEffect(() => { writtenComment.current = { commentTarget, commentDraft }; });
+  /** Le fil se ferme sans que l’invité l’ait demandé : ce qu’il tape encore rejoint son commentaire, et n’agit nulle part sur le tableau. */
+  const loseComments = useCallback(() => {
+    const { commentTarget: target, commentDraft: draft } = writtenComment.current;
+    const field = document.activeElement;
+    if (target && field instanceof HTMLTextAreaElement && !field.readOnly && field.closest('dialog')) {
+      const written = draft?.text ?? '';
+      // Qui lisait seulement n’écrit pas : ses touches restent des raccourcis.
+      if (written || typedWithin(1500)) catchTypedTail(written, text => { if (text !== written) changeCommentDraft(target, { target, text }); });
+    }
+    setCommentTarget(undefined);
+  }, [changeCommentDraft]);
+  // Lien retiré ou visite finie : tout le tableau part, et la page d’entrée rend le commentaire entier.
+  useLayoutEffect(() => () => loseComments(), [loseComments]);
   const commentable = selected?.type === 'sticky' && !voting.joined ? currentCommentTarget(snapshot, connection, snapshotRead, selected.id) : undefined;
   useEffect(() => {
     // Pendant l’appui sur C, l’outil est un connecteur provisoire : le relâcher décide.
@@ -379,8 +397,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const readIsCurrent = connection !== null && snapshotRead?.connectionEpoch === connection.epoch;
   useLayoutEffect(() => {
     if (commentTarget && connection && (connection.linkId !== commentTarget.linkId || connection.scope !== commentTarget.scope || !connection.writable
-      || readIsCurrent && !commentEpoch || covered.hidden.has(commentTarget.objectId))) closeComments();
-  }, [closeComments, commentEpoch, commentTarget, connection, covered, readIsCurrent]);
+      || readIsCurrent && !commentEpoch || covered.hidden.has(commentTarget.objectId))) loseComments();
+  }, [loseComments, commentEpoch, commentTarget, connection, covered, readIsCurrent]);
 
   const viewedImage = objects.find(object => object.id === viewedImageId && canViewImage(object));
   useEffect(() => { if (viewedImageId && !viewedImage) setViewedImageId(undefined); }, [viewedImageId, viewedImage]);
@@ -590,7 +608,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     setBarMenu(undefined);
     setPeopleOpen(false);
     setFocusMode(false);
-    closeComments();
+    loseComments();
     chooseTool('select');
     setSelectedIds([]);
   };
@@ -829,8 +847,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       {context && <BoardContextMenu {...(context.anchor ? { anchor: context.anchor } : { x: context.clientX, y: context.clientY })}
         label={context.objectId ? t('Actions de la sélection') : t('Actions du tableau')} actions={context.objectId ? context.anchor ? objectActions() : tableCellActions(selected, canEdit ? gestures.tableCells : undefined, { whole: objectActions() }) : boardActions(context.point)} close={closeContext}/>}
       {commentTarget && <VisitorNoteComments target={commentTarget} epoch={commentEpoch} readyEpoch={readyEpoch} watch={watchComments}
-        draft={commentDraft && sameCommentTarget(commentTarget, commentDraft.target) ? commentDraft : undefined} changeDraft={setCommentDraft}
-        retryUntil={commentRetryUntil} isAuthorized={commentAuthorized} unavailable={closeComments} close={closeComments} restoreFocus={focusCanvas}/>}
+        draft={commentDraft} changeDraft={draft => changeCommentDraft(commentTarget, draft)}
+        retryUntil={commentRetryUntil} isAuthorized={commentAuthorized} unavailable={loseComments} close={closeComments} restoreFocus={focusCanvas}/>}
     </main>
     <input type="file" ref={imageInput} accept={localImageAccept} multiple hidden onChange={event => {
       const files = Array.from(event.currentTarget.files ?? []);
