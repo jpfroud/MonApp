@@ -265,10 +265,11 @@ for (const [name, rich] of [['simples', false], ['avec des mots en gras', true]]
       await writeAs(other, id, { kind: 'update', objectId: copy.id, patch: { text: 'Repris' }, expectedText: 'n30' });
       await page.waitForTimeout(500);
       await undoReady(page);
-      await page.keyboard.press('Control+z');
+      // Le message passe : on l’attend pendant l’annulation, pas après.
+      const told = expect(page.getByText(/reste (?:tel quel|sur le tableau)/u)).toBeVisible({ timeout: 20_000 });
+      await Promise.all([told, page.keyboard.press('Control+z')]);
       await total().toBe(count + 1);
       expect((await all()).find(object => object.id === copy.id).text).toBe('Repris');
-      await expect(page.getByText(/reste (?:tel quel|sur le tableau)/u)).toBeVisible();
     } finally { await context.close(); }
   });
 }

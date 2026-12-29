@@ -470,7 +470,7 @@ test('un texte refusé pendant que j’écris ailleurs : la fenêtre attend la f
   } finally { await peer.close(); }
 });
 
-for (const formatted of [false, true]) test(`mot ajouté pendant qu’un déplacement s’enregistre, texte changé ailleurs entre-temps : ${formatted ? 'mis en forme, il reste sous les yeux de son auteur' : 'les deux textes sont réunis'}`, async ({ browser, page }) => {
+for (const [formatted, sameWord] of [[false], [true], [true, true]]) test(`mot ajouté pendant qu’un déplacement s’enregistre, texte changé ailleurs entre-temps : ${sameWord ? 'mis en forme, sur le même mot, il reste sous les yeux de son auteur' : 'les deux textes sont réunis'}${formatted && !sameWord ? ', gras compris' : ''}`, async ({ browser, page }) => {
   const peer = await browser.newContext();
   try {
     const guest = await peer.newPage();
@@ -486,12 +486,12 @@ for (const formatted of [false, true]) test(`mot ajouté pendant qu’un déplac
     await expect(editor).toBeFocused();
     await page.keyboard.press('ControlOrMeta+End');
     if (formatted) await page.keyboard.press('ControlOrMeta+b');
-    await page.keyboard.type(' neuve');
+    await page.keyboard.type(sameWord ? 'neuve' : ' neuve');
     // Elle quitte le champ ; son texte attend la réponse au déplacement.
     await page.mouse.click(...at(-300, 300));
-    await writeAs(guest, id, { kind: 'update', objectId: left.id, patch: { text: 'Bruno. Gauche' }, expectedText: 'Gauche' });
+    await writeAs(guest, id, { kind: 'update', objectId: left.id, patch: { text: sameWord ? 'Gauches' : 'Bruno. Gauche' }, expectedText: 'Gauche' });
     receipts.resume();
-    if (!formatted) {
+    if (!sameWord) {
       await expect.poll(text).toBe('Bruno. Gauche neuve');
       await expect(editor).toHaveCount(0);
       return;
@@ -499,8 +499,8 @@ for (const formatted of [false, true]) test(`mot ajouté pendant qu’un déplac
     await expect(page.getByRole('button', { name: 'Fermer le brouillon', exact: true })).toBeVisible();
     // Un geste ailleurs ne le ferme pas.
     await page.mouse.dblclick(...at(apart.x + 60, apart.y + 60));
-    await expect(editor).toHaveValue('Gauche neuve');
-    expect(await text()).toBe('Bruno. Gauche');
+    await expect(editor).toHaveValue('Gaucheneuve');
+    expect(await text()).toBe('Gauches');
   } finally { await peer.close(); }
 });
 

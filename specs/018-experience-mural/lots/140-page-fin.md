@@ -84,5 +84,6 @@ Rien de surprenant ailleurs : curseurs, texte vu pendant la frappe, branche dép
 
 - **Suite serveur entière**, après la fusion du lot 139 : 4 552 essais, 4 487 verts, 58 ignorés, les 5 écarts attendus, et `pod-trials`, vert rejoué seul. Avant les dernières corrections de page ; les essais serveur touchés rejoués ensuite, 263 sur 263.
 - **Vingt parcours sous trois moteurs** au même état : 312, 310 et 311 verts. Les trois rouges : un vrai défaut, corrigé (texte rendu au lieu d’être réuni) ; deux essais trop rapides.
+- **Avant l’envoi**, sur le code final : dix-sept parcours sous trois moteurs. `slow-results` fixait l’ancien brouillon à copier : adapté, il vérifie la réunion et garde le cas du même mot.
 - **PowerPoint** : fichier relu par `python-pptx` et rendu par LibreOffice, jamais par le vrai PowerPoint.
 - Écrans regardés à 1300 et 390 px.
