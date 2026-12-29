@@ -8,6 +8,7 @@ const merges = [
   ['ajouts aux deux bouts', 'milieu', 'début milieu', 'milieu fin', 'début milieu fin'],
   ['lignes différentes', 'un\ndeux\ntrois', 'un\ndeux\ntrente', 'une\ndeux\ntrois', 'une\ndeux\ntrente'],
   ['même texte tapé deux fois', 'a', 'a b', 'a b', 'a b'],
+  ['mon début déjà enregistré, puis ma suite', 'Idées', 'Idées de juin 2025', 'Idées de juin', 'Idées de juin 2025'],
   ['rien d’écrit ici', 'a', 'a', 'z', 'z'],
   ['rien d’écrit ailleurs', 'a', 'z', 'a', 'z'],
   ['texte réécrit, l’autre ajoute à la fin', 'un deux', 'quatre cinq', 'un deux trois', 'quatre cinq trois'],

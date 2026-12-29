@@ -78,6 +78,9 @@ export default function InviteDialog({ organization, accountId, restoreFocus, cl
     });
   }
 
+  /** Copié à la main ou par un bouton : ce lien peut disparaître avec la fenêtre. */
+  const keep = (token: string) => setKept(current => new Set([...current, token]));
+
   async function copyAll() {
     try {
       await navigator.clipboard.writeText(prepared.map(item => [item.email, ...(organization.administrators ? [item.role === 'guest' ? t('Invité') : t('Membre')] : []), invitationLink(item.token)].join('\t')).join('\n'));
@@ -112,8 +115,8 @@ export default function InviteDialog({ organization, accountId, restoreFocus, cl
       {emails.length > 0 && <p className="field-hint">{t('Canevif prépare un lien par adresse, à envoyer vous-même : aucun courriel ne part d’ici et les adresses ne sont pas gardées.')}</p>}
       {prepared.length > 0 && <>
         <ul className="admin-prepared" aria-label={t('Liens préparés')}>{prepared.map(item => <li key={item.token}>
-          <span><strong><bdi>{item.email}</bdi>{organization.administrators && ` · ${item.role === 'guest' ? t('Invité') : t('Membre')}`}</strong><input aria-label={t('Lien pour {email}', { email: item.email })} value={invitationLink(item.token)} readOnly onFocus={event => event.currentTarget.select()}/></span>
-          <a className="button button-secondary" aria-label={t('Écrire à {email}', { email: item.email })} onClick={() => setKept(current => new Set([...current, item.token]))} href={mailTo(item.email, t('Invitation dans l’espace « {name} »', { name: organization.name }), textFor(item))}><Mail size={16} aria-hidden="true"/>{' '}{t('Écrire')}</a>
+          <span><strong><bdi>{item.email}</bdi>{organization.administrators && ` · ${item.role === 'guest' ? t('Invité') : t('Membre')}`}</strong><input aria-label={t('Lien pour {email}', { email: item.email })} value={invitationLink(item.token)} readOnly onCopy={() => keep(item.token)} onFocus={event => event.currentTarget.select()}/></span>
+          <a className="button button-secondary" aria-label={t('Écrire à {email}', { email: item.email })} onClick={() => keep(item.token)} href={mailTo(item.email, t('Invitation dans l’espace « {name} »', { name: organization.name }), textFor(item))}><Mail size={16} aria-hidden="true"/>{' '}{t('Écrire')}</a>
         </li>)}</ul>
         <p className="field-hint">{rich('Valables jusqu’au {date}. Ces liens ne seront plus affichés après la fermeture ; « Invitations » permet de les révoquer.', {
           date: <time dateTime={prepared[0].expiresAt}>{new Date(prepared[0].expiresAt).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' })}</time> })}</p>

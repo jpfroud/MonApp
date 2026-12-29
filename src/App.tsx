@@ -481,6 +481,7 @@ import { watchTabs } from './tab-drafts';
 import { ForeignChanges } from './foreign-changes';
 import { goesInList, listEvery, listLength, replacedState, seenMessage, stillSeen, withSeen, type HeldWrite } from './seen-writes';
 import { mergeTextEdits } from './text-edit-merge';
+import type { TypingPlace } from './typing/typing-previews';
 import { mergeCellText } from './table-cells/merge-cell';
 import { mergeRichTextEdits } from './rich-text-merge';
 import { dropNotices, refusedTextNotice, unsavedTextNotice, useCommandQueue, useQueued, useShownState } from './use-command-queue';
@@ -677,7 +678,7 @@ function AuthScreen({ onUser, onDemo, invitation, participationId, replayDestina
   participationId?: string;
   replayDestination?: { boardId: string; replayId: string };
   sessionLost: boolean;
-  sessionAgain: () => void;
+  sessionAgain: () => void | Promise<boolean>;
   /** Tableau désigné par l’adresse : il s’ouvrira après la connexion, si la personne y a droit. */
   boardPending?: string;
   identityEnabled: boolean;
@@ -956,11 +957,15 @@ export default function App() {
   }, []);
   /** Redemande le tableau au serveur : lui seul dit si l’identité est prouvée. */
   const verifyBoardAgain = useCallback(() => setBoardVerification(undefined), []);
-  /** La session a pris fin ici, un texte caché attend : la même personne s’est peut-être reconnectée dans un autre onglet. */
+  /** La session a pris fin ici, un texte caché attend : la même personne s’est peut-être reconnectée dans un autre onglet. Rend vrai si c’est quelqu’un d’autre : ce texte n’est pas à lui montrer. */
   const readSessionAgain = useCallback(() => {
-    void request<{ user: User | null }>('/auth/me').then(({ user: present }) => {
-      if (present && !currentBoardIdentity.current.accountId && !lostWriting.awaitsOther(present.id)) { setSessionLost(false); enter(present); }
-    }).catch(() => {});
+    return request<{ user: User | null }>('/auth/me').then(({ user: present }) => {
+      if (!present || currentBoardIdentity.current.accountId) return false;
+      if (lostWriting.awaitsOther(present.id)) return true;
+      setSessionLost(false);
+      enter(present);
+      return false;
+    }).catch(() => false);
   }, [enter]);
   const blocked = useRef(verificationBlocked);
   blocked.current = verificationBlocked;
@@ -976,7 +981,7 @@ export default function App() {
     if (lostWriting.hidden() && lostWriting.hidden()?.accountId !== account) confirmHidden(false);
     const here = currentBoardIdentity.current.accountId;
     if (proven && blocked.current && account === here) verifyBoardAgain();
-    if (!here && lostWriting.hidden()) readSessionAgain();
+    if (!here && lostWriting.hidden()) void readSessionAgain();
   }), [confirmHidden, readSessionAgain, verifyBoardAgain]);
   // Une page figée par le navigateur n’a pas entendu une déconnexion ni un autre compte.
   useEffect(() => {
@@ -5122,7 +5127,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const cellDraftDirty = useRef(false);
   const latestOpenedCells = useRef<TableCellSelection | null>(null);
   /** Textes de cellules pas encore dans la file d’envoi. */
-  const cellTexts = useRef(new Map<object, string>());
+  const cellTexts = useRef(new Map<object, { cell: string; text: string }>());
+  /** Cellule refusée que la personne a récrite depuis : son ancien texte ne lui revient plus. */
+  const answeredCell = useRef<TableCellSelection | null>(null);
   const richTextView = useRef<{ scope?: string; epoch: number }>({ epoch: 0 });
   const richCellHistoryRetry = useRef<{ entry: HistoryEntry; direction: 'undo' | 'redo'; id: string }>(null);
   const { objects } = scene;
@@ -6201,7 +6208,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** Rend les textes mis en forme qui attendaient la liaison : ils ne partiront plus. */
   const giveBackHeldTexts = useRef(() => {});
   /** Ceux que cet appareil ne garde pas, sur un tableau protégé par son organisation : la page est seule à les tenir. */
-  const takeUnkeptTexts = useRef((_everything?: boolean, _except?: string): string[] => []);
+  const takeUnkeptTexts = useRef((_everything?: boolean, _except?: TypingPlace): string[] => []);
   const returnTypedText = useCallback((text: string, reason: string) => {
     setNotice('');
     const interrupted = interruptedCell.current?.text === text ? interruptedCell.current.whole : undefined;
@@ -7480,7 +7487,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       // Une cellule ne se rouvre pas sur un texte gardé : le sien revient tout de suite.
       const lone = open && (hidden || open.cell || !typing.keeper.keeps()) ? open : undefined;
       lostWriting.add([...returnedTexts.current, ...commentDrafts.take(), ...privateUnsent.current(),
-        ...[...presenterDrafts.current.values()].map(({ text }) => text), ...takeUnkeptTexts.current(hidden, lone?.objectId), ...lone ? [lone.text] : []], changed && !hidden ? place : undefined, changed);
+        ...[...presenterDrafts.current.values()].map(({ text }) => text), ...takeUnkeptTexts.current(hidden, lone), ...lone ? [lone.text] : []], changed && !hidden ? place : undefined, changed);
       presenterDrafts.current.clear();
       returnedTexts.current = [];
       if (hidden || lone) typing.keeper.finish();
@@ -12604,16 +12611,22 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   giveBackHeldTexts.current = () => { for (const id of [...sync.heldTexts.keys()]) giveBackHeldText(id, 'context'); };
   takeUnkeptTexts.current = (everything, except) => {
     // Une cellule quittée pendant que la session se renouvelle : son texte n’est ni parti, ni gardé.
-    const cells = [...cellTexts.current.values(), latestOpenedCells.current?.refused ?? ''].filter(text => text.trim());
+    const place = (id: string, cell: { row: number; column: number }) => `${id}/${cell.row}/${cell.column}`;
+    const waiting = latestOpenedCells.current, byCell = new Map<string, string>();
+    if (waiting?.refused !== undefined && waiting !== answeredCell.current) byCell.set(place(waiting.id, waiting.anchor), waiting.refused);
+    // Le dernier état de chaque cellule suffit ; celle qu’on écrit encore est rendue à part.
+    for (const { cell, text } of cellTexts.current.values()) byCell.set(cell, text);
+    if (except?.cell) byCell.delete(place(except.objectId, except.cell));
+    const cells = [...byCell.values()].filter(text => text.trim());
     cellTexts.current.clear();
-    if (latestOpenedCells.current?.refused !== undefined) {
-      const { refused: _given, ...opened } = latestOpenedCells.current;
+    if (waiting?.refused !== undefined) {
+      const { refused: _given, ...opened } = waiting;
       latestOpenedCells.current = opened;
       setOpenedCells(opened);
     }
     const unkept = [...sync.heldTexts].filter(([id]) => everything || !heldKeepers.keeps(id));
     for (const [id] of unkept) setHeldText(id);
-    return [...unkept.flatMap(([id, { before, after }]) => id !== except && after.text?.trim() && after.text !== before.text ? [after.text] : []), ...cells];
+    return [...unkept.flatMap(([id, { before, after }]) => id !== except?.objectId && after.text?.trim() && after.text !== before.text ? [after.text] : []), ...cells];
   };
   const holdRichText = useCallback<NonNullable<CanvasProps['holdRichText']>>((objectId, before, after, formatted, submit) => {
     const known = sync.heldTexts.get(objectId);
@@ -15958,7 +15971,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     let kept = true, joined = false, inside = true;
     if (!edits.length) return kept;
     const written = edits.filter(edit => edit.text !== edit.before && edit.text.trim()).map(edit => edit.text).join('\n'), flight = {};
-    if (written) cellTexts.current.set(flight, written);
+    if (written) cellTexts.current.set(flight, { cell: `${id}/${edits[0].row}/${edits[0].column}`, text: written });
+    const reopened = latestOpenedCells.current;
+    if (reopened?.refused !== undefined && reopened.id === id && edits.some(({ row, column }) => row === reopened.anchor.row && column === reopened.anchor.column)) answeredCell.current = reopened;
     if (editingOpens) {
       await new Promise<void>(resolve => cellsToWrite.current.push(resolve));
       // Rendu entre-temps à son auteur, avec le tableau qui se fermait.

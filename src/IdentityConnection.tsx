@@ -287,12 +287,15 @@ export function HiddenWriting({ boardId, bar = false }: { boardId?: string; bar?
 }
 
 /** Suite dans l’autre onglet, ou refus du navigateur. */
-function TabNotice({ flow, again }: { flow: ReturnType<typeof useIdentityFlow>; again?: () => void }) {
+function TabNotice({ flow, again }: { flow: ReturnType<typeof useIdentityFlow>; again?: () => void | Promise<boolean> }) {
+  /** Le compte entré dans l’autre onglet n’est pas celui dont un texte attend ici. */
+  const [other, setOther] = useState(false);
   const hidden = useSyncExternalStore(lostWriting.watch, lostWriting.hidden);
   if (!hidden) return null;
   if (flow.blocked) return <p className="form-error" role="alert">{t('Le navigateur a refusé d’ouvrir un onglet. Autorisez-le pour ce site, ou oubliez votre texte pour continuer ici.')}</p>;
   return flow.inTab ? <><p role="status">{t('Continuez dans l’onglet ouvert, puis revenez ici : votre texte vous attend.')}</p>
-    {again && <button type="button" className="button button-secondary" onClick={again}>{t('J’ai terminé')}</button>}</> : null;
+    {again && <button type="button" className="button button-secondary" onClick={() => { void Promise.resolve(again()).then(found => setOther(found === true)); }}>{t('J’ai terminé')}</button>}
+    {other && <p className="form-error" role="alert">{t('Le texte gardé ici est à un autre compte. Oubliez-le pour entrer ici, ou continuez dans l’autre onglet.')}</p>}</> : null;
 }
 
 export function AutomaticIdentitySignIn({ onReturn }: { onReturn: (failed: boolean) => void }) {
@@ -395,7 +398,7 @@ export function IdentityAssociation({ association, onUser, onReturn }: {
 
 export function IdentitySignIn({ disabled = false, invitationPending, onBusyChange, beforeRedirect, again }: {
   /** Connectée dans un autre onglet : relit la session. */
-  again?: () => void;
+  again?: () => void | Promise<boolean>;
   disabled?: boolean;
   invitationPending: boolean;
   onBusyChange?: (working: boolean) => void;
@@ -449,7 +452,7 @@ export function IdentityLinkForm({ onCancel, beforeRedirect, accountId }: { onCa
 export function IdentityVerificationForm({ accountId, boardId, canRedirect, onCancel, beforeRedirect, again }: {
   accountId: string; boardId?: string; canRedirect: () => boolean; onCancel: () => void; beforeRedirect?: BeforeRedirect;
   /** Vérifiée dans un autre onglet : redemande le tableau. */
-  again?: () => void;
+  again?: () => void | Promise<boolean>;
 }) {
   const flow = useIdentityFlow();
 
