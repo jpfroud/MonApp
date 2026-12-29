@@ -2,7 +2,7 @@
 
 **But.** Relire ensemble les lots 110 à 126, corriger, éprouver, puis geler la 1.0.5 avec la rigueur de la [1.0.4](123-version-1-0-4.md). La fusion et le bouton restent au pilotage et au propriétaire.
 
-**État.** En cours : la chaîne des lots de la page pousse encore.
+**État.** Gelée sur `1fe58579`. Passe verte, image et essais réels réussis. Détail : [contrôles](../../../docs/operations/publication/controles.md).
 
 **Règle d’arrêt.** Bloque un défaut nouveau par rapport à la 1.0.4, ou une perte par un geste ordinaire. Un défaut déjà en 1.0.4, vu seulement par un banc avec pannes, va dans les limites connues.
 

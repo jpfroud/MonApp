@@ -26,7 +26,7 @@
 | Comptes, tableaux, jetons et liens visiteurs d’avant | Gardés | Gardés | Gardés |
 | Plus longue coupure | Pas mesurée | 8 secondes | Aucune : 0,3 s d’attente au plus |
 
-- **Coupure à un pod** : 7 à 8 secondes, mesurées par une demande neuve deux fois par seconde. Une demande partie à l’instant de l’arrêt peut rester sans réponse plus longtemps : 39 à 72 secondes dans trois essais. La vraie 1.0.4 fait de même, 134 secondes une fois sur six redémarrages. Cause non établie ; le cluster simulé est soupçonné.
+- **Coupure à un pod** : 7 à 8 secondes, mesurées par une demande neuve deux fois par seconde. Une demande partie à l’instant de l’arrêt peut rester sans réponse plus longtemps : 39 à 72 secondes dans trois essais. La vraie 1.0.4 fait de même, 134 secondes une fois sur huit redémarrages. Cause non établie ; le cluster simulé est soupçonné.
 - **Reconnexion** : aucune depuis la 1.0.4. Une fois depuis la 1.0.3, en HTTPS.
 - **Page d’une version, serveur de l’autre**, dans les deux sens, et deux pods de versions différentes : ce qui est fait pendant l’arrêt s’enregistre, série privée de 60 post-it comprise. Fait sur un état un peu plus ancien du code.
 - **Image** : démarrage sans privilège et en lecture seule ; sauvegarde rendue ; installation neuve avec Docker, HTTPS, lien visiteur, IA imitée et administration générale.
