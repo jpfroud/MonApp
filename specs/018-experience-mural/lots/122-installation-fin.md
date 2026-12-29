@@ -39,7 +39,7 @@ Aussi : un second essai de restauration avec `oc` ne bute plus sur le fichier `f
 
 ## B. Résultat, pour la 1.0.6
 
-En local, à pousser après le « DÉGEL » de la session parente.
+Poussé pour la 1.0.6, après la publication de la 1.0.5.
 
 - **J55** : règles des liens d’invitation resserrées, et un message dit au propriétaire que son lien n’a pas servi.
 - **J67** : après une connexion d’entreprise manuelle, la personne revient à son invitation et confirme. Le serveur marque ce retour (`/?oidc=signed`) ; une arrivée ordinaire oublie toujours l’invitation gardée.
@@ -52,7 +52,8 @@ En local, à pousser après le « DÉGEL » de la session parente.
 - **J48** : dans le ZIP, un lien vers un document absent mène à GitHub (`scripts/agent/liens-paquet.mjs`).
 - **Images** : `canevif-kubernetes.ps1` efface celle qui sort du retour, elle seule, sans forcer, et pas si une autre installation la nomme.
 - Contrôles : essais serveur touchés sur PostgreSQL, disque plein compris ; `invitation-after-sign-in` sous les trois moteurs ; `identity-tls` sous Chromium après la dernière adresse corrigée, les deux autres avant ; écrans vus à 1440 et 390 px ; suite Kubernetes imitée. Suites entières : non jouées.
-- `canevif-kubernetes.ps1` sur un vrai cluster k3s, un pod : 1.0.4 → branche → `-Retour` → branche, contenu identique. Volume dont l’effacement est demandé : `-Desinstaller` et la mise à jour s’arrêtent, la base reste entière, et les deux commandes de secours affichées sortent bien l’archive. L’effacement d’une image n’a été joué qu’avec un docker imité.
+- Avant l’envoi, sur la branche fusionnée et l’image construite d’elle, avec les ZIP publiés, sur k3s : 1.0.4 → 1.0.5 → 1.0.6 → `-Retour` → 1.0.6 à un pod ; 1.0.5 → 1.0.6 → `-Retour` à plusieurs pods. Contenu identique à chaque étape ; l’image de la 1.0.4 effacée, celle de la 1.0.5 gardée.
+- `canevif-kubernetes.ps1` sur un vrai cluster k3s, un pod : 1.0.4 → branche → `-Retour` → branche, contenu identique. Volume dont l’effacement est demandé : `-Desinstaller` et la mise à jour s’arrêtent, la base reste entière, et les deux commandes de secours affichées sortent bien l’archive.
 - Deux relectures de sécurité neuves : aucun bloquant ; tout ce qu’elles ont relevé est corrigé. Les dernières corrections n’ont pas été relues. Sans essai propre : l’avis effacé à la déconnexion, la ligne tue pendant un arrêt voulu, les messages de réglage des appels.
 
 ## Vrai cluster de trois nœuds dans ce conteneur
