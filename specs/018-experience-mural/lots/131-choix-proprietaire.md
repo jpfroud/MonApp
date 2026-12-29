@@ -2,7 +2,7 @@
 
 **But.** Appliquer les quinze choix que le propriétaire du projet a acceptés par écrit le 28 décembre 2026 (« Oui j’accepte. […] fais les choix recommandés »), et trois choix annexes de la session parente.
 
-**État.** Fait, commits locaux. Aucun envoi avant le « DÉGEL ».
+**État.** Fait, dans la 1.0.6 en préparation.
 
 ## Choix et effets
 
@@ -74,11 +74,12 @@ Demande de la session parente du même jour, sans schéma : un tableau que la pe
 - L’administration de l’espace quitté ne peut pas retenir un tableau, sauf par la classification ou la conservation (TM-097).
 - Pendant une mise à jour, une 1.0.4 encore en service n’applique aucun des contrôles nouveaux.
 
-## Contrôles, 28 décembre 2026
+## Contrôles, 29 décembre 2026
 
-- **Suite produit entière**, avant la dernière fusion : 4 259 essais, 58 ignorés, 12 échecs. Cinq écarts attendus ; cinq essais accordés au lot, rejoués verts ; deux entre pods (`pods`, `pod-relay`), verts deux fois rejoués sans charge à côté.
-- **Après la dernière fusion** : les essais serveur que le lot ou la fusion changent, 378, un écart attendu et un ignoré ; 246 parcours sous Chromium dans 22 fichiers, sans échec. La suite entière n’a pas été rejouée.
-- **Parcours avant cette fusion** : 73 fichiers sous Chromium, 358 sur 359 ; l’échec, un essai qui attendait l’ancien journal, accordé et vert. Seize fichiers du lot sous Firefox et WebKit : 81 sur 81 pour chacun.
-- **Étape 0007** (`member-rules-step`) : posée pendant que la 1.0.4 sert, deux versions côte à côte, retour à la 1.0.4 puis remontée avec les réglages, sauvegarde d’avant et d’après restaurées. Étape gelée.
-- **Écrans** regardés à 1440 et 390 px : partage d’un éditeur, règles des membres, nouveau salon, aperçu du déplacement, suivi par un visiteur, réglages du tableau, modèle suspendu, export, association.
+Sur l’état fusionné avec la 1.0.6 en préparation :
+
+- **Suite produit entière** : 4 310 essais, 58 ignorés, 5 échecs, les cinq écarts attendus entre SQLite et PostgreSQL.
+- **Parcours du lot et de ses voisins** : 24 fichiers, 184 scénarios, sous Chromium, Firefox et WebKit. Un délai dépassé sous WebKit (`private-workshop:1076`), réussi deux fois rejoué seul.
+- **Étape 0007** (`member-rules-step`), depuis la 1.0.4 et la 1.0.5 : posée pendant le service, deux versions côte à côte, retour puis remontée avec les réglages, sauvegardes d’avant et d’après restaurées. `version-return` joué avec la 1.0.5.
+- **Écrans** regardés à 1440 et 390 px le 28 décembre : partage d’un éditeur, règles des membres, nouveau salon, aperçu du déplacement, suivi par un visiteur, réglages du tableau, modèle suspendu, export, association.
 - Types, textes, détection de secrets.
