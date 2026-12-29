@@ -93,3 +93,28 @@ test('le même mot récrit par les deux : le brouillon reste, rien n’est écra
     await expect(field(page)).toHaveCount(0);
   } finally { await f.context.close(); }
 });
+
+test('la même cellule d’un tableau, complétée par deux personnes, garde les deux textes', async ({ page, browser, baseURL }) => {
+  const rows = [['Qui', 'Quoi'], ['Léa', 'relire'], ['', '']];
+  const f = await together({ page, browser, baseURL }, { type: 'table', format: null, text: `canevif/table\n${JSON.stringify(rows)}` });
+  const last = async () => JSON.parse((await f.saved()).text.slice('canevif/table\n'.length))[1][1];
+  // Le tableau, 300 × 300, est centré : troisième quart en largeur, deuxième rangée sur trois.
+  const cell = async who => { const box = await who.getByTestId('board-canvas').boundingBox(); await who.mouse.dblclick(box.x + box.width / 2 + 75, box.y + box.height / 2); };
+  try {
+    await cell(page);
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.type(' le plan');
+    await cell(f.bruno);
+    await f.bruno.keyboard.press('ControlOrMeta+Home');
+    await f.bruno.keyboard.type('Bien ');
+    await f.bruno.keyboard.press('Tab');
+    await expect.poll(last).toBe('Bien relire');
+    await page.keyboard.press('Tab');
+    await expect.poll(last).toBe('Bien relire le plan');
+    await expect(joined(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(last).toBe('Bien relire');
+  } finally { await f.context.close(); }
+});

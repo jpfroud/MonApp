@@ -14,7 +14,8 @@ import { htmlHoldsText, readStyledPaste, styledHtmlLimit, styledParagraph } from
 import { slipsUnderCover, underCover, underCoverNotice, withoutCovered, type CoveredView } from '../outline/covers';
 import { defaultStickyColor } from '../sticky-appearance';
 import { parseTableText, serializeTableText, type TableRows } from '../table';
-import { followCell, layoutTable, writeTableStyle } from '../table-style';
+import { followCell, layoutTable, readTableStyle, writeTableStyle } from '../table-style';
+import { mergeCellText } from '../table-cells/merge-cell';
 import { settleTable } from '../table-size';
 import { besideSelection, shownPlaces } from '../copy-place';
 import { linkedCopy } from '../linked-object';
@@ -489,8 +490,10 @@ export function useVisitorGestures({ landing, editing, objects, covered, selecti
       const { all: shown } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
       for (const { before, text: value, base, ...origin } of changes) {
         const cell = base === undefined ? origin : followCell(parseTableText(base), rows, origin);
-        if (!cell || rows[cell.row]?.[cell.column] !== before && rows[cell.row]?.[cell.column] !== value
-          || !shown.some(({ row, column }) => row === cell.row && column === cell.column)) return t('Cette cellule vient d’être modifiée par quelqu’un d’autre.');
+        const now = cell && rows[cell.row]?.[cell.column], overtaken = now !== undefined && now !== before && now !== value;
+        const merged = cell && overtaken && changes.length === 1 && !origin.replaced ? mergeCellText(readTableStyle(table.points), undefined, cell, before, value, now) : null;
+        if (merged !== null) { next[cell!.row][cell!.column] = merged; continue; }
+        if (!cell || now === undefined || overtaken || !shown.some(({ row, column }) => row === cell.row && column === cell.column)) return t('Cette cellule vient d’être modifiée par quelqu’un d’autre.');
         next[cell.row][cell.column] = value;
       }
       return { rows: next };

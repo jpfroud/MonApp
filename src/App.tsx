@@ -481,6 +481,7 @@ import { watchTabs } from './tab-drafts';
 import { ForeignChanges } from './foreign-changes';
 import { goesInList, listEvery, listLength, replacedState, seenMessage, stillSeen, withSeen, type HeldWrite } from './seen-writes';
 import { mergeTextEdits } from './text-edit-merge';
+import { mergeCellText } from './table-cells/merge-cell';
 import { mergeRichTextEdits } from './rich-text-merge';
 import { dropNotices, refusedTextNotice, unsavedTextNotice, useCommandQueue, useQueued, useShownState } from './use-command-queue';
 import { createHeldKeepers, sameHeldValue, withHeldFormats, withHeldText, type HeldText, type HeldTexts } from './typing/held-texts';
@@ -15921,7 +15922,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const latestCellWrite = useRef(writeTableCells);
   latestCellWrite.current = writeTableCells;
   async function writeTableCells(id: string, edits: readonly TableCellEdit[]): Promise<boolean> {
-    let kept = true;
+    let kept = true, joined = false;
     if (!edits.length) return kept;
     if (editingOpens) {
       await new Promise<void>(resolve => cellsToWrite.current.push(resolve));
@@ -15934,8 +15935,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const bare: { row: number; column: number; text: string; before: string }[] = [];
       for (const { before, text, base, own, steps, replaced, ...place } of edits) {
         const cell = base === undefined ? place : followCell(parseTableText(base), rows, place);
-        if (!cell || ![before, text, own].includes(rows[cell.row]?.[cell.column])
-          || !cells.some(({ row, column }) => row === cell.row && column === cell.column)) {
+        const now = cell && rows[cell.row]?.[cell.column], shown = cell && cells.some(({ row, column }) => row === cell.row && column === cell.column);
+        const overtaken = now !== undefined && ![before, text, own].includes(now);
+        const merged = overtaken && shown && edits.length === 1 && !replaced ? mergeCellText(readTableStyle(table.points), fields?.[cell.column], cell, before, text, now) : null;
+        joined = merged !== null;
+        if (merged !== null) { next[cell!.row][cell!.column] = merged; continue; }
+        if (!cell || now === undefined || overtaken || !shown) {
           return t('Cette cellule vient d’être modifiée par quelqu’un d’autre.');
         }
         if (cell.row > 0 && fields?.[cell.column]?.formula) return t('Cette colonne est calculée : modifiez sa formule dans les propriétés.');
@@ -15983,6 +15988,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         returnTypedText(edits.map(edit => edit.text).filter(value => value.trim()).join('\n'), message);
       } else setNotice(message);
     });
+    if (kept && joined) setNotice(t('Une autre personne écrivait aussi ici : vos deux textes sont réunis.'));
     return kept;
   }
 
