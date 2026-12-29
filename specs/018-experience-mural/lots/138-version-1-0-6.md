@@ -51,6 +51,7 @@ Laissé : un très grand tableau aux réglages presque pleins peut dépasser 8 1
 
 - « Texte non ajouté » montrait du texte technique autour de la phrase à rendre (lot 133) : `board-facilitators`.
 - Coller puis couper aussitôt retirait l’objet collé en laissant l’ancien contenu dans le presse-papiers (lot 136) : `undo-rest`.
+- Brouillon de tableau rouvert après une coupure : il ne disait plus sur quels réglages il s’appuyait, et pouvait écraser les vues changées depuis par quelqu’un (lot 134) : `table-fields-drafts`.
 - Ctrl+E ouvrait l’export pendant qu’on écrit un texte dans un volet (lot 133) : `board-frame-format-exports`.
 
 ### Laissé, sans perte
