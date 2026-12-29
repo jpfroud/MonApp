@@ -2,7 +2,16 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
-## 1.0.7 · en préparation
+## 1.0.7 · 30 décembre 2026
+
+**En bref**
+
+- **Écrire à deux dans le même texte ou la même cellule** : les deux textes se réunissent, chacun garde son style.
+- **Copier jusqu’à 600 objets**, même avec une grille, un tableau ou des mots mis en forme, en une seule annulation.
+- **« PowerPoint modifiable »** : les tableaux de cellules deviennent de vrais tableaux.
+- **Journal d’un espace** : une restriction levée sur un tableau a sa ligne, avec l’avant et l’après.
+
+**À savoir avant de mettre à jour** : la base ne change pas, et depuis la 1.0.4 personne ne se reconnecte. Le retour à la 1.0.6 reste possible.
 
 ### Nouveau
 

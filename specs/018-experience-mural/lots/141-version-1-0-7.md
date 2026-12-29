@@ -59,5 +59,5 @@ Le parcours « au réseau lent » du premier banc a été rouge une fois pendant
 - **Docker, PowerShell 7** : installation neuve ; depuis la 1.0.6, par `-MettreAJour` et par la ligne à coller ; depuis la 1.0.5 et la 1.0.0, par `-MettreAJour`, avec retour : réussis.
 - **Plusieurs pods, k3s à trois nœuds, depuis la 1.0.6** : mise à jour, retour, remontée, démonstration, version suivante : aucun refus, 0,2 s d’attente au plus.
 - **Un pod** : depuis la 1.0.5, tout réussit. Depuis la 1.0.6, 229 tables identiques à chaque passage, réglage gardé, coupure de 9,5 s.
-- **Une attente de 73 s**, une fois, à un pod, à une remontée : une seule connexion ouverte pendant le changement de pod. Non revue en cinq autres passages mesurés, 11 s au plus. La durée répond aux relances du réseau de Linux vers un pod disparu ; cause probable, non prouvée.
+- **Une attente de 73 s**, une fois, à un pod, à une remontée depuis la 1.0.5 : une connexion ouverte pendant le changement de pod. Non revue en cinq passages mesurés entre la 1.0.6 et la 1.0.7, 11 s au plus. C’est la limite déjà annoncée avec la 1.0.6 quand la 1.0.5 s’arrête ; les relances du réseau l’expliqueraient aussi. Cause non prouvée ; le guide le dit en mots d’usage.
 - **Pas rejoué** : PowerShell tué à chaque commande, `canevif.ps1` n’ayant changé que par `Ranger-Restes`, dont les essais imités passent.
