@@ -48,7 +48,7 @@ Un agent neuf. **Aucun bloquant.**
 |---|---|
 | `pod-relay`, 1012 au lieu de 1008 | L’essai. Une personne retirée du tableau : le pod qui porte sa page l’apprend aussi par la base et peut la couper (1012) avant que l’adieu du pod du tableau (1008) ne lui parvienne. Rejoué à coup sûr en retardant cet adieu de 40 ms. Relais inchangé depuis la 1.0.5. Dans les deux cas, plus rien n’arrive à la page et chaque pod refuse son retour ; l’essai vérifie maintenant ces deux points, qu’il ne regardait pas |
 | Parcours arrêtés en masse par « 429 », `3a89bef1` | Le lot 135 limite les inscriptions par réseau, et un seul serveur de la CI sert tous les parcours. Le serveur d’essai en admet 10 000 ; le plafond livré passe de 100 à 300 |
-| `outline-nesting:289` | Voulu, lot 136 : l’étape revient avec l’objet que le journal remet. L’essai vérifie ce retour, et qu’un autre objet du même identifiant n’en hérite pas |
+| `outline-nesting:289`, `outline-navigation:425`, `presentation-outline:641` | Voulu, lot 136 : l’étape revient avec l’objet que le journal remet. Chaque essai vérifie ce retour, et qu’un autre objet du même identifiant n’en hérite pas. Un lien vers l’étape, copié avant la suppression, reste périmé |
 | `organization-sso-runtime`, `scim-runtime` | Voulus, lot 122 : message de réglage en français ; retour de connexion marqué `/?oidc=signed`, adresse interne et fixe, sans droit ni jeton |
 | `board-plain-text` | Voulu, lot 133 : 2 000 objets au lieu de 200 |
 | `live-health`, compte en dette, 370 ms | L’essai : sur une machine lente, il mesurait avant que la retenue commence. Il attend maintenant qu’elle ait commencé |

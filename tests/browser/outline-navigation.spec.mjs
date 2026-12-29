@@ -422,7 +422,9 @@ test('la copie suivante retire immédiatement le lien de secours précédent', a
   await expect(plan.getByText('Lien de l’étape copié.', { exact: true })).toBeVisible();
 });
 
-test('un ancien lien ne zone pas la même zone restaurée puis épinglée à nouveau', async ({ page, baseURL }) => {
+// Depuis la 1.0.6, l’étape revient avec la zone que le journal remet, sous une nouvelle création ; une autre zone du même identifiant s’épingle à nouveau.
+for (const same of [true, false]) test(same ? 'un ancien lien ne cadre pas la même zone supprimée puis restaurée, dont l’étape est revenue'
+  : 'un ancien lien ne cadre pas une autre zone du même identifiant, épinglée à nouveau', async ({ page, baseURL }) => {
   const board = await fixture(page, baseURL);
   const { headers, draftScope, endpoint, path, area } = board;
   const session = (await page.context().cookies()).find(cookie => cookie.name === 'canevif_session');
@@ -434,15 +436,23 @@ test('un ancien lien ne zone pas la même zone restaurée puis épinglée à nou
     writer.send({ type: 'op', op, draftScope });
     const removed = await writer.next(message => message.op?.id === op.id || message.opId === op.id);
     expect(removed.type).toBe('op');
-    const restored = await page.request.post(path + '/history/' + removed.revision, { headers,
-      data: { operationId: randomUUID(), draftScope } });
-    expect(restored.status()).toBe(200);
+    if (same) {
+      const restored = await page.request.post(path + '/history/' + removed.revision, { headers,
+        data: { operationId: randomUUID(), draftScope } });
+      expect(restored.status()).toBe(200);
+    } else {
+      const creation = { id: randomUUID(), kind: 'create', object: { ...area, text: 'Autre zone' } };
+      writer.send({ type: 'op', op: creation, draftScope });
+      expect((await writer.next(message => message.op?.id === creation.id || message.opId === creation.id)).type).toBe('op');
+    }
     const { outline } = await (await page.request.get(endpoint, { headers })).json();
-    expect(outline.steps).toEqual([]);
-    const pinned = await page.request.patch(endpoint, { headers, data: { action: 'add', kind: 'frame',
-      objectId: area.id, observedRevision: removed.revision + 1, expectedVersion: outline.version, draftScope } });
-    expect(pinned.status()).toBe(200);
-    expect((await pinned.json()).outline.steps[0].generation).toBe(removed.revision + 1);
+    expect(outline.steps.map(({ id, generation }) => [id, generation])).toEqual(same ? [[area.id, removed.revision + 1]] : []);
+    if (!same) {
+      const pinned = await page.request.patch(endpoint, { headers, data: { action: 'add', kind: 'frame',
+        objectId: area.id, observedRevision: removed.revision + 1, expectedVersion: outline.version, draftScope } });
+      expect(pinned.status()).toBe(200);
+      expect((await pinned.json()).outline.steps[0].generation).toBe(removed.revision + 1);
+    }
     const views = watchCamera(page, path);
     await page.goto(board.address);
     await expect(page.getByText(unavailable, { exact: true })).toBeVisible();
