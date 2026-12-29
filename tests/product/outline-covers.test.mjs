@@ -728,6 +728,11 @@ test('un grand groupe refuse un objet sous une étape masquée, sauf à qui peut
   assert.equal(refused.code, 'presentation_outline_step_hidden');
   const scene = async () => (await status(f.call(f.owner, f.path), 200)).objects.map(({ groupId }) => groupId ?? null);
   assert.deepEqual(await scene(), [null, null, null]);
+  // Un geste seul ou un petit lot suit la même règle.
+  const alone = source => update(source, { groupId: 'ensemble' });
+  await refuse(editor, { type: 'op', op: alone(under) });
+  await refuse(editor, { type: 'op-batch', id: randomUUID(), operations: [alone(apart), alone(under)] });
+  assert.deepEqual(await scene(), [null, null, null]);
   assert.equal((await send(owner, 'ensemble', null, [apart, under])).type, 'op');
   assert.equal((await scene()).filter(Boolean).length, 2);
 });

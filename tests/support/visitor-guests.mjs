@@ -12,8 +12,9 @@ export const visitorBoardPath = '/api/visitors/board';
 export const visitorNotesPath = '/api/visitors/notes';
 
 /** Serveur réel, comptes et invités de test : aucun navigateur, aucune donnée hors du dossier temporaire. */
-export async function visitorServer(t, { v13Styles = false, generalAccessAccounts = false, prepare } = {}) {
-  const database = await temporaryDatabase();
+export async function visitorServer(t, { v13Styles = false, generalAccessAccounts = false, prepare, launch } = {}) {
+  // `launch` : un serveur déjà réglé, par exemple d’une autre version, rendu avec son adresse et de quoi l’arrêter.
+  const database = launch ? { path: 'service://ailleurs/', close() {} } : await temporaryDatabase();
   prepare?.(database.path);
   const settings = { CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_VISITOR_LINKS: '1', CANEVIF_VISITOR_CONTRIBUTION: '1',
     CANEVIF_VISITOR_HISTORY_V13_STYLES: v13Styles ? '1' : undefined };
@@ -25,6 +26,7 @@ export async function visitorServer(t, { v13Styles = false, generalAccessAccount
     }
   };
   async function start(options) {
+    if (launch) return launch();
     apply(Object.entries(settings));
     try { return await startServer(database.path, { secureCookies: true, generalAccessAccounts, ...options }); }
     finally { apply(previous); }

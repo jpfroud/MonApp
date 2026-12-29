@@ -140,6 +140,11 @@ export function createObjectThreads(db, { objectById, hiddenSteps, move, publish
       const { attached, left } = threadsOf(boardId);
       transfer(boardId, objectId, left, attached, objectId);
     },
+    /** Ceux de ces objets supprimés dont un fil garde la place. */
+    awaiting(boardId, objectIds) {
+      const { left } = threadsOf(boardId);
+      return objectIds.filter(id => left.has(id));
+    },
     /** Avant chaque objet écrit : seule la place d’une étape masquée compte. */
     displace(boardId, object, next) {
       const { curtains, displaced } = state();

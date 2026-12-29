@@ -406,7 +406,6 @@ Il n’est pas utile de les signaler.
 - **Sécurité, mineur** : si la base se remet à répondre juste après une sauvegarde ratée, le retour peut se faire sans sauvegarde neuve. Rien n’est effacé.
 - **Effacer les anciens volumes, Windows** : si un retour vers `4b48470` a été coupé avant de passer à la 1.0.0, `-EffacerAncienNom` refuse, pour ne rien perdre. Laisser ces volumes : ils ne gênent pas Canevif.
 - **Tableau classifié** : son propriétaire peut changer sa classification, puis le déplacer vers un autre de ses espaces. *En attendant* : pour garder un tableau dans l’espace, régler sa conservation.
-- **Journal de l’espace, export CSV** : il ne signale pas les lignes qu’il garde pour qui ouvre le tableau. *En attendant* : ouvrir la page du journal, qui le dit.
 
 **Un contenu se perd**
 

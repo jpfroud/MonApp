@@ -59,7 +59,6 @@ Elle télécharge la dernière version, vérifie sa somme, puis reconnaît ce qu
 - **Fond d’un texte** : absent des versions de tableau enregistrées avant la 1.0.5. Une version plus ancienne de Canevif refuse une archive JSON qui en contient.
 - **Première mise à jour depuis la 1.0.5, Kubernetes à un pod** : une demande déjà partie peut encore rester sans réponse une à deux minutes, car c’est l’ancienne version qui s’arrête. Recharger la page.
 - **Tableau classifié** : son propriétaire peut changer sa classification, puis le déplacer vers un autre de ses espaces. Pour le garder, régler sa conservation.
-- **Journal de l’espace, export CSV** : il ne signale pas les lignes gardées pour qui ouvre le tableau ; la page du journal le dit.
 - **Archive JSON avec des étapes masquées** : une version de Canevif plus ancienne la refuse.
 - **Jamais essayé** : un vrai OpenShift, un cluster de plusieurs vraies machines, un vrai Safari, un vrai téléphone, un lecteur d’écran, un vrai fournisseur d’identité, un vrai modèle d’IA. Cette version n’a pas été essayée sur un vrai Docker Desktop.
 - **Appels de groupe** : avec un seul pod. **Courriels** : aucun n’est envoyé. **Virus** : les fichiers déposés ne sont pas analysés.

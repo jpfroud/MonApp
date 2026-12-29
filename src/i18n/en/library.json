@@ -195,5 +195,9 @@
   "« {name} » disparaît pour tous les membres de l’espace. Les tableaux créés avec lui restent.": "“{name}” will disappear for all workspace members. Boards created with it stay.",
   "« {name} » retiré de votre bibliothèque.": "“{name}” removed from your library.",
   "Suspendu : le tableau d’où il vient ne permet plus la copie. Vous seul le voyez encore ; il reviendra si la restriction est levée.": "Suspended: the board it comes from no longer allows copying. Only you still see it; it will come back if the restriction is lifted.",
-  "Ce modèle n’est pas disponible pour le moment.": "This template isn’t available right now."
+  "Ce modèle n’est pas disponible pour le moment.": "This template isn’t available right now.",
+  "Un objet changé ou repris depuis par une autre personne reste sur le tableau. | {count} objets changés ou repris depuis, ou qui en dépendent, restent sur le tableau.": {
+    "one": "An object someone else has since changed or used stays on the board.",
+    "other": "{count} objects changed or used since, or that depend on them, stay on the board."
+  }
 }

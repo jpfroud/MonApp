@@ -8,14 +8,32 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 
 - **Tableaux dans « PowerPoint modifiable »** : un tableau de cellules devient un vrai tableau PowerPoint, avec ses couleurs, ses cellules fusionnées, ses mots mis en forme et ses liens. Les lignes et les colonnes masquées n’y sont pas. Une image, une icône ou un connecteur dans la zone fait encore refuser l’export.
 - **Fenêtre « Actions »** : « tableau dynamique », « planificateur » et « émoji » s’y trouvent, et bien d’autres mots courants y mènent : dessin, sondage, imprimer, calendrier, fond, « suivez-moi ».
+- **Copier jusqu’à 600 objets avec une grille, un tableau ou une mise en forme** : doubler ou coller, en une seule annulation. Au-delà de 200 objets, la copie réunit jusqu’à 60 zones, tableaux, cartes, images et autres objets particuliers. Couper garde ses limites.
+- **Journal d’un espace : « Restriction levée sur un tableau »**, avec le niveau d’avant et celui d’après. Si le tableau part ensuite de l’espace, la ligne de son départ le rappelle, avec la date et la personne. Sur un tableau que vous n’ouvrez pas, un niveau posé par l’analyse automatique n’est pas nommé.
+- **« Grouper » au clic droit** : proposé jusqu’à 600 objets, comme le raccourci.
+- **Déplacer un tableau vers un autre espace** : si votre espace le conserve, la fenêtre le dit d’emblée, sans attendre la confirmation.
+- **Journal d’un espace, règles des membres** : chaque règle changée a sa ligne, avec son sens : invitations par les éditeurs, création de salons.
+
+### Changé
+
+- **Annuler une copie de plusieurs objets** : si quelqu’un en a changé un depuis, il reste avec ce qui en dépend, et les autres partent. Avant, toute l’étape se perdait.
+- **Fichier CSV du journal** : une dernière colonne, `board_withheld`, marque les lignes dont le tableau vous est tu, comme à l’écran. Avec le détail des classifications, trois colonnes disent ce qui a été levé, quand et par qui.
 
 ### Corrigé
 
 - **Écrire à deux dans un texte mis en forme** : les deux textes se réunissent, avec leurs styles, comme pour un texte simple. Si vous récrivez tous deux le même mot, le vôtre reste affiché, à copier.
 - **Écrire à deux dans la même cellule** : les deux ajouts se réunissent. Une date, un nombre ou un choix ne se mélange jamais.
 - **Copie d’un tableau de cellules, supprimée puis remise** : la duplication s’annule encore.
-- **« Grouper » et « Dissocier » au clic droit** : proposés jusqu’à 600 objets, comme au clavier.
 - **Tableau dynamique qui demande « Que voulez-vous suivre ici ? »** : un double-clic puis la frappe ne changent plus d’outil.
+- **Session finie pendant qu’on écrit dans une cellule** : le texte se perdait. Il attend maintenant sur l’écran de connexion.
+- **Date d’un tableau dynamique dont un mot est mis en forme** : elle s’affiche comme les autres dates.
+- **Étiquettes et noms de tableau en arabe ou en hébreu, export SVG** : la ponctuation est à sa place.
+- **Commentaires** : modifier, déplacer, résoudre ou supprimer est refusé si un autre compte est entré dans le même navigateur.
+- **Liens d’invitation copiés à la main** : fermer la fenêtre ne demande plus rien.
+- **Rétablir un contenu retiré** : 180 objets reviennent trois fois plus vite, et les autres attendent moins.
+- **Grands gestes et regroupements de post-it** : le service répond mieux quand plusieurs personnes en font en même temps.
+- **Étapes masquées, classification automatique** : plusieurs contrôles renforcés.
+- **Windows** : fenêtre fermée pendant une copie, le lancement suivant range le conteneur resté là.
 
 ## 1.0.6 · 29 décembre 2026
 

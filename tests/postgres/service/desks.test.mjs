@@ -238,6 +238,24 @@ test('un regroupement joué par un poste nomme ses zones dans la langue de la pa
   assert.ok((await preview('keyword', 'en')).includes('No shared keyword'));
 });
 
+test('les aperçus de regroupement se lisent à leur place, et leur nombre par minute est borné', { timeout: 60_000 }, async t => {
+  const f = await workshop(t);
+  const id = await f.board();
+  const page = await f.join(f.editor, id);
+  const notes = Array.from({ length: 90 }, (_, index) => ({ ...note(`note ${index}`), x: 200 * index, color: index % 2 ? '#aabbcc' : '#ffe39b' }));
+  await query(f.base, `INSERT INTO board_objects (board_id, id, payload, created_revision, deleted) SELECT $1, value ->> 'id', value::text, 0, 0 FROM json_array_elements($2::json)`, [id, JSON.stringify(notes)]);
+  const at = `/api/boards/${id}/note-color-clusters/preview`;
+  let answered = 0;
+  const previews = Array.from({ length: 30 }, () => f.call(f.editor, at, 'POST', { draftScope: page.scope, requestId: randomUUID(), noteIds: notes.map(one => one.id), titles: null }).finally(() => { answered++; }));
+  await Promise.race(previews);
+  await f.call(f.owner, '/api/boards', 'POST', { name: 'Ailleurs' });
+  assert.ok(answered < previews.length);
+  await Promise.all(previews);
+  const statuses = [];
+  for (let index = 0; index < 100 && statuses.at(-1) !== 429; index++) statuses.push((await request(f.app.url, at, { cookie: f.editor.cookie, method: 'POST', body: {}, headers: { 'X-Canevif-Account': f.editor.id } })).status);
+  assert.equal(statuses.at(-1), 429);
+});
+
 test('un visiteur qui écrit, commente et vote n’attend pas le tableau voisin', { timeout: 60_000 }, async t => {
   const server = await visitorServer(t);
   const owner = await server.account('Nour');

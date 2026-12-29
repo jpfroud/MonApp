@@ -1,3 +1,4 @@
+import { objectsApart } from '../../server/large-scene.mjs';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -237,7 +238,7 @@ test('un geste annulé qui laisse une valeur par défaut ne retient pas le conte
   assert.equal((await progress('todo')).type, 'op');
   assert.equal((await task.undo()).status, 201);
   for (const restored of [{}, [null], [{ objectId: first.id }], [{ objectId: first.id, fields: [] }], [{ objectId: first.id, fields: {}, more: 1 }],
-    Array.from({ length: 201 }, () => ({ objectId: first.id, fields: {} })), [{ objectId: first.id, fields: { text: 'x'.repeat(300_000) } }]]) {
+    Array.from({ length: 601 }, () => ({ objectId: first.id, fields: {} })), [{ objectId: first.id, fields: { text: 'x'.repeat(300_000) } }]]) {
     denied(await own.undo(own.id, randomUUID(), restored), 400, 'invalid_request');
   }
 });
@@ -724,7 +725,10 @@ test('une demande de pose mal formée ne change rien', async t => {
     { ...good, scene: { objects: [{ id: randomUUID(), type: 'connector', x: 0, y: 0, w: 10, h: 0, fromId: randomUUID() }] } }]) {
     assert.equal((await placing(f, f.board, body)).status, 400, JSON.stringify(body).slice(0, 200));
   }
-  denied(await placing(f, f.board, { ...good, scene: { objects: Array.from({ length: 201 }, () => note()) } }), 413, 'library_item_too_large');
+  denied(await placing(f, f.board, { ...good, scene: { objects: Array.from({ length: 601 }, () => note()) } }), 413, 'library_item_too_large');
+  // Au-delà de 200 objets, ce qui s’écrit un par un reste borné : soixante zones passent, pas soixante et une.
+  const crowd = apart => ({ objects: Array.from({ length: 240 }, (_, index) => index < apart ? { id: randomUUID(), type: 'frame', x: index * 400, y: 0, w: 300, h: 200 } : note()) });
+  denied(await placing(f, f.board, { ...good, scene: crowd(61) }), 413, 'scene_placement_too_many');
   assert.equal((await f.ask(f.owner, `/api/boards/${f.board}/scene-placements`)).status, 404);
   const { data } = await f.ask(f.owner, `/api/boards/${f.board}`);
   assert.deepEqual([data.revision, data.objects], [0, []]);
@@ -847,4 +851,80 @@ test('un tracé refusé par l’atelier retient toute la pose, même entre des o
   denied(await place([note(), pen, note()]), 403, 'workshop_tool_restricted');
   assert.deepEqual((await f.archive(f.board)).objects, []);
   assert.equal((await place([note(), note()])).status, 201);
+});
+
+test('une grande pose compte ce qu’elle écrit vraiment un par un', async t => {
+  const f = await launch(t);
+  const { draftScope } = (await f.open(f.board)).snapshot;
+  const send = (objects, more = {}) => placing(f, f.board, { action: 'place', id: randomUUID(), draftScope, scene: { objects }, ...more });
+  // La page écrit ces deux champs vides sur chaque copie : ils ne demandent rien.
+  const copies = Array.from({ length: 240 }, () => note('Copie', { locked: false, frameParentId: null }));
+  const place = randomUUID();
+  assert.equal((await send(copies, { id: place })).status, 201);
+  assert.equal((await placing(f, f.board, { action: 'undo', id: randomUUID(), draftScope, previousId: place })).status, 200 + 1);
+  // Des identifiants déjà pris, sous un autre contenu, ne passent pas par les ensembles.
+  denied(await send(copies.map(copy => ({ ...copy, text: 'Autre' }))), 413, 'scene_placement_too_many');
+  // Une zone qui entre dans une autre déjà là emmène tout son contenu.
+  const around = { id: randomUUID(), type: 'frame', x: -100, y: -100, w: 5_000, h: 5_000 };
+  assert.equal((await send([around])).status, 201);
+  const zone = { id: randomUUID(), type: 'frame', x: 0, y: 0, w: 900, h: 900, frameParentId: around.id };
+  denied(await send([zone, ...Array.from({ length: 240 }, () => note('Dedans', { frameParentId: zone.id }))]), 413, 'scene_placement_too_many');
+  assert.equal((await f.archive(f.board)).objects.length, 1);
+});
+
+test('retirer une grande copie laisse ce que quelqu’un a changé, commenté ou verrouillé, et ce qui en dépend', async t => {
+  const f = await launch(t);
+  const { live, snapshot: { draftScope } } = await f.open(f.board);
+  const zone = { id: randomUUID(), type: 'frame', x: 0, y: 5_000, w: 900, h: 900, text: 'Zone' };
+  const inside = note('Dedans', { y: 5_100, frameParentId: zone.id });
+  const notes = Array.from({ length: 240 }, (_, index) => note(`n${index}`));
+  const line = { id: randomUUID(), type: 'connector', x: 0, y: 0, w: 10, h: 0, fromId: notes[7].id, toId: notes[8].id };
+  const place = randomUUID();
+  assert.equal((await placing(f, f.board, { action: 'place', id: place, draftScope, scene: { objects: [zone, inside, ...notes, line] } })).status, 201);
+  const write = async (objectId, patch, more) => {
+    const op = { id: randomUUID(), kind: 'update', objectId, patch, ...more };
+    live.send({ type: 'op', draftScope, op });
+    await live.next(message => message.op?.id === op.id);
+  };
+  await write(inside.id, { text: 'Repris' }, { expectedText: 'Dedans' });
+  await write(line.id, { color: '#aa3355' });
+  await write(notes[3].id, { locked: true });
+  assert.equal((await f.ask(f.owner, `/api/boards/${f.board}/comments`, 'POST', { text: 'À revoir', objectId: notes[20].id })).status, 201);
+  const undo = { action: 'undo', id: randomUUID(), draftScope, previousId: place };
+  assert.notEqual((await placing(f, f.board, undo)).status, 201, 'sans le demander, rien ne part');
+  const done = await placing(f, f.board, { ...undo, id: randomUUID(), keepChanged: true });
+  assert.equal(done.status, 201, JSON.stringify(done.data));
+  const left = [zone, inside, line, notes[7], notes[8], notes[3], notes[20]].map(({ id }) => id).toSorted();
+  assert.deepEqual((await f.archive(f.board)).objects.map(({ id }) => id).toSorted(), left);
+  assert.equal(done.data.receipt.kept, left.length);
+  const again = await placing(f, f.board, { ...undo, id: done.data.receipt.id, keepChanged: true });
+  assert.deepEqual([again.status, again.data.receipt], [200, done.data.receipt]);
+});
+
+test('trop de fils retiennent toute une grande copie ; un groupe reste entier', async t => {
+  const f = await launch(t);
+  const { live, snapshot: { draftScope } } = await f.open(f.board);
+  const notes = Array.from({ length: 240 }, (_, index) => note(`n${index}`, index < 3 ? { groupId: 'trio' } : {}));
+  const place = randomUUID();
+  assert.equal((await placing(f, f.board, { action: 'place', id: place, draftScope, scene: { objects: notes } })).status, 201);
+  const op = { id: randomUUID(), kind: 'update', objectId: notes[0].id, patch: { text: 'Repris' }, expectedText: 'n0' };
+  live.send({ type: 'op', draftScope, op });
+  await live.next(message => message.op?.id === op.id);
+  const comment = index => f.ask(f.owner, `/api/boards/${f.board}/comments`, 'POST', { text: 'À revoir', objectId: notes[index * 10].id });
+  const made = [];
+  for (let index = 1; index <= 21; index++) made.push((await comment(index)).data.comment);
+  const undo = () => placing(f, f.board, { action: 'undo', id: randomUUID(), draftScope, previousId: place, keepChanged: true });
+  denied(await undo(), 409, 'scene_placement_referenced');
+  assert.equal((await f.archive(f.board)).objects.length, notes.length);
+  for (const { id } of made.slice(2)) assert.equal((await f.ask(f.owner, `/api/boards/${f.board}/comments/${id}?expectedVersion=0`, 'DELETE')).status, 200);
+  assert.equal((await undo()).data.receipt.kept, 5);
+  assert.deepEqual((await f.archive(f.board)).objects.map(({ id }) => id).toSorted(), [0, 1, 2, 10, 20].map(index => notes[index].id).toSorted());
+});
+
+test('une zone garnie qui en rejoint une autre compte avec tout son contenu', () => {
+  const zone = { id: randomUUID(), type: 'frame', frameParentId: randomUUID() };
+  const inner = { id: randomUUID(), type: 'frame', frameParentId: zone.id };
+  const inside = [zone, inner, ...Array.from({ length: 5 }, () => note('Dedans', { frameParentId: inner.id })), note('Dehors')];
+  assert.equal(objectsApart(inside), 7);
+  assert.equal(objectsApart(inside.map(object => object === zone ? { ...zone, frameParentId: null } : object)), 2);
 });

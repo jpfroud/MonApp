@@ -1097,20 +1097,6 @@
   "Étiqueter la liaison": "Label connection",
   "Étiquette": "Label",
   "Étiquettes, liens et actions": "Tags, links and actions",
-  "Fait": "Done",
-  "Objet relié créé.": "Connected object created.",
-  "Participant anonyme": "Anonymous participant",
-  "Terminez ou annulez votre croquis avant de quitter le tableau.": "Finish or cancel your sketch before leaving the board.",
-  "Rien n’a été modifié : une partie de la sélection a changé ou a été verrouillée depuis votre geste.": "Nothing was changed: part of the selection has been changed or locked since your action.",
-  "Une autre personne a verrouillé cet objet depuis votre geste : il reste tel quel. | D’autres personnes ont verrouillé {count} objets depuis votre geste : ils restent tels quels.": {
-    "one": "Someone else has locked this object since your action: it stays as it is.",
-    "other": "Other people have locked {count} objects since your action: they stay as they are."
-  },
-  "Cet objet a changé depuis votre geste : il reste tel quel. | {count} objets ont changé depuis votre geste : ils restent tels quels.": {
-    "one": "This object has changed since your action: it stays as it is.",
-    "other": "{count} objects have changed since your action: they stay as they are."
-  },
-  "Le post-it est gardé sur cet appareil. Le suivant ne peut pas s’ouvrir sans liaison.": "The sticky note is kept on this device. The next one cannot be opened while offline.",
   "Vous écriviez aussi ici dans un autre onglet : vos deux textes sont réunis.": "You were writing here in another tab too: both texts have been merged.",
   "Vous avez changé ce texte dans un autre onglet : le plus récent est gardé.": "You changed this text in another tab: the most recent version is kept.",
   "Une autre personne a changé cette cellule depuis : son texte reste. Cette étape ne peut plus être annulée.": "Someone else has changed this cell since: their text stays. This step can no longer be undone.",
@@ -1126,5 +1112,9 @@
     "other": "{count} values could not be read"
   },
   "Cette étape n’a pas pu être reprise. Réessayez.": "This step could not be repeated. Try again.",
-  "La ligne ou la colonne n’a pas pu être ajoutée.": "The row or column could not be added."
+  "La ligne ou la colonne n’a pas pu être ajoutée.": "The row or column could not be added.",
+  "Au-delà de {ordinary} objets, un contenu réunit jusqu’à {apart} zones, tableaux, cartes, images et autres objets particuliers.": "Beyond {ordinary} objects, content can include up to {apart} areas, tables, cards, images and other special objects.",
+  "Une sélection avec une zone en grille, un tableau, un croquis ou un texte mis en forme réunit jusqu’à {objects} objets.": "A selection with a grid area, a table, a sketch or formatted text can include up to {objects} objects.",
+  "Au-delà de {ordinary} objets, une copie avec une grille, un tableau ou une mise en forme ne reprend pas les fichiers du tableau.": "Beyond {ordinary} objects, a copy with a grid, a table or formatting can’t include the board’s files.",
+  "Cette copie dépasse 6 Mo. Réduisez la sélection.": "This copy exceeds 6 MB. Select fewer objects."
 }

@@ -58,7 +58,10 @@ export function createOrganizationMemberRules(db, { transaction, requireMembersh
         const revision = previous.revision + 1;
         save.run(organizationId, revision, Number(editorsInvite), Number(membersCreateRooms), principal.accountId, now());
         if (!editorsInvite) invitesClosed(organizationId);
-        recordEvent(organizationId, { type: 'organization.member_rules.changed', actorId: principal.accountId });
+        // Une ligne par règle, dans son sens : « les droits des membres ont changé » n’apprenait rien.
+        for (const [name, before, after] of [['editor_invites', previous.editorsInvite, editorsInvite], ['member_rooms', previous.membersCreateRooms, membersCreateRooms]]) {
+          if (before !== after) recordEvent(organizationId, { type: `organization.${name}.${after ? 'opened' : 'closed'}`, actorId: principal.accountId });
+        }
         return { editorsInvite, membersCreateRooms, revision };
       });
     },

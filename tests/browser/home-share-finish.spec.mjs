@@ -401,3 +401,20 @@ test('H97 · après une déconnexion, l’historique ne garde aucun texte cherch
   await heading(page, 'Accueil');
   await expect(page.locator('body')).not.toContainText('confidentiel');
 });
+
+test('K51 · un lien copié à la main ne retient plus la fenêtre', async ({ page }) => {
+  await registerByApi(page, 'Noé Invite');
+  const s = await space(page, 'Studio Horizon', 'Ateliers');
+  await page.goto(`/#administration=${s.organization.id}&rubrique=membres`);
+  await page.getByRole('button', { name: 'Inviter', exact: true }).first().click();
+  const dialog = page.getByRole('dialog', { name: 'Inviter dans Studio Horizon', exact: true });
+  const field = dialog.getByRole('textbox', { name: 'Adresses e-mail (facultatif)', exact: true });
+  await field.fill('ana@example.test');
+  await dialog.getByRole('button', { name: 'Préparer 1 lien', exact: true }).click();
+  const link = dialog.getByRole('list', { name: 'Liens préparés', exact: true }).getByRole('textbox');
+  await link.focus();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('ControlOrMeta+c');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+});

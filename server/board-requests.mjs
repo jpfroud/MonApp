@@ -32,6 +32,7 @@ export function createBoardRequests({ desks, lead, voters = () => undefined, rea
   const ballots = new Map(); // Tableau → { entries, timer } : les bulletins arrivés ensemble s’enregistrent d’un coup.
 
   const waiting = new Map();
+  const reading = new Map(); // Personne → sa lecture en cours.
   /** Prend une place pour `who` et rend de quoi la rendre ; refuse sans rien mettre en file. */
   function reserve(who) {
     const count = waiting.get(who) ?? 0;
@@ -44,7 +45,7 @@ export function createBoardRequests({ desks, lead, voters = () => undefined, rea
   }
 
   /** `publish` reçoit la réponse avant tout ce que le fil principal écrit ensuite ; la promesse, elle, peut aboutir après. */
-  async function send(who, boardId, work, input, publish = value => value, userId) {
+  async function send(who, boardId, work, input, publish = value => value, userId, kind = 'write') {
     lead(boardId);
     const release = reserve(who);
     const { promise, resolve, reject } = Promise.withResolvers();
@@ -52,12 +53,24 @@ export function createBoardRequests({ desks, lead, voters = () => undefined, rea
       release();
       if (error) return reject(told(error, boardId, userId));
       try { resolve(publish(value)); } catch (thrown) { reject(thrown); }
-    }, 'write');
+    }, kind);
     return promise;
   }
   /** `args`, ou `args()` lu au départ du travail : l’état d’une salle (sous-groupes, présentation) vaut alors pour cette écriture-là. */
   const fresh = (first, args) => typeof args === 'function' ? () => [...first, ...args()] : [...first, ...args];
   const write = (boardId, name, member, args, publish) => send(member.userId, boardId, 'request', fresh([name, { ...member, language: pageLanguage() }], args), publish, member.userId);
+  /** À sa place derrière les gestes déjà reçus, sans rien écrire. */
+  async function read(boardId, name, member, args) {
+    const work = fresh([name, { ...member, language: pageLanguage() }], args);
+    const release = reserve(`lecture ${member.userId}`);
+    const before = reading.get(member.userId);
+    // Une à la fois par personne : elle ne prend jamais tous les postes.
+    const mine = Promise.resolve(before).then(() => send(member.userId, boardId, 'request', work, undefined, member.userId, 'read'));
+    const done = mine.catch(() => {});
+    reading.set(member.userId, done);
+    try { return await mine; }
+    finally { release(); if (reading.get(member.userId) === done) reading.delete(member.userId); }
+  }
   /** `sessionHash` désigne la visite ; le travail la reçoit en premier argument. */
   const visit = (boardId, name, sessionHash, args, publish) => send(sessionHash, boardId, 'visit', fresh([name, sessionHash], args), publish);
 
@@ -126,5 +139,5 @@ export function createBoardRequests({ desks, lead, voters = () => undefined, rea
   }
   /** Fait partir les participations qui attendent ; vrai s’il en reste en cours. */
   function flushGuests() { sendGuests(); return underway > 0; }
-  return { write, visit, vote, told, tokenNote, pass, guest, flushGuests, get parallel() { return desks.parallel; } };
+  return { write, read, visit, vote, told, tokenNote, pass, guest, flushGuests, get parallel() { return desks.parallel; } };
 }

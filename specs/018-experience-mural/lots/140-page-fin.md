@@ -26,16 +26,27 @@ Vérifiés sur le code publié : sept parcours des lots 133 et 136, 53 sur 53 so
 | Fond d’un texte supprimé puis rendu | Déjà corrigé par le lot 136 ; retiré de la page. Une version enregistrée avant la 1.0.5 ne l’a jamais eu | `whole-return` |
 | Tableaux dans « PowerPoint modifiable » | De vrais tableaux PowerPoint. Ouverts avec LibreOffice et relus par `python-pptx` | `board-pptx-editable-scene.test`, `presentation-pptx-editable` |
 | Copie d’un tableau de cellules, supprimée puis remise | La duplication s’annule et se rétablit | `undo-rest` |
-| « Grouper » au clic droit, 201 à 600 objets | Proposé, « Dissocier » aussi | `large-selection` |
+| « Grouper » au clic droit, 201 à 600 objets | Fait par le lot 139, sa version est gardée | `large-selection` |
 
 ### Ce qui reste, et pourquoi
 
 - **Accent composé, dictée, clavier de téléphone** juste après la suppression de l’objet par quelqu’un d’autre : ces saisies n’annoncent pas leurs touches. Demande un vrai appareil.
 - **Image, icône ou connecteur dans « PowerPoint modifiable »** : refus annoncé ; le PowerPoint en images les prend.
 - **Page rechargée pendant la saisie d’un visiteur ou d’un commentaire** : le texte n’est pas gardé, choix de confidentialité.
-- **Plus de 200 objets copiés ou retirés, dont un changé ensuite par quelqu’un** : l’étape entière quitte l’historique.
-- **Journal de l’espace, export CSV** : une ligne gardée n’y est pas signalée. Côté serveur.
 - **Limites de sécurité, de charge et d’installation** de la page : inchangées, hors de ce lot.
+
+### Restes de la 1.0.6 ajoutés par le pilotage
+
+| Reste | Suite | Essai |
+|---|---|---|
+| Cellule quittée pendant un renouvellement de session refusé | **Perte réelle, reproduite** : la cellule appelait une commande déjà retirée, et l’erreur passait en silence. Le texte attend maintenant sur l’écran de connexion | `unsaved-writing`, deux cas, rouges avant |
+| Date dont un mot est mis en forme | Affichée comme les autres ; le style du mot ne s’y voit pas | `table-words.test` |
+| Étiquette ou nom de tableau en hébreu, SVG | Sens de lecture écrit dans le fichier | `board-svg.test` |
+| Commentaire modifié, déplacé, résolu ou supprimé | Le compte affiché est nommé et vérifié ; une page plus ancienne reste admise | `comment-account.test` |
+| « Zone seule » avec une flèche reliée à la zone | Non reproduit, flèche dedans ou dehors | |
+| Dernières corrections du lot 138 | Relues : aucun bloquant, aucun important. Corrigés : lien d’invitation copié à la main (`home-share-finish`) ; « J’ai terminé » sans effet quand le texte gardé est à un autre compte, **sans essai** | |
+
+**Laissé de cette relecture** : une page restée en 1.0.5 ne peut pas importer un espace Mural sur un serveur plus récent sans être rechargée ; « Précédent » quitte l’administration avec des liens d’invitation pas encore copiés ; un lien unique non copié se ferme sans question, des essais le fixent.
 
 ## Partie 3 : séances à deux et trois personnes
 
@@ -63,3 +74,6 @@ Rien de surprenant ailleurs : curseurs, texte vu pendant la frappe, branche dép
   - **Bloquant** : une réponse perdue juste après la réunion, puis le renvoi du texte gardé, effaçait les mots de l’autre. Reproduit, avec et sans texte gardé. Le même envoi repart maintenant sous son numéro ; s’il était arrivé, rien ne se renvoie (`rich-together`).
   - **Importants** : mots doublés quand un premier envoi était déjà arrivé (`text-edit-merge.test`, `rich-together`) ; lien ou style de l’autre perdu quand son mot est récrit ici (`rich-text-merge.test`).
   - **Mineurs** : cellule remplacée par l’un et complétée par l’autre ; avis de réunion absent après un refus du serveur, **sans essai** ; annulation en attente mal annoncée, **sans essai** ; taille des cases vides et fusions sur deux axes dans PowerPoint ; commande proposée dans un atelier limité à une zone, **sans essai**.
+- **Seconde** : deux bloquants, un important, deux mineurs, reproduits puis corrigés. Un texte gardé repartait sous un autre numéro, ce qui pouvait doubler des mots ; repris pendant son envoi, il pouvait effacer ceux de l’autre (`rich-together`, onze cas sous trois moteurs).
+- **Troisième** : aucun bloquant, un important, trois mineurs. Corrigés : mots doublés quand un premier envoi arrive tard (`text-edit-merge.test`) ; texte de cellule rendu en trop (`unsaved-writing`, en partie). Ces dernières corrections n’ont pas été relues.
+- **Laissé** : une cellule refusée parce que le tableau a changé, puis la session finie pendant la seconde de reprise : son texte peut encore se perdre. Antérieur au lot, non reproduit.

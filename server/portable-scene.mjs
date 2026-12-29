@@ -20,13 +20,13 @@ export const portableSceneLimits = Object.freeze({ objects: 200, bytes: 6 * 1024
 
 const sceneFields = new Set(['objects', 'textFormats', 'gridAreas', 'tableFields', 'tableFormulas', 'tableRowLayouts', 'tableTextFormats', 'stickyTags', 'textBackgrounds']);
 
-/** Vérifie une scène comme une archive de tableau. Elle se suffit : aucun objet n’y dépend d’un objet absent. */
-export function portableScene(input) {
+/** Vérifie une scène comme une archive de tableau. Elle se suffit : aucun objet n’y dépend d’un objet absent. `most` : objets admis. */
+export function portableScene(input, most = portableSceneLimits.objects) {
   const scene = requireRecord(input);
   if (Object.keys(scene).some(field => !sceneFields.has(field))) throw invalid('Ce contenu est invalide.');
   if (!Array.isArray(scene.objects) || !scene.objects.length) throw invalid('Un contenu réunit au moins un objet.');
-  if (scene.objects.length > portableSceneLimits.objects) {
-    throw new RequestError(413, 'library_item_too_large', phrase('Un contenu réunit jusqu’à {max} objets.', { max: portableSceneLimits.objects }));
+  if (scene.objects.length > most) {
+    throw new RequestError(413, 'library_item_too_large', phrase('Un contenu réunit jusqu’à {max} objets.', { max: most }));
   }
   const portable = normalizeImportedObjects(scene.objects);
   if (portable.some(object => object.type === 'video' || object.gridArea !== undefined)) {

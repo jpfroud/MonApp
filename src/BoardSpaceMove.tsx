@@ -12,7 +12,7 @@ type PreviewInput = { destinationSpaceId: string; draftScope: string };
 type MoveInput = PreviewInput & { previewToken: string };
 
 /** `source` est nul pour un tableau personnel ou hors de tout salon. */
-export type BoardSpaceMoveOptions = { source: Space | null; destinations: (Space & { organizationName?: string })[]; /** La classification interdit la copie : le tableau ne quitte pas son espace. */ confined?: true };
+export type BoardSpaceMoveOptions = { source: Space | null; destinations: (Space & { organizationName?: string })[]; /** La classification interdit la copie : le tableau ne quitte pas son espace. */ confined?: true; /** L’espace conserve ce tableau. */ held?: true };
 export type BoardSpaceMovePreview = {
   source: Space | null;
   /** Un tableau personnel entre dans une organisation. */
@@ -276,6 +276,7 @@ function BoardSpaceMoveContent({ boardId, draftScope, destinationId = '', connec
       </label> : <p role="status">{options.source ? t('Aucun autre salon privé disponible pour ce tableau.') : t('Aucun salon où vous pouvez ranger ce tableau. Créez-en un depuis l’accueil.')}</p>}
     </>}
     {options?.confined && <p className="field-hint">{t('La classification de ce tableau interdit la copie : seuls les salons de son espace sont proposés.')}</p>}
+    {options?.held && <p className="field-hint">{t('Votre espace conserve ce tableau : il ne peut pas en partir. Seuls les salons de cet espace sont proposés.')}</p>}
     {!connected && <p role="status" className="field-hint">{t('Attendez le retour de la connexion au tableau pour continuer.')}</p>}
     {!draftScope && connected && <p role="status" className="field-hint">{t('Le droit d’édition doit être confirmé avant de poursuivre.')}</p>}
     {review && <MoveImpact review={review} heading={heading}/>}

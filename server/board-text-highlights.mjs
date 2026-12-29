@@ -11,6 +11,7 @@ import { joinSavedHighlights, projectEditableLabelFormat, richTextHighlights } f
  * une page d’avant, qui ne l’envoie pas, le retrouve en annulant ce qu’il a effacé. Une purge des objets supprimés doit l’épargner.
  */
 const objectRow = ':highlight:';
+export { objectRow as highlightRow };
 const versionRow = ':highlights:version:';
 /** Borne haute d’un intervalle de clés : le caractère qui suit « : ». */
 const after = prefix => `${prefix.slice(0, -1)};`;

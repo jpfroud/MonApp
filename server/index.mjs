@@ -3024,11 +3024,10 @@ export function createCanevifServer({
         const mode = { 'note-clusters': 'manual', 'note-color-clusters': 'color', 'note-tag-clusters': 'tags', 'note-author-clusters': 'authors',
           'note-keyword-clusters': 'keywords', 'note-theme-clusters': 'themes' }[section];
         const options = noteClusters(store, mode);
-        if (mode === 'themes') {
-          // Une annulation reste possible quand l’IA a été débranchée depuis.
-          if (!assistant.enabled && action !== 'history') return failNotFound();
-          await signedIn(heavyReads.take(user.id));
-        }
+        // Une annulation reste possible quand l’IA a été débranchée depuis.
+        if (mode === 'themes' && !assistant.enabled && action !== 'history') return failNotFound();
+        // Jusqu’à 200 post-it relus et rangés à chaque demande.
+        await signedIn(heavyReads.take(user.id));
         const input = noteClusterInput(await readJson(request, false, noteClusterBodyLimit), action, mode);
         requirePrincipalSession(request, principal);
         let prepared;
@@ -3047,15 +3046,20 @@ export function createCanevifServer({
           }
         }
         const context = () => mode === 'manual' ? live.nativeObjectEditContextBlocked(boardId) : prepared;
-        const { preview, receipt, commits } = await boardRequests.write(boardId, 'cluster', member, () => [mode, action, hash, input, principal, context()], result => {
-          if (action === 'preview') return { preview: result };
+        const clusterArgs = () => [mode, action, hash, input, principal, context()];
+        if (action === 'preview') {
+          reads([boardId], principal);
+          const preview = await boardRequests.read(boardId, 'cluster', member, clusterArgs);
+          requirePrincipalSession(request, principal);
+          return json(response, 200, { preview });
+        }
+        const { receipt, commits } = await boardRequests.write(boardId, 'cluster', member, clusterArgs, result => {
           if (result.commits.length) {
             live.publishOperations(boardId, result.commits);
             if (result.parentArea) live.publishPresentationOutline(boardId);
           }
           return result;
         });
-        if (action === 'preview') return json(response, 200, { preview });
         return json(response, action === 'apply' && commits.length ? 201 : 200, { receipt });
       }
       case 'ai': {

@@ -314,6 +314,17 @@ export function createBoardClassification(db, { archiveNow = Date.now, discovery
     return removed.some(({ id }) => aiBlocks(id) && !aiBlocks(heir(id)) || !visitorsAdmit(id) && visitorsAdmit(heir(id)));
   }
 
+  /** Ce que l’ancien état interdisait et que le nouveau permet : copier et sortir le contenu, l’IA, les visiteurs. Un plancher interdit autant que le niveau affiché. */
+  function liftedRestrictions(organizationId, before, after) {
+    const { aiBlocks, visitorsAdmit } = ownerRules(organizationId);
+    const closed = classification => {
+      const { labelId: id, automatic } = classification, floor = automatic?.baseLabelId ?? null;
+      return { copy: labelFor(classification)?.restrictReplication === true, ai: aiBlocks(id) || floor !== null && aiBlocks(floor), visitors: !visitorsAdmit(id) || floor !== null && !visitorsAdmit(floor) };
+    };
+    const [then, now] = [closed(before), closed(after)];
+    return Object.keys(then).filter(name => then[name] && !now[name]);
+  }
+
   function raiseClosed(organizationId, reader, current) {
     const { before, kept, heir } = heirs(current);
     const moved = [];
@@ -437,6 +448,7 @@ export function createBoardClassification(db, { archiveNow = Date.now, discovery
         restricted: label?.restrictReplication === true,
         version: classification.version,
         catalogVersion: classification.catalogVersion,
+        ...(classification.automatic?.baseLabelId && { floorId: classification.automatic.baseLabelId }),
       };
     },
     publishedLabels(organizationIds) {
@@ -485,7 +497,9 @@ export function createBoardClassification(db, { archiveNow = Date.now, discovery
       }
       writeAssignment(boardId, organizationId, configured, expected, next);
       if (classification.automatic) clearFloor.run(boardId, organizationId);
-      return { classification: boardState(boardId, organizationId).classification, label, previous, reason, changed: true };
+      const lifted = liftedRestrictions(organizationId, classification, { labels: classification.labels, labelId: next });
+      return { classification: boardState(boardId, organizationId).classification, label, previous, reason, changed: true,
+        ...(lifted.length && { lifted: { restrictions: lifted, ...(classification.automatic && { automatic: true }) } }) };
     },
     applyAutomatic(boardId, organizationId, { catalogVersion, classificationVersion, suggestedId }) {
       requireTransaction();
@@ -499,12 +513,15 @@ export function createBoardClassification(db, { archiveNow = Date.now, discovery
       const automatic = next !== baseId;
       let floorId = baseId;
       if (next === classification.labelId && automatic === Boolean(classification.automatic)) return { changed: false };
-      // Une analyse ne rouvre jamais la copie : ni un texte modifié, ni un réglage de la détection. Le propriétaire lève la restriction.
-      const restricts = id => classification.labels.some(label => label.id === id && label.restrictReplication === true);
-      if (labelFor(classification)?.restrictReplication && !restricts(next) && !restricts(baseId)) {
-        const currentId = classification.labelId;
-        if (!automatic || classification.labels.findIndex(label => label.id === next) <= classification.labels.findIndex(label => label.id === currentId)) return { changed: false };
-        // Un niveau plus élevé, mais plus permissif, s’affiche ; l’ancien reste dessous, avec sa restriction.
+      // Une analyse ne rouvre rien, ni la copie, ni l’IA, ni les visiteurs : ni un texte modifié, ni un réglage de la détection. Une personne lève la restriction.
+      const currentId = classification.labelId;
+      const rankOf = id => classification.labels.findIndex(label => label.id === id);
+      const reopens = (id, floor) => liftedRestrictions(organizationId, classification, { labels: classification.labels, labelId: id, ...(floor !== undefined && { automatic: { baseLabelId: floor } }) })
+        // Sans niveau, les visiteurs attendaient un classement : le premier peut les admettre.
+        .some(name => name !== 'visitors' || currentId !== null);
+      if (reopens(next, automatic ? baseId : undefined)) {
+        // Un niveau plus élevé, mais plus permissif, s’affiche ; l’ancien reste dessous, avec ses restrictions.
+        if (!automatic || rankOf(next) <= rankOf(currentId) || reopens(next, currentId)) return { changed: false };
         floorId = currentId;
       }
       writeAssignment(boardId, organizationId, configured, classificationVersion, next);

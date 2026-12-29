@@ -234,7 +234,7 @@ export function createOrganizationVisitorPolicy(db, {
     if (!scope?.labelId && !withoutLabels) return { refusal: 'unclassified' };
     if (!Number.isSafeInteger(scope.catalogVersion) || (!withoutLabels && scope.catalogVersion < 1)
       || !Number.isSafeInteger(scope.version) || scope.version < 0 || scope.restricted !== false
-      || (!withoutLabels && !allowed.includes(scope.labelId))) return { refusal: 'classification' };
+      || (!withoutLabels && ![scope.labelId, scope.floorId ?? scope.labelId].every(id => allowed.includes(id)))) return { refusal: 'classification' };
     // Sans réglage touché, l’empreinte reste celle des images antérieures. Avec lui, elles ne la reconnaissent pas : le lien s’y ferme.
     const { revision } = options.current(organizationId);
     const stamp = JSON.stringify({ boardId, ownerId, spaceId, role, policyVersion: current.version, ssoVersion: sso,

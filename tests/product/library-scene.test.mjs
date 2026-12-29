@@ -290,3 +290,11 @@ test('un geste sur plusieurs objets garde sa révision si quelqu’un a changé 
   assert.equal(follow(false), 14);
   assert.deepEqual(asked, [[['deux'], 8], [['deux'], 8]]);
 });
+
+test('une grande copie avec un double de carte et un mot en gras se rétablit', () => {
+  const source = make('card', { text: 'Cadrer', cardStatus: 'todo' });
+  const title = make('text', { text: 'Plan' });
+  const objects = [source, make('card', { x: 300, cardMirrorOf: source.id }), title, ...Array.from({ length: 220 }, () => make('sticky'))];
+  const { scene } = repeatedLibraryScene({ objects, textFormats: [{ objectId: title.id, format: { version: 1, label: { basis: 'Plan', runs: [{ start: 0, end: 4, bold: true }] } } }] });
+  assert.equal(scene.objects.length, objects.length);
+});

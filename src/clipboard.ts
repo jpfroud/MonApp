@@ -22,6 +22,7 @@ import { connectionGeometry } from './connection-line.ts';
 import { handRouteTurnLimit } from '../server/drawing-looks.mjs';
 import { routePlaces, routeTurns } from './hand-route.ts';
 import type { BoardObject, Point } from './model';
+import { largeSceneLimits } from '../server/large-scene.mjs';
 import { t } from './i18n/text.ts';
 
 const format = 'application/x-canevif-selection';
@@ -34,8 +35,8 @@ const lengthLimit = 8 * 1024 * 1024;
 export { selectionOf as clipboardSelection, lengthLimit as clipboardCodeLimit };
 /** Une sélection simple part objet par objet, en une seule annulation. */
 const objectLimit = 2000;
-/** Zones en grille, tableaux, croquis et textes mis en forme partent en un seul lot, que le serveur borne. */
-const enrichedLimit = 200;
+/** Zones en grille, tableaux, croquis et textes mis en forme partent en un seul lot, que le serveur borne ; au-delà, en une pose de contenu, s’il l’annonce. */
+const enrichedLimit = largeSceneLimits.ordinary;
 
 export type ClipboardScene = {
   objects: BoardObject[];
@@ -111,8 +112,12 @@ function withinObjectLimit(count: number) {
   if (count > objectLimit) throw new Error(t('Sélectionnez au maximum {objectLimit} objets à la fois.', { objectLimit }));
 }
 
-export function withinEnrichedLimit(count: number, enriched: boolean) {
-  if (enriched && count > enrichedLimit) {
+/** `large` : le serveur accepte une grande copie. Couper garde l’ancienne borne : retirer et reposer sont deux gestes. */
+export function withinEnrichedLimit(count: number, enriched: boolean, large = false) {
+  if (enriched && large && count > largeSceneLimits.objects) {
+    throw new Error(t('Une sélection avec une zone en grille, un tableau, un croquis ou un texte mis en forme réunit jusqu’à {objects} objets.', { objects: largeSceneLimits.objects }));
+  }
+  if (enriched && !large && count > enrichedLimit) {
     throw new Error(t('Au-delà de {enrichedLimit} objets, une sélection se copie sans zone en grille, tableau, croquis, ni texte mis en forme ou sur fond coloré.', { enrichedLimit }));
   }
 }
@@ -145,7 +150,7 @@ function writtenLines(object: BoardObject): string[] {
 /** Objets du tableau collés dans un texte ouvert : leurs mots tels qu’ils sont écrits, sans la prudence due à un tableur. */
 export function clipboardWriting(data: DataTransfer): string | undefined {
   let objects: readonly BoardObject[] | undefined;
-  try { objects = readClipboardScene(data, selectionOf(data) || data.getData('text/plain'), { shapeLabels: true })?.objects; } catch { return undefined; }
+  try { objects = readClipboardScene(data, selectionOf(data) || data.getData('text/plain'), { shapeLabels: true, large: true })?.objects; } catch { return undefined; }
   if (!objects?.length || objects.some(({ type }) => type === 'table')) return undefined;
   const text = [...objects].filter(object => object.opacity !== 0).sort((a, b) => a.y - b.y || a.x - b.x).flatMap(writtenLines).join('\n');
   return text.trim() ? text : undefined;
@@ -263,7 +268,7 @@ export function describedGrids(objects: readonly BoardObject[]): { objects: Boar
   return { objects: objects.map(object => described.has(object.id) ? staticGridArea(object) : freedGridArea(object)), ...(gridAreas.length && { gridAreas }) };
 }
 
-type ClipboardFormatOptions = { shapeLabels?: boolean };
+type ClipboardFormatOptions = { shapeLabels?: boolean; large?: boolean };
 
 export function containsStickySketch(objects: readonly BoardObject[]) {
   return objects.some(object => object.stickySketch !== undefined);
@@ -280,7 +285,7 @@ export function portableClipboardScene(scene: ClipboardScene, options?: Clipboar
 
 export function writeClipboardScene(data: DataTransfer, scene: ClipboardScene, options?: ClipboardFormatOptions) {
   const { objects, textFormats, tables, gridAreas } = portableClipboardScene(scene, options);
-  withinEnrichedLimit(objects.length, Boolean(tables || gridAreas || textFormats.length || containsStickySketch(objects)));
+  withinEnrichedLimit(objects.length, Boolean(tables || gridAreas || textFormats.length || containsStickySketch(objects)), options?.large);
   // The legacy reader recognizes the header and rejects an object payload before its plain-text fallback.
   return writeSelectionPayload(data, tables
     ? { version: 4, objects, textFormats, tables, ...(gridAreas && { gridAreas }) }
@@ -304,11 +309,11 @@ function readSelectionPayload(encoded: string): unknown {
   catch { throw new Error(t('Sélection Canevif illisible.')); }
 }
 
-function readPortableObjects(input: unknown, gridSelection = false) {
+function readPortableObjects(input: unknown, gridSelection = false, large = false) {
   if (!Array.isArray(input) || !input.length) throw new Error(t('Sélection Canevif vide ou invalide.'));
   withinObjectLimit(input.length);
   if (gridSelection) {
-    withinEnrichedLimit(input.length, true);
+    withinEnrichedLimit(input.length, true, large);
     if (input.some(object => object && Object.hasOwn(object, 'gridArea'))) {
       throw new Error(t('Les zones en grille doivent figurer dans le champ gridAreas de la sélection.'));
     }
@@ -339,8 +344,8 @@ export function readClipboardScene(data: DataTransfer, text: string, options?: C
     || !tableSelection && gridSelection !== (input.version === 3)) {
     throw new Error(t('Sélection Canevif enrichie invalide.'));
   }
-  if (Array.isArray(input.objects)) withinEnrichedLimit(input.objects.length, true);
-  const objects = readPortableObjects(input.objects, gridSelection);
+  if (Array.isArray(input.objects)) withinEnrichedLimit(input.objects.length, true, options?.large);
+  const objects = readPortableObjects(input.objects, gridSelection, options?.large);
   const textFormats = normalizeNativeRichTextFormats(input.textFormats, objects, options);
   const gridAreas = gridSelection ? requireClipboardGridAreas(input.gridAreas, objects) : undefined;
   if (tableSelection) return { objects, textFormats, tables: normalizeNativeTables(input.tables, objects), ...(gridAreas && { gridAreas }) };
@@ -382,7 +387,7 @@ export function copySceneWithIds(scene: ClipboardScene, point?: Point, options?:
   withinObjectLimit(scene.objects.length);
   const textFormats = normalizeNativeRichTextFormats(scene.textFormats, scene.objects, options);
   const gridAreas = clipboardGridAreas(scene);
-  withinEnrichedLimit(scene.objects.length, Boolean(scene.tables || gridAreas || textFormats.length || containsStickySketch(scene.objects)));
+  withinEnrichedLimit(scene.objects.length, Boolean(scene.tables || gridAreas || textFormats.length || containsStickySketch(scene.objects)), options?.large);
   const { objects, ids } = copySelectionObjects(scene.objects, point, options);
   const copied = { textFormats: textFormats.map(({ objectId, format }) => ({ objectId: ids.get(objectId)!, format })),
     ...(scene.tables && { tables: normalizeNativeTables(scene.tables, scene.objects).map(table => ({ ...table, objectId: ids.get(table.objectId)! })) }) };

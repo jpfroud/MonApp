@@ -85,6 +85,8 @@ const organizationSummary = ({ id, name, role }) => ({ id, name, role });
 const spaceSummary = ({ id, organization_id, name, role }) => ({ id, organizationId: organization_id, name, role });
 const memberSummary = ({ user_id, name, email, role }) => ({ userId: user_id, name, email, role });
 
+const boardHeld = () => new RequestError(409, 'board_retention_hold', 'Votre espace conserve ce tableau : il ne peut pas en partir.');
+
 export function createOrganizations(db, { transaction, roleLevels, projectMember, projectGroupRevocations, audit, boardGroupGrants, spaceGroupGrants, administrators, suspended, memberRules, joinRegister, ssoVisibilityFor, mayCreateSpace = () => true, requireOrganizationSso = () => {}, now = Date.now }) {
   const listQuery = (predicate = '') => `SELECT o.id, o.name, m.role FROM organization_members m JOIN organizations o ON o.id = m.organization_id
       WHERE m.user_id = ?${predicate} ORDER BY o.name COLLATE NOCASE, o.id`;
@@ -690,13 +692,14 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
     },
     boardMoveDestinations(board, userId, principal, { confined = false } = {}) {
       const home = board.organization_id && requireOrganization(board.organization_id, userId);
+      const held = Boolean(home) && statement.heldBoard.get(board.id) !== undefined;
       // Son espace d’abord ; les autres ne se proposent pas à un tableau qui ne peut pas en sortir.
-      const scopes = home ? [home, ...confined ? [] : listOrganizations(userId, principal).filter(({ id }) => id !== home.id)] : listOrganizations(userId, principal);
+      const scopes = home ? [home, ...confined || held ? [] : listOrganizations(userId, principal).filter(({ id }) => id !== home.id)] : listOrganizations(userId, principal);
       const destinations = scopes.filter(({ role }) => role !== 'guest').flatMap(organization => statement.spaces.all(organization.id)
         .filter(space => space.id !== board.space_id
           && (administers(organization.role) || spaceGroupGrants.effectiveRole(space.id, userId) === 'editor'))
         .map(({ id, name }) => ({ id, name, ...(organization.id !== board.organization_id && { organizationName: organization.name }) })));
-      return { source: currentSpace(board), destinations, ...(home && confined && { confined: true }) };
+      return { source: currentSpace(board), destinations, ...(home && confined && { confined: true }), ...(held && { held: true }) };
     },
     boardMoveTarget: requireBoardSpace,
     spaceOrganization: spaceId => statement.spaceOrganization.get(spaceId)?.organization_id,
@@ -705,6 +708,8 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
       const source = currentSpace(board);
       const organizationId = destination ? statement.spaceOrganization.get(destination.id).organization_id : board.organization_id;
       const leaving = Boolean(board.organization_id) && board.organization_id !== organizationId;
+      // Dit dès l’aperçu, et de nouveau au moment du geste.
+      if (leaving && statement.heldBoard.get(board.id)) throw boardHeld();
       const entering = !board.organization_id || leaving;
       // D’un espace à l’autre, seul le droit donné à une personne sur ce tableau la suit : ce que donnait l’ancien salon ou un groupe s’arrête.
       const own = new Map(leaving ? statement.boardGrants.all(board.id).map(({ user_id, role }) => [user_id, role]) : []);
@@ -735,7 +740,7 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
         statement.clearBoardGrants.run(board.id);
         boardGroupGrants.clearBoard(board.id);
         suspended.forgetBoard(board.organization_id, board.id);
-        if (statement.heldBoard.get(board.id)) throw new RequestError(409, 'board_retention_hold', 'Votre espace conserve ce tableau : il ne peut pas en partir.');
+        if (statement.heldBoard.get(board.id)) throw boardHeld();
         statement.forgetHold.run(board.id);
         statement.detachBoard.run(board.id, board.organization_id);
       }

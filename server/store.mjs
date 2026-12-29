@@ -3971,8 +3971,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   const connectorStepReceipts = createConnectorStepReceipts(db);
   /** `lines` : les liaisons comptent aussi ; un objet relié qui change de type les garde. */
-  const objectLinks = lines => db.prepare(`WITH targets AS (SELECT value FROM json_each(@targets))
-    SELECT 1 FROM board_objects WHERE board_id = @boardId AND deleted = 0
+  const objectLinks = (lines, chosen = '1', limit = ' LIMIT 1') => db.prepare(`WITH targets AS (SELECT value FROM json_each(@targets))
+    SELECT ${chosen} FROM board_objects WHERE board_id = @boardId AND deleted = 0
       AND id NOT IN (SELECT value FROM json_each(@excluded)) AND (
       ${lines ? `json_extract(payload, '$.fromId') IN (SELECT value FROM targets) OR
       json_extract(payload, '$.toId') IN (SELECT value FROM targets) OR` : ''}
@@ -3986,8 +3986,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         json_extract(payload, '$.frameParentId') IN (SELECT value FROM targets) OR
         json_extract(payload, '$.cardMirrorOf') IN (SELECT value FROM targets)
       ))
-    ) LIMIT 1`);
+    )${limit}`);
   const externalObjectLinks = objectLinks(true);
+  const linkFields = ['fromId', 'toId', 'mindMapParentId', 'prototypeTargetId', 'prototypeBranch.checkboxId', 'prototypeBranch.andCheckboxId', 'prototypeBranch.checkedTargetId', 'prototypeBranch.uncheckedTargetId', 'frameParentId', 'cardMirrorOf'];
+  /** Les mêmes liens, tous, lus en une fois : `field0`, `field1`… */
+  const allExternalLinks = objectLinks(true, linkFields.map((field, index) => `json_extract(payload, '$.${field}') AS field${index}`).join(', '), '');
+  const commentedAmong = db.prepare(`SELECT DISTINCT c.object_id AS id FROM comments c LEFT JOIN comment_revisions r ON r.comment_id = c.id
+    WHERE c.board_id = ? AND c.object_id IN (SELECT value FROM json_each(?)) AND r.deleted_at IS NULL`);
   const conversionLinks = objectLinks(false);
   const externalGroupMember = db.prepare(`SELECT 1 FROM board_objects WHERE board_id = ? AND deleted = 0
     AND id NOT IN (SELECT value FROM json_each(?))
@@ -5769,7 +5774,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     transaction, access, organizations, requireCurrentSession, requireWriteBoard: requireWriteBoardWithSso, canEdit, replicationRestricted,
     privateRound: privateWorkshop.isActive, curtain: presentationOutline.curtain, linkedCopy: (boardId, id, generation) => boardSyncedCopies.isLinked(boardId, id, generation),
     mayReveal: mayRevealSteps,
-    labelOf: boardClassification.label, recordEvent: organizationAudit.record, closedVotes: (...place) => voting.closedTotals(...place), keepsVotes: (...place) => voting.keepsClosed(...place),
+    levelOf: boardClassification.delegation, recordEvent: organizationAudit.record, closedVotes: (...place) => voting.closedTotals(...place), keepsVotes: (...place) => voting.keepsClosed(...place),
     labelsOf: organizationId => Array.from(boardClassification.publishedLabels([organizationId]).get(organizationId)?.values() ?? [], ({ id, name }) => ({ id, name })),
   });
   const liveTargets = { privateRoundActive: privateWorkshop.isActive, linkedCopies: boardId => boardSyncedCopies.has(boardId), curtain: createCurtainReader(db, presentationOutline.curtain),
@@ -7176,10 +7181,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (left.length) librarySearch.removeObjects(boardId, left);
     },
     requireTool: (boardId, userId) => workshopTools.requireTool(boardId, userId, 'library'),
-    hasCurtain: boardId => presentationOutline.curtain(boardId) !== null, limitsTools: workshopTools.limits,
+    hasCurtain: boardId => presentationOutline.curtain(boardId) !== null, limitsTools: workshopTools.limits, refusedWrite: refusedGridGeometry,
     sets: createScenePlacementSets(db, {
       requireAllMutable: facilitatorLocks.requireAllMutable, watchPlanner: (...change) => plannerWrites.watch(...change),
-      leaveThreads: (...departure) => objectThreads.leave(...departure),
+      leaveThreads: (...departure) => objectThreads.leave(...departure), threadsAwaiting: (...objects) => objectThreads.awaiting(...objects),
     }),
     withGridPermits(boardId, ids, write) {
       if (ids.some(id => gridAreas.heldByUndo(boardId, id))) throw gridAreaManaged();
@@ -7190,13 +7195,23 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       requireCurrentSession(userId, principal.sessionHash, Date.now());
       return requireWriteBoardWithSso(boardId, userId, scope, principal);
     },
-    requireUnreferenced(boardId, targets, referenced) {
+    /** `among` : ce qui part ensemble, dont les liens entre eux ne retiennent rien. */
+    /** Ceux de ces objets que le reste du tableau relie, ou qu’un fil commente, en deux lectures. */
+    referencedAmong(boardId, targets, among) {
+      const [ids, excluded] = [targets, among].map(list => JSON.stringify(list.map(({ object }) => object.id)));
+      const wanted = new Set(targets.map(({ object }) => object.id));
+      const links = allExternalLinks.all({ targets: ids, boardId, excluded, structures: 1 }).flatMap(row => Object.values(row)).filter(id => wanted.has(id));
+      return new Set([...links, ...commentedAmong.all(boardId, ids).map(({ id }) => id)]);
+    },
+    requireUnreferenced(boardId, targets, referenced, among = targets) {
       const objects = targets.map(({ object }) => object);
       const objectIds = objects.map(({ id }) => id);
       const ids = JSON.stringify(objectIds);
-      requireIndependentCopyGroups(boardId, objects, referenced);
+      // `among` : une partie de la pose, dont `referencedAmong` a déjà lu les liens et les fils.
+      const whole = among === targets;
+      if (whole) requireIndependentCopyGroups(boardId, objects, referenced);
       if (gridCutProtectedMetadata.get({ boardId, targets: ids, protectReactions: 1 }) || clusterComment.get(boardId, ids)
-        || externalObjectLinks.get({ targets: ids, boardId, excluded: ids, structures: 1 })
+        || whole && externalObjectLinks.get({ targets: ids, boardId, excluded: ids, structures: 1 })
         || outlinedObject.get(boardId, ids)
         || copiedAmong.get(boardId, ids) && targets.some(({ object, generation }) => isLinkedStep(boardId, object.id, generation))
         || visitorComments.among(boardId, ids) && targets.some(({ object, generation }) => visitorComments.has(boardId, object.id, generation))) throw referenced();
@@ -8790,9 +8805,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (result.changed) {
             const basis = currentAutomaticBasis.get(boardId, board.organization_id);
             if (basis?.enabled === 1) rememberManual.run(boardId, board.organization_id, basisKey(basis));
-            recordBoardEvent(boardId, 'board.classification.changed', userId, {
-              classification: { previous: classificationIdentity(result.previous), label: classificationIdentity(result.label), reason: result.reason },
-            });
+            const classification = { previous: classificationIdentity(result.previous), label: classificationIdentity(result.label), reason: result.reason };
+            recordBoardEvent(boardId, 'board.classification.changed', userId, { classification });
+            if (result.lifted) {
+              organizationAudit.admitLift(board.organization_id, userId);
+              recordBoardEvent(boardId, 'board.restriction.lifted', userId, { classification: { ...classification, lifted: result.lifted } });
+            }
           }
           return result;
         });
@@ -8848,7 +8866,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             throw new RequestError(429, 'board_departure_limited', 'Vous avez sorti 20 tableaux de cet espace en une journée. Réessayez demain.');
           }
           // Dit à l’espace quitté avant que le tableau n’en sorte ; il n’y apprend ni l’espace ni le salon d’arrivée.
-          recordBoardEvent(boardId, 'board.moved_out', userId, { createdAt: new Date(time).toISOString() });
+          recordBoardEvent(boardId, 'board.moved_out', userId, { classification: organizationAudit.lastLift(board.organization_id, boardId), createdAt: new Date(time).toISOString() });
         }
         const changes = organizations.placeBoard(board, destination, plan);
         expireBoardInvites.run(boardId);

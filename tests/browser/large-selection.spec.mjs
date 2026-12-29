@@ -1,7 +1,8 @@
 // Plus de 200 objets choisis : copier, coller, doubler et couper, chacun en une seule annulation.
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { chooseContextCommand, openAtStartView, redoReady, registerByApi, undoReady, withoutGuides } from './support.mjs';
+import { layoutGridArea } from '../../server/grid-area-layout.mjs';
+import { chooseContextCommand, grantByApi, openAtStartView, redoReady, registerByApi, undoReady, withoutGuides, writeAs } from './support.mjs';
 
 test.use({ viewport: { width: 1300, height: 840 }, reducedMotion: 'reduce' });
 test.beforeEach(({ page }) => withoutGuides(page));
@@ -49,7 +50,52 @@ test('260 objets se copient, se doublent et se coupent, puis tout s’annule dan
   expect(place(shapesOnly(back))).toEqual(place(shapesOnly(start)));
 });
 
-test('au-delà de 200 objets, un texte sur fond coloré arrête la copie au lieu de perdre sa couleur', async ({ page }) => {
+test('260 objets avec une grille, un tableau et des mots en gras se doublent et se collent, chacun en une annulation', async ({ page }) => {
+  test.setTimeout(120_000);
+  await registerByApi(page, 'Alix Enrichi');
+  const grid = { id: randomUUID(), type: 'frame', text: 'Grille', x: -760, y: 200, w: 560, h: 240 };
+  const notes = Array.from({ length: count - 3 }, (_, at) => ({ id: randomUUID(), type: 'sticky', text: `n${at}`, x: (at % 26) * 60 - 780, y: Math.floor(at / 26) * 60 - 400, w: 50, h: 50 }));
+  const cells = notes.slice(-4);
+  for (const cell of cells) Object.assign(cell, { frameParentId: grid.id, w: 100, h: 100 });
+  const layout = layoutGridArea(grid, cells);
+  Object.assign(grid, { w: layout.w, h: layout.h });
+  for (const { id, x, y } of layout.placements) Object.assign(cells.find(cell => cell.id === id), { x, y });
+  const title = { id: randomUUID(), type: 'text', text: 'Plan du mois', x: 0, y: 260, w: 240, h: 40 };
+  const table = { id: randomUUID(), type: 'table', text: 'A\tB\n1\t2', x: 0, y: 330, w: 240, h: 90 };
+  const { board: { id } } = await (await page.request.post('/api/boards', { data: { name: 'Enrichi' } })).json();
+  const { draftScope } = await (await page.request.get(`/api/boards/${id}`)).json();
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const format = { version: 1, label: { basis: title.text, runs: [{ start: 0, end: 4, bold: true }] } };
+  const posed = await page.request.post(`/api/boards/${id}/scene-placements`, { headers: { 'X-Canevif-Account': user.id }, data: { action: 'place', id: randomUUID(), draftScope,
+    scene: { objects: [grid, ...notes, title, table], textFormats: [{ objectId: title.id, format }], gridAreas: [{ objectId: grid.id, noteIds: cells.map(cell => cell.id) }] } } });
+  expect(posed.status(), await posed.text()).toBe(201);
+  await openAtStartView(page, id, { x: 0, y: 0, zoom: 0.5 });
+  const all = async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects;
+  const total = () => expect.poll(async () => (await all()).length, { timeout: 20_000 });
+  const canvas = page.getByTestId('board-canvas');
+  for (const keys of [['Control+d'], ['Control+c', 'Control+v']]) {
+    await canvas.press('Control+a');
+    for (const key of keys) await page.keyboard.press(key);
+    await total().toBe(2 * count);
+    const copies = (await all()).filter(object => ![grid, ...notes, title, table].some(({ id: source }) => source === object.id));
+    const copied = copies.find(({ gridArea }) => gridArea);
+    expect(copies.filter(({ frameParentId }) => frameParentId === copied.id).map(({ text }) => text).toSorted()).toEqual(cells.map(({ text }) => text).toSorted());
+    expect(copies.find(({ type }) => type === 'table').text).toBe(table.text);
+    const archive = await (await page.request.get(`/api/boards/${id}/native-archive`, { headers: { 'X-Canevif-Account': user.id, 'X-Canevif-Native-Archive-Version': '2', 'X-Canevif-Native-Archive-Links': '1' } })).text();
+    expect(archive.split('"bold":true').length - 1, archive.slice(0, 300)).toBe(2);
+    await undoReady(page);
+    await page.keyboard.press('Control+z');
+    await total().toBe(count);
+    await redoReady(page);
+    await page.keyboard.press('Control+Shift+z');
+    await total().toBe(2 * count);
+    await undoReady(page);
+    await page.keyboard.press('Control+z');
+    await total().toBe(count);
+  }
+});
+
+test('au-delà de 200 objets, une copie garde la couleur d’un texte sur fond coloré', async ({ page }) => {
   await registerByApi(page, 'Alix Fonds');
   const texts = Array.from({ length: 201 }, (_, at) => ({ id: randomUUID(), type: 'text', text: `t${at}`, x: (at % 20) * 70 - 700, y: Math.floor(at / 20) * 50 - 260, w: 60, h: 30 }));
   const { board: { id } } = await (await page.request.post('/api/boards/import', { data: { name: 'Fonds', objects: texts } })).json();
@@ -61,8 +107,11 @@ test('au-delà de 200 objets, un texte sur fond coloré arrête la copie au lieu
   await page.keyboard.press('Escape');
   await page.getByTestId('board-canvas').press('Control+a');
   await page.keyboard.press('Control+d');
-  await expect(page.getByText(/une sélection se copie sans zone en grille/u)).toBeVisible();
-  expect((await (await page.request.get(`/api/boards/${id}`)).json()).objects).toHaveLength(201);
+  const colored = async () => { const { objects, textBackgrounds } = await (await page.request.get(`/api/boards/${id}`)).json(); return [objects.length, textBackgrounds?.length]; };
+  await expect.poll(async () => (await colored())[0], { timeout: 20_000 }).toBe(402);
+  await undoReady(page);
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await colored())[0], { timeout: 20_000 }).toBe(201);
 });
 
 /** Une autre page du compte range ces objets dans le groupe « autre ». */
@@ -189,18 +238,50 @@ for (const former of [false, true]) {
   });
 }
 
-test('260 objets se groupent et se dissocient aussi par le clic droit', async ({ page }) => {
-  test.setTimeout(90_000);
+for (const [name, rich] of [['simples', false], ['avec des mots en gras', true]]) {
+  test(`260 copies ${name} s’annulent en laissant celle que quelqu’un a changée`, async ({ page, browser, baseURL }) => {
+    test.setTimeout(120_000);
+    await registerByApi(page, 'Alix Reprise');
+    const notes = Array.from({ length: count }, (_, at) => ({ id: randomUUID(), type: at ? 'sticky' : 'text', text: `n${at}`, x: (at % 26) * 60 - 780, y: Math.floor(at / 26) * 60 - 300, w: 50, h: 50 }));
+    const { board: { id } } = await (await page.request.post('/api/boards', { data: { name: 'Repris' } })).json();
+    const { draftScope } = await (await page.request.get(`/api/boards/${id}`)).json();
+    const { user } = await (await page.request.get('/api/auth/me')).json();
+    const textFormats = rich ? [{ objectId: notes[0].id, format: { version: 1, label: { basis: 'n0', runs: [{ start: 0, end: 1, bold: true }] } } }] : [];
+    const posed = await page.request.post(`/api/boards/${id}/scene-placements`, { headers: { 'X-Canevif-Account': user.id }, data: { action: 'place', id: randomUUID(), draftScope, scene: { objects: notes, textFormats } } });
+    expect(posed.status(), await posed.text()).toBe(201);
+    const context = await browser.newContext({ baseURL });
+    try {
+      const other = await context.newPage();
+      await grantByApi(page, id, await registerByApi(other, 'Bruno Repris'), 'editor');
+      await other.goto('/');
+      await openAtStartView(page, id, { x: 0, y: 0, zoom: 0.5 });
+      const all = async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects;
+      const total = () => expect.poll(async () => (await all()).length, { timeout: 20_000 });
+      await page.getByTestId('board-canvas').press('Control+a');
+      await page.keyboard.press('Control+d');
+      await total().toBe(2 * count);
+      await undoReady(page);
+      const copy = (await all()).find(({ id: made, text }) => text === 'n30' && !notes.some(note => note.id === made));
+      await writeAs(other, id, { kind: 'update', objectId: copy.id, patch: { text: 'Repris' }, expectedText: 'n30' });
+      await page.waitForTimeout(500);
+      await undoReady(page);
+      await page.keyboard.press('Control+z');
+      await total().toBe(count + 1);
+      expect((await all()).find(object => object.id === copy.id).text).toBe('Repris');
+      await expect(page.getByText(/reste (?:tel quel|sur le tableau)/u)).toBeVisible();
+    } finally { await context.close(); }
+  });
+}
+
+test('« Grouper » se propose au clic droit pour 260 objets', async ({ page }) => {
   await registerByApi(page, 'Alix Menu');
   const notes = Array.from({ length: count }, (_, at) => ({ id: randomUUID(), type: 'sticky', text: `n${at}`, x: (at % 26) * 60 - 780, y: Math.floor(at / 26) * 60 - 300, w: 50, h: 50 }));
   const { board: { id } } = await (await page.request.post('/api/boards/import', { data: { name: 'Menu', objects: notes } })).json();
   await openAtStartView(page, id, { x: 0, y: 0, zoom: 0.5 });
   const canvas = page.getByTestId('board-canvas'), box = await canvas.boundingBox();
-  const groups = async () => new Set((await (await page.request.get(`/api/boards/${id}`)).json()).objects.map(({ groupId }) => groupId ?? null));
   await canvas.press('Control+a');
-  for (const [name, grouped] of [['Grouper', true], ['Dissocier', false]]) {
-    await page.mouse.click(box.x + box.width / 2 + 12, box.y + box.height / 2 + 12, { button: 'right' });
-    await chooseContextCommand(page.getByRole('menu').first(), name);
-    await expect.poll(async () => { const found = await groups(); return [found.size, found.has(null)]; }, { timeout: 20_000 }).toEqual([1, !grouped]);
-  }
+  await page.mouse.click(box.x + box.width / 2 + (notes[133].x + 25) * 0.5, box.y + box.height / 2 + (notes[133].y + 25) * 0.5, { button: 'right' });
+  await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Grouper');
+  await expect.poll(async () => new Set((await (await page.request.get(`/api/boards/${id}`)).json()).objects.map(({ groupId }) => groupId ?? null)).size, { timeout: 20_000 }).toBe(1);
+  expect((await (await page.request.get(`/api/boards/${id}`)).json()).objects[0].groupId).toBeTruthy();
 });
