@@ -9001,6 +9001,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const convertedHeights = useRef(new Map<string, { h: number; text: string; format: string; look: string }>());
   /** Ce qui, avec le texte, décide de la hauteur d’un paragraphe. */
   const paragraphLook = ({ w, fontSize, fontWeight, fontStyle }: Pick<BoardObject, 'w' | 'fontSize' | 'fontWeight' | 'fontStyle'>) => JSON.stringify([w, fontSize ?? null, fontWeight ?? null, fontStyle ?? null]);
+  /** Hauteur qu’avait chaque paragraphe avec un texte et une allure donnés : un fichier importé peut en porter une autre que la mesure, et l’annuler la rend. */
+  const textHeights = useRef(new Map<string, Map<string, number>>());
+  const writtenText = (object: BoardObject) => JSON.stringify([object.text ?? '', sync.richTextFormats.get(object.id) ?? null, paragraphLook(object)]);
+  /** Avant un changement qui remesure ce paragraphe. Une hauteur qui attend encore sa mesure n’est pas celle de ce texte. */
+  const observeTextHeight = useCallback((object: BoardObject | undefined) => {
+    if (object?.type !== 'text' || !object.text || textFits.current.has(object.id)) return;
+    const heights = textHeights.current.get(object.id) ?? new Map<string, number>();
+    textHeights.current.set(object.id, heights.set(writtenText(object), object.h));
+  }, [sync]);
   type TextRefusal = [refused: Extract<BoardOperation, { kind: 'update' }>, message: string, code: string];
   /** Retire un à un les objets d’une suppression groupée que personne n’a changés. */
   const removeRest = useRef<(ids: readonly string[]) => void>(() => {});
@@ -9529,6 +9538,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       if (operation.kind !== 'update') retireSyncedObject(id);
       else if (operation.patch.text !== undefined || operations.length === 1 && rewritesNode(operation)) observeMindMapSize(previous);
+      // Supprimé puis rendu, un paragraphe se remesure aussi.
+      if (operation.kind === 'delete' || reflowsText(operation)) observeTextHeight(previous);
       if (operations.length === 1) confirmed ||= confirmsSingleOperation(operation, previous);
       if (track) {
         // Historical servers accept an explicit ink in the inverse, but do not accept resetting an implicit paragraph ink to null.
@@ -9838,7 +9849,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (object?.type !== 'text' || !object.text || object.locked || !canEdit || linkedCopyIds.has(id) || privateRoundActive) return;
     const converted = convertedHeights.current.get(id);
     const height = converted?.text === object.text && converted.look === paragraphLook(object) && converted.format === JSON.stringify(sync.richTextFormats.get(id) ?? null) ? converted.h
-      : canvasModule.fittedTextHeight(object, sync.richTextFormats.get(id));
+      : textHeights.current.get(id)?.get(writtenText(object)) ?? canvasModule.fittedTextHeight(object, sync.richTextFormats.get(id));
     // Un agrandissement par un coin laisse moins d’une unité d’écart.
     if (Math.abs(height - object.h) <= 1) return;
     const patch = growText(object, height);
@@ -11943,6 +11954,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (after.text === null && before.text !== null) return Promise.resolve(undefined);
     }
     observeMindMapSize(object);
+    observeTextHeight(object);
     const attempt: RichTextAttempt = retry ? previous : {
       scope, before, after, intent, order: intent === 'undo' ? sync.historyOrder : ++sync.historyOrder,
       op: { id: crypto.randomUUID(), kind: 'update', objectId, observedRevision, expectedText: before.text,
@@ -18199,6 +18211,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const searchMatchIds = useMemo(() => outlineCanvasMatches.length ? new Set(outlineCanvasMatches) : undefined, [outlineCanvasMatches]);
   function selectOutlineResults(trigger: HTMLButtonElement) {
     if (!outlineCanvasMatches.length || sync.terminal || breakoutNavigation.current || logoutPending.current) return;
+    // Un résultat replié s’ouvre, comme quand on le montre seul : le nombre annoncé le compte.
+    for (const id of outlineCanvasMatches) { const object = getProjectedObject(sync, id); if (object) revealMindMapObject(object); }
     onSelection(outlineCanvasMatches);
     setTool('select');
     // Sur un petit écran, la barre de la sélection attend que le volet lui laisse le tableau.

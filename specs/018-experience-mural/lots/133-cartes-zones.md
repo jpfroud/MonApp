@@ -34,6 +34,8 @@ Source : enquêtes K, B, C, D et I jouées sur `7ae1d12c`.
 | D5 | Un geste retenu par une réponse perdue part au retour, sauf si une autre personne a changé l’objet |
 | I9, I12 | Miniature relue après avoir masqué une étape ; direct refusé en 503 quand la base est arrêtée |
 | I29 | Sonde inchangée. L’exploitation dit de surveiller l’espace disque et le code 53100 |
+| Graine 15035 | Un paragraphe importé à une hauteur qui n’est pas la sienne la retrouve quand on annule une frappe, une taille ou sa suppression |
+| Fiche 132 | « Tout sélectionner » dans la recherche ouvre les branches repliées et choisit tout ce que le nombre annonce |
 
 **Non reproduits, sans correction** : C5 (« pourrions-nous » se coupe après son trait d’union), B7 chez un visiteur, et deux finitions de K27 : le message faux d’un croquis choisi, et la dernière ligne coupée d’un post-it changé en losange. Pour K77, la moitié « tableau neuf sous les barres » non plus, essayée sur le tableau dynamique seulement.
 
@@ -47,6 +49,7 @@ C24, cause : le lot 113 l’avait retiré parce que l’annulation ne rendait ri
 - **C55** : une grille ou une zone verrouillée refuse encore, avec le message d’avant. Un objet verrouillé après « Zone seule » revient lui aussi à l’annulation s’il tient en entier dans la zone ; si l’animation le retient, la zone revient sans lui. Un visiteur garde le refus d’avant.
 - **K59, « Grouper » reste à 200** : essayé objet par objet, puis retiré à la relecture. L’envoi dure jusqu’à une demi-minute, un refus laisserait un groupe à moitié fait, et le groupe d’une autre personne pourrait être écrasé. Il faut un lot plus grand au serveur.
 - **K59, limite de 200 gardée** avec une zone en grille, un tableau, un croquis, un texte mis en forme ou sur fond coloré : ils partent en un lot. Un message le dit.
+- **Graine 15035** : rendre la hauteur importée à l’annulation, au lieu de la corriger à l’import. Le serveur ne mesure pas les textes, et un import ne doit pas changer ce qu’il reçoit. Retour : `textHeights`, `src/App.tsx`.
 - **K32** : le volet s’ouvre dans « Propriétés », au lieu d’un volet de plus.
 - **C26** : seuls les voisins recouverts déclenchent l’écart ; rétrécir ne rapproche rien.
 - **C49** : le nœud orphelin n’est pas empêché ; il s’affiche comme une carte et ne se perd plus (C48).
