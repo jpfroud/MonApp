@@ -1,3 +1,4 @@
+import { publishedTable } from './table-extras.mjs';
 import { validateCardDependencyArchive } from './card-dependencies.mjs';
 import { frameHierarchyLimits } from './frame-hierarchy.mjs';
 import { normalizeMindMapArchive } from './mind-map.mjs';
@@ -70,7 +71,7 @@ function portableFrameObject(source, branch, frameId) {
     || (fields.prototypeTargetId !== null && branch.get(fields.prototypeTargetId)?.type !== 'frame'))) {
     delete fields.prototypeTargetId;
   }
-  const portable = boardObjectInput(fields);
+  const portable = boardObjectInput(publishedTable(fields));
   if (portable.cardMirrorOf !== undefined) {
     const original = branch.get(portable.cardMirrorOf);
     if (original?.type !== 'card' || original.cardMirrorOf !== undefined) delete portable.cardMirrorOf;

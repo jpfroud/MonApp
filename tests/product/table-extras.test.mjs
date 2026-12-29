@@ -271,3 +271,24 @@ test('un bloc démesuré ne bloque pas un modèle, et une entrée périmée ne s
   const stale = { ...table([['A'], ['Autre texte']], { name: 'S', columns: [] }), points: writeTableExtras({ w: [[1, 0, textHash('Voir'), [[0, 4, 0, '', 'https://exemple.fr/']]]] }) };
   assert.throws(() => requireKnownWordLinks(stale, () => knownLinkedCells([stale]), () => new Error('refus')), /refus/u);
 });
+
+test('un tableau intégré ne publie ni adresse sous un mot, ni vue, ni choix absent des cellules', async () => {
+  const { publishedTable } = await import('../../server/table-extras.mjs'), { projectVersionEmbedFrame } = await import('../../server/version-embed-scene.mjs');
+  const rows = [['Tâche', 'État'], ['Voir le guide', 'Fait']];
+  const object = { ...table(rows), points: [...table(rows).points, ...writeTableExtras({ c: [null, { o: [['Fait', '#cdebc9'], ['Réservé', '']] }],
+    v: [{ i: 'v', t: 't', n: 'Pour Camille', f: [[0, 'is', 'Interne']] }], w: [[1, 0, textHash('Voir le guide'), [[8, 13, 3, '#b3261e', 'https://interne.exemple/guide']]]] })] };
+  for (const shown of [publishedTable(object), projectVersionEmbedFrame([{ id: 'zone', type: 'frame', x: 0, y: 0, w: 2000, h: 900, text: 'Z' }, { ...object, frameParentId: 'zone' }], 'zone').find(({ type }) => type === 'table')]) {
+    const { extras } = readTableExtras(shown.points);
+    assert.doesNotMatch(JSON.stringify(extras), /interne|Camille|Interne|Réservé/u);
+    assert.deepEqual([extras.w, extras.v, extras.c[1].o], [[[1, 0, textHash('Voir le guide'), [[8, 13, 3, '#b3261e']]]], [], [['Fait', '#cdebc9']]]);
+    assert.equal(shown.text, object.text);
+  }
+});
+
+test('des choix réglés ne restent pas dans un modèle quand leur colonne désigne des personnes', async () => {
+  const { withoutPeople } = await import('../../server/template-scene.mjs');
+  const object = table([['Tâche', 'Qui'], ['Salle', 'Camille']], { name: 'S', columns: [undefined, { kind: 'person' }] });
+  object.points = [...object.points, ...writeTableExtras({ c: [{ o: [['Urgent', '']] }, { o: [['Camille', '']] }] })];
+  const { extras } = readTableExtras(withoutPeople(object).points);
+  assert.deepEqual([extras.c[0].o, extras.c[1].o], [[['Urgent', '']], undefined]);
+});

@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { WebSocket } from 'ws';
-import { createVisitorRateLimits, visitorLinkOrigin } from '../../server/visitor-links.mjs';
+import { createVisitorRateLimits, visitorEntryCookies, visitorLinkOrigin, visitorSessionHash } from '../../server/visitor-links.mjs';
 import { memoryLimits } from '../support/shared-state.mjs';
 import { startServer, temporaryDatabase } from './support.mjs';
 
@@ -38,9 +38,10 @@ function read(app, path, { cookie, account, method = 'GET', body, visit, scope, 
       response.on('error', reject);
       response.on('end', () => {
         try {
-          const setCookie = response.headers['set-cookie']?.[0];
+          const cookies = response.headers['set-cookie'] ?? [];
+          const setCookie = cookies[0];
           const raw = Buffer.concat(chunks).toString('utf8');
-          resolve({ status: response.statusCode, data: raw ? JSON.parse(raw) : undefined, setCookie,
+          resolve({ status: response.statusCode, data: raw ? JSON.parse(raw) : undefined, setCookie, cookies,
             cookie: setCookie?.split(';')[0], cache: response.headers['cache-control'] });
         } catch (error) { reject(error); }
       });
@@ -691,7 +692,8 @@ test('protected links keep previous access on failed proof and persist only doma
   assert.equal(viewed.status, 200);
   assert.equal(viewed.data.linkId, link.id);
   assert.equal(viewed.data.board.id, protectedBoard.id);
-  assert.equal((await call(visitorBoard, { cookie: previous.cookie })).status, 401);
+  // La visite par un autre lien continue.
+  assert.equal((await call(visitorBoard, { cookie: previous.cookie })).status, 200);
   assert.equal((await call('/api/auth/me', authenticated)).data.user.id, outsider.id);
   assert.equal((await call(boardPath, authenticated)).status, 404);
   assert.equal((await call(boardPath, { cookie: accepted.cookie })).status, 401);
@@ -791,6 +793,139 @@ test('expiry, archive and transfer close outstanding visitor grants, with atomic
   } finally { db.close(); }
 });
 
+/** Ce que garde un navigateur après chaque réponse, dans l’ordre où il a reçu ses témoins. */
+function browserCookies() {
+  const jar = new Map();
+  return { take(cookies) {
+    for (const [pair, ...attributes] of cookies.map(value => value.split('; '))) {
+      const [name, value] = pair.split('=');
+      if (attributes.includes('Max-Age=0')) jar.delete(name); else jar.set(name, value);
+    }
+  }, jar, header: () => [...jar].map(([name, value]) => `${name}=${value}`).join('; ') };
+}
+
+test('un navigateur garde une visite par lien, huit au plus, et chacune ne montre que son tableau', { timeout: 20_000 }, async t => {
+  const fixtureData = await fixture(t);
+  const { call } = fixtureData;
+  const owner = await fixtureData.account('Lou');
+  const boards = [];
+  for (let index = 0; index < 9; index++) {
+    const { id } = await fixtureData.board(owner, `Tableau ${index}`);
+    boards.push({ id, ...(await issue(fixtureData, id, owner)).data });
+  }
+  const browser = browserCookies();
+  const open = async ({ token }) => {
+    const answer = await redeem(fixtureData, token, browser.header());
+    assert.equal(answer.status, 200);
+    browser.take(answer.cookies);
+    return answer;
+  };
+  const shown = async ({ link }) => (await call(visitorBoard, { cookie: browser.header(), visit: link.id })).data.board?.id;
+  // Une visite d’avant, connue du seul témoin sans lien : elle reçoit le sien.
+  await open(boards[0]);
+  browser.jar.delete(`__Host-canevif_visitor_${boards[0].link.id}`);
+  await open(boards[1]);
+  assert.equal(await shown(boards[0]), boards[0].id);
+  assert.equal(await shown(boards[1]), boards[1].id);
+  // Sans lien nommé, la dernière ouverte.
+  assert.equal((await call(visitorBoard, { cookie: browser.header() })).data.board.id, boards[1].id);
+  // Le témoin d’un lien n’ouvre pas celui d’un autre.
+  const swapped = `__Host-canevif_visitor_${boards[1].link.id}=${browser.jar.get(`__Host-canevif_visitor_${boards[0].link.id}`)}`;
+  assert.equal((await call(visitorBoard, { cookie: swapped, visit: boards[1].link.id })).status, 401);
+  // La même visite se reprend sans nouveau témoin.
+  assert.deepEqual((await redeem(fixtureData, boards[0].token, browser.header())).cookies, []);
+
+  // Une visite fermée ailleurs s’efface à l’ouverture suivante.
+  assert.equal((await call(`${linkPath(boards[1].id)}/${boards[1].link.id}`, { cookie: owner.cookie, method: 'DELETE' })).status, 200);
+  for (const board of boards.slice(2)) await open(board);
+  assert.equal(browser.jar.has(`__Host-canevif_visitor_${boards[1].link.id}`), false);
+  assert.equal(await shown(boards[0]), boards[0].id);
+  assert.equal(browser.jar.size, 9);
+  // Une neuvième : la plus ancienne part, et rend sa place.
+  const { id } = await fixtureData.board(owner, 'De trop');
+  await open({ id, ...(await issue(fixtureData, id, owner)).data });
+  assert.equal(await shown(boards[0]), undefined);
+  assert.equal(await shown(boards[2]), boards[2].id);
+  assert.equal(browser.jar.size, 9);
+  const db = fixtureData.database();
+  try { assert.equal(db.prepare('SELECT count(*) AS total FROM board_visitor_sessions WHERE link_id = ?').get(boards[0].link.id).total, 0); }
+  finally { db.close(); }
+
+  const left = await call('/api/visitors/session', { cookie: browser.header(), visit: boards[2].link.id, method: 'DELETE' });
+  browser.take(left.cookies);
+  assert.equal(browser.jar.has(`__Host-canevif_visitor_${boards[2].link.id}`), false);
+  assert.equal(await shown(boards[3]), boards[3].id);
+});
+
+test('la part d’une visite tient à son témoin, sans celui de la dernière visite ou avec un inventé', () => {
+  const link = randomUUID();
+  const token = 'a'.repeat(43);
+  const own = `__Host-canevif_visitor_${link}=${token}`;
+  const share = (cookie, headers = { 'x-canevif-visit': link }) => visitorSessionHash({ headers: { cookie, ...headers } });
+  const expected = share(own);
+  assert.ok(expected);
+  for (const other of ['b', 'c', 'd']) assert.equal(share(`__Host-canevif_visitor=${other.repeat(43)}; ${own}`), expected);
+  assert.equal(share(own, { 'sec-websocket-protocol': `canevif-visit.${link}` }), expected);
+  assert.equal(share(own, {}), null);
+  assert.equal(share(`${own}; ${own}`), null, 'un témoin en double ne vaut rien');
+});
+
+test('une demande chargée de témoins inventés n’en fait lire qu’un nombre borné', () => {
+  const cookie = Array.from({ length: 150 }, () => `__Host-canevif_visitor_${randomUUID()}=${'a'.repeat(43)}`).join('; ');
+  let reads = 0;
+  const { answers, left } = visitorEntryCookies({ headers: { cookie } }, randomUUID(), 'b'.repeat(43), 60, () => { reads++; });
+  assert.ok(reads <= 17, String(reads));
+  assert.ok(answers.length <= 18, String(answers.length));
+  assert.deepEqual(left, []);
+});
+
+test('une visite suspendue garde son témoin et sa place quand un autre lien s’ouvre', { timeout: 15_000 }, async t => {
+  const fixtureData = await fixture(t, true, true);
+  const { call } = fixtureData;
+  const owner = await fixtureData.account('Lou');
+  const [first, second] = [await fixtureData.board(owner, 'Premier'), await fixtureData.board(owner, 'Second')];
+  const issued = await call(linkPath(first.id), { cookie: owner.cookie, method: 'POST', body: { durationHours: 1, role: 'contribute' } });
+  const browser = browserCookies();
+  browser.take((await redeem(fixtureData, issued.data.token)).cookies);
+  // La contribution se ferme pour toute l’installation, puis revient.
+  await fixtureData.restart(false);
+  const { token } = (await issue(fixtureData, second.id, owner)).data;
+  browser.take((await redeem(fixtureData, token, browser.header())).cookies);
+  assert.ok(browser.jar.has(`__Host-canevif_visitor_${issued.data.link.id}`));
+  assert.equal((await call(visitorBoard, { cookie: browser.header(), visit: issued.data.link.id })).status, 401);
+  await fixtureData.restart(true);
+  assert.equal((await call(visitorBoard, { cookie: browser.header(), visit: issued.data.link.id })).data.board.id, first.id);
+});
+
+test('une visite ouverte par un serveur antérieur, à côté d’un témoin de lien mort, rend sa place à l’entrée suivante', { timeout: 15_000 }, async t => {
+  const fixtureData = await fixture(t);
+  const owner = await fixtureData.account('Lou');
+  const { id } = await fixtureData.board(owner, 'Tableau');
+  const { link, token } = (await issue(fixtureData, id, owner)).data;
+  const former = (await redeem(fixtureData, token)).cookie;
+  const cookie = `${former}; __Host-canevif_visitor_${link.id}=${'a'.repeat(43)}`;
+  const entered = await redeem(fixtureData, token, cookie);
+  assert.equal(entered.cookies.length, 2);
+  assert.equal((await fixtureData.call(visitorBoard, { cookie: former, visit: link.id })).status, 401);
+  const db = fixtureData.database();
+  try { assert.equal(db.prepare('SELECT count(*) AS total FROM board_visitor_sessions WHERE link_id = ?').get(link.id).total, 1); } finally { db.close(); }
+});
+
+test('demander ce qu’exige un lien n’ouvre aucune visite', { timeout: 15_000 }, async t => {
+  const fixtureData = await fixture(t);
+  const owner = await fixtureData.account('Lou');
+  const { id } = await fixtureData.board(owner, 'Tableau');
+  const { link, token } = (await issue(fixtureData, id, owner)).data;
+  const check = () => fixtureData.call('/api/visitors/redeem', { method: 'POST', body: { token }, headers: { 'X-Canevif-Visit-Check': '1' } });
+  const open = await check();
+  assert.deepEqual([open.status, open.data, open.cookies], [200, { linkId: link.id }, []]);
+  const db = fixtureData.database();
+  try { assert.equal(db.prepare('SELECT count(*) AS total FROM board_visitor_sessions').get().total, 0); } finally { db.close(); }
+  assert.equal((await fixtureData.call(`${linkPath(id)}/${link.id}`, { cookie: owner.cookie, method: 'PATCH', body: { passphrase: `phrase ${randomUUID()}` } })).status, 200);
+  const closed = await check();
+  assert.deepEqual([closed.status, closed.data.code, closed.cookies], [401, 'visitor_passphrase_required', []]);
+});
+
 test('a full visitor link preserves existing sessions and freeing one does not change another board', { timeout: 15_000 }, async t => {
   const fixtureData = await fixture(t);
   const owner = await fixtureData.account('Lou');
@@ -819,6 +954,10 @@ test('a full visitor link preserves existing sessions and freeing one does not c
   const switched = await redeem(fixtureData, secondLink.token, existing);
   assert.equal(switched.status, 200);
   assert.equal(switched.data.linkId, secondLink.link.id);
+  // Ouvrir un autre lien garde la première visite, et sa place ; la fermer rend cette place.
+  assert.equal((await fixtureData.call(visitorBoard, { cookie: existing })).data.board.id, first.id);
+  assert.equal((await redeem(fixtureData, firstLink.token)).status, 429);
+  assert.equal((await fixtureData.call('/api/visitors/session', { cookie: existing, visit: firstLink.link.id, method: 'DELETE' })).status, 200);
   assert.equal((await fixtureData.call(visitorBoard, { cookie: existing })).status, 401);
   const currentBrowser = { cookie: switched.cookie };
   assert.equal((await fixtureData.call(visitorBoard, currentBrowser)).data.board.id, second.id);
@@ -840,7 +979,8 @@ test('a full visitor link preserves existing sessions and freeing one does not c
   assert.equal((await fixtureData.call(visitorBoard, { cookie: switched.cookie })).data.board.id, second.id);
   const pinnedExit = await fixtureData.call('/api/visitors/session', { ...currentBrowser, visit: secondLink.link.id, method: 'DELETE' });
   assert.equal(pinnedExit.status, 200);
-  assert.equal(pinnedExit.setCookie, undefined);
+  // Seul le témoin de ce lien s’efface : celui de la dernière visite a pu changer depuis.
+  assert.deepEqual(pinnedExit.cookies.map(value => value.split(';')[0]), [`__Host-canevif_visitor_${secondLink.link.id}=`]);
   assert.equal((await fixtureData.call(visitorBoard, currentBrowser)).status, 401);
   assert.equal((await fixtureData.call(visitorBoard, { cookie: refill.cookie })).data.board.id, first.id);
 });

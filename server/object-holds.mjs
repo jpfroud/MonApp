@@ -50,6 +50,9 @@ export function createObjectHolds(db) {
   const select = db.prepare(`SELECT json_extract(hold.payload, '$.generation') AS created_revision, json_extract(hold.payload, '$.token') AS token
     FROM board_objects AS object JOIN board_objects AS hold ON hold.board_id = object.board_id
     WHERE hold.id = ? AND object.board_id = ? AND object.id = ? AND object.deleted = 0 AND ${holdsObject('object')}`);
+  const several = db.prepare(`SELECT /* board ?1 */ 1 AS one FROM json_each(?) wanted
+    JOIN board_objects AS object ON object.board_id = ? AND object.id = wanted.value AND object.deleted = 0
+    JOIN board_objects AS hold ON hold.board_id = object.board_id AND hold.id = '${holdRow}' || object.id AND ${holdsObject('object')} LIMIT 1`);
   const read = db.prepare('SELECT payload FROM board_objects WHERE board_id = ? AND id = ? AND deleted = 1');
   const save = db.prepare(`INSERT INTO board_objects (board_id, id, payload, created_revision, deleted) VALUES (?, ?, ?, 0, 1)
     ON CONFLICT (board_id, id) DO UPDATE SET payload = excluded.payload`);
@@ -57,6 +60,8 @@ export function createObjectHolds(db) {
 
   return {
     get: (boardId, objectId) => select.get(holdRow + objectId, boardId, objectId),
+    /** Vrai si l’un de ces objets, donnés en liste JSON, est retenu. */
+    any: (boardId, ids) => several.get(ids, boardId) !== undefined,
     place(boardId, objectId, generation, token) {
       save.run(boardId, holdRow + objectId, JSON.stringify({ generation, token }));
     },

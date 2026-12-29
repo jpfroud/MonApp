@@ -48,5 +48,6 @@ export type VisitorPresenceMessage =
   | { type: 'visitor-voting' }
   | { type: 'visitor-presentation'; presentation: VisitorPresentation | null; ended?: string }
   | { type: 'visitor-reactions'; reactions: { id: string; person: string | null; name: string; kind: LiveReactionKind; count?: number }[] }
+  | { type: 'visitor-reaction-policy'; muted: boolean }
   | { type: 'visitor-laser'; trails: { id: string; person: string | null; color: string; points: Point[]; at?: number }[] }
   | { type: 'visitor-laser-clear'; ids: string[] };

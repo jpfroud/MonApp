@@ -306,3 +306,29 @@ test('une copie mise en forme s’annule encore quand le retour d’un autre pos
   await f.redo();
   await expect.poll(f.texts).toEqual(['Au fond', 'Dessous', 'Une idée', 'Une idée']);
 });
+
+test('coller puis couper aussitôt met dans le presse-papiers ce qui vient d’être coupé', async ({ page }) => {
+  const [first, second] = [item('text', -400, -20, 200, 40, { text: 'premier' }), item('text', 0, -20, 200, 40, { text: 'second' })];
+  const f = await alone(page, [first, second]);
+  for (const x of [-370, 30]) {
+    await page.mouse.dblclick(...f.at(x, 0));
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Control+b');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('canvas-text-editor')).toHaveCount(0);
+  }
+  await undoReady(page);
+  await page.mouse.click(...f.at(-320, 0));
+  await page.keyboard.press('Control+c');
+  await page.mouse.click(...f.at(100, 0));
+  await page.keyboard.press('Control+v');
+  await page.keyboard.press('Control+x');
+  await page.waitForTimeout(1200);
+  const left = await f.texts();
+  await page.mouse.click(...f.at(300, 250));
+  await page.keyboard.press('Control+v');
+  // Ce qui a quitté le tableau revient, quel que soit l’objet que la touche a visé.
+  await expect.poll(f.texts).toHaveLength(left.length + 1);
+  const gone = ['premier', 'premier', 'second'].filter((text, index, all) => left.filter(one => one === text).length < all.filter(one => one === text).length)[0];
+  await expect.poll(f.texts).toEqual([...left, gone].sort());
+});

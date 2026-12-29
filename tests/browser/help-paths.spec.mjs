@@ -71,7 +71,7 @@ test('the commands named by the help are where it says, for each role', async ({
       'Plan de présentation', 'Présenter', 'Commentaires', 'Personnes', 'Partager',
       ...inside('Options du tableau', ['Rechercher dans le tableau', 'Informations', 'Options', 'Navigation', 'Exporter', 'Discussion du tableau', 'Journal d’activité']),
       'Options du tableau › Informations › Informations du tableau', ...inside('Options du tableau › Options', ['Réglages du tableau', 'Gérer les personnes']),
-      ...inside('Réglages du tableau › Affichage', ['Apparence du tableau', 'Afficher la grille', 'Afficher les curseurs', 'Couper les réactions', 'Partager mon curseur']),
+      ...inside('Réglages du tableau › Affichage', ['Apparence du tableau', 'Afficher la grille', 'Afficher les curseurs', 'Couper les réactions sur mon écran', 'Partager mon curseur']),
       ...inside('Réglages du tableau › Vues et présentation', ['Vue Kanban', 'Chronologie du tableau', 'Table des cartes', 'Ordre de présentation']),
       'Réglages du tableau › Accès et collaboration › Notifications du tableau',
       ...inside('Aide', ['Documentation (nouvel onglet)', 'Raccourcis clavier', 'Vérifier l’accessibilité']),

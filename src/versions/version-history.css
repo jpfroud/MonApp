@@ -151,3 +151,7 @@
   .version-history-tools .button:only-child { margin-inline-start: auto; }
   .version-history-selection { inset-block-end: calc(100% + 66px); }
 }
+
+@media (max-width: 380px) { .version-history-banner h2 { line-height: 1.15; white-space: normal; } }
+/* Zoom à 400 % : la barre de navigation couvrirait « Revenir au tableau ». Les gestes et les touches zooment toujours. */
+@media (max-height: 360px) { .version-history-canvas .board-navigation-area { display: none; } }

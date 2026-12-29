@@ -1,5 +1,6 @@
 import { createTextMeasure } from '../text-measure.ts';
 import type { BoardPaper } from '../board-background.ts';
+import { readsRightToLeft, withDirection, writesRightToLeft } from '../bidi.ts';
 import { inkOnFill, paperUnder } from '../canvas-object-style.ts';
 import { frameTitleLine } from '../frame-title-line.ts';
 import type { BoardObject } from '../model';
@@ -191,7 +192,7 @@ export function drawExportedTable(target: CanvasRenderingContext2D, { marks }: E
       target.font = `${mark.weight} ${mark.size}px ${exportedTableFont}`;
       target.textAlign = mark.end ? 'right' : 'left';
       target.fillStyle = mark.onPaper ? paper.ink ?? inkOnFill(paper.surface) : mark.color;
-      target.fillText(mark.text, mark.x, mark.baseline);
+      withDirection(target, writesRightToLeft(mark.text) ? readsRightToLeft(mark.text) : undefined, () => target.fillText(mark.text, mark.x, mark.baseline));
     } else {
       target.save();
       target.translate(mark.x, mark.y);

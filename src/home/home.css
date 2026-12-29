@@ -160,6 +160,7 @@ a.home-entry { text-decoration: none; }
 .board-card-caption, .room-card-caption { display: grid; min-width: 0; gap: 5px; padding: 12px 14px 13px; }
 .board-card-caption strong, .room-card-caption strong { overflow: hidden; font-size: 14.5px; font-weight: 650; letter-spacing: -.01em; text-overflow: ellipsis; white-space: nowrap; }
 .board-card-caption strong { padding-right: 30px; }
+.room-card-caption strong { padding-right: 30px; }
 .board-card-edited { display: flex; min-width: 0; align-items: center; gap: 7px; color: #51606e; font-size: 12.5px; }
 .board-card-edited > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .board-card-edited .avatar { width: 20px; height: 20px; flex: none; font-size: 9px; }
@@ -173,8 +174,9 @@ a.home-entry { text-decoration: none; }
 .board-favorite[aria-pressed='true'] svg { fill: #f2b84b; }
 .board-card-menu-button { right: 8px; }
 /* Le menu se place à la hauteur du titre, sous un aperçu au rapport 16/10. */
-.board-grid > li { container-type: inline-size; }
+.board-grid > li, .room-grid > li { container-type: inline-size; }
 .board-card-menu-button { top: calc(62.5cqw + 6px); }
+.room-grid .board-card-menu-button { top: calc(50cqw + 6px); }
 .board-card-person-place { width: 20px; height: 20px; flex: none; }
 .board-card-person { position: absolute; top: calc(62.5cqw + 30px); left: 11px; }
 .board-card-person button { display: grid; width: 28px; height: 28px; place-items: center; padding: 0; border: 0; border-radius: 50%; background: none; }
@@ -280,3 +282,5 @@ a.home-entry { text-decoration: none; }
 .admin-offer p { margin: 0; color: var(--ink); font-size: 14px; }
 .admin-offer > span { display: flex; flex-wrap: wrap; gap: 8px; }
 @media (max-width: 839px) { .admin-offer .button { min-height: 44px; } }
+
+.suspended-notice { --home-line: #e3e8ed; display: grid; width: min(100%, 460px); gap: 10px; font-size: 14px; text-align: start; }

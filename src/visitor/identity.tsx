@@ -18,7 +18,7 @@ const drawings: Record<VisitorTheme, readonly LucideIcon[]> = {
 /** Thème choisi dans les réglages du tableau. */
 export const VisitorThemeContext = createContext<VisitorTheme>('animals');
 const animals = Object.keys(visitorAnimals) as VisitorAnimal[];
-export type VisitorIdentity = { name: string; animal: VisitorAnimal };
+export type VisitorIdentity = { name: string; animal: VisitorAnimal; /** Choisi par la personne, même vide : rien ne le remplace. */ named?: boolean };
 const storageKey = 'canevif-visiteur';
 
 /** Le nom est gardé dans cet onglet : il ne suit ni le lien, ni la personne, d’une visite à l’autre. */
@@ -28,7 +28,7 @@ export function readVisitorIdentity(): VisitorIdentity {
     const saved: unknown = JSON.parse(window.sessionStorage.getItem(storageKey) ?? 'null');
     if (saved && typeof saved === 'object' && 'name' in saved && 'animal' in saved && typeof saved.name === 'string') {
       const animal = animals.find(name => name === saved.animal);
-      if (animal) return { name: cleanVisitorName(saved.name), animal };
+      if (animal) return { name: cleanVisitorName(saved.name), animal, named: true };
     }
   } catch { /* Stockage fermé : l’identité vit le temps de la page. */ }
   return { name: '', animal: picked };

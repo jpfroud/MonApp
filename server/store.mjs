@@ -143,6 +143,7 @@ import { changedComment, commentRevisionSchema, deletedComment } from './comment
 import { commentPlaceSummary, createObjectThreads, decodeCommentPoint, sameCommentPlace } from './comment-places.mjs';
 import { createContentLibrary } from './content-library.mjs';
 import { createScenePlacements } from './scene-placement.mjs';
+import { createScenePlacementSets } from './scene-placement-sets.mjs';
 import { createBoardTemplates } from './board-templates.mjs';
 import { templateScene, withoutObjects } from './template-scene.mjs';
 import { portableScene } from './portable-scene.mjs';
@@ -159,6 +160,7 @@ import { decodeBoardDocument } from './board-document.mjs';
 import { createFrameStages, frameStageSchema } from './frame-stages.mjs';
 import { createFrameHierarchy, frameHierarchyRejection, frameHierarchySchema, frameRootFrames, isFrameHierarchyRejection, validateFrameHierarchyArchive } from './frame-hierarchy.mjs';
 import { relinksOf, tableWriteOf } from './area-batch.mjs';
+import { createGroupBatch, groupChanged } from './group-batch.mjs';
 import { followsTable, relinksTo } from './table-followers.mjs';
 import { createLibrarySearch, librarySearchSchema } from './library-search.mjs';
 import { normalizeMindMapArchive, validateMindMapCreation } from './mind-map.mjs';
@@ -254,6 +256,7 @@ terminalOperationErrors.add('grid_area_full');
 terminalOperationErrors.add('grid_area_too_large');
 terminalOperationErrors.add('paste_form_changed');
 terminalOperationErrors.add('stroke_cut_changed');
+terminalOperationErrors.add('group_changed');
 
 const textChanged = () => new RequestError(409, 'text_changed', 'Le texte d’un objet vient de changer. Relisez-le avant de réessayer.');
 const tableFieldsChanged = () => new RequestError(409, 'table_fields_changed', 'Les champs de la grille ont changé. Actualisez la grille avant de réessayer.');
@@ -806,9 +809,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     throw error;
   }
 
-  const boardList = (predicate = '') => `SELECT b.*, d.description, d.status, a.background, c.tag AS cover_tag, m.role, l.organization_id, l.space_id,
+  const boardList = (predicate = '') => `SELECT b.*, d.description, d.status, a.background, c.tag AS cover_tag, m.role, l.organization_id, l.space_id, owned.name AS owner_name,
       k.label_id AS classification_label_id, automatic.base_label_id AS classification_floor_id, f.user_id IS NOT NULL AS favorite
-      FROM boards b JOIN board_members m ON b.id = m.board_id
+      FROM boards b JOIN board_members m ON b.id = m.board_id JOIN users owned ON owned.id = b.owner_id
       LEFT JOIN board_details d ON d.board_id = b.id
       LEFT JOIN board_appearance a ON a.board_id = b.id
       LEFT JOIN board_covers c ON c.board_id = b.id
@@ -1352,6 +1355,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (code === 'text_background_changed') return new RequestError(409, code, 'L’arrière-plan du texte a changé.');
     if (code === 'sticky_sketch_changed') return stickySketchChanged();
     if (code === 'sticky_sketch_private_workshop') return stickySketchWorkshop();
+    if (code === 'group_changed') return groupChanged();
     if (code === 'grid_area_managed') return gridAreaManaged();
     if (code === 'grid_area_full') return gridAreaFull();
     if (code === 'grid_area_too_large') return gridAreaTooLarge();
@@ -1620,7 +1624,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return true;
   }
 
-  function checkSelectionRichFontBatch(board, { observedRevision, items }, target = 'mindMap') {
+  function checkSelectionRichFontBatch(board, { observedRevision, items, marks }, target = 'mindMap') {
     if (observedRevision > board.revision) throw objectReplaced();
     const bounds = boardCanvasBounds.read(board.id).bounds;
     const objects = [];
@@ -1630,7 +1634,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         || statement.objectTypeConvertedSince.get(board.id, item.objectId, observedRevision)) throw objectReplaced();
       const object = JSON.parse(current.payload);
       if (boardSyncedCopies.isLinked(board.id, object.id, current.created_revision)) throw syncedCopyReadOnly();
-      const incompatible = target === 'objects' ? object.type !== item.labelType || object.type !== 'text' && !richTextShapeLabelTypes.includes(object.type)
+      const incompatible = target === 'objects' ? object.type !== item.labelType || object.type !== 'text' && !richTextShapeLabelTypes.includes(object.type) && !(marks && object.type === 'sticky')
         || object.mindMapParentId !== undefined || object.prototypeControl != null
         || (object.shape ?? null) !== item.shape || (object.rotation ?? null) !== item.rotation || (object.rotationActive ?? null) !== item.rotationActive
         : target === 'sticky' ? object.type !== 'sticky' : object.type !== 'rect' || object.mindMapParentId !== item.mindMapParentId;
@@ -1695,6 +1699,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     };
   }
 
+  /** Une règle ajoutée ici vaut aussi pour les écritures par ensembles : server/scene-placement-sets.mjs et server/group-batch.mjs. */
   function writeSceneOperation(boardId, userId, operation, revision, time, {
     requireUnlocked = false, colorFill = false, followsArea = false, validatedFrameBatch = false, validatedFrameDrop = false,
     validatedConnectionStyle = false,
@@ -2280,7 +2285,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         }
       }
       // Une révélation tire ses identifiants au sort : aucun de ses objets n’est déjà venu ici.
-      const textFormat = options?.revealed ? undefined : returningTextFormat(boardId, operation);
+      // Sous le permis de l’appelant, qui écrit lui-même la mise en forme, rien n’attend de retour : `returningTextFormat` ne le dirait qu’après deux lectures.
+      const textFormat = options?.revealed || options?.formatFollows ? undefined : returningTextFormat(boardId, operation);
       const changes = textFormat !== undefined ? boardRichText.withPermit(boardId, operation.object.id, () => {
         const written = write();
         boardRichText.write(boardId, operation.object.id, revision, textFormat);
@@ -3253,7 +3259,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const label = classificationWithFloor(catalog?.get(row.classification_label_id) ?? null, catalog?.get(row.classification_floor_id));
       // La dernière écriture date le tableau : un nouveau nom, un visiteur ou une manche anonyme ne désigne aucun auteur.
       const author = statement.revisionAuthor.get(row.id, row.revision, row.updated_at);
-      return { ...boardSummary(row, label), favorite: Boolean(row.favorite),
+      return { ...boardSummary(row, label), favorite: Boolean(row.favorite), ownerName: row.owner_name,
         ...(author && { lastEditor: { id: author.id, name: author.name } }) };
     });
   }
@@ -4020,6 +4026,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     ON target.board_id = c.board_id AND target.id = c.id
     AND target.created_revision = c.revision AND target.deleted = 0
     WHERE c.source_board_id = ? AND c.source_object_id = ? AND c.source_generation = ? LIMIT 1`);
+  const copiedAmong = db.prepare('SELECT 1 FROM board_synced_copies WHERE source_board_id = ? AND source_object_id IN (SELECT value FROM json_each(?)) LIMIT 1');
   /** Sans copie, le geste reste dans son tableau : lire la cible d’une copie fait attendre tous les autres. */
   const isLinkedStep = (boardId, objectId, generation) => Boolean(copiedStep.get(boardId, objectId, generation) && linkedStep.get(boardId, objectId, generation));
 
@@ -5825,6 +5832,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const lost = row?.deleted ? deletedObjects.find(boardId, deletedObjects.latestRevision(boardId, id) ?? 0, cutoff) : row;
     return lost && JSON.parse(lost.payload);
   };
+  const writeGroupBatch = createGroupBatch(db, {
+    requireSeen, hasPreparedFrame: (...frame) => frameStages.hasPreparedFrame(...frame), frameProtected: frameStageProtected, isPlannerPart: object => isPlanner(object) || isPlannerColumn(object),
+    coverGuard: presentationOutline.coverGuard, curtain: presentationOutline.curtain, revisionTime, updateRevision: statement.updateRevision,
+    writeOperation, settlePlanners, watchPlanner: (...change) => plannerWrites.watch(...change), displaceThreads: (...change) => objectThreads.displace(...change),
+    threads: { mark: () => objectThreads.mark(), rewind: mark => objectThreads.rewind(mark) }, isTerminalFailure, previousRejection,
+    objectNotFound: missingObject, gridManaged: gridAreaManaged,
+  });
   const visitorEdits = createVisitorEdits({
     db, objectById: statement.objectById, updateRevision: statement.updateRevision, writeSceneOperation, revisionTime, boardRichText,
     deletedObjects, facilitatorLocks, boardSyncedCopies, frameHierarchy, boardCanvasBounds, workshopTools,
@@ -7146,12 +7160,17 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const scenePlacements = createScenePlacements({
     db, sceneLimit: sceneExpansionLimit, boardBytes: id => nativeArchiveBatchSourceSize.get({ id }).bytes,
     transaction, statement, revisionTime, writeOperation, areaHolds, textFormats: boardRichText, boardTags,
-    privateRound: boardId => privateWorkshop.isActive(boardId), coverGuard: presentationOutline.coverGuard,
+    privateRound: hidesWriting, coverGuard: presentationOutline.coverGuard,
     indexTexts(boardId, added, left) {
       if (added.length) librarySearch.addNewObjects(boardId, added);
       if (left.length) librarySearch.removeObjects(boardId, left);
     },
     requireTool: (boardId, userId) => workshopTools.requireTool(boardId, userId, 'library'),
+    hasCurtain: boardId => presentationOutline.curtain(boardId) !== null, limitsTools: workshopTools.limits,
+    sets: createScenePlacementSets(db, {
+      requireAllMutable: facilitatorLocks.requireAllMutable, watchPlanner: (...change) => plannerWrites.watch(...change),
+      leaveThreads: (...departure) => objectThreads.leave(...departure),
+    }),
     withGridPermits(boardId, ids, write) {
       if (ids.some(id => gridAreas.heldByUndo(boardId, id))) throw gridAreaManaged();
       return gridAreas.withPermits(boardId, ids, write);
@@ -7169,8 +7188,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (gridCutProtectedMetadata.get({ boardId, targets: ids, protectReactions: 1 }) || clusterComment.get(boardId, ids)
         || externalObjectLinks.get({ targets: ids, boardId, excluded: ids, structures: 1 })
         || outlinedObject.get(boardId, ids)
-        || targets.some(({ object, generation }) => isLinkedStep(boardId, object.id, generation)
-          || visitorComments.has(boardId, object.id, generation))) throw referenced();
+        || copiedAmong.get(boardId, ids) && targets.some(({ object, generation }) => isLinkedStep(boardId, object.id, generation))
+        || visitorComments.among(boardId, ids) && targets.some(({ object, generation }) => visitorComments.has(boardId, object.id, generation))) throw referenced();
     },
     inVote: (boardId, objectIds) => voting.covers(boardId, objectIds),
     tables: {
@@ -7343,6 +7362,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }, 'DEFERRED');
     },
     presentationQuizzes,
+    /** Ce dont dépend le contenu qu’un export livre à cette personne, en plus des objets : mode privé, étapes masquées et droit de les révéler. */
+    exportVeil: (boardId, userId) => JSON.stringify([privateWorkshop.isActive(boardId), mayRevealSteps(boardId, userId), presentationOutline.covers(boardId)]),
     editablePresentationScene(boardId, userId, principal, { includeTextFormats = false, includeHighlights = false, includePlanners = false } = {}) {
       return transaction(() => {
         const board = requireBoardWithSso(boardId, userId, undefined, principal);
@@ -7944,10 +7965,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }, 'DEFERRED');
     },
     boardRetention,
-    searchLibrary(userId, query, principal) {
+    searchLibrary(userId, query, principal, filter) {
       const shown = results => uncovered(userId, results);
-      if (!organizationSsoGate) return librarySearch.search(userId, query, null, shown);
-      return transaction(() => librarySearch.search(userId, query, ssoVisibilityFor(userId, principal), shown), 'DEFERRED');
+      if (!organizationSsoGate) return librarySearch.search(userId, query, null, shown, filter);
+      return transaction(() => librarySearch.search(userId, query, ssoVisibilityFor(userId, principal), shown, filter), 'DEFERRED');
     },
     setFavorite(boardId, userId, favorite, principal) {
       return transaction(() => {
@@ -8310,8 +8331,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     snapshot(boardId, userId, options, principal) {
       return transaction(() => {
         const board = requireBoard(boardId, userId);
-        requireOrganizationSso(board.organization_id, userId, principal);
-        return readSnapshot(boardId, userId, board, options);
+        const lease = requireOrganizationSso(board.organization_id, userId, principal);
+        const snapshot = readSnapshot(boardId, userId, board, options);
+        // `proof` : la page qui ouvre un tableau protégé doit savoir jusqu’à quand elle peut le montrer.
+        return options?.proof && lease ? { ...snapshot, organizationProofRemainingMs: Math.max(1, Math.floor(lease.validUntil - (organizationSsoNow ?? Date.now)())) } : snapshot;
       }, 'DEFERRED');
     },
     liveAdmission(boardId, principal) {
@@ -9404,6 +9427,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         requireCurrentSession(userId, sessionHash, Date.now());
         const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
         return writeOperationBatch(board, userId, operations, id, scope, { areaBatch: true });
+      });
+      if (result.rejection) throw result.rejection;
+      return result;
+    },
+    applyGroupBatch(boardId, userId, operations, id, scope, sessionHash, principal) {
+      const result = transaction(() => {
+        requireCurrentSession(userId, sessionHash, Date.now());
+        const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
+        return writeGroupBatch(board, userId, operations, id, scope, seenWrites);
       });
       if (result.rejection) throw result.rejection;
       return result;

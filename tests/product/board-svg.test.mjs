@@ -240,7 +240,8 @@ test('SVG document preview preserves structured line order and escapes the edita
 
   const compact = await renderBoardSvg([{ ...document, w: 110, h: 68 }]).text();
   assert.match(compact, /clip-path="url\(#[^")]+\)"/u);
-  assert.match(compact, /Réunion &amp; &lt;suite&gt;/u);
+  // Sur une carte étroite, le titre continue à la ligne.
+  assert.match(compact, /Réunion/u);
   assert.doesNotMatch(compact, /Ordre du jour|Relire|Premier point|Validé|À vérifier/u);
 });
 

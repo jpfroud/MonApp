@@ -34,7 +34,8 @@ export default function PresenceBar({ people, total, limit, reactions, showAll, 
   people: PresencePerson[];
   total: number;
   limit: number;
-  reactions?: { disabled: boolean; error?: string; send: (kind: LiveReactionKind) => boolean };
+  /** `closed` : l’animation les a coupées, et le bouton le dit. */
+  reactions?: { disabled: boolean; closed?: boolean; error?: string; send: (kind: LiveReactionKind) => boolean };
   showAll?: () => void;
   allShown?: boolean;
   invite?: () => void;
@@ -173,7 +174,7 @@ export default function PresenceBar({ people, total, limit, reactions, showAll, 
     onBlur={event => { if (event.relatedTarget) focused.current = null; }}
     className="board-bar board-presence" role="group" data-block-canvas-shortcuts aria-label={plural(total, 'Présence : 1 personne', 'Présence : {total} personnes', { total })}>
     {reactions && <span className="presence-reactions" onPointerEnter={event => hoverReactions(event, event.currentTarget.querySelector('button'))} onPointerLeave={leaveReactions}
-      onPointerDownCapture={event => { if (!event.currentTarget.contains(event.target as Node)) setReactingHovered(false); }}><BarButton label={t('Réagir')} icon={<SmilePlus size={20} aria-hidden="true"/>} popup="dialog" expanded={Boolean(reacting)}
+      onPointerDownCapture={event => { if (!event.currentTarget.contains(event.target as Node)) setReactingHovered(false); }}><BarButton label={reactions.closed ? t('Réactions coupées par l’animation') : t('Réagir')} icon={<SmilePlus size={20} aria-hidden="true"/>} popup="dialog" expanded={Boolean(reacting)}
       disabled={reactions.disabled} onClick={event => toggleReactions(event.currentTarget)}/>
     {reacting && <Popover anchor={reacting} label={t('Réagir')} className="reaction-popover" passive={reactingHovered} close={closeReactions}>
       <ReactionsPicker onSend={reactions.send}/>

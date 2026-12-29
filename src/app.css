@@ -23,6 +23,8 @@
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; min-width: 300px; }
 button, input, select, textarea { font: inherit; }
+/* Chaque paragraphe saisi se lit dans le sens de ses premières lettres : l’arabe et l’hébreu commencent à droite. */
+input, textarea { unicode-bidi: plaintext; }
 button { touch-action: manipulation; }
 button:enabled { cursor: pointer; }
 button:disabled { cursor: default; }
@@ -90,6 +92,7 @@ a { color: inherit; }
 .avatar-small { width: 27px; height: 27px; font-size: 9px; }
 
 .loading-page { display: grid; min-height: 100dvh; align-content: center; justify-items: center; gap: 18px; padding: 30px; text-align: center; color: var(--muted); }
+.loading-page__title { margin: 0; color: inherit; font-size: inherit; font-weight: inherit; outline: none; }
 .auth-shell { display: grid; min-height: 100dvh; grid-template-columns: minmax(350px, .88fr) minmax(440px, 1.12fr); background: #fff; }
 .auth-main { display: flex; flex-direction: column; padding: 36px clamp(32px, 6vw, 92px) 50px; }
 .auth-brand { display: inline-flex; align-items: center; gap: 10px; color: #263441; }
@@ -175,7 +178,7 @@ a { color: inherit; }
 .board-call-loading { position: fixed; z-index: 7; top: 68px; right: 12px; padding: 12px 15px; border: 1px solid #dce5ed; border-radius: 12px; background: #fff; }
 /* L’appel et l’enregistrement flottent sous les barres du haut, à gauche du volet quand il est ouvert. */
 .board-app :is(.board-call-panel, .board-call-loading--call) { top: 68px; max-height: calc(100dvh - 136px); }
-@media (min-width: 840px) {
+@media (min-width: 840px), (min-width: 744px) and (min-height: 600px) {
   .board-app.has-panel :is(.board-call-panel, .board-call-loading--call) { right: calc(var(--board-side-panel-width) + 24px); }
 }
 .frame-parent-control { display: grid; min-width: 0; gap: 7px; padding: 0; margin: 0; border: 0; align-items: start; justify-items: start; overflow-wrap: anywhere; }
@@ -369,7 +372,7 @@ a { color: inherit; }
 .kanban-card-title { width: 100%; overflow-wrap: anywhere; text-align: start; }
 .kanban-assignee { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; color: var(--muted); font-size: .74rem; }
 .kanban-assignee span { min-width: 0; overflow-wrap: anywhere; }
-.kanban-assignee button { flex: 0 0 auto; }
+.kanban-assignee button { min-height: 24px; flex: 0 0 auto; }
 .kanban-empty { padding: 8px; color: var(--muted); font-size: .78rem; }
 .card-metadata { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); min-width: 0; gap: 6px; padding: 7px; border: 1px solid var(--border); border-radius: 7px; }
 .card-metadata legend, .card-metadata label { color: var(--muted); font-size: .74rem; }
@@ -386,7 +389,7 @@ a { color: inherit; }
   .version-preview-canvas { min-height: max(160px, 37dvh); }
   .version-preview-outline { max-height: 135px; }
 }
-.dialog-content { display: grid; gap: 14px; padding: 18px; }
+.dialog-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 18px; }
 .dialog-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .dialog-heading > div { display: flex; align-items: center; gap: 9px; }
 .dialog-heading h2 { color: #2b3f50; font-size: 19px; letter-spacing: -.03em; }
@@ -470,7 +473,7 @@ kbd { padding: 3px 5px; border: 1px solid #d9e3eb; border-radius: 4px; backgroun
   .preview-surface { height: 300px; }
   .preview-sticky { padding: 8px 6px; font-size: 10px; }
 }
-@media (max-width: 839px) {
+@media (max-width: 743px), (max-width: 839px) and (max-height: 599px) {
   .board-app {
     --board-call-compact-height: min(38dvh, 260px);
     --board-call-bottom-inset: max(8px, env(safe-area-inset-bottom));
@@ -487,7 +490,7 @@ kbd { padding: 3px 5px; border: 1px solid #d9e3eb; border-radius: 4px; backgroun
   .outline-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-auto-flow: column; grid-auto-columns: auto; align-items: center; gap: 4px; }
   .outline-list .outline-reveal { display: flex; width: auto; min-height: 36px; gap: 4px; padding-inline: 8px; color: var(--accent-strong); }
 }
-@media (min-width: 600px) and (max-width: 839px) and (orientation: landscape) {
+@media (min-width: 600px) and (max-width: 743px) and (orientation: landscape), (min-width: 600px) and (max-width: 839px) and (max-height: 599px) and (orientation: landscape) {
   .board-app.has-panel:has(> :is(.board-call-panel, .board-call-loading--call)) .side-panel-column {
     bottom: calc(8px - var(--board-call-reserved-height));
   }

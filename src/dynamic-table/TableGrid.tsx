@@ -1,6 +1,8 @@
 import { Plus } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { completeWebAddress, splitWebAddresses } from '../links/web-address';
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
+import { secretLink } from '../links/link-card';
+import { LinkWarningDialog } from '../links/ObjectLinks';
+import { completeWebAddress, siteOf, splitWebAddresses } from '../links/web-address';
 import { parseTableText, type TableRows } from '../table';
 import { followCell, type TableStyle } from '../table-style';
 import { wholeDay } from '../typed-day.ts';
@@ -97,6 +99,15 @@ function GridCell({ words, setting, options, text, label, editable, tab, open, w
     onClick={event => { if (!(event.target instanceof HTMLAnchorElement)) open(); }} onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === 'F2')) { event.preventDefault(); open(); } }}>{shown}</div>;
 }
 
+/** Un mot cache son adresse : elle se montre en entier, et le lien ne s’ouvre qu’au geste suivant. */
+function WordLink({ href, tab, style, children }: { href: string; tab: number; style: CSSProperties; children: string }) {
+  const [asked, setAsked] = useState<HTMLElement>(), canevif = secretLink(href);
+  const ask = (event: MouseEvent<HTMLElement>) => { if (event.button < 2) { event.preventDefault(); setAsked(event.currentTarget); } };
+  return <><a href={href} target="_blank" rel="noopener noreferrer" tabIndex={tab} style={style} onClick={ask} onAuxClick={ask}>{children}</a>
+    {asked && <span onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
+      <LinkWarningDialog warning={{ href, site: canevif ? siteOf(href) : href, canevif }} restoreFocus={asked} close={() => setAsked(undefined)}/></span>}</>;
+}
+
 /** Texte d’une cellule, avec ses mots en gras, en couleur ou en lien. */
 function WordedText({ text, words, tab }: { text: string; words: BoardLabelTextFormat; tab: number }) {
   const source = normalizeBoardRichTextLines(text), parts = [];
@@ -105,7 +116,7 @@ function WordedText({ text, words, tab }: { text: string; words: BoardLabelTextF
     if (start > at) parts.push(source.slice(at, start));
     const style = { fontWeight: bold ? 700 : undefined, fontStyle: italic ? 'italic' : undefined, color, fontFamily: family && boardRichTextFontFamily(family),
       textDecorationLine: [(underline || link) && 'underline', strikethrough && 'line-through'].filter(Boolean).join(' ') || undefined };
-    parts.push(link ? <a key={start} href={link} target="_blank" rel="noopener noreferrer" tabIndex={tab} style={style}>{source.slice(start, end)}</a> : <span key={start} style={style}>{source.slice(start, end)}</span>);
+    parts.push(link ? <WordLink key={start} href={link} tab={tab} style={style}>{source.slice(start, end)}</WordLink> : <span key={start} style={style}>{source.slice(start, end)}</span>);
     at = end;
   }
   return <>{parts}{source.slice(at)}</>;

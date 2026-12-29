@@ -95,6 +95,7 @@ test('tout type d’objet accepte le verrou d’animation, et aucun chemin d’u
     ['op-batch-area', [{ kind: 'delete', objectId: held[0].id }, { kind: 'delete', objectId: area.id }]],
     ['op-batch-area', [{ kind: 'create', object: at('frame', -9, { w: 9000, h: 900, y: -100 }) },
       { kind: 'update', objectId: held[0].id, patch: { frameParentId: area.id }, expectedFrameLayout: layout(held[0]) }]],
+    ['op-batch-group', held.slice(0, 2).map(object => ({ kind: 'update', objectId: object.id, patch: { groupId: 'ensemble' }, expectedGroupId: object.groupId ?? null }))],
     ['op-batch-held-edit', held.slice(0, 2).map(object => shift(object))],
     ['op-batch-held-edit', held.slice(0, 2).map(object => ({ kind: 'delete', objectId: object.id }))],
   ]) {

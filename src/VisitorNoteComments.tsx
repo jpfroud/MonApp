@@ -17,6 +17,13 @@ const quotaWindow = 60000;
 const commentLimit = 4000;
 const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
 
+/** Un commentaire commencé par fil : en écrire un autre n’efface pas celui qui n’a pas pu partir. Vidé, il n’a plus rien à garder. */
+export function withCommentDraft(drafts: readonly VisitorCommentDraft[], target: VisitorCommentTarget, draft: VisitorCommentDraft | undefined) {
+  const place = drafts.findIndex(item => sameCommentTarget(item.target, target));
+  if (!draft?.text && !draft?.command) return place < 0 ? drafts : drafts.filter((_, index) => index !== place);
+  return place < 0 ? [...drafts, draft] : drafts.map((item, index) => index === place ? draft : item);
+}
+
 export function sameCommentTarget(left: VisitorCommentTarget, right: VisitorCommentTarget) {
   return left.linkId === right.linkId && left.scope === right.scope && left.objectId === right.objectId
     && left.createdRevision === right.createdRevision;
@@ -200,7 +207,11 @@ export default function VisitorNoteComments({ target, draft, changeDraft, epoch,
     const session = run.current;
     if (!session?.ready || !session.current() || session.publishing || session.retryAt > Date.now()) return;
     const text = draft?.text.trim();
-    if (!text || text.length > commentLimit) return;
+    if (!text) return;
+    if (text.length > commentLimit) {
+      setWriteMessage(t('Ce commentaire dépasse {limit} caractères. Raccourcissez-le avant de le publier.', { limit: commentLimit.toLocaleString(locale) }));
+      return;
+    }
     const command = draft?.command ?? { id: crypto.randomUUID(), objectId: target.objectId,
       expectedCreatedRevision: target.createdRevision, text };
     changeDraft({ target, text: draft?.text ?? text, command });

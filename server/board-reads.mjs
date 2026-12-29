@@ -22,7 +22,7 @@ function confirmSources(store, { userId, principal }, { sources }) {
  */
 export const reads = {
   board: { long: ({ metadataOnly }) => !metadataOnly, play(store, { boardId, userId, principal, metadataOnly, includeMembers, extra, grants, ai }) {
-    const { boardNoteGrants, ...snapshot } = store.snapshot(boardId, userId, { metadataOnly, includeMembers }, principal);
+    const { boardNoteGrants, ...snapshot } = store.snapshot(boardId, userId, { metadataOnly, includeMembers, proof: true }, principal);
     return written({ ...snapshot, ...extra,
       ...(store.generalAccess.raises(boardId, userId, snapshot.board.role) && { generalAccessRaise: true }),
       // Dès la première image : sans cela, le contenu d’une étape masquée se verrait un instant à l’ouverture.
@@ -43,8 +43,11 @@ export const reads = {
     confirm: (store, { boardId, userId, replayId, principal }) => store.versionReplays.read(boardId, userId, replayId, { metadataOnly: true }, principal) },
   archive: { long: true, right: 'replicate', play: (store, { boardId, userId, principal, version, options }) => written(store.nativeArchiveScene(boardId, userId, principal, version, options)) },
   archives: { long: true, play: (store, { boardIds, principal, busy }) => ({ body: store.nativeArchiveBatch(boardIds, principal, id => busy.includes(id), 'DEFERRED') }) },
-  search: { long: true, play(store, { userId, query, principal }) {
-    const results = store.searchLibrary(userId, query, principal);
+  /** Le PowerPoint modifiable. Masquer ou révéler une étape pendant la lecture change ce que cette personne peut en recevoir. */
+  editable: { long: true, right: 'replicate', play: (store, { boardId, userId, principal, options }) => ({ veil: store.exportVeil(boardId, userId), ...written(store.editablePresentationScene(boardId, userId, principal, options)) }),
+    confirm(store, { boardId, userId }, { veil }) { if (store.exportVeil(boardId, userId) !== veil) throw interrupted(); } },
+  search: { long: true, play(store, { userId, query, principal, filter }) {
+    const results = store.searchLibrary(userId, query, principal, filter);
     return { results };
   } },
   history: { right: ({ filter }) => filter ? 'edit' : undefined, play: (store, { boardId, userId, filter, principal, before }) => written(store.history(boardId, userId, filter, principal, before)) },

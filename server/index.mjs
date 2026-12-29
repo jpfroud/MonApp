@@ -134,7 +134,7 @@ import { fallbackLanguage, fallbackLanguageCookie } from './language.mjs';
 import { spoken } from './phrase.mjs';
 import { createProcessKeys, processSecret } from './process-keys.mjs';
 import { createSharedLimits } from './shared-limits.mjs';
-import { searchTerms } from './library-search.mjs';
+import { searchFilter, searchTerms } from './library-search.mjs';
 import { departureDelay, ignoredSwitches, listeningPort, startupFailure } from './startup.mjs';
 import { previewShare } from './board-preview.mjs';
 import { previousAsset, previousStaticRoot } from './previous-assets.mjs';
@@ -146,7 +146,7 @@ import { networksOf } from './networks.mjs';
 import { createBodyBudget, createEmbedAnswers, placeWith } from './embed-answers.mjs';
 import { createPassphraseTries } from './passphrase-tries.mjs';
 import { createVisitorRateLimits, visitorBasicShapesCapability, visitorBoardVersion, visitorConnectorsCapability, visitorConnectorStylesCapability,
-  visitorCookie, visitorEditsCapability, visitorWideProjectionCapability, visitorFreeTextCapability, visitorFreeTextStyleCapability, visitorStickyTagsHistoryCapability, visitorStickyTagsCapability, visitorStickyStrokeCapability, visitorStickyStrokeHistoryCapability, visitorStickyStrokeWidthCapability, visitorStickyStrokeWidthHistoryCapability, visitorStickyShapeCapability, visitorStickyShapeHistoryCapability, visitorLinkCapacityCapability, visitorLinkChange, visitorLinkIssue, visitorLinkOrigin, visitorLinkPin,
+  visitorCookie, visitorEntryCookies, visitorLinkCheck, visitorEditsCapability, visitorWideProjectionCapability, visitorFreeTextCapability, visitorFreeTextStyleCapability, visitorStickyTagsHistoryCapability, visitorStickyTagsCapability, visitorStickyStrokeCapability, visitorStickyStrokeHistoryCapability, visitorStickyStrokeWidthCapability, visitorStickyStrokeWidthHistoryCapability, visitorStickyShapeCapability, visitorStickyShapeHistoryCapability, visitorLinkCapacityCapability, visitorLinkChange, visitorLinkIssue, visitorLinkOrigin, visitorLinkPin,
   visitorLinkRedemption, visitorNoteRemovalCapability, visitorPassphraseRequired, visitorPenCapability, visitorRoundNotesCapability,
   visitorScopePin, visitorSessionHash, visitorShapeColorsCapability, visitHolds, expiredLinkBatch } from './visitor-links.mjs';
 import { createReadTurns } from './read-turns.mjs';
@@ -402,7 +402,9 @@ export function createCanevifServer({
   const ingress = createPublicIngress(env);
   const answers = createResponseProgress({ ...answerLimits, owner(request) {
     // La session seule, jamais l’en-tête entier : un témoin de plus ne donne pas une part de plus.
-    const name = `${addressOf(request).startsWith('/api/visitors/') ? '__Host-canevif_visitor' : sessionCookieName(secureCookies || encryptedOf(request))}=`;
+    // Un visiteur garde un témoin par lien : c’est sa visite, et non un témoin qu’il pourrait omettre ou inventer, qui compte.
+    if (addressOf(request).startsWith('/api/visitors/')) return visitorSessionHash(request);
+    const name = `${sessionCookieName(secureCookies || encryptedOf(request))}=`;
     return request.headers.cookie?.split(';').map(value => value.trim()).find(value => value.startsWith(name));
   } });
   const hasPublicOrigin = Boolean(env.CANEVIF_PUBLIC_ORIGIN);
@@ -866,7 +868,10 @@ export function createCanevifServer({
     try {
       const capture = await versionCapture.capture(boardId, anchor, { byteBudget, signal: lifetime.signal });
       lifetime.signal.throwIfAborted();
-      return store.versions.saveNamedCapture(boardId, userId, sessionHash, name, anchor, capture, principal, requestId);
+      return await boardRequests.write(boardId, 'saveVersion', { userId, sessionHash }, () => {
+        lifetime.signal.throwIfAborted(); // Partie pendant que l’écriture attendait son tour.
+        return [sessionHash, name, anchor, capture, principal, requestId];
+      });
     } finally {
       response.off('close', disconnected);
     }
@@ -1119,14 +1124,16 @@ export function createCanevifServer({
       if (method === 'POST' && path === '/api/visitors/redeem') {
         requireCanonicalOrigin(request, visitorOrigin);
         const address = ingress.clientAddress(request);
-        await limitVisitors('redeem', address);
+        const check = visitorLinkCheck(request);
+        await limitVisitors(check ? 'check' : 'redeem', address);
         const { token, passphrase } = visitorLinkRedemption(await readJson(request, false, 1_024));
-        const previous = visitorSessionHash(request);
+        const opened = store.visitorLinks.linkOf(token);
+        const previous = visitorSessionHash(request, opened);
         const counted = store.visitorLinks.recognized(token, previous);
         if (counted) await limitVisitors('redeem-link', counted);
         const challenge = store.visitorLinks.passwordChallenge(token, previous);
         if (challenge) {
-          if (passphrase === null) throw visitorPassphraseRequired();
+          if (check || passphrase === null) throw visitorPassphraseRequired();
           let wrong;
           // Avant d’attendre son tour, puis juste avant le calcul : des essais envoyés ensemble ne passent pas devant le compte des premiers.
           const admit = async () => { wrong = await passphraseTries.admit(address, challenge.linkId); };
@@ -1136,12 +1143,17 @@ export function createCanevifServer({
           }
           if (response.destroyed) return;
         }
+        if (check) return json(response, 200, { linkId: opened });
         // Une visite précédente se ferme : ce qu’elle a déjà envoyé passe avant.
         const left = previous && visitedHere(store.visitorLinks.seatOf(previous));
         const result = await boardRequests.pass(left, 'enter', previous, [token, previous, challenge]);
-        if (result.token) response.appendHeader('Set-Cookie', visitorCookie(result.token, result.maxAgeSeconds));
-        if (result.token && previous) visitorLive?.invalidate();
         const { linkId, expiresAt, role } = result;
+        if (result.token) {
+          const { answers, left: forgotten } = visitorEntryCookies(request, linkId, result.token, result.maxAgeSeconds, store.visitorLinks.visitedLink);
+          for (const answer of answers) response.appendHeader('Set-Cookie', answer);
+          for (const session of forgotten) await boardRequests.pass(visitedHere(store.visitorLinks.seatOf(session)), 'leave', session, [session, null]);
+          if (previous || forgotten.length) visitorLive?.invalidate();
+        }
         return json(response, 200, { linkId, expiresAt, ...(role && { role }) });
       }
       if (method === 'GET' && path === '/api/visitors/board') {
@@ -1293,7 +1305,7 @@ export function createCanevifServer({
         const visited = sessionHash && store.visitorLinks.seatOf(sessionHash);
         if (visited) await boardRequests.pass(visitedHere(visited), 'leave', sessionHash, [sessionHash, linkPin], ended => { if (ended) visitorLive?.invalidate(); });
         else if (linkPin !== null) store.visitorLinks.boardOf(sessionHash, linkPin); // Refuse, comme le départ d’une visite que ce lien n’a pas ouverte.
-        if (linkPin === null) response.appendHeader('Set-Cookie', visitorCookie('', 0));
+        response.appendHeader('Set-Cookie', visitorCookie('', 0, linkPin ?? undefined));
         return json(response, 200, { ok: true });
       }
       return failNotFound();
@@ -1442,10 +1454,11 @@ export function createCanevifServer({
     }
     if (path === '/api/search' && method === 'POST') {
       const principal = libraryPrincipal(request, user, hash);
-      const { query } = await readJson(request, false, 2048);
+      const { query, ...narrowed } = await readJson(request, false, 2048);
+      const filter = searchFilter(narrowed);
       requirePrincipalSession(request, principal);
       if (searchTerms(query).length) await signedIn(searches.take(user.id));
-      const found = await readBoard('search', reader, { query, principal });
+      const found = await readBoard('search', reader, { query, principal, filter });
       if (!found) return;
       // Un tableau quitté pendant la recherche n’y paraît plus.
       const readable = desks.parallel && found.results.length ? store.stillReadable([...new Set(found.results.map(({ boardId }) => boardId))], user.id, principal) : undefined;
@@ -1527,7 +1540,7 @@ export function createCanevifServer({
       refreshOrganizationAccess(change, user.id);
       return json(response, 200, { organization: change.organization, ...change.inviteKept && { inviteKept: true } });
     }
-    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-options|visitor-link-policy|ai-policy|member-rules|identity-links|file-policy|color-palette|membership|administrators|ownership|suspensions|reactivation|mural-import|openings)(?:\/([^/]+))?$/.exec(path);
+    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-options|visitor-link-policy|ai-policy|member-rules|identity-links|file-policy|color-palette|name|membership|administrators|ownership|suspensions|reactivation|mural-import|openings)(?:\/([^/]+))?$/.exec(path);
     if (organizationMatch) {
       const [, encodedOrg, section, target] = organizationMatch;
       const organizationId = segment(encodedOrg);
@@ -1539,6 +1552,16 @@ export function createCanevifServer({
         }
         return json(response, 200, section === 'overview' ? { overview: store.organizationOverview.read(organizationId, principal) }
           : { members: store.organizationOverview.members(organizationId, principal) });
+      }
+      if (section === 'name') {
+        if (target || url.search || method !== 'PUT') return failNotFound();
+        const principal = departurePrincipal(request, user, hash);
+        roomRate(user.id);
+        const { name } = await readJson(request, false, 1024);
+        requirePrincipalSession(request, principal);
+        const { organization, people } = store.organizations.rename(organizationId, user.id, nameText(name, 'Le nom de l’organisation', 120), principal);
+        for (const id of people) live.publishOrganizationChange(id);
+        return json(response, 200, { organization });
       }
       if (section === 'mural-import') {
         if (url.search || method !== 'POST') return failNotFound();
@@ -2646,9 +2669,15 @@ export function createCanevifServer({
         return json(response, 200, { colors: store.organizationColorPalette.forBoard(boardId, user.id, principal) });
       }
       case 'general-access': {
-        if (itemId || url.search) break;
+        const asks = method === 'GET' && url.search === '?covered=1';
+        if (itemId || url.search && !asks) break;
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
         requireBoardAccount(principal, user.id);
+        if (asks) {
+          // Même limite que l’entrée : cette question ne permet pas d’essayer des adresses plus vite.
+          await signedIn(auth.limitBoardJoin(request, user.id));
+          return json(response, 200, { covered: store.generalAccess.covers(boardId, user.id, principal) });
+        }
         if (method === 'GET') return json(response, 200, store.generalAccess.read(boardId, user.id, principal));
         if (method === 'PUT') {
           const next = generalAccessInput(await readJson(request, false, 256));
@@ -3418,11 +3447,12 @@ export function createCanevifServer({
             throw invalid('La version des planificateurs du PowerPoint modifiable est invalide.');
           }
           requirePrincipalSession(request, principal);
-          const scene = () => store.editablePresentationScene(boardId, user.id, principal, { includeTextFormats: Boolean(formats), includePlanners: Boolean(planners),
-            includeHighlights: readsHighlights(request) });
-          const editable = scene();
+          const readSlides = () => readBoard('editable', reader, { boardId, principal, options: { includeTextFormats: Boolean(formats), includePlanners: Boolean(planners),
+            includeHighlights: readsHighlights(request) } });
+          let editable = await readSlides();
           // L’inscription au journal a pu attendre : les droits et les étapes masquées se relisent avant l’envoi.
-          return json(response, 200, recordExport([boardId], user.id) ? scene() : editable);
+          if (editable && recordExport([boardId], user.id)) editable = await readSlides();
+          return sendWritten(response, editable);
         }
         if (!itemId && method === 'GET') return sendWritten(response, await readBoard('presentationSequence', reader, { boardId, principal }));
         if (!itemId && method === 'PATCH') {

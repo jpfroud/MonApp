@@ -729,3 +729,122 @@ test('une demande de pose mal formée ne change rien', async t => {
   const { data } = await f.ask(f.owner, `/api/boards/${f.board}`);
   assert.deepEqual([data.revision, data.objects], [0, []]);
 });
+
+/** Contenu varié : presque tout s’écrit par ensembles, coupé par les objets qui gardent leur chemin. */
+function mixedContent() {
+  const { objects, textFormats, textBackgrounds, ...rest } = fullContent();
+  const plain = [
+    note('Premier'), note('Étiqueté', { tags: ['Terrain'] }), note('Dessiné', { stickySketch: [[[100, 100], [900, 900]]] }), note(''),
+    { id: randomUUID(), type: 'rect', x: 10, y: 900, w: 120, h: 80, text: 'Forme "citée" \\ 🎯', rotation: 30, rotationActive: true },
+    { id: randomUUID(), type: 'ellipse', x: 200, y: 900, w: 120, h: 80, text: 'Ronde', linkUrl: 'https://exemple.test/' },
+    { id: randomUUID(), type: 'text', x: 400, y: 900, w: 200, h: 40, text: 'Libre', fontSize: 22 },
+    { id: randomUUID(), type: 'text', x: 400, y: 960, w: 200, h: 40, text: 'Coloré' },
+    { id: randomUUID(), type: 'line', x: 0, y: 1100, w: 200, h: 1 },
+    { id: randomUUID(), type: 'pen', x: 700, y: 1100, w: 100, h: 60, points: [{ x: 0, y: 0 }, { x: 100, y: 60 }], color: '#aa3355', groupId: 'croquis' },
+    { id: randomUUID(), type: 'pen', x: 700, y: 1200, w: 100, h: 60, points: [{ x: 0, y: 0 }, { x: 100, y: 60 }], color: '#aa3355' },
+  ];
+  // Rétablir refuse les dépendances et les doubles de cartes : un autre essai les suit.
+  const kept = objects.filter(object => !object.cardDependency && !object.cardMirrorOf);
+  const mixed = kept.flatMap((object, index) => plain[index] ? [plain[index], object] : [object]);
+  return { objects: mixed, textFormats, textBackgrounds: [...textBackgrounds, { objectId: plain[7].id, color: '#c9f0d8' }], ...rest };
+}
+
+test('écrire par ensembles laisse exactement ce que laisse l’écriture objet par objet', async t => {
+  const f = await launch(t);
+  const step = { id: randomUUID(), type: 'frame', x: 50_000, y: 50_000, w: 300, h: 200, text: 'Étape' };
+  const plan = Object.fromEntries(['Paragraphs', 'Frames', 'Nesting', 'Objects'].map(kind => [`X-Canevif-Outline-${kind}`, '1']));
+  async function board(hide) {
+    const id = await f.create();
+    const { live, snapshot: { draftScope } } = await f.open(id);
+    live.send({ type: 'op', op: { id: randomUUID(), kind: 'create', object: step } });
+    await live.next(message => message.type === 'op');
+    const outline = `/api/boards/${id}/presentation-outline`;
+    const { data: { outline: { version } } } = await f.ask(f.owner, outline, 'GET', undefined, plan);
+    const added = await f.ask(f.owner, outline, 'PATCH', { action: 'add', objectId: step.id, kind: 'frame', observedRevision: 1, expectedVersion: version, draftScope }, plan);
+    assert.equal(added.status, 200, JSON.stringify(added.data));
+    // Une étape masquée, loin du contenu, renvoie chaque objet sur le chemin ordinaire sans rien refuser à qui peut la révéler.
+    if (hide) {
+      const hidden = await f.ask(f.owner, `${outline}/covers`, 'PATCH', { action: 'hide', objectId: step.id, generation: 1, draftScope });
+      assert.equal(hidden.status, 200, JSON.stringify(hidden.data));
+    }
+    return { id, live, draftScope };
+  }
+  const boards = [await board(false), await board(true)];
+  const scene = mixedContent();
+  const commented = scene.objects[0].id;
+  const stored = new DatabaseSync(f.database.path);
+  t.after(() => stored.close());
+  /** Tout ce que la base garde d’un tableau ; les numéros tirés au sort s’effacent. */
+  async function kept({ id }) {
+    const rows = (sql, ...more) => stored.prepare(sql).all(id, ...more).map(row => ({ ...row }));
+    const found = {
+      revision: rows('SELECT revision FROM boards WHERE id = ?'),
+      objects: rows('SELECT id, payload, deleted, created_revision FROM board_objects WHERE board_id = ? ORDER BY id'),
+      journal: rows('SELECT revision, user_id, payload FROM board_operations WHERE board_id = ? ORDER BY revision').map(({ payload, ...row }) => {
+        const { id: operation, scenePlacement, ...op } = JSON.parse(payload);
+        const { id: request, placementId, request: digest, ...proof } = scenePlacement ?? {};
+        return { ...row, op, proof, first: Boolean(operation && operation === request) };
+      }),
+      search: rows(`SELECT d.kind, d.source_id, s.body FROM library_search_documents d JOIN library_search_fts s ON s.rowid = d.document_id
+        WHERE d.board_id = ? AND d.kind = 'object' ORDER BY d.source_id`),
+      searched: rows('SELECT version FROM library_search_object_generations WHERE board_id = ?'),
+    };
+    for (const table of ['board_rich_text', 'board_rich_text_permits', 'board_rich_table_cells', 'board_table_fields', 'board_table_formula_layouts', 'board_table_row_layouts',
+      'board_text_backgrounds', 'board_note_last_editor_proofs', 'board_note_last_editor_badges', 'board_object_preimages', 'board_grid_area_permits', 'board_facilitator_locks']) {
+      found[table] = rows(`SELECT * FROM ${table} WHERE board_id = ?`).map(({ board_id, ...row }) => JSON.stringify(row)).toSorted();
+    }
+    found.places = rows('SELECT object_id FROM comments WHERE board_id = ? ORDER BY object_id');
+    const { objects, textFormats, tableFields, tableTextFormats } = (await f.open(id)).snapshot;
+    return JSON.parse(JSON.stringify({ ...found, shown: { objects, textFormats, tableFields, tableTextFormats } }));
+  }
+  async function same(moment) {
+    const [sets, one] = [await kept(boards[0]), await kept(boards[1])];
+    for (const part of Object.keys(one)) assert.deepEqual(sets[part], one[part], `${moment} : ${part}`);
+    return sets;
+  }
+  const placement = randomUUID();
+  const both = async (action, id, more) => {
+    const answers = await Promise.all(boards.map(({ id: at, draftScope }) => placing(f, at, { action, id, draftScope, ...more })));
+    for (const { status, data } of answers) assert.equal(status, 201, JSON.stringify(data));
+    assert.deepEqual(answers[0].data.receipt, answers[1].data.receipt);
+  };
+
+  await both('place', placement, { scene });
+  const placed = await same('pose');
+  assert.deepEqual(placed.objects.filter(({ deleted }) => !deleted).map(({ id }) => id).toSorted(), [step, ...scene.objects].map(({ id }) => id).toSorted());
+  assert.ok(placed.search.length > 20 && placed.board_rich_text.length === 3 && placed.board_text_backgrounds.length === 2);
+
+  // Un fil effacé ne retient pas le contenu, mais garde la place de son objet.
+  for (const { id } of boards) {
+    const { data: { comment } } = await f.ask(f.owner, `/api/boards/${id}/comments`, 'POST', { text: 'À revoir', objectId: commented });
+    assert.equal((await f.ask(f.owner, `/api/boards/${id}/comments/${comment.id}?expectedVersion=0`, 'DELETE')).status, 200);
+  }
+  await both('undo', randomUUID(), { previousId: placement });
+  const undone = await same('annulation');
+  assert.deepEqual(undone.objects.filter(({ deleted }) => !deleted).map(({ id }) => id), [step.id]);
+  assert.match(undone.places[0].object_id, /^canvas-point_/u);
+
+  await both('place', randomUUID(), { scene });
+  await same('rétablissement');
+  const op = { id: randomUUID(), kind: 'update', objectId: commented, patch: { text: 'Repris' }, expectedText: 'Premier' };
+  for (const { live, draftScope } of boards) {
+    live.send({ type: 'op', draftScope, op });
+    await live.next(message => message.op?.id === op.id);
+  }
+  await same('modification');
+});
+
+test('un tracé refusé par l’atelier retient toute la pose, même entre des objets écrits par ensembles', async t => {
+  const f = await launch(t);
+  const participant = await account(f.url, 'Noé');
+  await f.share(f.board, participant, 'editor');
+  const { snapshot: { draftScope } } = await f.open(f.board);
+  const tools = await f.ask(f.owner, `/api/boards/${f.board}/workshop/tools`, 'PATCH', { expectedVersion: 0, draftScope, active: true, images: true, drawing: false });
+  assert.equal(tools.status, 200, JSON.stringify(tools.data));
+  const { snapshot } = await f.open(f.board, participant);
+  const pen = { id: randomUUID(), type: 'pen', x: 0, y: 300, w: 100, h: 60, points: [{ x: 0, y: 0 }, { x: 100, y: 60 }] };
+  const place = objects => placing(f, f.board, { action: 'place', id: randomUUID(), draftScope: snapshot.draftScope, scene: { objects } }, participant);
+  denied(await place([note(), pen, note()]), 403, 'workshop_tool_restricted');
+  assert.deepEqual((await f.archive(f.board)).objects, []);
+  assert.equal((await place([note(), note()])).status, 201);
+});

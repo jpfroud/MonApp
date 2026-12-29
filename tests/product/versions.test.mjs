@@ -147,7 +147,7 @@ test('failure to record restore provenance rolls back the new board', { timeout:
     fault.exec(`CREATE TRIGGER test_restore_failure BEFORE INSERT ON board_version_restores
       BEGIN SELECT RAISE(ABORT, 'Synthetic restore failure'); END;`);
     assert.equal((await send(`${path}/versions/${version.data.version.id}`, 'POST')).status, 500);
-    assert.deepEqual((await send('/api/boards')).data.boards, [{ ...source.data.board, favorite: false }]);
+    assert.deepEqual((await send('/api/boards')).data.boards, [{ ...source.data.board, ownerName: 'Sacha', favorite: false }]);
     assert.deepEqual((await send(path)).data, before);
     assert.equal(fault.prepare('SELECT COUNT(*) AS count FROM board_objects').get().count, 1);
   } finally {

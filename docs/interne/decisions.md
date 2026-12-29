@@ -766,7 +766,7 @@ Reportées des fiches des lots 18 à 55, et du lot 12, le 23 décembre 2026. **A
 | A-54.3 | Une étape masquée est présentée sous son rideau à tout le monde. Une zone masquée garde son titre, comme avant ; un post-it, un texte ou une forme dit « Étape masquée » | — |
 | A-54.4 | Une page ancienne suit un plan : une zone lui arrive comme avant, une autre étape comme un canevas ouvert et cadré. Elle ne peut pas en prendre la conduite | — |
 | A-54.5 | Le quiz et les commentaires de zone restent liés aux zones de premier niveau : une étape qui n’en est pas une ne les propose pas | — |
-| A-54.6 | « Couper les réactions » vaut pour son écran et jusqu’à la fermeture de la page ; les siennes s’affichent toujours | — |
+| A-54.6 | « Couper les réactions sur mon écran » vaut pour son écran et jusqu’à la fermeture de la page ; les siennes s’affichent toujours | — |
 | A-54.7 | « Outils des participants » garde ce nom, plus clair que « Barre personnalisée » | — |
 
 ### [Lot 55 · Voir bouger en direct, poser à côté](../../specs/018-experience-mural/lots/55-direct-et-place-libre.md)
@@ -824,6 +824,15 @@ Reportées des fiches des lots 18 à 55, et du lot 12, le 23 décembre 2026. **A
 | A-79.6 | « Rejoindre la présentation » reste un clic | Déplacer tout le monde d’office |
 | A-79.7 | Visiteurs qui écrivent en mode privé : à décider par le propriétaire, rien de construit | — |
 
+### [Lot 128 · La fin du chantier des ateliers](../../specs/018-experience-mural/lots/128-ateliers-fin.md)
+
+Retenus par délégation le 28 décembre 2026 : choix recommandés, à revoir par le propriétaire.
+
+| N° | Choix | Autre option |
+|---|---|---|
+| A-128.1 | Un navigateur garde une visite par lien visiteur, huit au plus. « Fermer la visite » ne ferme que celle de l’onglet | Une seule visite : un second lien ferme le premier |
+| A-128.2 | Qui anime coupe les réactions des participants et des visiteurs pour tout le tableau, et garde les siennes ; chacun peut toujours les couper sur son écran | Les couper aussi pour qui anime |
+
 ### [Lot 12 · Clôture du développement](../../specs/018-experience-mural/lots/12-cloture.md)
 
 | ID | Choix retenu | Écarté |
@@ -861,3 +870,9 @@ Retenu par le pilotage, par délégation, le 29 décembre 2026. **À revoir par 
 | Réf. | Choix | Autre option |
 |---|---|---|
 | A-125.1 | Sur Kubernetes à un seul pod, Canevif éteint reste trois secondes à refuser les demandes (`CANEVIF_DEPARTURE_MS`), et la sonde le retire du Service après deux échecs d’une seconde. Chaque redémarrage coupe environ trois secondes de plus ; plus aucune demande ne reste muette jusqu’à deux minutes | Garder la coupure la plus courte : retirer le réglage et remettre la sonde à trois échecs de cinq secondes |
+
+### [Lot 137 · Fin de l’accueil et du partage](../../specs/018-experience-mural/lots/137-accueil-fin.md)
+
+| ID | Choix retenu | Écarté |
+|---|---|---|
+| A-137.1 | Retenu par délégation (session de pilotage, 29 décembre 2026), **à revoir par le propriétaire** : une personne connectée qui ouvre un lien visiteur trouve son nom prérempli, comme dans Mural. La page dit que les autres le verront si le lien permet de modifier, et qu’elle peut le vider. Complète A-48.6 | Laisser le champ vide, comme le préférait la relecture de sécurité |

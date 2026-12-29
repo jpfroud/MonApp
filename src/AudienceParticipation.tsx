@@ -8,6 +8,7 @@ import './activity-participation.css';
 import './audience-participation.css';
 import { LanguageMenu } from './i18n/LanguageChoice';
 import { keepForReload } from './i18n/reload-link.ts';
+import { useFocusOnceDrawn } from './keyboard/use-focus-once-drawn';
 import { t } from './i18n/text.ts';
 
 function savedScope(): string | null {
@@ -56,6 +57,7 @@ export default function AudienceParticipation({ initialCode }: { initialCode: st
     setInvalidCode(false);
   }, [initialCode]);
 
+  const focusOnceDrawn = useFocusOnceDrawn();
   function reset() {
     rememberScope(null);
     setScope(null);
@@ -63,7 +65,7 @@ export default function AudienceParticipation({ initialCode }: { initialCode: st
     setEntering(true);
     setFailure('');
     setInvalidCode(false);
-    requestAnimationFrame(() => codeInput.current?.focus());
+    focusOnceDrawn(() => codeInput.current);
   }
 
   function begin() {

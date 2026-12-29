@@ -21,6 +21,7 @@ export function useVisitorStage({ connection, ended }: { connection: VisitorLive
   const [dismissed, setDismissed] = useState<string>();
   const [reactions, setReactions] = useState<ShownReaction[]>([]);
   const [reactionError, setReactionError] = useState('');
+  const [reactionsMuted, setReactionsMuted] = useState(false);
   const laser = useRef<LaserOverlay>({ trails: [] });
   const [reveal] = useState(createLaserReveal);
   const [bursts, setBursts] = useState(false);
@@ -37,7 +38,9 @@ export function useVisitorStage({ connection, ended }: { connection: VisitorLive
     const overlay = laser.current;
     const stop = observe(message => {
       switch (message.type) {
-        case 'visitor-self': return setBursts(message.reactionBursts === true);
+        // Une liaison neuve dit ensuite si les réactions sont coupées.
+        case 'visitor-self': setReactionsMuted(false); return setBursts(message.reactionBursts === true);
+        case 'visitor-reaction-policy': return setReactionsMuted(message.muted);
         case 'visitor-timer': return setTimer(shown => followTimer(shown, message.timer ?? undefined));
         case 'visitor-presentation': {
           announced.current = message.presentation;
@@ -91,7 +94,7 @@ export function useVisitorStage({ connection, ended }: { connection: VisitorLive
   }, [channel, sender]);
 
   const shown = presentation && joined === presentation.id ? presentation : null;
-  return { timer, laser: laser.current, reactions, react, reactionError, shown,
+  return { timer, laser: laser.current, reactions, react, reactionError, reactionsMuted, shown,
     /** Présentation en cours que cette personne ne suit pas. */
     offered: presentation && !shown ? { ...presentation, dismissed: dismissed === presentation.id } : null,
     join: () => setJoined(presentation?.id), leave: () => { setJoined(undefined); setDismissed(presentation?.id); if (presentation?.interrupted || presentation?.held) show(announced.current); }, dismiss: () => setDismissed(presentation?.id) };

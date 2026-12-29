@@ -1,3 +1,4 @@
+import { percentText } from '../percent.ts';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { t } from '../i18n/text.ts';
 
@@ -74,7 +75,7 @@ export default function ColorEditor({ initial, title, action, busy = false, refu
     pick({ ...color, s: clamp(color.s + s), v: clamp(color.v + v) });
   }
 
-  const percent = (part: number) => `${Math.round(part * 100)} %`;
+  const percent = (part: number) => percentText(Math.round(part * 100));
   return <form className="color-editor" data-panel-step aria-label={title} style={{ '--editor-hue': `hsl(${color.h} 100% 50%)`, '--editor-color': toHex(color) } as CSSProperties}
     onSubmit={event => {
       event.preventDefault();

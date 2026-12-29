@@ -42,6 +42,8 @@ export interface TableCellsControl {
   addNote?: (id: string, cell: TableCell) => void;
   /** Rend à la personne un texte qui n’a pas trouvé sa cellule. */
   giveBack?: (text: string) => void;
+  /** La saisie s’est fermée au milieu d’une phrase, sans son auteur : ce texte part s’enregistrer, la suite reste à recueillir. */
+  interrupted?: (text: string) => void;
   /** Double le tableau choisi. */
   duplicate?: () => void;
 }

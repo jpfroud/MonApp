@@ -10,6 +10,7 @@ import { acceptsVote, cutText, voteText } from '../../server/voting-objects.mjs'
 import { linkedPlaceholder } from '../board-accessibility';
 import BoardContextMenu, { blocksCanvasShortcuts, selectsWholeBoard, type BoardContextAction } from '../BoardContextMenu';
 import { boardBackgrounds, defaultBoardBackground } from '../board-background';
+import { darkPaperInk } from '../board-ink';
 import FollowBar, { FollowFrame } from '../board-panels/FollowBar';
 import { heldLeaveNotice } from '../board-panels/follow-state';
 import { boardTagList, tagColorsOf } from '../board-tags';
@@ -51,7 +52,10 @@ import { useUnaimedLanding } from '../use-unaimed-landing';
 import { usePastingPoint } from '../use-pasting-point';
 import { coveredView, curtainObjects, withoutCovered } from '../outline/covers';
 import OutlineCovers from '../outline/OutlineCovers';
+import { isBackToBoard } from '../keyboard/back-to-board';
 import { aimsAtBoard, cutsOnBoard, focusChosenCell } from '../keyboard/board-keys';
+import KindChip from '../keyboard/KindChip';
+import { useVisitorReading } from './use-visitor-reading';
 import { holdsBoardFocus, searchesFromBoardText } from '../typing/typed-keys';
 import { Mark } from '../ui';
 import { useCompactBoard, useTouchScreen } from '../use-compact-board';
@@ -75,10 +79,12 @@ import { useLastView, visitorViews } from '../last-view';
 import type { VisitorVisit } from './use-visitor-visit';
 import VisitorLeaveDialog from './VisitorLeaveDialog';
 import VisitorLinkDialog, { canBeLinked } from './VisitorLinkDialog';
+import { catchTypedTail, typedWithin } from '../typing/unasked-close.ts';
 import VisitorNameDialog from './VisitorNameDialog';
 import VisitorObjectBar from './VisitorObjectBar';
 import VisitorPeople from './VisitorPeople';
 import VisitorPresentation, { VisitorOwnPresentation } from './VisitorPresentation';
+import VisitorRequestDialog from './VisitorRequestDialog';
 import VisitorReader, { isReadable, readingLabels } from './VisitorReader';
 import VisitorSearch from './VisitorSearch';
 import VisitorShortcuts from './VisitorShortcuts';
@@ -89,7 +95,7 @@ import { t, tc } from '../i18n/text.ts';
 const visitorTables = { people: [] };
 
 type CanvasModule = typeof import('../Canvas');
-type Dialog = 'shortcuts' | 'name' | 'leave';
+type Dialog = 'shortcuts' | 'name' | 'leave' | 'request';
 const toolShortcuts = new Map<string, Tool>([['v', 'select'], ['h', 'hand'], ['n', 'sticky'], ['t', 'text'], ['f', 'frame'], ['r', 'rect'], ['o', 'ellipse'],
   ['l', 'connector'], ['p', 'pen'], ['e', 'eraser']]);
 const insertShortcuts = new Map<string, Parameters<CanvasModule['createCanvasObjectAt']>[1]>([['KeyH', 'heading'], ['KeyT', 'paragraph'], ['KeyR', 'rect'], ['KeyO', 'ellipse']]);
@@ -110,15 +116,16 @@ export function currentCommentTarget(snapshot: VisitorSnapshot | null, connectio
 }
 
 /** Le tableau d’un invité, dans la coquille des membres : mêmes barres, mêmes panneaux, mêmes gestes, moins ce que le serveur lui refuse. */
-export default function VisitorWorkspace({ visit, snapshot, module, editing, identity, rename, commentDraft, setCommentDraft }: {
+export default function VisitorWorkspace({ visit, snapshot, module, editing, identity, rename, commentDrafts, changeCommentDraft }: {
   visit: VisitorVisit;
   snapshot: VisitorSnapshot;
   module: CanvasModule;
   editing: VisitorEditing;
   identity: VisitorIdentity;
   rename: (name: string) => void;
-  commentDraft: VisitorCommentDraft | undefined;
-  setCommentDraft: (draft: VisitorCommentDraft | undefined) => void;
+  /** Un commentaire commencé par fil. */
+  commentDrafts: readonly VisitorCommentDraft[];
+  changeCommentDraft: (target: VisitorCommentTarget, draft: VisitorCommentDraft | undefined) => void;
 }) {
   const { default: Canvas } = module;
   const { connection, contributionLink, liveLink, snapshotRead, readyEpoch, currentSnapshot, watchComments, setCameraCommand, cameraCommand } = visit;
@@ -267,12 +274,20 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const chosen: VisitorPanel | null = tool === 'sticky' || tool === 'text' ? tool : chosenPanel;
   // L’animation peut retirer un outil pendant que son volet est ouvert.
   const panel = !canEdit || !tools || chosen && chosen !== 'more' && !tools[chosen] ? null : chosen;
-  const inkTools = useDrawingTools(shownTool, setTool);
+  const inkTools = useDrawingTools(shownTool, setTool, undefined, darkPaperInk(snapshot.board.background));
   const { drawing } = inkTools;
 
   const curtains = useMemo(() => curtainObjects(covered.panels), [covered.panels]);
   /** Ce qui se voit et se choisit : une étape masquée garde sous son rideau ce qu’elle porte. */
   const objects = useMemo(() => withoutCovered(scene, covered.hidden), [scene, covered]);
+  const speak = useCallback((text: string) => setSpoken(current => ({ text, turn: (current?.turn ?? 0) + 1 })), []);
+  const reading = useVisitorReading({ objects, say: speak, reach: (id, bounds) => {
+    if (following?.held) { say(followBlocked!); return false; }
+    setSelectedIds(voting.joined ? [] : [id]);
+    setTool('select');
+    command('center', { bounds });
+    return true;
+  } });
   const voteFocus = useMemo(() => voting.joined && voting.round ? votingFocus(objects, voting.round) : undefined, [objects, voting.joined, voting.round]);
   const selection = useMemo(() => {
     const chosen = new Set(selectedIds);
@@ -357,6 +372,22 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     return current !== undefined && sameCommentTarget(target, current);
   }, [currentSnapshot, readyEpoch]);
   const closeComments = useCallback(() => setCommentTarget(undefined), []);
+  const commentDraft = commentTarget && commentDrafts.find(({ target }) => sameCommentTarget(commentTarget, target));
+  const writtenComment = useRef({ commentTarget, commentDraft });
+  useLayoutEffect(() => { writtenComment.current = { commentTarget, commentDraft }; });
+  /** Le fil se ferme sans que l’invité l’ait demandé : ce qu’il tape encore rejoint son commentaire, et n’agit nulle part sur le tableau. */
+  const loseComments = useCallback(() => {
+    const { commentTarget: target, commentDraft: draft } = writtenComment.current;
+    const field = document.activeElement;
+    if (target && field instanceof HTMLTextAreaElement && !field.readOnly && field.closest('dialog')) {
+      const written = draft?.text ?? '';
+      // Qui lisait seulement n’écrit pas : ses touches restent des raccourcis.
+      if (written || typedWithin(1500)) catchTypedTail(written, text => { if (text !== written) changeCommentDraft(target, { target, text }); });
+    }
+    setCommentTarget(undefined);
+  }, [changeCommentDraft]);
+  // Lien retiré ou visite finie : tout le tableau part, et la page d’entrée rend le commentaire entier.
+  useLayoutEffect(() => () => loseComments(), [loseComments]);
   const commentable = selected?.type === 'sticky' && !voting.joined ? currentCommentTarget(snapshot, connection, snapshotRead, selected.id) : undefined;
   useEffect(() => {
     // Pendant l’appui sur C, l’outil est un connecteur provisoire : le relâcher décide.
@@ -378,8 +409,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const readIsCurrent = connection !== null && snapshotRead?.connectionEpoch === connection.epoch;
   useLayoutEffect(() => {
     if (commentTarget && connection && (connection.linkId !== commentTarget.linkId || connection.scope !== commentTarget.scope || !connection.writable
-      || readIsCurrent && !commentEpoch || covered.hidden.has(commentTarget.objectId))) closeComments();
-  }, [closeComments, commentEpoch, commentTarget, connection, covered, readIsCurrent]);
+      || readIsCurrent && !commentEpoch || covered.hidden.has(commentTarget.objectId))) loseComments();
+  }, [loseComments, commentEpoch, commentTarget, connection, covered, readIsCurrent]);
 
   const viewedImage = objects.find(object => object.id === viewedImageId && canViewImage(object));
   useEffect(() => { if (viewedImageId && !viewedImage) setViewedImageId(undefined); }, [viewedImageId, viewedImage]);
@@ -452,7 +483,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       };
       const modified = event.ctrlKey || event.metaKey;
       const altGraph = event.getModifierState('AltGraph');
-      if (altKey && !modified && !shiftKey && !altGraph && (key === '=' || code === 'Equal')) return act(focusCanvas);
+      if (isBackToBoard(event)) return act(focusCanvas);
       if (selectsWholeBoard(event)) return act(() => { focusCanvas(); placement.current?.selectAll(shiftKey); });
       if (blocksCanvasShortcuts(target)) {
         if (key === 'Delete' || key === 'Backspace') event.preventDefault();
@@ -461,7 +492,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       const onCanvas = holdsBoardFocus(target) || target === document.body;
       const letter = key.toLowerCase();
       if (modified && altKey && !shiftKey && !altGraph && onCanvas) {
-        if (code === 'Digit0') return act(() => command('reset'));
+        if (code === 'Digit0' || code === 'Numpad0') return act(() => command('reset'));
         const kind = event.ctrlKey ? insertShortcuts.get(code) : undefined;
         if (kind && canEdit && (kind === 'heading' || kind === 'paragraph' ? tools?.text : tools?.shapes)) act(() => gestures.insert(center(), kind, true));
         return;
@@ -486,6 +517,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       if (modified || altKey) return;
       if (key === 'Delete' || key === 'Backspace') {
         act(() => { if (canEdit && aimsAtBoard(target)) gestures.remove(); });
+      } else if (key === 'Escape' && reading.leaveKind()) {
+        event.preventDefault();
       } else if (key === 'Escape') {
         tapSelection.stop();
         if (following?.held && !selection.length) leaveHeld();
@@ -589,7 +622,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     setBarMenu(undefined);
     setPeopleOpen(false);
     setFocusMode(false);
-    closeComments();
+    loseComments();
     chooseTool('select');
     setSelectedIds([]);
   };
@@ -632,7 +665,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const voteActions = () => voteMenuActions({ finished: votes.finished, open: Boolean(voting.round), shown: Boolean(votes.shown), openResults: () => votes.openPage(),
     show: () => votes.show(), hide: votes.hide });
   const liveTimer = (idle?: ReactNode, onShown?: (shown: boolean) => void) => stage.timer ? <LiveTimer timer={stage.timer} shared idle={idle} onShown={onShown}/> : idle;
-  const react = presence.connected && !paused && contributes ? stage.react : undefined;
+  const react = presence.connected && !paused && contributes && !stage.reactionsMuted ? stage.react : undefined;
   const leaveFocusMode = () => {
     flushSync(() => setFocusMode(false));
     say(focusModeEnd);
@@ -680,6 +713,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           if (restoreFocus) menuButton.current?.focus({ preventScroll: true });
         }}/>}
         {!contributes && <span className="board-access-mode">{t('Lecture seule')}</span>}
+        {!contributes && <BarButton label={t('Demander à modifier')} text={compact ? undefined : t('Demander à modifier')} icon={<Pencil size={18} aria-hidden="true"/>} popup="dialog" onClick={() => setDialog('request')}/>}
         {status && <div id="connection-status" className={`connection-status connection-${status}`} role="status"><span/>{status === 'live' ? paused ? t('Contribution en pause') : t('En direct') : t('Reconnexion…')}</div>}
         {contributes && <>
           <span className="board-bar__divider"/>
@@ -759,11 +793,12 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           onManualNavigate={presence.navigate} viewLocked={following?.held}
           gridStyle={presenting ? 'none' : grid.style} snapToGrid={grid.snap} alignObjects={grid.align} showCursors={showCursors && !presenting} cursorOverlay={presence.overlay} followedOverlay={presence.followedOverlay} typing={presence.typing} motions={presence.motions} laserOverlay={stage.laser}
           showMinimap={minimap && !presenting}
-          onContextMenu={voting.joined || presenting ? undefined : openContext} onInteractionError={say} onKeyboardNavigationAnnouncement={text => setSpoken(current => ({ text, turn: (current?.turn ?? 0) + 1 }))} onPresence={presence.sharePointer}
+          onContextMenu={voting.joined || presenting ? undefined : openContext} onInteractionError={say} onKeyboardNavigationAnnouncement={speak} {...!presenting && reading.props} onPresence={presence.sharePointer}
           onCodeRequest={presenting ? undefined : read} onDocumentRequest={presenting ? undefined : read} onChartRequest={presenting ? undefined : read}/>
         {stage.shown?.veiled && <div className="presentation__veil" aria-hidden="true">{stage.shown.interrupted ? t('Présentation interrompue. Quittez-la pour revoir le tableau.') : t('Projection en pause.')}</div>}
         <span className="sr-only" aria-live="polite" aria-atomic="true" data-testid="canvas-object-announcement">{spoken && <span key={spoken.turn}>{spoken.text}</span>}</span>
         {!presenting && liveTimer()}
+        {reading.walked && !presenting && <KindChip walked={reading.walked}/>}
         {commenting && <div className="board-lens" role="status">{t('Commentaire')}
           <span>{touchScreen ? t('Touchez un post-it pour le commenter') : t('Cliquez un post-it pour le commenter · Échap pour annuler')}</span></div>}
         {armed && <div className="board-lens" role="status">{armed}
@@ -794,7 +829,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       <div className="board-bottom" ref={bottom}>
         <PresenceBar people={[ownPerson, ...others]} total={presence.available ? presence.total : Math.max(1, connection?.participants ?? 1)} limit={compact ? 2 : 6}
           showAll={presence.available || presence.watching ? togglePeople : undefined} allShown={peopleShown}
-          reactions={contributes && presence.available ? { disabled: !react, error: stage.reactionError || undefined, send: stage.react } : undefined}>
+          reactions={contributes && presence.available ? { disabled: !react, closed: stage.reactionsMuted, error: stage.reactionError || undefined, send: stage.react } : undefined}>
           {connection && !presence.available && connection.participants > 1 && <span className="presence-visitors">{t('{participants} visiteurs', { participants: connection.participants })}</span>}
         </PresenceBar>
         <NavigationBar percent={Math.round(zoom * 100)} fit={() => command('fit')} lost={!contentInView} zoomIn={() => command('in')} zoomOut={() => command('out')}
@@ -827,8 +862,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       {context && <BoardContextMenu {...(context.anchor ? { anchor: context.anchor } : { x: context.clientX, y: context.clientY })}
         label={context.objectId ? t('Actions de la sélection') : t('Actions du tableau')} actions={context.objectId ? context.anchor ? objectActions() : tableCellActions(selected, canEdit ? gestures.tableCells : undefined, { whole: objectActions() }) : boardActions(context.point)} close={closeContext}/>}
       {commentTarget && <VisitorNoteComments target={commentTarget} epoch={commentEpoch} readyEpoch={readyEpoch} watch={watchComments}
-        draft={commentDraft && sameCommentTarget(commentTarget, commentDraft.target) ? commentDraft : undefined} changeDraft={setCommentDraft}
-        retryUntil={commentRetryUntil} isAuthorized={commentAuthorized} unavailable={closeComments} close={closeComments} restoreFocus={focusCanvas}/>}
+        draft={commentDraft} changeDraft={draft => changeCommentDraft(commentTarget, draft)}
+        retryUntil={commentRetryUntil} isAuthorized={commentAuthorized} unavailable={loseComments} close={closeComments} restoreFocus={focusCanvas}/>}
     </main>
     <input type="file" ref={imageInput} accept={localImageAccept} multiple hidden onChange={event => {
       const files = Array.from(event.currentTarget.files ?? []);
@@ -847,6 +882,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       close={() => { setLinkFrom(undefined); focusCanvas(); }}/>}
     {dialog === 'shortcuts' && <VisitorShortcuts tools={tools} comments={commentsNotes} close={() => setDialog(undefined)}/>}
     {dialog === 'leave' && <VisitorLeaveDialog saving={editing.saving} leave={leave} close={() => setDialog(undefined)}/>}
+    {dialog === 'request' && <VisitorRequestDialog boardId={snapshot.board.id} close={() => { setDialog(undefined); focusCanvas(); }}/>}
     {dialog === 'name' && <VisitorNameDialog identity={identity} rename={rename} close={() => setDialog(undefined)}/>}
   </div>;
 }

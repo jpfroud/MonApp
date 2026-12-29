@@ -22,7 +22,7 @@ import { createByteBudget, heavyMessage, liveBytes, watchPresence } from './live
 import { createStandstill } from './standstill.mjs';
 import { createFollowControl, createFollowRoom, focusRequestInterval, startsCycle } from './follow-control.mjs';
 import { followedView, viewTimes } from './followed-view.mjs';
-import { createLiveSnapshotEncoder } from './live-snapshot.mjs';
+import { createLiveSnapshotEncoder, snapshotParts } from './live-snapshot.mjs';
 import { originCanvasBounds } from './board-canvas-bounds.mjs';
 import { canvasCommitLimit } from './canvas-commit-limit.mjs';
 import { copiesTables, createOpenings, createSessionReads, openingExtras, openingRequest } from './live-opening.mjs';
@@ -47,6 +47,7 @@ import { createSharedPresentations, presentsRootFrame, sharedPresentationTypes }
 import { stickyReactionCountsInput, stickyReactionCountsLimit, stickyReactionCountsMessageLimit } from './sticky-reactions.mjs';
 import { canComment, canEdit, maximumTableCopies } from './store.mjs';
 import { areaBatchLimit, areaBatchOperations, areaBatchType } from './area-batch.mjs';
+import { groupBatchLimit, groupBatchOperations, groupBatchType } from './group-batch.mjs';
 import { pasteChangeBatchType, pasteChangeInput } from './paste-change.mjs';
 import { seenWritesInput } from './seen-writes.mjs';
 import { heldEditBatchType, heldEditInput } from './held-edit.mjs';
@@ -94,6 +95,8 @@ const documentMergeMessageLimit = 64 * 1024;
 const richTextMessageLimit = 128 * 1024;
 const atomicOperationLimit = 400;
 const areaOperationLimit = 2 * areaBatchLimit;
+/** Un seul grand groupe par seconde et par connexion. */
+const groupOperationLimit = 2 * groupBatchLimit;
 /** Onglets d’un même compte, tous tableaux compris : chacun reçoit un tableau entier et compte son propre débit. */
 const accountConnectionLimit = 40;
 const lifecycleBatchKinds = new Map([['op-batch-create', 'create'], ['op-batch-delete', 'delete']]);
@@ -133,6 +136,10 @@ export function publicOperation(operation) {
     operation = applied;
   }
   operation = withoutBoardTags(operation);
+  if (operation.expectedGroupId !== undefined || operation.groupBatchHash !== undefined) {
+    const { expectedGroupId, groupBatchHash, ...applied } = operation;
+    return applied;
+  }
   if (operation.expectedTableExtras !== undefined || operation.joinedPoints || operation.joinedBlock) {
     const { expectedTableExtras, joinedPoints, joinedBlock, ...applied } = operation;
     operation = applied;
@@ -270,13 +277,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       return disconnect(client, 'Board access ended');
     }
     const extras = opening?.extras ?? openingExtras(store, client.boardId, client, snapshot);
-    const content = encodeSnapshot({ type: 'snapshot', ...snapshot, tableFieldEdits: true, tableLookEdits: true, tableRowFormulas: true, tableRowRelations: true,
+    const content = { type: 'snapshot', ...snapshot, tableFieldEdits: true, tableLookEdits: true, tableRowFormulas: true, tableRowRelations: true,
       ...(client.canvasBounds && { canvasBounds: extras.canvasBounds }),
       ...(client.canvasCenter && { canvasCenter: true }),
       ...(client.boardSettings && { boardSettings: extras.boardSettings }),
       ...(client.colorBatches && { colorBatches: true }),
       ...(client.textBackgrounds && { textBackgroundEdits: true, textBackgrounds: extras.textBackgrounds }),
-      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, privateWrites: true, areaRemovals: true, areaGrids: true, areaLayouts: true, gridNoteEdits: true, gridAreaRemovals: true, gridAreaOthers: true, gridAreaBlocks: true, areaLockedContent: true, areaLockedPicks: true, tableContents: true, connectorCells: true, planners: true, tableViews: true, dynamicTables: true, tableColumns: true, largeTables: true, connectorStepActions: true, pasteChanges: true, strokeCuts: true, objectHolds: true, seenWrites: true, operationLists: true, turnBatches: true, scaleBatches: true,
+      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, groupBatches: true, privateWrites: true, areaRemovals: true, areaGrids: true, areaLayouts: true, gridNoteEdits: true, gridAreaRemovals: true, gridAreaOthers: true, gridAreaBlocks: true, areaLockedContent: true, areaLockedPicks: true, tableContents: true, connectorCells: true, planners: true, tableViews: true, dynamicTables: true, tableColumns: true, largeTables: true, connectorStepActions: true, pasteChanges: true, strokeCuts: true, objectHolds: true, seenWrites: true, operationLists: true, turnBatches: true, scaleBatches: true,
       stickyTagBatches: true,
       commentPlaces: true,
       stickyAppearanceBatches: true,
@@ -303,10 +310,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.mindMapBranchStyles && { mindMapBranchStyles: true }),
       ...(client.mindMapRichFontBatches && { mindMapRichFontBatches: true }),
       ...(client.stickyRichFontBatches && { stickyRichFontBatches: true }),
-      ...(client.objectRichFontBatches && { objectRichFontBatches: true }),
+      ...(client.objectRichFontBatches && { objectRichFontBatches: true, richMarkBatches: true }),
       ...(client.connectionStyleBatches && { connectionStyleBatches: true }),
       ...(client.layerStepBatches && { layerStepBatches: true }),
-      ...(client.followControls && { followControls: true }),
+      ...(client.followControls && { followControls: true, reactionPolicy: true }),
       ...(client.typingPreviews && { typingPreviews: true }),
       ...(client.objectMotions && { objectMotions: true }),
       ...(client.reactionBursts && { reactionBursts: true }),
@@ -365,8 +372,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(copiesTables(client) && { tableLayouts: extras.tableLayouts }),
       ...(client.presentationCommentPosting && client.presentationVeil && { presentationIdle: !client.room.sharedPresentation }),
       ...(client.tab && { breakoutIdle: !client.room.breakoutSession }),
-      organizationProofRemainingMs: remaining }, opening?.scene);
-    sendWhole(client, content);
+      organizationProofRemainingMs: remaining };
+    sendWhole(client, opening?.scene ? snapshotParts(content, opening.scene) : encodeSnapshot(content));
   }
 
   /** Un contenu lourd mais unique, que le serveur vient de remettre : il n’est pas un retard de ce client. */
@@ -704,7 +711,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (!room.clients.size) {
       // Personne n’est parti exprès, ou d’autres reviennent encore d’une coupure : l’atelier les attend en base.
       const awaited = room.sharedPresentation?.host.away || room.breakoutSession?.waiting || room.follow.returning
-        || room.follow.hideCursors && !client.animator;
+        || (room.follow.hideCursors || room.follow.muteReactions) && !client.animator;
       if (returns || awaited) abandonWorkshops(room);
       else {
         // La dernière personne s’en va d’elle-même : l’atelier est fini.
@@ -719,6 +726,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       cursorPaths.forget(client.boardId);
       livePace.forget(client.boardId);
       visitorPresence?.members(client.boardId, []);
+      // Plus de salle, plus de réglage : les visiteurs restés réagissent de nouveau.
+      if (room.follow.muteReactions || room.follow.reactionsMuted) visitorPresence?.muteReactions(client.boardId, false);
       visitorPresence?.typed(client.boardId, []);
       visitorPresence?.motions(client.boardId, []);
     }
@@ -770,6 +779,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       return;
     }
     const queued = client.socket.bufferedAmount;
+    // Une page d’avant les styles de branche reçoit une projection : elle demande le texte entier.
+    if (Array.isArray(message) && !client.mindMapBranchStyles && carriesBranchStyle(message[1])) message = message.map(String).join('');
     if (lagging(client)) {
       disconnect(client, 'Reconnect to resync', 1013);
       return;
@@ -783,6 +794,14 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         lastLegacyBranchPayload = { source: message, payload: JSON.stringify(legacyMindMapBranchProjection(JSON.parse(message.toString()))) };
       }
       message = lastLegacyBranchPayload.payload;
+    }
+    if (Array.isArray(message)) {
+      // Un seul message pour la page : rien d’autre ne peut s’écrire entre ses morceaux.
+      const [envelope, scene, end] = message;
+      client.socket.send(envelope, { binary: false, fin: false });
+      client.socket.send(scene, { binary: false, fin: false });
+      client.socket.send(end, { binary: false }, sent);
+      return true;
     }
     client.socket.send(message, Buffer.isBuffer(message) ? { binary: false } : {}, sent);
     return true;
@@ -993,6 +1012,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   function receiveReaction(client, input, time) {
     if (!canComment(client.role)) throw new RequestError(403, 'forbidden', 'Ce rôle permet de voir les réactions du tableau.');
     const reaction = liveReactionInput(input);
+    if (followControl.reactionsClosed(client)) throw new RequestError(409, 'reactions_closed', 'L’animation a coupé les réactions.');
     const { room, session: { user } } = client;
     // Elle porte un nom : un applaudissement au moment d’écrire désignerait son auteur.
     if (room.privateRoundActive) throw new RequestError(403, 'reactions_paused', 'Les réactions sont suspendues pendant le mode privé.');
@@ -1378,6 +1398,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     following: (boardId, userId) => forGuests(boardId, room => [...room.clientsByUser.get(userId) ?? []].flatMap(({ following }) => following ?? [])) ?? [],
     holding: boardId => forGuests(boardId, followControl.guide),
     cursorsHidden: boardId => Boolean(rooms.get(boardId)?.follow.hideCursors || rooms.get(boardId)?.follow.cursorsHidden),
+    reactionsMuted: boardId => Boolean(rooms.get(boardId)?.follow.muteReactions),
     refresh: boardId => forGuests(boardId, presencePayload),
     changed: boardId => forGuests(boardId, room => { room.presenceDirty = true; }),
     pointed: (boardId, id, cursor, before, at) => {
@@ -1793,6 +1814,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   function receiveOperationBatch(client, input, byteLength, id, lifecycleKind, richCopyKind) {
     const frameDrop = input.type === frameDropBatchType;
     const area = input.type === areaBatchType;
+    const grouping = input.type === groupBatchType;
     const pasteChange = input.type === pasteChangeBatchType;
     const strokeCut = input.type === strokeCutBatchType;
     const heldEdit = input.type === heldEditBatchType;
@@ -1805,7 +1827,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const stickyStyle = input.type === 'op-batch-sticky-style';
     const connectionStyleCommand = input.type === 'op-batch-connection-style';
     const colors = input.type === colorBatchType;
-    const explicitScope = lifecycleKind || frameDrop || area || pasteChange || strokeCut || heldEdit || imageSize || layerStep || stickyClear || mindMapRichFont || stickyRichFont || objectRichFont
+    const explicitScope = lifecycleKind || frameDrop || area || grouping || pasteChange || strokeCut || heldEdit || imageSize || layerStep || stickyClear || mindMapRichFont || stickyRichFont || objectRichFont
       || connectionStyleCommand || stickyStyle || colors;
     const scope = writeScope(client, explicitScope ? identifier(input.draftScope) : input.draftScope);
     requireEditor(client);
@@ -1814,7 +1836,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const largeMindMapStyle = client.mindMapStyleBatches && input.type === 'op-batch' && Array.isArray(input.operations)
       && input.operations[0]?.expectedFrameLayout?.mindMapStyle !== undefined;
     const largeConnectionStyle = client.connectionStyleBatches && connectionStyleCommand;
-    const byteLimit = lifecycleKind || frameDrop || area || pasteChange || strokeCut || heldEdit || largeTagBatch || largeMindMapStyle || largeConnectionStyle || mindMapRichFont && client.mindMapRichFontBatches
+    const byteLimit = lifecycleKind || frameDrop || area || grouping || pasteChange || strokeCut || heldEdit || largeTagBatch || largeMindMapStyle || largeConnectionStyle || mindMapRichFont && client.mindMapRichFontBatches
       || stickyRichFont && client.stickyRichFontBatches
       || objectRichFont && client.objectRichFontBatches
       || stickyStyle && client.stickyStyleBatches || colors && client.colorBatches
@@ -1870,6 +1892,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       { shapeLabels: client.richTextFeatures.shapeLabels, localRemoval: sketchCut || richRemovalBatchKinds.has(input.type),
         sketchCut, dragNotes: input.type === noteDragBatchType, includeSimpleDragObjects: client.objectDragCopies });
     if (area && Object.keys(input).length !== 4) throw invalid('Action de zone invalide.');
+    if (grouping && Object.keys(input).length !== 4) throw invalid('Action de groupe invalide.');
     const frameDropBatch = frameDrop ? frameDropBatchInput(input, id) : undefined;
     const pasteChangeBatch = pasteChange ? pasteChangeInput(input) : undefined;
     const strokeCutBatch = strokeCut ? strokeCutInput(input) : undefined;
@@ -1884,6 +1907,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const operations = colorBatch?.operations ?? richCopy?.operations ?? pasteChangeBatch?.operations ?? strokeCutBatch?.operations ?? heldEditOperations ?? frameDropBatch?.operations ?? imageSizeBatch?.operations ?? layerStepBatch?.operations
       ?? stickyClearBatch?.operations ?? mindMapRichFontBatch?.operations ?? stickyRichFontBatch?.operations ?? objectRichFontBatch?.operations
       ?? (stickyStyle ? stickyStyleBatchInput(input.operations) : undefined)
+      ?? (grouping ? groupBatchOperations(input.operations) : undefined)
       ?? (area ? areaBatchOperations(input.operations).map((operation, index) => knownView(client, operation, input.operations[index])) : undefined)
       ?? (lifecycleKind ? atomicLifecycleOperations(input.operations, lifecycleKind) : atomicUpdateOperations(input.operations).map((operation, index) => knownView(client, operation, input.operations[index])));
     const stickyFillBatch = operations[0].expectedFrameLayout?.stickyFill !== undefined;
@@ -1936,6 +1960,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     else if (colorBatch) [method, content] = ['applyColorBatch', colorBatch];
     else if (frameDropBatch) [method, content] = ['applyFrameDropBatch', frameDropBatch];
     else if (area) method = 'applyAreaBatch';
+    else if (grouping) method = 'applyGroupBatch';
     else if (pasteChangeBatch) [method, content] = ['applyPasteChange', pasteChangeBatch];
     else if (strokeCutBatch) [method, content] = ['applyStrokeCut', strokeCutBatch];
     else if (heldEdit) method = 'applyHeldEdit';
@@ -1960,7 +1985,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     writeApart(client, method, () => {
       // Compté au départ : ce que les lots précédents ont rangé en plus de leurs objets pèse déjà.
       renewCredit(client, Date.now());
-      if (client.atomicOperations + operations.length > (area ? areaOperationLimit : atomicOperationLimit)) {
+      if (client.atomicOperations + operations.length > (grouping ? groupOperationLimit : area ? areaOperationLimit : atomicOperationLimit)) {
         throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessayez dans un instant.');
       }
       client.atomicOperations += operations.length;
@@ -2422,6 +2447,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (input.type === 'follow-release') return endFollowing(client.room, client.session.user.id, 'released');
         if (input.type === 'follow-hold') return followControl.setHold(client, input.active, time);
         if (input.type === 'cursor-policy') return followControl.setCursorPolicy(client, input.animatorsOnly, time);
+        if (input.type === 'reaction-policy') return followControl.setReactionPolicy(client, input.animatorsOnly, time);
       }
       if (input.type === 'reaction') return receiveReaction(client, input, time);
       if (input.type === 'sticky-reactions-watch' && client.stickyReactions) {
@@ -2466,14 +2492,14 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (typeof input.op?.id === 'string' && input.op.id.length <= 128) opId = input.op.id;
         else if (typeof input.id === 'string') batchId = identifier(input.id);
         bytes -= Buffer.byteLength(JSON.stringify(input.seen)) + 8; // Les limites portent sur l’écriture, pas sur ce que voyait son auteur.
-        client.seenWrites = seenWritesInput(input.seen);
+        client.seenWrites = seenWritesInput(input.seen, input.type === groupBatchType ? groupBatchLimit : undefined);
         delete input.seen;
       }
       if (input.type === 'op-list') return receiveOperationList(client, input, bytes, raw);
       const richCopyKind = gridCopyBatchKinds.get(input.type) ?? richCopyBatchKinds.get(input.type)
         ?? richRemovalBatchKinds.get(input.type) ?? sketchCutBatchKinds.get(input.type);
       const lifecycleKind = input.type === connectedShapeBatchType ? 'create' : richCopyKind ?? lifecycleBatchKinds.get(input.type);
-      if (input.type === 'op-batch' || lifecycleKind || input.type === frameDropBatchType || input.type === areaBatchType || input.type === pasteChangeBatchType || input.type === strokeCutBatchType || input.type === heldEditBatchType
+      if (input.type === 'op-batch' || lifecycleKind || input.type === frameDropBatchType || input.type === areaBatchType || input.type === groupBatchType || input.type === pasteChangeBatchType || input.type === strokeCutBatchType || input.type === heldEditBatchType
         || input.type === imageSizeBatchType || input.type === layerStepBatchType || input.type === stickyClearBatchType || input.type === mindMapRichFontBatchType
         || input.type === stickyRichFontBatchType || input.type === objectRichFontBatchType || input.type === 'op-batch-connection-style' || input.type === 'op-batch-sticky-style'
         || input.type === colorBatchType) {
@@ -3040,6 +3066,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         // Mieux vaut une page qui se reconnecte qu’un tableau montré sans son voile.
         console.error('Canevif live workshop:', errorName(error));
         abandonWorkshops(room);
+        if (room.follow.muteReactions) visitorPresence?.muteReactions(boardId, false);
         rooms.delete(boardId);
         workshops.forget(boardId);
         room.lease?.();
@@ -3343,12 +3370,17 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     publishOrganizationChange(userId) { publishAccountHint(userId, 'organizations-changed'); },
     /** Nouveau nom : curseurs et présence aussitôt, puis la liste des personnes de chaque tableau ouvert. */
     renameAccount(userId, name, boardIds) {
+      const renamed = new Set();
       for (const client of connectedUsers.get(userId) ?? []) {
+        if (client.session.user.name !== name) renamed.add(client.room);
         client.session = { ...client.session, user: { ...client.session.user, name } };
         client.presence = { ...client.presence, name, changedAt: Date.now() };
         client.room.presenceDirty = true;
         send(client, JSON.stringify({ type: 'account-renamed', userId, name }));
       }
+      // Qui présente ou anime peut être parti un instant : sa place, gardée, porte aussi le nouveau nom.
+      for (const boardId of boardIds) if (rooms.has(boardId)) renamed.add(rooms.get(boardId));
+      for (const room of renamed) { presentations.renamed(room, userId, name); breakouts.renamed(room, userId, name); }
       for (const boardId of boardIds) if (rooms.has(boardId)) this.refreshMembers(boardId, { sceneUnchanged: true });
     },
     publishAccountNotificationsChange(userId) { publishAccountHint(userId, 'notifications-changed'); },

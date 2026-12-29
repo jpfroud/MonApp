@@ -31,7 +31,7 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
           t('La flèche à côté propose « Nouveau salon » et « Importer ». Un premier salon demande de créer d’abord une organisation.'),
         ] },
         { title: t('Retrouver'), lines: [
-          t('La recherche du haut propose les tableaux et les salons pendant que vous écrivez. `Entrée` cherche aussi dans les textes et les commentaires.'),
+          t('La recherche du haut propose les tableaux et les salons pendant que vous écrivez. `Entrée` cherche aussi dans les textes et les commentaires ; les résultats se resserrent sur un espace de travail ou sur un propriétaire.'),
           t('« Récents » montre les tableaux ouverts depuis ce navigateur. L’étoile d’un tableau le garde dans « Favoris ».'),
         ] },
         { title: t('Ranger'), lines: [
@@ -45,7 +45,7 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
           t('Si des espaces sont ouverts aux autres comptes, « Espaces à rejoindre » les montre au même endroit : entrez, ou demandez à entrer. Pour ouvrir le vôtre, allez dans « Administration de l’espace », « Membres », « Rejoindre l’espace ».'),
         ] },
         { title: t('Archiver ou quitter'), lines: [
-          t('Un tableau archivé disparaît pour tout le monde et attend 90 jours dans « Tableaux archivés ». Une fois restauré, il redevient privé.'),
+          t('Un tableau archivé disparaît pour tout le monde et attend 90 jours dans « Tableaux archivés », ou sous « Archivés » dans son salon. Hors d’un salon, il redevient privé une fois restauré.'),
           t('« Quitter le tableau », dans le menu …, vous retire d’un tableau que l’on partage avec vous. Vos objets y restent. Pour y revenir, il faudra qu’on vous rende l’accès.'),
           t('Un accès reçu par un salon ou un groupe ne se quitte pas ainsi : Canevif vous dit alors à qui demander de le retirer.'),
         ] },
@@ -543,7 +543,8 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
           t('« Copier le lien » donne un seul lien, valable pour tout le monde. « Accès par le lien » dit qui peut entrer avec un compte : « Restreint » au départ, les membres de l’espace de travail, ou toute personne ayant un compte si l’installation le permet. Choisissez aussi le droit donné.'),
           t('La personne couverte entre aussitôt et rejoint la liste. Les autres peuvent vous demander un accès : la demande apparaît dans « Partager » et dans « Activité », où vous l’acceptez ou la refusez. Dans « Partager », touchez la ligne qui compte les personnes ayant accès pour voir les demandes et changer le droit de chacun.'),
           t('Revenir à « Restreint » ferme l’entrée sans retirer les personnes déjà entrées. Pour retirer quelqu’un et l’empêcher de revenir, choisissez « Retirer et repasser à Restreint ».'),
-          t('Si les liens sans compte sont activés, « Toute autre personne avec le lien » ouvre le tableau à qui reçoit ce lien, jusqu’à la date choisie. Une personne qui a déjà accès y entre avec son compte. Durée, phrase secrète et retrait du lien sont dans « Réglages avancés », onglet « Lien visiteur ».'),
+          t('Si les liens sans compte sont activés, « Toute autre personne avec le lien » ouvre le tableau à qui reçoit ce lien, jusqu’à la date choisie. Une personne qui a déjà accès y entre avec son compte. Un visiteur peut ouvrir jusqu’à huit liens dans le même navigateur ; « Fermer la visite » ne ferme que celui de l’onglet. Durée, phrase secrète et retrait du lien sont dans « Réglages avancés », onglet « Lien visiteur ».'),
+          t('Un lien en lecture montre « Demander à modifier », en haut du tableau : la demande part de votre compte Canevif vers le propriétaire.'),
         ] },
         { title: t('Les droits'), lines: [
           t('Le propriétaire modifie, anime et gère les accès.'),
@@ -614,7 +615,7 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
         t('« Réagir », en bas, fait monter un emoji que tout le monde voit quelques secondes. Cliquez plusieurs fois pour en envoyer davantage.'),
         t('Les personnes qui animent lancent des confettis depuis leur avatar, en bas.'),
         t('Elles s’arrêtent pendant le mode privé : applaudir au moment d’écrire désignerait son auteur.'),
-        t('« Couper les réactions », au même endroit pour tout le monde, cache celles des autres sur votre écran seulement.'),
+        t('« Couper les réactions sur mon écran », au même endroit pour tout le monde, cache celles des autres. « Couper les réactions des participants », pour les personnes qui animent, les arrête pour tout le tableau.'),
         t('« Réactions du post-it », dans la barre d’un post-it, en laisse une dessus, avec un compteur. Cliquez le compteur pour ajouter ou retirer la vôtre.'),
         t('À la souris, passez sur un post-it : le bouton posé à son coin ouvre les mêmes réactions sans le choisir.'),
       ] }],
@@ -741,7 +742,7 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
           t('Pendant ce temps, « … » permet de passer la main à une autre personne, de mettre la projection en pause, d’ouvrir le canevas à tous, de lancer un quiz ou d’ouvrir les commentaires.'),
         ] },
         { title: t('Préparer le plan'), lines: [
-          t('« Plan de présentation », en haut, puis « Ajouter une étape » : choisissez une zone, ou toutes. Si un objet est sélectionné, le bouton l’ajoute. Plusieurs objets donnent une zone autour d’eux.'),
+          t('« Plan de présentation », en haut, puis « Ajouter une étape » : choisissez une zone, ou toutes. Si un objet est sélectionné, le bouton l’ajoute. Pour plusieurs objets, il propose une étape chacun, dans l’ordre de lecture, ou une seule zone autour d’eux, à nommer dans le plan.'),
           t('Le même ajout se trouve au clic droit : « Ajouter à », puis « Plan de présentation ». Dans le volet, glissez une étape pour changer l’ordre, cliquez-la pour y amener la vue.'),
           t('Le menu … d’une étape la renomme, la retire ou lui ajoute une consigne, qui s’affiche pendant la présentation. Les boutons au-dessus du champ la mettent en forme.'),
           t('L’œil cache une étape et ses commentaires à tout le monde, jusqu’à ce qu’une personne qui anime la révèle. C’est un rideau, pas une protection : n’y laissez rien de confidentiel.'),

@@ -71,6 +71,7 @@ export function createVisitorComments(db, cursorKey = randomBytes(32)) {
     JOIN board_visitor_comments c ON c.board_id = r.board_id AND c.id = r.comment_id
     WHERE r.board_id = ? AND r.author_id = ? AND r.request_id = ?`);
   const exists = db.prepare('SELECT 1 FROM board_visitor_comments WHERE board_id = ? AND object_id = ? AND created_revision = ? LIMIT 1');
+  const existsAmong = db.prepare('SELECT 1 FROM board_visitor_comments WHERE board_id = ? AND object_id IN (SELECT value FROM json_each(?)) LIMIT 1');
   const cursorSequence = db.prepare('SELECT sequence FROM board_visitor_comments WHERE board_id = ? AND id = ?');
   cursorSequence.setReadBigInts(true);
   const pageSql = audience => `SELECT id, object_id, created_revision, author_name, body, created_at FROM board_visitor_comments
@@ -102,6 +103,8 @@ export function createVisitorComments(db, cursorKey = randomBytes(32)) {
   return {
     permit(linkId) { permit.run(linkId); },
     permitted(linkId) { return Boolean(permitted.get(linkId)); },
+    /** Un de ces objets, donnés en liste JSON, a-t-il reçu un commentaire, quelle que soit sa création ? `has` dit ensuite lequel. */
+    among(boardId, ids) { return Boolean(existsAmong.get(boardId, ids)); },
     has(boardId, objectId, createdRevision) { return Boolean(exists.get(boardId, objectId, createdRevision)); },
     page(topic, identity, cursor) {
       const { boardId, objectId, createdRevision, linkId } = topic;

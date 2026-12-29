@@ -67,7 +67,7 @@
 .search-family .outline-pages .icon-button[aria-disabled] { opacity: .39; cursor: default; }
 .search-family .outline-reveal { font-size: 13px; font-weight: 620; }
 
-@media (max-width: 839px), (pointer: coarse) {
+@media (max-width: 743px), (max-width: 839px) and (max-height: 599px), (pointer: coarse) {
   .search-field input, .search-replace > input, .search-find { height: 44px; font-size: 16px; }
   .search-field .icon-button { width: 40px; height: 44px; }
   .search-results .icon-button, .search-family .outline-pages .icon-button { width: 44px; height: 44px; }
@@ -79,7 +79,7 @@
 }
 
 /* La colonne épouse le volet : le tableau montre l’objet trouvé dans la place qui reste. */
-@media (max-width: 839px) {
+@media (max-width: 743px), (max-width: 839px) and (max-height: 599px) {
   .side-panel-column:has(.search-panel) { left: auto; }
 }
 /* Téléphone : le volet tient en haut et laisse voir au moins 160 px de tableau, au-dessus des barres du bas. */

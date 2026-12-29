@@ -96,7 +96,7 @@ Une faille ? Suivez [SECURITY.md](SECURITY.md), sans ouvrir de ticket public. [M
 
 **Failles connues** : CVE-2026-146838, élevée, dans la bibliothèque C de l’image, sans correctif Debian. Les fichiers où elle se trouve sont retirés de l’image. [Détail et échéance](docs/security/controls.md). Le système de l’image de PostgreSQL, faite par un tiers, en garde 18, dont une critique, que son éditeur n’a pas encore corrigées. Un agent d’IA les a lues une par une ([17](specs/018-experience-mural/lots/87-postgresql-16-16.md), puis [`vim`](specs/018-experience-mural/lots/100-version-1-0-3.md#faille-cve-2026-155333-vim-de-limage-postgresql)), sans trouver de chemin à travers Canevif. Le propriétaire du projet les accepte pour les versions 1.0.x, jusqu’au 24 mars 2027 ou dès qu’une image corrigée existe.
 
-**À savoir** : processeur [x86-64-v3](docs/operations/postgresql.md#processeur-nécessaire) nécessaire (Intel Core depuis 2013, AMD depuis 2015, avec AVX2), donc ni Mac Apple Silicon ni ARM ; PostgreSQL sans secours automatique ; appels de groupe avec un seul pod ; aucun courriel envoyé ; aucune recherche de virus dans les fichiers déposés.
+**À savoir** : processeur [x86-64-v3](docs/operations/postgresql.md#processeur-nécessaire) nécessaire (Intel Core depuis 2013, AMD depuis 2015, avec AVX2), donc ni Mac Apple Silicon ni ARM ; PostgreSQL sans secours automatique ; appels de groupe avec un seul pod ; copie de plus de 200 objets impossible s’ils comprennent une grille, un tableau, un croquis ou un texte mis en forme ; aucun courriel envoyé ; aucune recherche de virus dans les fichiers déposés.
 
 ## Contribuer
 

@@ -397,3 +397,17 @@ test('locked breakout navigation follows the authorized session through reconnec
   assert.equal(count(reconnected), 2);
   assert.equal(count(reader) + count(outsider), 0);
 });
+
+test('a new name of the host reaches everyone, and only theirs changes', () => {
+  const { board, command, controller, latest, count } = fixture();
+  const room = board('board');
+  const owner = room.addUser('owner', 'owner');
+  const editor = room.addUser('editor', 'editor');
+  command(owner, 'breakout-start', { rooms: roomDefinitions, assignments: [] });
+  const before = latest(editor);
+  controller.renamed(room.state, 'editor', 'Autre nom');
+  assert.equal(count(editor), 1);
+  controller.renamed(room.state, 'owner', 'Nouveau nom');
+  assert.deepEqual(latest(editor), { ...before, host: { id: 'owner', name: 'Nouveau nom' } });
+  assert.equal(latest(owner).canControl, true);
+});

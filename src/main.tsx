@@ -9,12 +9,14 @@ import NewRelease from './NewRelease.tsx';
 import { watchBoardPlace } from './keyboard/board-keys.ts';
 import { keepFocus } from './keyboard/keep-focus.ts';
 import { readShortcutsInLatin } from './keyboard/latin-shortcuts.ts';
+import { watchCompositionEnd } from './typing/composition-end.ts';
 import { watchUnaskedClose } from './typing/unasked-close.ts';
 import './app.css';
 
 // Lu par /reprise.js : dès maintenant, recharger perdrait le lien ou le code que cette page va retirer de son adresse.
 document.documentElement.dataset.canevif = 'lance';
 // Avant tout autre écouteur : une touche retenue ne doit atteindre personne.
+watchCompositionEnd();
 watchUnaskedClose();
 readShortcutsInLatin();
 watchBoardPlace();
@@ -63,7 +65,7 @@ if (/^\/participer\/?$/u.test(window.location.pathname)) {
     const tokens = fragment.getAll('visiteur');
     const token = tokens.length === 1 && /^[A-Za-z0-9_-]{43}$/u.test(tokens[0]) ? tokens[0] : null;
     if (receivedLink) window.history.replaceState({ ...window.history.state, canevifVisitorLink: null }, '', '/visiteur');
-    return { initialToken: token, boardId: token && fragment.get('tableau'), invalidLink: receivedLink && token === null };
+    return { initialToken: token, boardId: token && fragment.get('tableau'), invalidLink: receivedLink && token === null, forgottenLink: !receivedLink && kept === '' };
   }
   let visit = readVisit();
   let mount = 0;

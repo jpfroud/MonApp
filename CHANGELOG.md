@@ -11,6 +11,7 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Kubernetes à un seul pod** : une demande partie pendant un redémarrage ne reste plus sans réponse jusqu’à deux minutes.
 - **Chacun invite et crée ses salons** : un éditeur invite sur son tableau, tout membre crée un salon. L’espace peut réserver l’un et l’autre.
 - **Changer un tableau d’espace** : un aperçu dit d’abord qui gagne et qui perd l’accès.
+- **Textes** : l’arabe et l’hébreu se lisent et s’écrivent dans le bon sens, et un texte commencé se perd moins facilement.
 
 **À savoir avant de mettre à jour** : sur Kubernetes à un seul pod, chaque redémarrage coupe environ trois secondes de plus. La première mise à jour depuis la 1.0.5 peut encore laisser une demande sans réponse : c’est l’ancienne version qui s’arrête. Les éditeurs peuvent inviter et les membres créer des salons dès la mise à jour : pour le réserver, « Administration de l’espace », « Ce que les membres peuvent faire ». Le retour à la 1.0.5 ne demande aucune commande.
 
@@ -27,6 +28,12 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Tableau dynamique, choix** : les choix d’une colonne s’ajoutent, se renomment, se colorent, se rangent et se suppriment. Un choix encore utilisé dit à quelles lignes.
 - **Tableau dynamique, vues** : plusieurs vues « Tableau » et « Colonnes », chacune avec son regroupement, son tri, ses filtres et ses colonnes masquées.
 - **Mots d’une cellule** : gras, italique, code, couleur et lien sur les mots choisis ; « * » puis une espace commence une liste.
+- **Arabe et hébreu** : les textes se lisent, s’écrivent et s’exportent de droite à gauche, mêlés ou non de mots latins et de chiffres.
+- **Salon** : « Archivés » montre vos tableaux archivés depuis ce salon et les rend. Sa tuile a le menu … de sa page.
+- **Recherche de l’accueil** : les résultats se resserrent sur un espace de travail ou sur un propriétaire. Changer d’espace garde la recherche.
+- **Nom d’un espace de travail** : il se change dans « Administration de l’espace », « Vue d’ensemble ».
+- **Inviter dans un espace** : plusieurs adresses à la fois, un lien pour chacune, à copier d’un coup ou à envoyer de votre messagerie.
+- **Visiteur en lecture** : « Demander à modifier », en haut du tableau, prévient le propriétaire.
 
 ### Changé
 
@@ -45,6 +52,16 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Poser ou retirer un contenu de la bibliothèque, ranger des post-it en grille, mettre un tableau en favori** : le reste du service répond pendant le geste.
 - **Page restée sans réponse** : après cinq secondes de silence, une lecture, ou la création d’un tableau ou d’un commentaire, repart seule, sans doublon.
 - **Kubernetes à un seul pod** : éteint, Canevif refuse aussitôt les nouvelles demandes pendant trois secondes, le temps que Kubernetes cesse de lui en envoyer.
+- **Texte mis en gras sans connexion** : il n’empêche plus d’écrire ailleurs et part seul au retour. Refusé, il vous revient.
+- **Légende, étiquette ou lien refusés** : votre texte revient dans « Texte non ajouté ».
+- **Tableau protégé par votre organisation** : un texte commencé quand votre identité est à revérifier attend dans l’onglet, sans s’afficher, puis vous revient.
+- **Texte plus long que son objet** : la ligne où vous écrivez reste visible.
+- **Texte refermé vide, ou vidé** : il ne reste plus sur le tableau. « Annuler » rend celui qui avait un texte.
+- **Gras, italique ou couleur sur plusieurs textes** : les mots déjà mis en forme suivent.
+- **« Appliquer le style »** : la police, le souligné et le barré suivent aussi.
+- **Lignes collées en mode privé** : chacune devient un post-it privé.
+- **PowerPoint modifiable** : les étiquettes et les liens des objets suivent.
+- **Safari et clavier japonais** : valider un mot ne ferme plus le champ.
 - **Journal** : télécharger le fichier d’un tableau, seul, dans un lot ou en PowerPoint modifiable, y laisse une ligne par personne, tableau et jour.
 - **Lien visiteur avec phrase** : une salle entière entre avec la bonne phrase. Seules les phrases fausses comptent.
 - **Déconnexion** : ce navigateur oublie vos tableaux récents, vos dernières vues et vos lectures. Un travail pas encore envoyé vous attend, chiffré.
@@ -52,6 +69,8 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Exports par zone et d’une partie choisie** : ils s’arrêtent aux limites du canevas.
 - **Étapes masquées** : un export en image, PDF, PowerPoint ou CSV ne contient leur contenu que pour qui peut les révéler. Les autres obtiennent un cadre « Étape masquée » ; un export JSON part sans elles. La fenêtre d’export le dit avant.
 - **Tableaux intégrés à un site** : beaucoup de lecteurs à la fois ne ralentissent plus Canevif.
+- **Gros tableaux** : les ouvrir à plusieurs, en enregistrer une version ou les exporter en PowerPoint modifiable ne fait plus attendre les autres.
+- **Première installation** : importer ou dupliquer un gros tableau prend quelques secondes, au lieu de vingt et plus.
 - **Invitations** : règles des liens d’invitation resserrées. Après une connexion d’entreprise manuelle, vous revenez à votre invitation. Un message vous dit que votre propre lien, essayé, reste valable.
 - **Jetons de lecture sans HTTPS** : la fenêtre dit ce qui manque et avec quels réglages.
 - **Serveur sans place** : la page le dit, au lieu d’une erreur sans cause.
@@ -62,12 +81,22 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 
 - **Planificateur** : son volet règle le titre, les noms, l’ordre et l’ajout des colonnes. Il s’ouvre à la pose, sauf sur un petit écran.
 - **Plus de 200 objets choisis** : copier, couper et doubler vont jusqu’à 2 000 objets simples, en une seule annulation. Avec une grille, un tableau, un croquis ou un texte mis en forme, la limite reste de 200.
+- **Grouper et dissocier** : jusqu’à 600 objets d’un seul geste, au lieu de 200. Un groupe fait au même moment par une autre personne n’est plus remplacé : Canevif vous le dit.
 - **Cartes mentales** : un nœud suit la taille de son texte et écarte ses voisins ; verrouiller une carte verrouille sa branche repliée ; deux ajouts au même instant ne se recouvrent plus.
 - **Zones** : « Zone seule » accepte un objet verrouillé ; plusieurs post-it entrent ensemble dans une grille ; une zone rangée dans une autre s’ajoute au plan, sous celle qui la tient.
 - **Flèche dont l’objet part avec sa zone** : elle reste où on la voyait, et l’annulation la rend.
 - **Recherche** : « Tout sélectionner » ouvre les branches repliées, « suivant » continue après une suppression, et un tableau montre la cellule trouvée.
 - **Pendant une saisie** : le bouton du milieu déplace la vue sans fermer le texte, et la barre ne couvre plus le champ.
 - **Annuler sur un texte importé** : il retrouve sa hauteur.
+- **« Précédent » à l’accueil** revient à la page d’avant au lieu de quitter Canevif, et la liste reprend sa hauteur au retour d’un tableau.
+- **« Réessayer » après une étoile refusée** refait le geste.
+- **Lien visiteur ouvert avec un compte sans accès** : votre nom est déjà rempli, et la page ne vous envoie plus vers « Tableau introuvable ». « Précédent » n’annonce plus un lien expiré.
+- **Compte désactivé dans un espace** : la page d’un tableau introuvable le dit et permet de demander votre réactivation.
+- **Écrire au bord de l’écran ou sous un volet** : la vue glisse pour montrer ce que vous tapez.
+- **Rechercher en mode privé** trouve aussi vos propres objets.
+- **Changer de nom pendant une présentation** : les autres voient aussitôt le nouveau.
+- **Commentaires résolus** : un vieux fil jamais ouvert ne paraît plus « Non lu » après la mise à jour ; une réponse neuve, si.
+- **Commentaire d’un visiteur** : si le post-it disparaît ou si le lien est retiré pendant la frappe, la phrase entière lui revient, et rien ne se pose sur le tableau. Commencer un autre commentaire n’efface plus le premier.
 
 ### Exploiter
 

@@ -44,10 +44,12 @@
 .tool-panel__section summary::-webkit-details-marker { display: none; }
 .tool-panel__section[open] summary svg { rotate: 180deg; }
 .tool-panel__grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding-block-end: 12px; }
-.tool-panel__grid button { display: grid; aspect-ratio: 1; place-items: center; padding: 0; border: 1px solid transparent; border-radius: 9px; background: transparent; color: #2c3f4e; cursor: grab; touch-action: none; }
+.tool-panel__grid button { display: grid; aspect-ratio: 1; place-items: center; padding: 0; border: 1px solid transparent; border-radius: 9px; background: transparent; color: #2c3f4e; cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .tool-panel__grid button:is(:hover, :focus-visible) { background: #edf3fb; }
 .tool-panel__grid button[aria-pressed='true'] { border-color: var(--selection); background: #e7effe; color: var(--selection-ink); }
 .tool-panel__grid button:active { cursor: grabbing; }
+/* Tenue un instant, la tuile est en main : le doigt la glisse au lieu de faire défiler. */
+:is(.tool-panel__grid, .images-panel__grid) button[data-held] { background: #dbe8fe; box-shadow: 0 4px 14px #1f344b33; scale: 1.08; }
 .tool-panel__grid--emoji { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; padding-block-end: 4px; }
 .tool-panel__grid--emoji button { font-size: 24px; line-height: 1; }
 
@@ -88,7 +90,7 @@
 .images-panel__drop strong { color: var(--ink); font-size: 14px; }
 .images-panel__drop small { font-size: 12px; line-height: 1.35; text-wrap: balance; }
 .images-panel__grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
-.images-panel__grid button { display: grid; aspect-ratio: 1; place-items: center; overflow: hidden; padding: 3px; border: 1px solid #dbe4eb; border-radius: 9px; background: #fff; cursor: grab; touch-action: none; }
+.images-panel__grid button { display: grid; aspect-ratio: 1; place-items: center; overflow: hidden; padding: 3px; border: 1px solid #dbe4eb; border-radius: 9px; background: #fff; cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .images-panel__grid button:hover { border-color: var(--selection); }
 .images-panel__grid img { max-width: 100%; max-height: 100%; object-fit: contain; pointer-events: none; }
 
@@ -122,7 +124,7 @@
 .placement-preview--area { border: 2px dashed var(--selection); border-radius: 6px; background: #2f66e814; }
 .placement-preview--emoji { display: grid; place-items: center; line-height: 1; }
 
-@media (max-width: 839px) {
+@media (max-width: 743px), (max-width: 839px) and (max-height: 599px) {
   .tool-panel { width: min(100%, 420px); animation-name: tool-panel-up; }
   .tool-panel__search input { font-size: 16px; }
 }

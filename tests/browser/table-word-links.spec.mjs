@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { readTableExtras, writeTableExtras } from '../../server/table-extras.mjs';
 import { textHash, writeStyledWords } from '../../src/table-cells/table-words.ts';
-import { createBoardByApi, registerByApi, withoutGuides } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, withoutGuides } from './support.mjs';
+import { canvasStage, enterVisit, visitorBoard, visitorCertificates } from './visitor-board.mjs';
 
 test.beforeEach(({ page }) => withoutGuides(page));
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
@@ -82,4 +83,59 @@ test('aux colonnes typées, mettre un mot en gras n’efface pas la vue que quel
   await expect.poll(async () => (await extras()).w.length).toBe(0);
   expect((await extras()).v).toHaveLength(2);
   await context.close();
+});
+
+/** Un clic sur le mot montre l’adresse entière ; rien ne s’ouvre avant un second geste, sur cette adresse. */
+async function showsAddress(page, address) {
+  const opened = [];
+  page.context().on('page', other => opened.push(other));
+  const link = page.locator('.canevif-text-links').getByRole('link');
+  await expect(async () => {
+    const box = await page.getByTestId('dynamic-table').boundingBox();
+    for (const across of [0.13, 0.15, 0.17, 0.19, 0.21, 0.23]) { await page.mouse.click(box.x + box.width * across, box.y + box.height * 0.43); await page.waitForTimeout(200); if (await link.count()) break; }
+    await expect(link).toHaveCount(1, { timeout: 500 });
+  }).toPass({ timeout: 25_000 });
+  await expect(page.locator('.canevif-text-links')).toContainText(address);
+  expect(opened).toHaveLength(0);
+}
+
+test('un mot en lien d’une cellule montre son adresse entière avant de s’ouvrir', async ({ page, browser, baseURL }) => {
+  await registerByApi(page, 'Anne Adresse');
+  const id = await imported(page, table());
+  const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' }), reader = await context.newPage();
+  try {
+    await withoutGuides(reader);
+    await grantByApi(page, id, await registerByApi(reader, 'Bruno Lecture'), 'viewer');
+    await open(reader, id);
+    await showsAddress(reader, 'https://exemple.fr/guide');
+    // Dans une vue ajoutée, le mot est un vrai lien de la page : même règle, au clic comme au bouton du milieu.
+    await open(page, id);
+    await button(page, 'Ajouter une vue').click();
+    await page.getByRole('menuitem', { name: 'Tableau', exact: true }).click();
+    for (const view of [page, reader]) {
+      const before = view.context().pages().length;
+      if (view === reader) await view.getByRole('tab').nth(1).click();
+      const word = view.getByTestId('table-rows').getByRole('link', { name: 'guide', exact: true }), warning = view.getByRole('dialog', { name: 'Ouvrir ce site ?' });
+      for (const press of ['left', 'middle']) {
+        await word.click({ button: press });
+        await expect(warning).toContainText('https://exemple.fr/guide');
+        await warning.getByRole('button', { name: 'Annuler', exact: true }).click();
+        await expect(warning).toHaveCount(0);
+      }
+      expect(view.context().pages()).toHaveLength(before);
+    }
+  } finally { await context.close(); }
+});
+
+test.describe('visiteur', () => {
+  test.skip(!visitorCertificates, 'Certificats de test absents');
+  test('un visiteur aussi voit l’adresse entière d’un mot en lien avant de l’ouvrir', async ({ browser }) => {
+    const board = await visitorBoard(browser, { objects: [table()] });
+    try {
+      const { address } = await board.link(), guest = await board.open();
+      await enterVisit(guest, address, { name: 'Ana' });
+      await canvasStage(guest);
+      await showsAddress(guest, 'https://exemple.fr/guide');
+    } finally { await board.close(); }
+  });
 });

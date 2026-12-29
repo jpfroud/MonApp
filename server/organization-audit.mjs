@@ -30,7 +30,7 @@ export const organizationAuditSchema = `
 `;
 
 export const eventTypes = new Set([
-  'organization.created', 'organization.invite.created', 'organization.invite.redeemed', 'organization.invite.revoked', 'organization.member.removed',
+  'organization.created', 'organization.renamed', 'organization.invite.created', 'organization.invite.redeemed', 'organization.invite.revoked', 'organization.member.removed',
   'organization.administrator.added', 'organization.administrator.removed',
   'organization.member.suspended', 'organization.member.reactivated', 'organization.member.converted', 'organization.reactivation.declined',
   'organization.member.joined', 'organization.join.accepted', 'organization.join.declined', 'organization.opening.listed', 'organization.opening.hidden', 'organization.entry.opened', 'organization.entry.closed',
@@ -78,8 +78,8 @@ const ownReserve = 50;
 /** Partir ne se refuse jamais ; revenir après autant de départs dans la journée, si. */
 const departuresPerDay = 5;
 const roomsPerDay = 5;
-/** Renommer et décrire un salon se refait en boucle : à part, ces gestes ne chassent ni une suppression ni un changement d’accès. */
-const roomTextEvents = ['space.renamed', 'space.described'];
+/** Renommer un espace, renommer et décrire un salon se refait en boucle : à part, ces gestes ne chassent ni une suppression ni un changement d’accès. */
+const roomTextEvents = ['organization.renamed', 'space.renamed', 'space.described'];
 /** Qui a donné quel accès : à part, aucun réglage répété ne chasse ces lignes, et leur propre répétition est comptée. */
 const accessEvents = ['space.member.role_changed', 'space.group.role_changed', 'organization.invite.created', 'organization.invite.redeemed', 'organization.invite.revoked', 'organization.join.accepted'];
 /** Par personne et par jour : de quoi ranger un espace plein dans cinq salons, dix fois moins que la réserve. */

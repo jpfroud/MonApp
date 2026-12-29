@@ -628,7 +628,9 @@ test('without authors, writing carried into a round never keeps the place that n
     await expect(field(page)).toBeFocused();
     await page.keyboard.press('Escape');
     await expect.poll(async () => (await notes()).map(({ text }) => text)).toEqual(['mais secret']);
-    expect(far((await notes())[0], { x: known.x + known.w + 16, y: known.y })).toBe(true);
+    // Le tirage ignore cet objet : par hasard, une fois sur 350, il tombe à moins de 60 de son bord. Seule la place exacte le signerait.
+    const [carried] = await notes();
+    expect(Math.hypot(carried.x - (known.x + known.w + 16), carried.y - known.y)).toBeGreaterThan(4);
     // Ni le papier du post-it d’où il vient.
     // Sans style, c’est le post-it ordinaire.
     expect((await notes())[0].style?.color ?? '#fff1a5').toBe('#fff1a5');
@@ -1025,6 +1027,8 @@ test('Tab chains private notes as on the board, and leaves an empty one without 
     }
     await expect(mine(page)).toHaveCount(4);
     // La série avance vers la droite, sur la même ligne, et la dernière note reste entière à l’écran.
+    // La vue glisse à l’image suivante, après l’ouverture du champ.
+    await expect.poll(() => mine(page).evaluateAll(notes => Math.max(...notes.map(note => note.getBoundingClientRect().right)))).toBeLessThanOrEqual(1440);
     const boxes = await mine(page).evaluateAll(notes => notes.map(note => { const { x, y, right } = note.getBoundingClientRect(); return { x, y, right }; }).sort((a, b) => a.x - b.x));
     for (const [index, box] of boxes.entries()) if (index) {
       expect(box.x).toBeGreaterThan(boxes[index - 1].right);
@@ -1078,15 +1082,28 @@ test('the private-mode explanation waits for a quiet moment, never between two c
     const { page } = member;
     const intro = page.getByRole('dialog', { name: 'Mode privé', exact: true });
     const canvas = page.getByTestId('board-canvas');
+    // Les clics partent de la page, à son heure : envoyés d’ici, une machine chargée les écartait de plus que le calme attendu (0,7 s).
+    await canvas.evaluate(surface => {
+      const state = window.quietClicks = { clicks: 0, seen: 0 };
+      const { left, top } = surface.getBoundingClientRect();
+      const press = () => {
+        if (document.querySelector('dialog.voting-invitation')) state.seen++;
+        if (state.seen || document.querySelector('[role="menu"]')) return;
+        for (const type of ['pointerdown', 'pointerup']) surface.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, isPrimary: true,
+          pointerType: 'mouse', button: 0, buttons: type === 'pointerdown' ? 1 : 0, clientX: left + 1000, clientY: top + 500 }));
+        state.clicks++;
+        setTimeout(press, 250);
+      };
+      press();
+    });
+    const clicks = () => page.evaluate(() => window.quietClicks);
     await startRound(owner.page);
     await expect(bar(page)).toBeVisible();
-    for (let click = 0; click < 8; click += 1) {
-      await canvas.click({ position: { x: 1000, y: 500 + click } });
-      await page.waitForTimeout(250);
-      expect(await intro.count(), `clic ${click}`).toBe(0);
-    }
+    const { clicks: before } = await clicks();
+    await expect.poll(async () => (await clicks()).clicks, { timeout: 15_000 }).toBeGreaterThan(before + 8);
     await canvas.click({ button: 'right', position: { x: 1000, y: 500 } });
     await expect(page.getByRole('menu')).toBeVisible();
+    expect((await clicks()).seen).toBe(0);
     await page.waitForTimeout(1500);
     await expect(intro).toHaveCount(0);
     await page.keyboard.press('Escape');

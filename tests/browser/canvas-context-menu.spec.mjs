@@ -1230,7 +1230,7 @@ test('Control and Command plus Alt restore canvas zoom without accepting AltGr',
       expect(writes).toEqual([]);
     }
     await openShortcuts(reader);
-    await expect(await announcedKeys(reader, 'Revenir à 100 %')).toHaveText(/^(?:Ctrl|⌘) \+ (?:Alt|Option) \+ 0$/u);
+    await expect(await announcedKeys(reader, 'Revenir à 100 %')).toHaveText(/^(?:Ctrl|⌘) \+ (?:Alt|Option) \+ 0, du pavé numérique en AZERTY$/u);
     expect(await snapshot(page, boardId)).toEqual(before);
   } finally { await context.close(); }
 });

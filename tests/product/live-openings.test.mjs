@@ -45,7 +45,7 @@ test('des arrivées ensemble lisent le contenu une fois, et chacune ses droits',
   assert.deepEqual([ended.ended, ended.snapshot], [true, undefined], 'une session fermée ne reçoit rien');
   assert.ok(gone instanceof URIError);
   assert.equal(last.scene, first.scene);
-  assert.equal(typeof last.scene, 'string');
+  assert.ok(Buffer.isBuffer(last.scene), 'déjà encodée, pour toutes les pages');
   assert.equal(settings, 1, 'ce qui vaut pour tous se lit une fois');
 });
 
