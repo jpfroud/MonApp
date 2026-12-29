@@ -1,6 +1,7 @@
 // Un texte importé à une hauteur qui n’est pas la sienne la retrouve à l’annulation ; « Tout sélectionner » ouvre les branches repliées.
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import { joinBoard } from './area-board-support.mjs';
 import { openAtStartView, openBoardSearch, redoReady, registerByApi, undoReady, withoutGuides } from './support.mjs';
 
 test.use({ viewport: { width: 1300, height: 840 }, reducedMotion: 'reduce' });
@@ -55,6 +56,39 @@ test('un texte importé trop haut, supprimé puis rendu, garde sa hauteur', asyn
   // La mesure suivait le retour : lui laisser le temps d’arriver.
   await page.waitForTimeout(800);
   expect(await all()).toEqual(start);
+});
+
+test('un texte allongé par une autre personne, sans sa mesure, ne revient pas dans une boîte trop basse', async ({ page, request, baseURL }) => {
+  const text = { id: randomUUID(), type: 'text', text: 'court', x: -100, y: -80, w: 160, h: 36 };
+  const { all, click } = await openBoard(page, [text]);
+  const other = await joinBoard(page, new URL(page.url()).searchParams.get('board'), request, baseURL);
+  const long = 'Une phrase bien plus longue, sur plusieurs lignes, écrite ailleurs';
+  // La mesure de l’autre page n’arrive jamais, comme après une coupure.
+  await other.operate({ kind: 'update', objectId: text.id, patch: { text: long } });
+  await other.close();
+  await page.waitForTimeout(500);
+  await click(-60, -65);
+  await button(page, 'Augmenter la taille du texte').click();
+  await expect.poll(async () => (await all())[0].h).toBeGreaterThan(90);
+  await undoReady(page);
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => { const [{ h, fontSize = 17 }] = await all(); return fontSize === 17 && h; }).toBeGreaterThan(60);
+  await page.waitForTimeout(600);
+  expect((await all())[0].h).toBeGreaterThan(60);
+});
+
+test('la police d’une sélection, annulée, rend la hauteur de textes importés trop hauts', async ({ page }) => {
+  const { all, click } = await openBoard(page, [0, 1].map(rank => ({ id: randomUUID(), type: 'text', text: `texte ${rank}`, x: -250 + rank * 260, y: -80, w: 200, h: 140 })));
+  const heights = async () => (await all()).map(({ h }) => h);
+  await click(0, 250);
+  await page.keyboard.press('Control+a');
+  await button(page, 'Format du texte').click();
+  await page.getByRole('group', { name: 'Police', exact: true }).getByRole('button').nth(1).click();
+  await expect.poll(async () => (await heights()).every(h => h < 100)).toBe(true);
+  await page.keyboard.press('Escape');
+  await undoReady(page);
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(heights).toEqual([140, 140]);
 });
 
 test('« Tout sélectionner » ouvre les branches repliées et choisit autant d’objets que la recherche en compte', async ({ page }) => {

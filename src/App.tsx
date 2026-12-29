@@ -9003,13 +9003,24 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const paragraphLook = ({ w, fontSize, fontWeight, fontStyle }: Pick<BoardObject, 'w' | 'fontSize' | 'fontWeight' | 'fontStyle'>) => JSON.stringify([w, fontSize ?? null, fontWeight ?? null, fontStyle ?? null]);
   /** Hauteur qu’avait chaque paragraphe avec un texte et une allure donnés : un fichier importé peut en porter une autre que la mesure, et l’annuler la rend. */
   const textHeights = useRef(new Map<string, Map<string, number>>());
+  const openedTexts = useRef<ReadonlyMap<string, BoardObject>>(undefined as never);
+  openedTexts.current ??= new Map(initialSnapshot.objects.filter(({ type }) => type === 'text').map(object => [object.id, object]));
   const writtenText = (object: BoardObject) => JSON.stringify([object.text ?? '', sync.richTextFormats.get(object.id) ?? null, paragraphLook(object)]);
   /** Avant un changement qui remesure ce paragraphe. Une hauteur qui attend encore sa mesure n’est pas celle de ce texte. */
   const observeTextHeight = useCallback((object: BoardObject | undefined) => {
     if (object?.type !== 'text' || !object.text || textFits.current.has(object.id)) return;
+    // Trop basse, elle peut attendre la mesure d’une autre personne ou d’une coupure : seul l’état lu à l’ouverture la justifie.
+    const opened = openedTexts.current.get(object.id);
+    if (object.h < canvasModule.fittedTextHeight(object, sync.richTextFormats.get(object.id)) - 1
+      && !(opened && opened.h === object.h && opened.text === object.text && paragraphLook(opened) === paragraphLook(object))) return;
     const heights = textHeights.current.get(object.id) ?? new Map<string, number>();
-    textHeights.current.set(object.id, heights.set(writtenText(object), object.h));
-  }, [sync]);
+    const key = writtenText(object);
+    heights.delete(key);
+    heights.set(key, object.h);
+    // Autant d’états que l’historique garde d’étapes.
+    if (heights.size > 50) heights.delete(heights.keys().next().value!);
+    textHeights.current.set(object.id, heights);
+  }, [canvasModule, sync]);
   type TextRefusal = [refused: Extract<BoardOperation, { kind: 'update' }>, message: string, code: string];
   /** Retire un à un les objets d’une suppression groupée que personne n’a changés. */
   const removeRest = useRef<(ids: readonly string[]) => void>(() => {});
@@ -9539,7 +9550,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (operation.kind !== 'update') retireSyncedObject(id);
       else if (operation.patch.text !== undefined || operations.length === 1 && rewritesNode(operation)) observeMindMapSize(previous);
       // Supprimé puis rendu, un paragraphe se remesure aussi.
-      if (operation.kind === 'delete' || reflowsText(operation)) observeTextHeight(previous);
+      if (operation.kind === 'delete' || selectionRichFont || reflowsText(operation)) observeTextHeight(previous);
       if (operations.length === 1) confirmed ||= confirmsSingleOperation(operation, previous);
       if (track) {
         // Historical servers accept an explicit ink in the inverse, but do not accept resetting an implicit paragraph ink to null.
