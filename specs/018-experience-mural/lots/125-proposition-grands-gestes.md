@@ -65,3 +65,11 @@ Aucun bloquant ni important. Deux mineurs corrigés : la pose suit la même règ
 **Copier plus de 200 objets avec grille, tableau ou mise en forme : reporté.** La pose de 600 objets arrête encore le service 0,24 à 0,43 s, et le rétablissement de 180 objets 0,4 à 0,5 s. Il faut d’abord raccourcir ces deux gestes.
 
 **Un échec non expliqué.** Au premier passage navigateur, « les gestes faits sur un contenu se rétablissent après lui » a échoué au même instant sous les trois moteurs. Il a réussi ensuite douze fois sur douze dans les mêmes conditions et dix-huit fois sur dix-huit sur une machine surchargée. À surveiller en CI.
+
+## Contrôles avant l’envoi
+
+Sur l’ensemble réuni avec les lots 127, 138, 128, 130, 137 et 135 : types et compilation bons ; 4 215 essais produit réussis et cinq écarts attendus du pont ; 215 essais du service, plusieurs pods compris, réussis ; vingt-deux parcours Chromium, 304 réussis et un échec ; `large-selection`, `undo-order` et `content-library` réussis sous Firefox et WebKit.
+
+L’échec, `workshop-ends` E56, existe déjà sur la branche sans ce lot (`55c1bf13`). Il apparaît à la fusion du lot 137 : `Canvas.tsx` y déplace la vue à l’ouverture de toute saisie, et le retour de la vue du lot 128, après la fermeture du clavier, ne se fait plus. Non corrigé ici.
+
+Une épreuve de `pod-trials` a échoué une fois, avant cette réunion, pendant que des parcours navigateur chargeaient la machine ; seule, elle a réussi quatre fois sur quatre. Cause non établie.
