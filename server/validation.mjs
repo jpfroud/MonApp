@@ -1091,8 +1091,11 @@ export function signature(value) {
   return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${signature(value[key])}`).join(',')}}`;
 }
 
-/** Deux états d’un même objet : un champ vidé (`null`, liste vide) et un champ absent disent la même chose. */
-export const objectSignature = object => signature(Object.fromEntries(Object.entries(object).filter(([, value]) => value !== null && !(Array.isArray(value) && !value.length))));
+/** Un champ vidé (`null`, liste vide) et un champ absent disent la même chose, sauf `mindMapParentId` : `null` y désigne une racine. */
+export const withoutEmptyFields = object => Object.fromEntries(Object.entries(object)
+  .filter(([key, value]) => key === 'mindMapParentId' || value !== null && !(Array.isArray(value) && !value.length)));
+/** Pour comparer deux états d’un même objet. */
+export const objectSignature = object => signature(withoutEmptyFields(object));
 
 const objectTypes = new Set([
   'sticky', 'rect', 'ellipse', 'text', 'pen', 'line', 'arrow', 'frame', 'image', 'connector', 'card', 'table', 'code', 'document', 'chart', 'video',

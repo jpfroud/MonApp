@@ -457,6 +457,32 @@ test('a clipboard grid publishes atomically, is undone and redone as a complete 
   assert.deepEqual((await f.archive()).objects, []);
 });
 
+test('a grid copy whose note got then lost a link is undone, redone, cut and brought back', { timeout: 20_000 }, async t => {
+  const f = await fixture(t);
+  const { client: author, snapshot } = await f.connect(undefined, cutCapabilities);
+  const scope = snapshot.draftScope;
+  const scene = { objects, gridAreas, textFormats: [] };
+  const relink = async () => {
+    for (const linkUrl of ['https://exemple.test/', null]) {
+      const id = randomUUID();
+      author.send({ type: 'op', draftScope: scope, op: { id, kind: 'update', objectId: second.id, patch: { linkUrl } } });
+      await author.next(message => message.op?.id === id);
+    }
+  };
+  const packet = create(scope, scene);
+  const committed = await publish(author, packet);
+  await relink();
+  const deleted = await publish(author, undo(scope, packet, committed));
+  await publish(author, create(scope, scene, deletionReceipts(deleted)));
+  await relink();
+  // La page qui coupe voit encore le champ vidé : son reçu le garde, et le retour se compare à lui.
+  const { revision } = await f.archive();
+  const emptied = { ...scene, objects: objects.map(object => object.id === second.id ? { ...object, linkUrl: null } : object) };
+  const removed = await publish(author, cut(scope, revision, emptied));
+  await publish(author, create(scope, emptied, deletionReceipts(removed)));
+  assert.deepEqual((await f.archive()).objects.map(({ id }) => id).toSorted(), objects.map(({ id }) => id).toSorted());
+});
+
 test('clipboard grids require a capable editor and reject an incomplete scene or concurrent undo without partial changes', { timeout: 15000 }, async t => {
   const f = await fixture(t);
   const { client: author, snapshot } = await f.connect();

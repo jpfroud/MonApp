@@ -7,7 +7,7 @@ import { omitDefaultFrameAppearance } from './frame-appearance.mjs';
 import { rotatedShapeBounds } from './shape-rotation.mjs';
 import { scalesStroke, visitorCreationFields, visitorEditableFields, visitorFormattedTypes, visitorGeometryFields, visitorRemovableFields,
   visitorStickyAppearanceFields } from './visitor-edit-fields.mjs';
-import { boardObjectInput, identifier, invalid, RequestError, requireRecord, signature, validateObjectFields } from './validation.mjs';
+import { boardObjectInput, identifier, invalid, RequestError, requireRecord, objectSignature, signature, validateObjectFields } from './validation.mjs';
 
 /**
  * Modifications ordinaires du tableau ouvertes à un invité : créer, modifier, supprimer, à un ou plusieurs objets.
@@ -603,7 +603,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const object = target(boardId, objectId, createdRevision);
     if (source.kind === 'create') {
       const format = boardRichText.read(boardId, objectId, createdRevision) ?? null;
-      if (signature(object) !== signature(source.object) || signature(format) !== signature(source.visitorFormat ?? null)
+      if (objectSignature(object) !== objectSignature(source.object) || signature(format) !== signature(source.visitorFormat ?? null)
         || holdsCells(boardId, object, createdRevision)) throw historyConflict();
       return remove(session, revision, id, object, createdRevision, { ownCreation: true });
     }

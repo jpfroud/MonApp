@@ -5,7 +5,7 @@ import { announcedTo, openDatabase, openScratchDatabase, runTransaction, transac
 import { accountColorPaletteSchema, installAccountColorPaletteTable } from './account-color-palette-schema.mjs';
 import { createAccountColorPalette } from './account-color-palette.mjs';
 import { setImmediate as yieldImportTurn } from 'node:timers/promises';
-import { atomicLifecycleMessageLimit, boardObjectInput, connectionStyleBatch, coordinate, detachVideoAttachment, hasCardDates, hasCardFields, identifier, objectSignature, invalid, isFormattingUpdate, mindMapStyleBatch, operationInput, requireRecord, RequestError, signature, stickyFormattingBatch, stickyStyleBatch, stickyResizeBatchRevision, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
+import { atomicLifecycleMessageLimit, boardObjectInput, connectionStyleBatch, coordinate, detachVideoAttachment, hasCardDates, hasCardFields, identifier, objectSignature, withoutEmptyFields, invalid, isFormattingUpdate, mindMapStyleBatch, operationInput, requireRecord, RequestError, signature, stickyFormattingBatch, stickyStyleBatch, stickyResizeBatchRevision, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLargeText, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
 import { withoutRestingFields } from './table-rest.mjs';
@@ -2388,7 +2388,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const original = creation && JSON.parse(creation.payload);
         const targets = JSON.stringify([id]);
         if (row.created_revision !== remove.createdRevision || original?.kind !== 'create'
-          || signature(original.object) !== signature(object) || boardRichText.read(boardId, id, row.created_revision)
+          || objectSignature(original.object) !== objectSignature(object) || boardRichText.read(boardId, id, row.created_revision)
           || externalObjectLinks.get({ targets, boardId, excluded: targets, structures: 1 }) || clusterComment.get(boardId, targets)
           || isLinkedStep(boardId, id, row.created_revision) || visitorComments.has(boardId, id, row.created_revision)) {
           throw gridAreaChanged();
@@ -2468,7 +2468,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const column = JSON.parse(statement.objectById.get(boardId, patch.frameParentId).payload);
         const tag = isPlannerColumn(column) && columnTag(column.text);
         const object = boardObjectInput({ id, type: 'sticky', ...create, ...patch, ...(tag && { tags: [tag] }) });
-        if (restoredNote && signature({ ...restoredNote, tags: undefined }) !== signature({ ...object, tags: undefined })) throw gridAreaChanged();
+        if (restoredNote && objectSignature({ ...restoredNote, tags: null }) !== objectSignature({ ...object, tags: null })) throw gridAreaChanged();
         operations.push({ id: randomUUID(), kind: 'create', object });
         continue;
       }
@@ -3030,7 +3030,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
     const current = readVisitorNoteTarget(session.id, objectId, generation, request.objectType ?? 'sticky');
     if (source.kind === 'create') {
-      if (signature(current) !== signature(source.object) || clusterObjectsReferenced(session.id, [objectId])
+      if (objectSignature(current) !== objectSignature(source.object) || clusterObjectsReferenced(session.id, [objectId])
         || visitorComments.has(session.id, objectId, generation)) throw conflict();
       return commitVisitorScene(session, { id, kind: 'delete', objectId, expectedCreatedRevision: generation }, generation);
     }
@@ -4550,10 +4550,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
 
     const scopeHash = createHash('sha256').update(draftScope).digest('hex');
-    const digest = text => createHash('sha256').update(text).digest('hex');
-    const stateDigest = object => digest(`[${objectSignature(object)},${signature(format)}]`);
-    // Une preuve d’avant la 1.0.6 compte aussi les champs vidés.
-    const proves = (proof, object) => [stateDigest(object), digest(signature([object, format]))].includes(proof);
+    const stateDigest = object => createHash('sha256').update(signature([object, format])).digest('hex');
     let shapeTargetConversion = isConversionShapeType(target);
     let shapeParagraphConversion = isConversionShapeType(original.type) && target === 'text';
     let style;
@@ -4566,7 +4563,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       // Supprimé puis remis par la même personne, l’objet a une nouvelle création : son contenu, comparé juste après, dit s’il est resté le même.
       const same = row.created_revision === proof?.generation || statement.operationAtRevision.get(boardId, row.created_revision)?.user_id === userId;
       if (!proof || target !== priorType || preceding.objectId !== objectId || proof.scopeHash !== scopeHash || !same
-        || preceding.patch.type !== original.type || !proves(proof.lookDigest ?? proof.shapeParagraphDigest ?? proof.afterDigest, original)
+        || preceding.patch.type !== original.type || ![original, withoutEmptyFields(original)].some(object => (proof.lookDigest ?? proof.shapeParagraphDigest ?? proof.afterDigest) === stateDigest(object))
         || (shapeParagraphConversion && original.type === 'text' && visibleTextBackground(boardId, objectId, row.created_revision))
         || statement.conversionContinued.get(boardId, userId, previousId)) throw conversionChanged();
       style = proof.inverseStyle;
@@ -6205,8 +6202,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   };
 
   function gridCopyObjectDigest(object, format) {
-    return createHash('sha256').update(`[${objectSignature(object)},${signature(format ?? null)}]`).digest('hex');
+    return createHash('sha256').update(signature([object, format ?? null])).digest('hex');
   }
+  /** L’empreinte enregistrée reste celle de la 1.0.5, champs vidés compris ; c’est la lecture qui les accepte ou non. */
+  const provesGridCopy = (digest, format, ...states) => states.some(object => [object, withoutEmptyFields(object)].some(state => digest === gridCopyObjectDigest(state, format)));
 
   function requireIndependentCopyGroups(boardId, objects, incomplete = richCopyReferenced) {
     const groups = new Set(objects.flatMap(({ groupId }) => groupId == null ? [] : [groupId]));
@@ -6319,7 +6318,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           ?? gridCopyJournalEntry(board.id, userId, current.created_revision, 'create', objectId, operations.length);
         // Supprimée puis remise par la même personne, la copie se retire comme elle : son contenu, comparé ci-dessus, est encore celui qu’elle voit.
         if (!origin.returned) creationBatch ??= origin.id;
-        if (!origin.returned && (origin.id !== creationBatch || origin.digest !== gridCopyObjectDigest(arranged.length ? seen : object, format))) throw objectReplaced();
+        if (!origin.returned && (origin.id !== creationBatch || !provesGridCopy(origin.digest, format, seen, ...arranged.length ? [] : [object]))) throw objectReplaced();
       }
       return { objectId, generation: current.created_revision };
     });
@@ -6410,7 +6409,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (!Number.isFinite(cutTime) || cutoff >= cutTime + deletedObjectRecoveryWindowMs) throw gridCutRecoveryExpired();
           if (deletion.cut && object.type === 'frame') cutFrames.set(object.id, revision);
         } else if (deletion.createdRevision !== current.created_revision) throw objectReplaced();
-        if (deletion.digest !== gridCopyObjectDigest(object, formats.get(object.id))) throw richTextChanged();
+        if (!provesGridCopy(deletion.digest, formats.get(object.id), object)) throw richTextChanged();
         // Grid members use the exact compensating receipt rather than compete for the general recovery quota.
         // Une copie annulée tient aussi tout entière dans ce reçu : ses objets hors grille ne sont pas l’original.
         if (!cut || gridIds.has(object.id)) {
