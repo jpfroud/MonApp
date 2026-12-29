@@ -504,7 +504,7 @@
 }
 
 /* Un volet occupe ce coin : la carte se range à côté de lui. */
-@media (min-width: 840px) {
+@media (min-width: 840px), (min-width: 744px) and (min-height: 600px) {
   .has-panel .canevif-minimap { right: calc(var(--board-side-panel-width) + 24px); }
 }
 
@@ -533,7 +533,7 @@
   white-space: nowrap;
 }
 
-@media (max-width: 839px) {
+@media (max-width: 743px), (max-width: 839px) and (max-height: 599px) {
   .canevif-minimap { right: 8px; bottom: 122px; width: min(152px, 43vw); max-height: calc(100% - 190px); }
 }
 

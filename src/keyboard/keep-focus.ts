@@ -26,6 +26,10 @@ let unasked = false;
 /** Elle vient de fermer une fenêtre pour revenir au tableau : `Suppr` y vaut aussitôt. */
 export const boardAsked = () => { unasked = false; };
 
+/** Élément qui garde le clavier en attendant, sans que la personne l’ait choisi. */
+let holder: Element | undefined;
+export const heldForNow = (element: Element) => holder === element;
+
 /** `dimmed` : éteint depuis qu’il a le clavier, même le temps d’une réponse immédiate. */
 interface Kept { element: HTMLElement; dimmed?: boolean; path: { parent: Element; index: number }[] }
 
@@ -58,6 +62,7 @@ export function keepFocus() {
     holding = true;
     element.focus({ preventScroll: true });
     holding = false;
+    holder = document.activeElement ?? undefined;
     unasked = !element.matches(typing);
   }
   /** Voisin de ce qui est parti : ce qui a pris sa place, puis ce qui le précédait, puis le reste du même endroit. */
@@ -115,6 +120,9 @@ export function keepFocus() {
   const plan = () => { if (!frame && (waiting || kept)) frame = requestAnimationFrame(() => { frame = requestAnimationFrame(check); }); };
 
   window.addEventListener('focusin', event => {
+    // Le tableau passe aussitôt le clavier à son champ d’attente : c’est encore le même endroit.
+    if (holder instanceof HTMLCanvasElement && event.target instanceof Element && event.target.hasAttribute(restingField)) holder = event.target;
+    else if (!holding) holder = undefined;
     // Dans un champ, effacer ne touche que son texte. Le champ d’attente du tableau, lui, rend ses touches au tableau.
     if (event.target instanceof Element && event.target.matches(typing) && !event.target.hasAttribute(restingField)) unasked = false;
     // La page rend elle-même le clavier au tableau, une fois finie la commande demandée.
@@ -122,6 +130,7 @@ export function keepFocus() {
     remember(event.target);
   }, true);
   window.addEventListener('keydown', event => {
+    if (!modifiers.includes(event.key)) holder = undefined;
     // Un bouton pris à la souris, puis parti : la touche qui suit reste au tableau. S’il a encore le clavier, elle le vise (plus bas).
     if (!keyboard) kept = undefined;
     keyboard = true;
@@ -135,7 +144,7 @@ export function keepFocus() {
     if (document.activeElement !== kept?.element && !nobody()) remember(document.activeElement);
   }, true);
   window.addEventListener('focusout', plan, true);
-  window.addEventListener('pointerdown', () => { keyboard = unasked = false; kept = undefined; forget(); }, true);
+  window.addEventListener('pointerdown', () => { holder = undefined; keyboard = unasked = false; kept = undefined; forget(); }, true);
   new MutationObserver(() => {
     if (kept?.element.matches(':disabled')) kept.dimmed = true;
     plan();

@@ -304,6 +304,7 @@ An area marks out part of the board. What it contains moves with it.
 - In “Tables and areas”, “Planner” adds three columns: to do, in progress and done. Double-click in a column to add a sticky note to it.
 - Drag a sticky note from one column to another: its tag takes the name of the new one. Double-click a column’s title to rename it, and the tags follow.
 - Select the planner or a column: “Add a column” is in the toolbar. Drag a column by its title to change the order.
+- The “Properties” panel, which opens when you place the planner, also sets the title and the names and order of the columns.
 - If you delete a column and keep its content, its sticky notes land under the planner.
 
 **Use it**
@@ -585,7 +586,7 @@ Give each person the access they need.
 **Invite**
 
 - In “Share”, type the name of a workspace member and choose them: they’re in right away. For anyone else, type their email address, choose an access level, then “Invite”.
-- Canevif doesn’t send email. “Write” prepares the message in your own email app, “Copy” keeps the link. It works once, within 24 hours or 7 days depending on what you choose. The line that counts who has access then lists pending invitations and can cancel them.
+- Canevif doesn’t send email. “Write” prepares the message in your own email app, “Copy” keeps the link. It works once, within 24 hours or 7 days depending on what you choose. The board owner can open it to try it without using it up; anyone else uses it, even if they are already a member. The line that counts who has access then lists pending invitations and can cancel them.
 - If you don’t know the address, use “Advanced settings”, “Invitations” tab: “Create an invitation link”.
 - To invite a team, “Choose a CSV file”, in the same place, takes a column of up to 50 addresses, with one access level for all. You see the lines set aside before you invite, then the outcome for each address.
 
@@ -594,7 +595,7 @@ Give each person the access they need.
 - “Copy link” gives a single link that works for everyone. “Access by link” says who can come in with an account: “Restricted” at first, workspace members, or anyone with an account if your installation allows it. Choose the access level too.
 - People who are covered come in right away and join the list. Others can ask you for access: the request appears in “Share” and in “Activity”, where you accept or decline it. In “Share”, click the line that counts who has access to see requests and change each person’s access level.
 - Going back to “Restricted” closes the door without removing people who are already in. To remove someone and keep them from coming back, choose “Remove and go back to Restricted”.
-- If links without an account are turned on, “Anyone else with the link” opens the board to whoever gets this link, until the date you choose. Someone who already has access comes in with their account. The link’s duration, passphrase and removal are in “Advanced settings”, “Visitor link” tab.
+- If links without an account are turned on, “Anyone else with the link” opens the board to whoever gets this link, until the date you choose. Someone who already has access comes in with their account. A visitor can open up to eight links in the same browser; “End visit” closes only the one in that tab. The link’s duration, passphrase and removal are in “Advanced settings”, “Visitor link” tab.
 - A read-only link shows “Request to edit” at the top of the board: the request goes from your Canevif account to the owner.
 
 **Access levels**
@@ -673,7 +674,7 @@ Say what you think with one gesture, without interrupting anyone.
 
 - “React”, at the bottom, sends up an emoji that everyone sees for a few seconds. Click several times to send more.
 - Facilitators launch confetti from their avatar, at the bottom.
-- “Turn off reactions”, in the same place for everyone, hides other people’s on your screen only.
+- “Turn off reactions on my screen”, in the same place for everyone, hides other people’s. “Turn off participants’ reactions”, for facilitators, stops them for the whole board.
 - “Sticky note reactions”, in a sticky note’s toolbar, leaves one on it, with a counter. Click the counter to add or remove yours.
 - With the mouse, hover over a sticky note: the button at its corner opens the same reactions without selecting it.
 
@@ -818,7 +819,7 @@ Show the board step by step, in full screen.
 
 **Prepare the outline**
 
-- “Outline”, at the top, then “Add a step”: choose one area, or all of them. If an object is selected, the button adds it. With several objects, you get an area around them.
+- “Outline”, at the top, then “Add a step”: choose one area, or all of them. If an object is selected, the button adds it. With several objects, it offers one step each, in reading order, or a single area around them, which you name in the outline.
 - You can do the same with a right-click: “Add to”, then “Outline”. In the panel, drag a step to change the order, and click it to bring the view there.
 - A step’s … menu renames it, removes it or gives it instructions, shown during the presentation. The buttons above the field format them.
 - The eye hides a step and its comments from everyone, until a facilitator reveals it. It’s a curtain, not protection: don’t leave anything confidential there.

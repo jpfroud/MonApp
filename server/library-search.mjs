@@ -193,7 +193,7 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
     addDocument: 'INSERT INTO library_search_documents (board_id, kind, source_id) VALUES (?, ?, ?)',
     addText: `INSERT INTO library_search_fts (rowid, body)
       SELECT document_id, ? FROM library_search_documents WHERE board_id = ? AND kind = ? AND source_id = ?`,
-    addNewDocuments: `INSERT INTO library_search_documents (board_id, kind, source_id)
+    addNewDocuments: `INSERT /* board ?0 */ INTO library_search_documents (board_id, kind, source_id)
       SELECT ?, ?, json_extract(entry.value, '$[0]') FROM json_each(?) entry ORDER BY CAST(entry.key AS INTEGER)`,
     // Scan the bounded JSON batch once, then look up each document by its unique key.
     addNewTexts: `INSERT INTO library_search_fts (rowid, body)
@@ -202,7 +202,7 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
       ORDER BY CAST(entry.key AS INTEGER)`,
     removeObjectTexts: `DELETE FROM library_search_fts WHERE rowid IN (SELECT document_id FROM library_search_documents
       WHERE board_id = ? AND kind = 'object' AND source_id IN (SELECT value FROM json_each(?)))`,
-    removeObjectDocuments: `DELETE FROM library_search_documents WHERE board_id = ? AND kind = 'object' AND source_id IN (SELECT value FROM json_each(?))`,
+    removeObjectDocuments: `DELETE /* board ?0 */ FROM library_search_documents WHERE board_id = ? AND kind = 'object' AND source_id IN (SELECT value FROM json_each(?))`,
     removeDocument: 'DELETE FROM library_search_documents WHERE board_id = ? AND kind = ? AND source_id = ?',
     setText: 'INSERT OR REPLACE INTO library_search_fts (rowid, body) VALUES (?, ?)',
     removeText: 'DELETE FROM library_search_fts WHERE rowid = ?',
@@ -363,11 +363,13 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
         statement.bumpObjectGeneration.run(boardId);
       });
     },
-    restoreBoard(boardId, name, description) {
+    /** `prepared` : tableau caché où les objets de celui-ci sont déjà rangés. */
+    restoreBoard(boardId, name, description, prepared) {
       indexWrite(() => {
         clearBoardIndex(boardId);
         setDocument(boardId, 'board', boardId, boardText(name, description));
-        addNew(boardId, 'object', statement.objectsInBoard.all(boardId).map(({ payload }) => JSON.parse(payload)).map(object => [object.id, objectText(object)]));
+        if (prepared) statement.adoptObjects.run(boardId, prepared);
+        else addNew(boardId, 'object', statement.objectsInBoard.all(boardId).map(({ payload }) => JSON.parse(payload)).map(object => [object.id, objectText(object)]));
         addNew(boardId, 'comment', statement.commentsInBoard.all(boardId).map(({ id, body }) => [id, body]));
         statement.bumpObjectGeneration.run(boardId);
       });

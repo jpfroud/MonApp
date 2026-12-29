@@ -85,3 +85,28 @@ test('equal ranks never force rewriting protected neighbors or going past the ba
   assert.equal(layerSteps(large, large[200], 1).forward, undefined);
   assert.equal(layerSteps(large, large[199], 1).forward.changes.length, 200);
 });
+
+test('a neighbor held by a group or a mind map is crossed as one block, and the way back is the same block', () => {
+  const held = { B: { groupId: 'group' }, C: { groupId: 'group' }, D: { mindMapParentId: 'root' }, Y: { groupId: 'other' }, Z: { groupId: 'other' } };
+  const kept = id => id in held;
+  // Des objets tenus attendent aussi derrière : l’annulation ne doit pas les passer.
+  for (const letters of ['TBCDE', 'YZTBCDE', 'YTBE']) for (const spread of [0, 1]) {
+    const board = Array.from(letters, (id, i) => object(id, i * spread, held[id]));
+    const crossed = [...letters].filter(id => 'BCD'.includes(id));
+    const target = board.find(({ id }) => id === 'T');
+    const { forward: { guard, changes } } = layerSteps(board, target, 1);
+    assert.equal(guard.neighborId, crossed[0]);
+    assert.equal(guard.lastId, crossed.length > 1 ? crossed.at(-1) : undefined);
+    assert.deepEqual(order(board, changes).join(''), letters.replace('T' + crossed.join(''), crossed.join('') + 'T'));
+    assert.ok(changes.every(({ objectId }) => !kept(objectId)));
+    const rows = objects => objects.map(({ id, layer }) => ({ id, layer }));
+    checkLayerStepOrder(rows(board), { guard, operations: changes }, kept);
+    if (guard.lastId) assert.throws(() => checkLayerStepOrder(rows(board), { guard, operations: changes }), { code: 'layer_step_changed' }, 'le serveur sait seul ce qu’un groupe tient');
+    const after = board.map(item => ({ ...item, layer: changes.find(({ objectId }) => objectId === item.id)?.patch.layer ?? item.layer }));
+    // La vraie annulation : les rangs d’avant, et le bloc pris par son autre bout.
+    const undo = { guard: { ...guard, direction: -1, ...(guard.lastId && { neighborId: guard.lastId, lastId: guard.neighborId }) },
+      operations: changes.map(({ objectId }) => ({ objectId, patch: { layer: board.find(({ id }) => id === objectId).layer } })) };
+    checkLayerStepOrder(rows(after), undo, kept);
+    assert.throws(() => checkLayerStepOrder(rows(after), { ...undo, guard: { ...undo.guard, lastId: 'absent' } }, kept), { code: 'layer_step_changed' });
+  }
+});

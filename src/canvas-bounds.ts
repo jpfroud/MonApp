@@ -12,6 +12,13 @@ export function canvasBoundsContainPoint(bounds: Rectangle, point: Point): boole
   return point.x >= bounds.x && point.x <= bounds.x + bounds.w && point.y >= bounds.y && point.y <= bounds.y + bounds.h;
 }
 
+/** Partie d’un rectangle que les limites du canevas laissent voir ; rien s’il reste dehors. */
+export function partWithin(limits: Rectangle, { x, y, w, h }: Rectangle): Rectangle | undefined {
+  const [left, top] = [Math.max(x, limits.x), Math.max(y, limits.y)];
+  const [right, bottom] = [Math.min(x + w, limits.x + limits.w), Math.min(y + h, limits.y + limits.h)];
+  return right > left && bottom > top ? { x: left, y: top, w: right - left, h: bottom - top } : undefined;
+}
+
 const middle = ({ x, y, w, h }: Rectangle): Point => ({ x: x + w / 2, y: y + h / 2 });
 
 /** Un objet est dans une zone, ou sur le canevas limité, quand son centre y est. */

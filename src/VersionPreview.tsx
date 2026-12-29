@@ -6,6 +6,7 @@ import { isBoardBackground, type BoardBackground } from './board-background';
 import { defaultBrushPresets } from './brush-settings';
 import type { TagColors } from './board-tags';
 import type BoardCanvas from './Canvas';
+import { useFocusOnceDrawn } from './keyboard/use-focus-once-drawn';
 import type { ApiRequest, BoardObject, BoardVersion, CameraCommand, Presence } from './model';
 import { fieldKindLabels, parseTableText } from './table';
 import { formatTimelineDate, parseCalendarDay } from './timeline';
@@ -69,6 +70,7 @@ function ReplaySharingOpen({ boardId, accountId, versionId, request }: ShareProp
   const linkInput = useRef<HTMLInputElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
   const actionButton = useRef<HTMLButtonElement>(null);
+  const focusOnceDrawn = useFocusOnceDrawn();
   const path = `/boards/${encodeURIComponent(boardId)}/replays`;
 
   const perform = useCallback(async (action: 'list' | 'create' | 'remove', replayId?: string) => {
@@ -93,7 +95,7 @@ function ReplaySharingOpen({ boardId, accountId, versionId, request }: ShareProp
             if (result.replay?.versionId !== versionId || typeof result.replay.id !== 'string') throw new Error(t('Le partage est indisponible.'));
             setReplay(result.replay);
             setNotice(result.created ? t('Lien de relecture créé.') : t('Le lien de relecture est déjà disponible.'));
-            requestAnimationFrame(() => { if (!controller.signal.aborted) linkInput.current?.focus(); });
+            focusOnceDrawn(() => linkInput.current);
           }
           break;
         }
@@ -104,7 +106,7 @@ function ReplaySharingOpen({ boardId, accountId, versionId, request }: ShareProp
             if (result.ok !== true) throw new Error(t('Le retrait du lien n’a pas pu être confirmé.'));
             setReplay(null);
             setNotice(t('Lien de relecture retiré.'));
-            requestAnimationFrame(() => { if (!controller.signal.aborted) actionButton.current?.focus(); });
+            focusOnceDrawn(() => actionButton.current);
           }
           break;
         }
@@ -120,7 +122,7 @@ function ReplaySharingOpen({ boardId, accountId, versionId, request }: ShareProp
         setBusy(false);
       }
     }
-  }, [accountId, path, request, versionId]);
+  }, [accountId, focusOnceDrawn, path, request, versionId]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -178,7 +180,7 @@ function ReplaySharingOpen({ boardId, accountId, versionId, request }: ShareProp
       <div className="button-row">
         <button ref={cancelButton} className="button button-secondary" type="button" disabled={busy} onClick={() => {
           setConfirmation(null);
-          requestAnimationFrame(() => actionButton.current?.focus());
+          focusOnceDrawn(() => actionButton.current);
         }}>{t('Annuler')}</button>
         <button className={confirmation === 'create' ? 'button button-primary' : 'button button-danger'} type="button"
           disabled={busy || (confirmation === 'remove' && !replay)} onClick={() => {

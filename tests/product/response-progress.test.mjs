@@ -11,6 +11,7 @@ import { test } from 'node:test';
 import { createResponseProgress } from '../../server/response-progress.mjs';
 
 const body = 'x'.repeat(8 * 1024 * 1024);
+const shared = Buffer.alloc(8 * 1024 * 1024, 'x');
 async function serve(t, options) {
   const folder = await mkdtemp(join(tmpdir(), 'canevif-reponses-')), file = join(folder, 'gros');
   await writeFile(file, body);
@@ -24,7 +25,7 @@ async function serve(t, options) {
     if (request.url === '/tard') await new Promise(resolve => setTimeout(resolve, 150));
     if (request.url === '/fichier') return pipeline(createReadStream(file), response, () => {});
     response.writeHead(200, { 'Content-Type': 'text/plain' });
-    response.end(request.url === '/petite' ? 'ok' : body);
+    response.end(request.url === '/petite' ? 'ok' : request.url === '/partage' ? shared : body);
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address(), sockets = [];
@@ -163,4 +164,29 @@ test('des lectures lentes et régulières gardent leur place devant une réponse
   assert.deepEqual(await ask('/', 'arrive'), [200, body.length]);
   for (const length of await Promise.all(slow)) assert.ok(length > body.length, `${length} octets`);
   await until(() => progress.waiting() === 0, 3000).catch(() => assert.ok(progress.waiting() <= 2 * body.length));
+});
+
+test('un contenu partagé n’occupe la mémoire qu’une fois : ses lecteurs lents ne ferment pas le service aux autres', async t => {
+  const { progress, ask, ignore } = await serve(t, { room: 24 * 1024 * 1024 });
+  for (let index = 0; index < 20; index++) ignore('', '/partage');
+  await until(() => progress.open() === 20);
+  assert.equal(progress.waiting(), shared.length);
+  assert.deepEqual(await ask('/', 'membre'), [200, body.length]);
+});
+
+test('un contenu partagé dont un lecteur avance ne fait couper aucun des autres', async t => {
+  const { progress, ask, ignore, port, sockets } = await serve(t, { room: 12 * 1024 * 1024, settled: 100 });
+  for (let index = 0; index < 2; index++) ignore('', '/partage');
+  const steady = connect(port, '127.0.0.1');
+  sockets.push(steady);
+  steady.on('error', () => {});
+  steady.write('GET /partage HTTP/1.1\r\nHost: a\r\n\r\n');
+  steady.pause();
+  await until(() => progress.open() === 3);
+  const reading = setInterval(() => steady.read(256 * 1024), 20);
+  t.after(() => clearInterval(reading));
+  await new Promise(resolve => setTimeout(resolve, 200));
+  await ask('/', 'membre');
+  // Compté au serveur : une page qui ne lit rien n’apprend pas que sa connexion est fermée.
+  assert.ok(progress.open() >= 2, `${progress.open()} lecteurs gardés`);
 });

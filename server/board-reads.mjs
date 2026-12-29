@@ -22,13 +22,13 @@ function confirmSources(store, { userId, principal }, { sources }) {
  */
 export const reads = {
   board: { long: ({ metadataOnly }) => !metadataOnly, play(store, { boardId, userId, principal, metadataOnly, includeMembers, extra, grants, ai }) {
-    const { boardNoteGrants, ...snapshot } = store.snapshot(boardId, userId, { metadataOnly, includeMembers }, principal);
+    const { boardNoteGrants, ...snapshot } = store.snapshot(boardId, userId, { metadataOnly, includeMembers, proof: true }, principal);
     return written({ ...snapshot, ...extra,
       ...(store.generalAccess.raises(boardId, userId, snapshot.board.role) && { generalAccessRaise: true }),
       // Dès la première image : sans cela, le contenu d’une étape masquée se verrait un instant à l’ouverture.
       ...(!metadataOnly && { outlineCovers: store.presentationOutline.covers(boardId) }),
       ...(grants && { boardNoteGrants }),
-      ...(ai && store.boardAi.offered(boardId, userId, ai.personalBoards) && { ai: ai.offer }) });
+      ...(ai && store.boardAi.offered(boardId, userId, ai.where) && { ai: ai.offer }) });
   } },
   boards: { lists: true, play: (store, { userId, principal, extra }) => written({ boards: store.boards(userId, principal), ...extra }) },
   preview: { play(store, { boardId, userId, principal }) {
@@ -68,6 +68,9 @@ export const reads = {
     }
     return { href: resolveSyncedCellLink(projection, copyId, link), sources: projection.sources };
   } },
+  /** Page « Personnes » : la dernière modification de chacun se cherche dans tout le journal du tableau. */
+  people: { right: 'owner', play: (store, { boardId, userId, principal }) => written(store.boardPeople.list(boardId, userId, principal)) },
+  presentationSequence: { play: (store, { boardId, userId, principal }) => written({ sequence: store.presentationSequences.read(boardId, userId, principal) }) },
   editors: { right: ({ native }) => native ? 'open' : undefined, play: (store, { boardId, userId, principal, badgesOnly, native, blocked }) => written(store.readNoteLastEditors(boardId, userId, principal, badgesOnly, native, blocked)) },
 };
 

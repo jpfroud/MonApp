@@ -7,7 +7,7 @@ import { createCanevifServer } from '../../server/index.mjs';
 import { facilitatorLockClaimSchema } from '../../server/facilitator-locks.mjs';
 import { facilitatorLockV3 } from '../../server/facilitator-lock-contract.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { grantByApi, openFacilitation, registerByApi, showObjectProperties } from './support.mjs';
+import { grantByApi, openFacilitation, registerByApi, showObjectProperties, slow, slowDrawing } from './support.mjs';
 
 const label = 'Protections d’animation des formes';
 const button = (where, name) => where.getByRole('button', { name, exact: true });
@@ -32,6 +32,7 @@ test('V3 rollback UI releases an outside shape with the same receipt and protect
   const editorContext = await browser.newContext({ baseURL: app.url, viewport: { width: 1280, height: 820 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
   try {
     const owner = await ownerContext.newPage();
+    await slowDrawing(owner);
     const editor = await editorContext.newPage();
     // The bridge negotiates removal only. Replay that handshake with the current client;
     // the product transition test separately runs the exact bridge executable.
@@ -104,7 +105,10 @@ test('V3 rollback UI releases an outside shape with the same receipt and protect
     await confirm.click();
     const retry = button(workshop, 'Reprendre le retrait');
     await expect(retry).toBeVisible();
+    await slow(owner);
     await retry.click();
+    await expect(button(workshop, 'Actualiser la liste')).toBeFocused();
+    await slow(owner, false);
     await expect(workshop.getByText('Hors des limites du canevas', { exact: true })).toHaveCount(0);
     expect(commands).toHaveLength(2);
     expect(commands[0]).toEqual(commands[1]);

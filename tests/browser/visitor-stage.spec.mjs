@@ -72,6 +72,13 @@ test('a guest follows the presentation without touching the board, leaves it and
     await host.command('veil', { veiled: true });
     await expect(guest.locator('.presentation__veil')).toBeVisible();
     await expect(guest.getByText('Projection en pause.').first()).toBeAttached();
+    // Le voile cache le tableau aux yeux : le clavier et la voix n’y entrent pas non plus.
+    const spoken = guest.getByTestId('canvas-object-announcement');
+    const said = await spoken.textContent();
+    await guest.getByTestId('board-canvas').focus();
+    for (const key of ['Alt+ArrowRight', 'Alt+d', 'Alt+c']) await guest.keyboard.press(key);
+    await guest.waitForTimeout(200);
+    expect(await spoken.textContent()).toBe(said);
     expect(writes).toHaveLength(0);
     expect((await board.scene()).objects).toEqual(before);
     expect((await new AxeBuilder({ page: guest }).include('.presentation').analyze()).violations).toEqual([]);

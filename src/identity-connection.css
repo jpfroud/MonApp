@@ -13,5 +13,22 @@
   white-space: normal;
 }
 
+.hidden-writing { max-inline-size: 620px; }
+.hidden-writing p { margin: 0 0 8px; }
+.hidden-writing .button-row { flex-wrap: wrap; justify-content: center; }
+.hidden-writing-bar {
+  position: fixed;
+  z-index: 40;
+  inset-block-end: 16px;
+  inset-inline: 16px;
+  margin-inline: auto;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--ink);
+  text-align: center;
+}
+
 .identity-link-form .dialog-subtitle { margin-block-start: 0; }
 .identity-link-form .dialog-actions { flex-wrap: wrap; }

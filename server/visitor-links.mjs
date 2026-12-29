@@ -154,6 +154,12 @@ export function visitorLinkRedemption(input) {
   return { token, passphrase: passphrase === undefined ? null : visitorPassword(passphrase) };
 }
 
+/**
+ * Demande seulement ce que ce lien exige aujourd’hui, sans ouvrir de visite : une visite fermée sait ainsi quoi proposer. En en-tête, pour qu’un
+ * serveur antérieur y voie une entrée ordinaire plutôt qu’un lien inconnu.
+ */
+export const visitorLinkCheck = request => visitorCapability(request, 'x-canevif-visit-check');
+
 export function visitorBoardVersion(url) {
   if ([...url.searchParams.keys()].some(name => name !== 'version')) throw invalid('Paramètre de consultation invalide.');
   const versions = url.searchParams.getAll('version');
@@ -267,11 +273,34 @@ const liveScope = (session, sessionHash) => session.contribution ? contributionS
 /** Une réponse déjà demandée vaut encore : même droit (`scope`), commentaires toujours ouverts (`comments`) ; sans eux, lire le tableau suffit. */
 export const visitHolds = (state, { scope, comments }) => Boolean(state && (scope === undefined || state.scope === scope) && (!comments || state.comments));
 
-export function visitorSessionHash(request) {
-  const cookies = request.headers.cookie?.split(';').map(part => part.trim()) ?? [];
-  const scoped = cookies.filter(part => part.startsWith(`${cookieName}=`));
-  if (scoped.length !== 1) return null;
-  const token = scoped[0].slice(cookieName.length + 1);
+/**
+ * Chaque lien ouvert garde son témoin, `<nom>_<lien>` : un second lien ne ferme pas le premier. Le témoin sans lien répète celui de la
+ * dernière visite ouverte ; une page qui ne dit pas son lien, ou un serveur antérieur, le lit.
+ */
+const keptVisits = 8;
+const linkCookiePattern = new RegExp(`^${cookieName}_([a-f0-9-]{36})=(.*)$`, 'u');
+const linkCookieName = linkId => `${cookieName}_${linkId}`;
+const cookiesOf = request => request.headers.cookie?.split(';').map(part => part.trim()) ?? [];
+function onlyCookie(cookies, name) {
+  const scoped = cookies.filter(part => part.startsWith(`${name}=`));
+  return scoped.length === 1 ? scoped[0].slice(name.length + 1) : null;
+}
+
+/** Le lien que nomme une demande : un en-tête, ou le sous-protocole d’une liaison en direct, où le navigateur n’ajoute pas d’en-tête. */
+const visitProtocol = 'canevif-visit.';
+function namedLink(request) {
+  const { 'x-canevif-visit': pin, 'sec-websocket-protocol': protocol } = request.headers;
+  const id = pin ?? (protocol?.startsWith(visitProtocol) ? protocol.slice(visitProtocol.length) : undefined);
+  return id !== undefined && linkIdPattern.test(id) ? id : null;
+}
+
+export function visitorSessionHash(request, linkId = namedLink(request)) {
+  const cookies = cookiesOf(request);
+  return visitorTokenHash((linkId && onlyCookie(cookies, linkCookieName(linkId))) ?? onlyCookie(cookies, cookieName));
+}
+
+function visitorTokenHash(token) {
+  if (!token) return null;
   const organizationPrefix = token.startsWith(organizationReadPrefix) ? organizationReadPrefix
     : token.startsWith(organizationContributionPrefix) ? organizationContributionPrefix : null;
   if (organizationPrefix) {
@@ -289,8 +318,43 @@ export function visitorSessionHash(request) {
   return tokenPattern.test(token) ? hash('session', token) : null;
 }
 
-export function visitorCookie(token, maxAgeSeconds) {
-  return `${cookieName}=${token}; Path=/; HttpOnly; SameSite=Strict; Secure; Max-Age=${maxAgeSeconds}`;
+export function visitorCookie(token, maxAgeSeconds, linkId) {
+  return `${linkId ? linkCookieName(linkId) : cookieName}=${token}; Path=/; HttpOnly; SameSite=Strict; Secure; Max-Age=${maxAgeSeconds}`;
+}
+
+/**
+ * Les témoins à écrire quand une visite du lien `linkId` s’ouvre avec `token`. `linkOf(session)` : le lien d’une visite enregistrée, même
+ * suspendue : elle peut reprendre, et garde sa place.
+ * La visite d’avant, connue du seul témoin sans lien, reçoit le sien. Les visites finies s’effacent, et au-delà de `keptVisits` les plus
+ * anciennes : l’en-tête d’une demande a une taille limite. `left` : les visites encore ouvertes que le navigateur ne connaît plus.
+ */
+export function visitorEntryCookies(request, linkId, token, maxAgeSeconds, linkOf) {
+  const cookies = cookiesOf(request);
+  const kept = new Map();
+  const answers = [visitorCookie(token, maxAgeSeconds), visitorCookie(token, maxAgeSeconds, linkId)];
+  // Une demande forgée en porterait des centaines : on n’en examine jamais plus que deux fois ce qu’un navigateur garde.
+  const found = new Map(cookies.map(part => linkCookiePattern.exec(part)).filter(Boolean).map(([, id, value]) => [id, value]));
+  for (const [id, value] of [...found].slice(0, keptVisits * 2)) {
+    if (id === linkId) continue;
+    const session = visitorTokenHash(value);
+    if (session && linkOf(session) === id) kept.set(id, session);
+    else if (linkIdPattern.test(id)) answers.push(visitorCookie('', 0, id));
+  }
+  const last = onlyCookie(cookies, cookieName);
+  const lastSession = visitorTokenHash(last);
+  const lastLink = lastSession && linkOf(lastSession);
+  if (lastLink && lastLink !== linkId && !kept.has(lastLink)) {
+    kept.set(lastLink, lastSession);
+    answers.push(visitorCookie(last, maxAgeSeconds, lastLink));
+  }
+  // Un serveur antérieur a pu ouvrir une autre visite de ce lien sans l’écrire dans son témoin : elle rend sa place.
+  const left = lastLink === linkId && lastSession !== visitorTokenHash(token) ? [lastSession] : [];
+  // Un navigateur envoie d’abord ses plus anciens témoins.
+  for (const [id, session] of [...kept].slice(0, Math.max(0, kept.size - (keptVisits - 1)))) {
+    left.push(session);
+    answers.push(visitorCookie('', 0, id));
+  }
+  return { answers, left };
 }
 
 const entersToContribute = sessionHash => sessionHash.startsWith(contributionSessionPrefix) || sessionHash.startsWith(organizationContributionPrefix);
@@ -305,7 +369,7 @@ const rateLimited = seconds => Object.assign(new RequestError(429, 'rate_limited
 export function createVisitorRateLimits(limits, name, { reads = 400, open = false } = {}) {
   // Le plafond d’un lien dépasse celui d’un réseau large : aucun réseau ne ferme seul un lien à toute la salle.
   // `write` compte les gestes, `object` et `image` ce qu’ils contiennent.
-  const most = { issue: 12, redeem: 120, 'redeem-link': 6000, leave: 600, read: reads, names: 400, write: 1800, object: 12_000, image: 200, live: 120, voting: 6000, 'password-ip': 20, 'password-link': open ? 600 : 60 };
+  const most = { issue: 12, redeem: 120, check: 600, 'redeem-link': 6000, leave: 600, read: reads, names: 400, write: 1800, object: 12_000, image: 200, live: 120, voting: 6000 };
   const budgets = Object.fromEntries(Object.entries(most).map(([action, own]) => [action, [
     ...open && action !== 'issue' ? [networkBudget(limits, `${name}:${action}`, { most: own, wide: own * 12, window: 60_000, refuse: rateLimited })] : [
       limits.budget(`${name}:${action}`, { most: own, window: 60_000, refuse: rateLimited }),
@@ -450,6 +514,23 @@ export const expiredLinkBatch = 10;
 export function createVisitorLinks(db, { transaction, linkKey, requireOwner, accountActive, privateRound, breakoutActive = () => false, readBackground, readStartView, readTags = () => [],
   iterateObjects, objectBytes, projectionRevisions, projectionObjects, projectTextFormat, mutateNote, mutateNoteHistory, edits, requireReceiptTarget, organizationPolicy, allowsVisitors = () => true, requireCurrentSession,
   visitorComments, requireCommentTarget, recordEvent = () => {}, hidesObject = () => false, allowPen = () => false, hiddenTools = () => [], contributionEnabled = false, historyV13Available = () => false, historyV13StylesEnabled = false, readOutlineCovers = () => [], readCanvasBounds = () => null, readAvatars = () => 'animals', now = Date.now }) {
+  // Pour une lecture de plusieurs visites dans un même instantané : la même question sur le tableau ou son propriétaire ne se pose qu’une fois.
+  // Rien n’en reste après elle, et rien de ce qui est propre à une visite n’y entre.
+  let known = null;
+  const once = read => { const own = Symbol(); return (...args) => {
+    if (!known) return read(...args);
+    let answers = known.get(own);
+    if (!answers) known.set(own, answers = new Map());
+    const key = JSON.stringify(args);
+    if (!answers.has(key)) answers.set(key, read(...args));
+    return answers.get(key);
+  }; };
+  const readTogether = work => transaction(() => {
+    known = new Map();
+    try { return work(); } finally { known = null; }
+  }, 'DEFERRED');
+  [accountActive, privateRound, breakoutActive, readBackground, readStartView, readAvatars, readOutlineCovers, readCanvasBounds, allowPen, hiddenTools]
+    = [accountActive, privateRound, breakoutActive, readBackground, readStartView, readAvatars, readOutlineCovers, readCanvasBounds, allowPen, hiddenTools].map(once);
   const activeBoard = `FROM board_visitor_links l JOIN boards b ON b.id = l.board_id AND b.owner_id = l.owner_id AND b.archived = 0
     LEFT JOIN organization_boards o ON o.board_id = b.id
     LEFT JOIN board_visitor_link_organizations g ON g.link_id = l.id`;
@@ -492,7 +573,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
   const deleteExpiredBoardLink = db.prepare('DELETE FROM board_visitor_links WHERE board_id = ? AND expires_at <= ?');
   const longSession = db.prepare('SELECT 1 FROM board_visitor_sessions WHERE expires_at > ? LIMIT 1');
   const sessionSeat = db.prepare('SELECT l.board_id FROM board_visitor_sessions s JOIN board_visitor_links l ON l.id = s.link_id WHERE s.token_hash = ?');
-  const sessionExists = db.prepare('SELECT 1 FROM board_visitor_sessions WHERE token_hash = ?');
+  const sessionLink = db.prepare('SELECT link_id, expires_at FROM board_visitor_sessions WHERE token_hash = ?');
   const extendSessions = db.prepare('UPDATE board_visitor_sessions SET expires_at = :end WHERE link_id = :link AND expires_at >= :former AND expires_at < :end');
   const shortenSessions = db.prepare('UPDATE board_visitor_sessions SET expires_at = :end WHERE expires_at > :end');
   const deleteExpiredLinks = db.prepare(`DELETE FROM board_visitor_links WHERE id IN (
@@ -582,11 +663,11 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
     const version = noteHistory.usesV13(session.id, author) ? { visitorHistoryVersion: 13 } : {};
     linkUsage.spend(session.link_id, written.reduce((bytes, { written: { operation } }) => bytes + Buffer.byteLength(JSON.stringify(operation)), 0));
     const commits = written.map(({ step, written: result }) => {
-      const { operation, broadcast, objectId, createdRevision, revision, time, textFormat, objectType } = result;
+      const { operation, broadcast, objectId, createdRevision, revision, time, textFormat, objectType, returnedBackground, returnedStep } = result;
       const payload = { ...operation, visitorObjectType: visitorEditHistoryType, visitorGesture: request.id, ...version,
         ...(historyAction && { visitorHistoryAction: historyAction }) };
       insertReceipt.run(session.id, revision, author, operation.id, digest, objectId, createdRevision, JSON.stringify(payload), time);
-      return { op: broadcast, revision, userId: author, objectType, ...(textFormat !== undefined && { textFormat }) };
+      return { op: broadcast, revision, userId: author, objectType, ...(textFormat !== undefined && { textFormat }), ...(returnedBackground && { returnedBackground }), ...(returnedStep && { returnedStep }) };
     });
     noteHistory.recordEdits(session.id, author, historyAction, written.map(({ step, written: result }) => ({ step, result })));
     if (!historyAction) noteHistory.trimEdits(session.id, author);
@@ -797,11 +878,16 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
   }
 
   /** Les objets touchés depuis la dernière révision reçue, tels que la lecture complète les donnerait. `null` : il faut cette lecture. */
-  function wideProjection(boardId, basis, revision, boardEdits, budgetLeft) {
-    const touched = widelyTouchedObjects(projectionRevisions(boardId, basis.revision, revision, wideProjectionRevisions + 1), basis.revision, revision);
+  const wideProjection = (boardId, basis, revision, boardEdits, budgetLeft) => {
+    // Ce que lisent les visites de mêmes droits, au même instant, depuis la même révision. La pile et les droits de chacun n’y sont pas.
+    const wide = sharedProjection(boardId, basis.revision, revision, Boolean(boardEdits), Boolean(boardEdits?.writable));
+    return !wide || wide.bytes > budgetLeft ? null : wide;
+  };
+  const sharedProjection = once((boardId, from, revision, edits, writable) => {
+    const touched = widelyTouchedObjects(projectionRevisions(boardId, from, revision, wideProjectionRevisions + 1), from, revision);
     if (!touched) return null;
     const missing = new Set(touched);
-    const projection = { objects: [], created: [], textFormats: [], textHighlights: [], ...(boardEdits && { notes: [], editable: [], linkedTexts: [] }) };
+    const projection = { objects: [], created: [], textFormats: [], textHighlights: [], ...(edits && { notes: [], editable: [], linkedTexts: [] }) };
     const rows = [];
     let bytes = 0;
     for (const row of projectionObjects(boardId, [...touched], wideProjectionPayloadBytes)) {
@@ -818,12 +904,12 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
       const object = portableObject(canonical);
       const storedFormat = storedTextFormat(row, canonical.text);
       projection.objects.push(object);
-      if (row.created_revision > basis.revision) projection.created.push(row.id);
-      if (boardEdits?.writable && !row.facilitator_locked && !row.linked && isVisitorEditable(canonical)) {
+      if (row.created_revision > from) projection.created.push(row.id);
+      if (writable && !row.facilitator_locked && !row.linked && isVisitorEditable(canonical)) {
         projection.editable.push([row.id, row.created_revision]);
         if (hasRichTextLinks(storedFormat)) projection.linkedTexts.push(row.id);
       }
-      const access = boardEdits && object.type === 'sticky' ? textAccess(object, row, storedFormat) : null;
+      const access = edits && object.type === 'sticky' ? textAccess(object, row, storedFormat) : null;
       if (access) projection.notes.push(access);
       const { marks, format } = shownTextFormat(object, storedFormat);
       if (marks.length) projection.textHighlights.push({ objectId: row.id, marks });
@@ -831,8 +917,8 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
     }
     projection.removed = [...missing];
     bytes = Buffer.byteLength(JSON.stringify(projection));
-    return bytes > wideProjectionPayloadBytes || bytes > budgetLeft ? null : { bytes, projection };
-  }
+    return bytes > wideProjectionPayloadBytes ? null : { bytes, projection };
+  });
 
   function readSnapshot(sessionHash, cachedVersion, linkPin, capabilities, withProjectionBasis = false) {
     return transaction(() => {
@@ -1079,6 +1165,10 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
     },
     revokeBoard(boardId) { return deleteBoard.run(boardId).changes > 0; },
     revokeOwner(ownerId) { return deleteOwner.run(ownerId).changes; },
+    /** Le lien de ce jeton ; un lien inconnu lève son erreur. */
+    linkOf(token) { return linkForToken(token, now()).id; },
+    /** Le lien d’une visite enregistrée, même suspendue ; undefined si elle n’existe plus ou si elle est arrivée à son terme. Ne donne aucun droit. */
+    visitedLink(sessionHash) { return transaction(() => { const seat = sessionLink.get(sessionHash); return seat && seat.expires_at > now() ? seat.link_id : undefined; }, 'DEFERRED'); },
     /** Le lien de ce jeton, à compter ; null pour une visite déjà ouverte par ce lien. Un lien inconnu lève son erreur et ne compte pour personne. */
     recognized(token, previousHash) {
       const { id } = linkForToken(token, now());
@@ -1109,7 +1199,8 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
           throw new RequestError(429, 'visitor_session_limit', 'Ce lien a atteint le nombre maximal de sessions actives.');
         }
         const session = freshToken();
-        if (previousHash && sessionExists.get(previousHash)) deleteSession.run(previousHash);
+        // Celle d’avant par ce même lien rend sa place ; une visite par un autre lien continue.
+        if (previousHash && sessionLink.get(previousHash)?.link_id === link.id) deleteSession.run(previousHash);
         const prefix = link.organization_id ? (link.contribution ? organizationContributionPrefix : organizationReadPrefix)
           : link.contribution ? contributionSessionPrefix : link.salt ? protectedSessionPrefix : '';
         const sessionHash = link.organization_id ? organizationSessionHash(prefix, session)
@@ -1129,8 +1220,18 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
       if (!linkId) throw accessUnavailable();
       return readSnapshot(sessionHash, null, linkId, projectionCapabilities(capabilities), true);
     },
+    /** La suite de plusieurs visites, lue dans un même instantané : chacune y relit son accès. `error` : ce que cette visite seule aurait levé. */
+    projectionDeltas(visits) {
+      return readTogether(() => visits.map(({ sessionHash, linkId, capabilities, basis }) => {
+        try { return this.projectionDelta(sessionHash, linkId, capabilities, basis); }
+        catch (error) {
+          if (!(error instanceof RequestError)) throw error;
+          return { error };
+        }
+      }));
+    },
     projectionDelta(sessionHash, linkId, capabilities, basis) {
-      return transaction(() => {
+      const read = () => {
         const session = linkId ? activeSession(sessionHash, linkId, now()) : null;
         if (!session) return { kind: 'ended' };
         const refresh = { kind: 'refresh' };
@@ -1188,10 +1289,11 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
         // The baseline already covers unchanged objects. Conservatively charge all replacement and history bytes.
         nextBasis.budget += bytes;
         return { kind: 'delta', basis: nextBasis, projection };
-      }, 'DEFERRED');
+      };
+      return known ? read() : transaction(read, 'DEFERRED');
     },
     liveStates(connections) {
-      return transaction(() => {
+      return readTogether(() => {
         const time = now();
         const boards = new Map();
         return connections.map(({ sessionHash, linkId }) => {
@@ -1204,7 +1306,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
           }
           return { ...state, contribution: Boolean(session.contribution), comments: Boolean(session.note_comments), writable: Boolean(session.contribution) && state.writable, expiresAt: session.expires_at, scope: liveScope(session, sessionHash) };
         });
-      }, 'DEFERRED');
+      });
     },
     /** Avant de lire ce qu’une visite envoie : peut-elle voter, ou commenter ? L’écriture revérifie tout. */
     requireSending(sessionHash, linkId, scope, comments) {

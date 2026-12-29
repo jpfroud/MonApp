@@ -4,7 +4,8 @@ import { fillCells, readTableStyle, reorderTableStyle, writeTableStyle } from '.
 
 const at = (address, y) => ({ x: address * 256 + 1, y });
 // Tableau dynamique réglé par une version plus récente : elle range ses réglages à partir de l’adresse 40000.
-const known = [at(9500, 1), at(9511, 17)], later = [at(40_000, 33), at(40_001, 0x7b2263), at(40_700, 0), at(42_047, 5)];
+// Le premier point dit la version du format dans ses quatre derniers bits : 2, que cette version-ci ne connaît pas.
+const known = [at(9500, 1), at(9511, 17)], later = [at(40_000, 34), at(40_001, 0x7b2263), at(40_700, 0), at(42_047, 5)];
 const kept = points => points.filter(({ x }) => x >= 40_000 * 256);
 
 test('changer un style garde les réglages qu’une version plus récente a rangés dans le tableau', () => {

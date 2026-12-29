@@ -1,3 +1,4 @@
+import { readsRightToLeft, withDirection, writesRightToLeft } from './bidi.ts';
 /** En dessous, à l’écran, des lettres ne sont plus qu’une tache : chaque ligne devient un trait. */
 const smallestText = 2.2;
 const remembered = 8192;
@@ -52,8 +53,10 @@ export function drawTextLine(context: CanvasRenderingContext2D, line: { text: st
     context.font = font;
     context.textAlign = align;
     context.textBaseline = 'alphabetic';
-    if (limit === undefined) context.fillText(text, x, y);
-    else context.fillText(text, x, y, limit);
+    withDirection(context, writesRightToLeft(text) ? readsRightToLeft(text) : undefined, () => {
+      if (limit === undefined) context.fillText(text, x, y);
+      else context.fillText(text, x, y, limit);
+    });
     return;
   }
   const width = Math.min(limit ?? Infinity, lineWidth(context, font, text));

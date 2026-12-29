@@ -37,8 +37,8 @@ export async function person(server, name) {
   return { ...data.user, cookie, access: { cookie, headers: { 'X-Canevif-Account': data.user.id } } };
 }
 /** Une liaison en direct, d’un membre ou d’une visite. */
-export function line(server, path, cookie) {
-  const socket = new WebSocket(server.url.replace('http', 'ws') + path, { headers: { ...headers, Cookie: cookie } });
+export function line(server, path, cookie, protocols = []) {
+  const socket = new WebSocket(server.url.replace('http', 'ws') + path, protocols, { headers: { ...headers, Cookie: cookie } });
   const inbox = [];
   const waiting = new Set();
   socket.on('error', () => {});
@@ -82,7 +82,8 @@ export async function enter(server, link) {
   return { cookie, linkId: link.id };
 }
 export async function visit(server, { cookie, linkId }) {
-  const live = line(server, '/api/visitors/live', cookie);
+  // Comme la page : la liaison nomme son lien.
+  const live = line(server, '/api/visitors/live', cookie, `canevif-visit.${linkId}`);
   const code = await live.opened;
   if (code !== 101) return { ...live, code };
   live.send({ type: 'join', linkId });

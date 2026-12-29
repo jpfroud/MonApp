@@ -10,7 +10,7 @@ import { activityAction, activityBatches, activityDays, batchAction, type Activi
 import { activityAuthors, describedObjects, filterActivity, joinPages, type ActivityPage } from './activity-filters';
 import ObjectThumb from './ObjectThumb';
 import './activity-log.css';
-import { locale, t } from '../i18n/text.ts';
+import { locale, plural, t } from '../i18n/text.ts';
 
 const time = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' });
 // Sous un filtre, la suite se charge d’elle-même jusqu’à montrer quelques lignes, sans relire tout un long journal.
@@ -145,11 +145,11 @@ export default function ActivityLog({ boardId, accountId, revision, objects, cov
         try { await recoverObject(entry, id, together); done++; }
         catch (failure) { if (!together || (failure as { status?: number }).status !== 404) throw failure; }
       }
-      if (together && done < recoverable.length) setRecoveryError(t('{done} objets récupérés sur {count}. Les autres ne sont plus récupérables.', { done, count: recoverable.length }));
-      else if (together) report(t('{done} objets récupérés sur le tableau.', { done }));
+      if (together && done < recoverable.length) setRecoveryError(plural(done, '{done} objet récupéré sur {count}. Les autres ne sont plus récupérables.', '{done} objets récupérés sur {count}. Les autres ne sont plus récupérables.', { done, count: recoverable.length }));
+      else if (together) report(plural(done, '{done} objet récupéré sur le tableau.', '{done} objets récupérés sur le tableau.', { done }));
     } catch (failure) {
       const reason = errorText(failure, unavailable);
-      setRecoveryError(done ? t('{done} objets récupérés sur {count}. {reason}', { done, count: recoverable.length, reason }) : reason);
+      setRecoveryError(done ? plural(done, '{done} objet récupéré sur {count}. {reason}', '{done} objets récupérés sur {count}. {reason}', { done, count: recoverable.length, reason }) : reason);
     } finally { pendingRecovery.current = false; setRecovering(false); setUpdateList(value => value + 1); }
   }
 

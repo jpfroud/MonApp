@@ -6,7 +6,8 @@ import { participationLink } from './activity-participation';
 import { getApiError, type Point, type Role } from './model';
 import './activities.css';
 import { locale, plural, t } from './i18n/text.ts';
-import { useUnsavedWriting } from './unsaved-writing';
+import { isOrganizationSsoDenial, organizationProofMissing } from './identity-verification-intent';
+import { lostWriting, type ProtectedPlace, useUnsavedWriting } from './unsaved-writing';
 
 type Kind = 'scale' | 'text' | 'words' | 'rank' | 'matrix' | 'quiz' | 'poll';
 type MatrixValue = { row: number; column: number };
@@ -57,7 +58,7 @@ interface ActivitiesProps extends ActivityIdentity {
   getCenter: () => Point;
   onInserted: (ids: string[]) => void;
 }
-type ActivityPanelProps = (ActivitiesProps & { mode: 'board' }) | (ActivityIdentity & { mode: 'participant' })
+type ActivityPanelProps = (ActivitiesProps & { mode: 'board' }) | (ActivityIdentity & { mode: 'participant'; onProof?: (proven: boolean) => void })
   | { mode: 'audience'; scope: string; ranking?: AudienceRankingSlot };
 interface Actions { busy: boolean; write: (command: ActivityCommand) => Promise<boolean> }
 
@@ -74,7 +75,7 @@ const quizPoints = (speedBonus: boolean) => speedBonus
 const activityClock = (): ActivityClock => ({ monotonic: performance.now(), wall: Date.now() });
 
 class ActivityRequestError extends Error {
-  constructor(readonly status: number, message: string) { super(message); }
+  constructor(readonly status: number, message: string, readonly proofMissing = false, readonly accountChanged = false) { super(message); }
 }
 
 async function requestActivities(path: string, headers: Record<string, string>, signal: AbortSignal, command?: ActivityCommand): Promise<Snapshot | null> {
@@ -84,7 +85,8 @@ async function requestActivities(path: string, headers: Record<string, string>, 
   });
   if (!command && headers['If-None-Match'] && response.status === 304) return null;
   const data: unknown = await response.json().catch(() => null);
-  if (!response.ok || !data) throw new ActivityRequestError(response.status, getApiError(data, t('Les activités sont indisponibles.')));
+  if (!response.ok || !data) throw new ActivityRequestError(response.status, getApiError(data, t('Les activités sont indisponibles.')), isOrganizationSsoDenial(response.status, data),
+    !!data && typeof data === 'object' && 'code' in data && data.code === 'activity_account_changed');
   return data as Snapshot;
 }
 
@@ -134,10 +136,12 @@ function useResponseSeconds(deadline?: number) {
   return deadline === undefined ? undefined : Math.min(seconds ?? Infinity, secondsUntil(deadline));
 }
 
-function useActivities(path: string, header: string, scope: string, audience: boolean) {
+function useActivities(path: string, header: string, scope: string, audience: boolean, place?: ProtectedPlace, onProof?: (proven: boolean) => void) {
+  const protection = useRef({ place, onProof });
+  protection.current = { place, onProof };
   const session = useRef<{
     signal: AbortSignal; writing: boolean; refresh: () => void; cancelRead: () => void;
-    checkExpiry: () => boolean; accessRevoked: () => void; accept: (result: Snapshot, startedAt: ActivityClock) => boolean;
+    checkExpiry: () => boolean; accessRevoked: (error?: unknown) => void; accept: (result: Snapshot, startedAt: ActivityClock) => boolean;
   } | null>(null);
   const [snapshot, setSnapshot] = useState<ObservedSnapshot | null>(null);
   const [syncError, setSyncError] = useState(false);
@@ -164,7 +168,16 @@ function useActivities(path: string, header: string, scope: string, audience: bo
       reading = null;
     }
 
-    function accessRevoked() {
+    function accessRevoked(error?: unknown) {
+      const { place, onProof } = protection.current;
+      if (place && error instanceof ActivityRequestError && (error.proofMissing || error.accountChanged || error.status === 401)) {
+        // Preuve expirée, session finie ou autre compte : rien ne dit plus qui regarde. La réponse commencée attend sans se montrer.
+        if (onProof) {
+          lostWriting.hide(place);
+          onProof(false);
+          if (error.accountChanged) lostWriting.erase(place);
+        } else if (error.proofMissing) window.dispatchEvent(new CustomEvent(organizationProofMissing, { detail: place.boardId }));
+      }
       closedTag = null;
       setSnapshot(null);
       setAccessDenied(true);
@@ -198,6 +211,7 @@ function useActivities(path: string, header: string, scope: string, audience: bo
     }
 
     function synced() {
+      protection.current.onProof?.(true);
       failures = 0;
       setSyncError(false);
       setAccessDenied(false);
@@ -247,7 +261,7 @@ function useActivities(path: string, header: string, scope: string, audience: bo
       }).catch(error => {
         if (reading !== reader || checkExpiry()) return;
         failures += 1;
-        if (accessLost(error)) accessRevoked();
+        if (accessLost(error)) accessRevoked(error);
         setSyncError(true);
       }).finally(() => {
         if (reading !== reader) return;
@@ -288,7 +302,7 @@ function useActivities(path: string, header: string, scope: string, audience: bo
       return current.accept(result, startedAt);
     } catch (error) {
       if (!current.signal.aborted && !current.checkExpiry()) {
-        if (accessLost(error)) current.accessRevoked();
+        if (accessLost(error)) current.accessRevoked(error);
         setActionError(error instanceof ActivityRequestError ? error.message : t('L’action a été interrompue. Réessayez.'));
       }
       return false;
@@ -644,7 +658,7 @@ export function ActivityResults({ activity, results }: { activity: Activity; res
     <p className="activity-question">{activity.prompt}</p>
     <p className="workshop-muted">{(results.responseCount ? plural(results.responseCount, '1 réponse', '{count} réponses', { count: results.responseCount }) : t('0 réponse'))}</p>
     {kind === 'poll' && <p className="workshop-muted">{t('Total des sélections · {value}. Les pourcentages portent sur les répondants.', { value: numberFormat.format(results.selectionCount ?? 0) })}</p>}
-    {results.omittedEntryCount !== undefined && <p className="workshop-muted">{plural(results.omittedEntryCount, 'La synthèse conserve 100 libellés. {omittedEntryCount} autres libellés ont été écartés.', 'La synthèse conserve 100 libellés. {omittedEntryCount} autres libellés ont été écartés.', { omittedEntryCount: results.omittedEntryCount })}</p>}
+    {results.omittedEntryCount !== undefined && <p className="workshop-muted">{plural(results.omittedEntryCount, 'La synthèse conserve 100 libellés. {omittedEntryCount} autre libellé a été écarté.', 'La synthèse conserve 100 libellés. {omittedEntryCount} autres libellés ont été écartés.', { omittedEntryCount: results.omittedEntryCount })}</p>}
     {kind === 'scale' && typeof results.average === 'number' && <p className="activity-average">{t('Moyenne · {average} / {steps}', { average: numberFormat.format(results.average), steps: activity.settings.steps })}</p>}
     {kind === 'matrix' && results.matrix && <MatrixGrid settings={activity.settings} label={t('Comptage des réponses')} cell={(row, column) => results.matrix?.[row]?.[column] ?? 0}/>}
     {kind === 'quiz' && typeof results.correctOption === 'number' && <p className="activity-average">
@@ -697,6 +711,7 @@ function ActivityPanel(props: ActivityPanelProps) {
   const [creatingFor, setCreatingFor] = useState<string | null>();
   const { snapshot, syncError, accessDenied, expired, actionError, busy, write, refresh } = useActivities(
     path, audience ? 'X-Canevif-Activity-Session' : 'X-Canevif-Account', scope, audience,
+    audience ? undefined : { accountId: props.accountId, boardId: props.boardId }, props.mode === 'participant' ? props.onProof : undefined,
   );
   const facilitator = props.mode === 'board' && (props.role === 'owner' || props.role === 'editor');
   const denied = props.mode !== 'board' && accessDenied;
@@ -757,7 +772,7 @@ export default function Activities(props: ActivitiesProps) {
   return <ActivityPanel key={`${props.boardId}:${props.accountId}`} mode="board" {...props}/>;
 }
 
-export function ParticipantActivities(props: ActivityIdentity) {
+export function ParticipantActivities(props: ActivityIdentity & { /** Le serveur refuse faute de preuve d’identité, ou vient de répondre. */ onProof?: (proven: boolean) => void }) {
   return <ActivityPanel key={`${props.boardId}:${props.accountId}`} mode="participant" {...props}/>;
 }
 

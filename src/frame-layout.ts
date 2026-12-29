@@ -1119,7 +1119,7 @@ export function areaUpdates(objects: ReadonlyMap<string, BoardObject>, parents: 
  * Supprimer des zones en gardant leur contenu : il passe à la zone du dessus. Une grille n’en a pas : ses post-it vont à celle
  * où elle est posée, tant que cette zone peut les recevoir.
  */
-export function releaseAreas(objects: readonly BoardObject[], frameIds: ReadonlySet<string>, limit = areaMemberLimit): FrameLayoutResult<{ operations: AreaUpdate[] }> {
+export function releaseAreas(objects: readonly BoardObject[], frameIds: ReadonlySet<string>, limit = areaMemberLimit, lockedContent = false): FrameLayoutResult<{ operations: AreaUpdate[] }> {
   const index = frameIndex(objects);
   const { objects: byId, children } = index;
   const parents = new Map<string, string | null>();
@@ -1144,7 +1144,18 @@ export function releaseAreas(objects: readonly BoardObject[], frameIds: Readonly
     const loose = new Set((children.get(id) ?? []).flatMap(child => child.type === 'sticky' ? [child.groupId ?? child.id] : []));
     for (const child of children.get(id) ?? []) {
       if (frameIds.has(child.id)) continue;
-      if (child.locked) return failure('frame_layout_locked', { objectId: child.id, groupId: child.groupId ?? undefined });
+      if (child.locked) {
+        // Sa place ne change pas : le serveur laisse partir la zone qui tient un objet verrouillé, hors des grilles et des zones verrouillées.
+        const area = byId.get(id), next = above === null ? undefined : byId.get(above);
+        if (!lockedContent || area?.locked || area?.gridArea) return failure('frame_layout_locked', { objectId: child.id, groupId: child.groupId ?? undefined });
+        const box = rotatedShapeBounds(child);
+        parents.set(child.id, next && !next.locked && !next.gridArea && next.x <= box.x && next.y <= box.y
+          && next.x + next.w >= box.x + box.w && next.y + next.h >= box.y + box.h ? next.id : null);
+        // Un groupe reste entier : il va au tableau avec son objet verrouillé.
+        if (child.groupId && parents.get(child.id) === null) for (const mate of children.get(id) ?? []) if (mate.groupId === child.groupId) parents.set(mate.id, null);
+        continue;
+      }
+      if (parents.has(child.id)) continue;
       parents.set(child.id, above !== null && byId.get(above)?.gridArea && loose.has(child.groupId ?? child.id) ? null : above);
     }
   }

@@ -62,7 +62,7 @@ Aucun n’est branché. Chacun demande un fournisseur, souvent un coût, et votr
 8. **Administration générale : qui voit les adresses ?** Les personnes désignées lisent l’adresse de tous les comptes. Est-ce acceptable ?
 9. **Administration générale : prendre un espace.** Une personne désignée peut suspendre un propriétaire, puis confier son espace à un complice. Le journal le montre, rien ne l’empêche.
 10. **Administration générale : sept jours** entre la suspension d’un propriétaire et le moment où son espace peut être confié. Est-ce le bon délai ?
-11. **Export PowerPoint modifiable : les étapes masquées y figurent.** Seul un membre qui a le droit d’exporter peut le faire, et il reçoit déjà ce contenu avec le tableau. Le PDF et le PowerPoint en image des zones les montrent aussi, comme l’export du tableau entier. Faut-il les retirer de tous ces exports quand la personne ne peut pas révéler l’étape ?
+11. **Étapes masquées dans les exports en image, PDF, PowerPoint et CSV** : tranché par délégation le 28 décembre 2026, à revoir. Elles ne sortent avec leur contenu que pour qui peut les révéler ([A-135.1](decisions.md)).
 12. **Post-it au verrou réservé aux animateurs : réagir reste possible** à tous ceux qui modifient. Est-ce voulu ?
 13. **Objet verrouillé supprimé par un animateur** : un membre qui modifie peut le récupérer pendant 30 minutes ; il revient verrouillé. Est-ce voulu ?
 14. **Cadre qui touche des objets libres et des objets verrouillés** : il laisse les verrouillés, pour ne pas emporter un décor. `Ctrl+Maj` prend tout. Votre vidéo de Mural ne montre qu’un cadre sur des objets tous verrouillés. Cela vous convient-il ?

@@ -14,11 +14,14 @@ export function useTyping(socket: { current: WebSocket | null }, hidden: () => b
       return current?.readyState === WebSocket.OPEN
         ? { waiting: current.bufferedAmount, post: message => current.send(JSON.stringify({ type: 'typing', ...message })) } : undefined;
     }, hidden: () => latest.current.hidden(), awaits: id => latest.current.awaits(id) });
+    /** Le champ ouvert : quand l’appareil n’en garde rien, la page est seule à tenir ce texte. */
+    let current: TypingPlace | undefined;
     const keeper = createTypingKeeper(kept.userId, kept.boardId, id => latest.current.kept.allowed() && !sender.sealed(id));
     return { ...received, keeper, applyPolicy: sender.applyPolicy,
       setPrivate: (active: boolean) => { sender.setPrivate(active); keeper.setPrivate(active); }, refresh: sender.refresh, close: sender.close,
-      control: { overlay: received.overlay, write: (place: TypingPlace) => { sender.write(place); keeper.write(place); },
-        finish: () => { sender.finish(); keeper.finish(); } } };
+      unfinished: () => current?.changed && current.text.trim() ? current : undefined,
+      control: { overlay: received.overlay, write: (place: TypingPlace) => { current = place; sender.write(place); keeper.write(place); },
+        finish: () => { current = undefined; sender.finish(); keeper.finish(); } } };
   });
   useEffect(() => {
     const unwatch = watchKeeper(typing.keeper);

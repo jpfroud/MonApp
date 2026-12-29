@@ -10,6 +10,7 @@ import { acceptsVote, cutText, voteText } from '../../server/voting-objects.mjs'
 import { linkedPlaceholder } from '../board-accessibility';
 import BoardContextMenu, { blocksCanvasShortcuts, selectsWholeBoard, type BoardContextAction } from '../BoardContextMenu';
 import { boardBackgrounds, defaultBoardBackground } from '../board-background';
+import { darkPaperInk } from '../board-ink';
 import FollowBar, { FollowFrame } from '../board-panels/FollowBar';
 import { heldLeaveNotice } from '../board-panels/follow-state';
 import { boardTagList, tagColorsOf } from '../board-tags';
@@ -51,7 +52,10 @@ import { useUnaimedLanding } from '../use-unaimed-landing';
 import { usePastingPoint } from '../use-pasting-point';
 import { coveredView, curtainObjects, withoutCovered } from '../outline/covers';
 import OutlineCovers from '../outline/OutlineCovers';
+import { isBackToBoard } from '../keyboard/back-to-board';
 import { aimsAtBoard, cutsOnBoard, focusChosenCell } from '../keyboard/board-keys';
+import KindChip from '../keyboard/KindChip';
+import { useVisitorReading } from './use-visitor-reading';
 import { holdsBoardFocus, searchesFromBoardText } from '../typing/typed-keys';
 import { Mark } from '../ui';
 import { useCompactBoard, useTouchScreen } from '../use-compact-board';
@@ -270,12 +274,20 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const chosen: VisitorPanel | null = tool === 'sticky' || tool === 'text' ? tool : chosenPanel;
   // L’animation peut retirer un outil pendant que son volet est ouvert.
   const panel = !canEdit || !tools || chosen && chosen !== 'more' && !tools[chosen] ? null : chosen;
-  const inkTools = useDrawingTools(shownTool, setTool);
+  const inkTools = useDrawingTools(shownTool, setTool, undefined, darkPaperInk(snapshot.board.background));
   const { drawing } = inkTools;
 
   const curtains = useMemo(() => curtainObjects(covered.panels), [covered.panels]);
   /** Ce qui se voit et se choisit : une étape masquée garde sous son rideau ce qu’elle porte. */
   const objects = useMemo(() => withoutCovered(scene, covered.hidden), [scene, covered]);
+  const speak = useCallback((text: string) => setSpoken(current => ({ text, turn: (current?.turn ?? 0) + 1 })), []);
+  const reading = useVisitorReading({ objects, say: speak, reach: (id, bounds) => {
+    if (following?.held) { say(followBlocked!); return false; }
+    setSelectedIds(voting.joined ? [] : [id]);
+    setTool('select');
+    command('center', { bounds });
+    return true;
+  } });
   const voteFocus = useMemo(() => voting.joined && voting.round ? votingFocus(objects, voting.round) : undefined, [objects, voting.joined, voting.round]);
   const selection = useMemo(() => {
     const chosen = new Set(selectedIds);
@@ -471,7 +483,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       };
       const modified = event.ctrlKey || event.metaKey;
       const altGraph = event.getModifierState('AltGraph');
-      if (altKey && !modified && !shiftKey && !altGraph && (key === '=' || code === 'Equal')) return act(focusCanvas);
+      if (isBackToBoard(event)) return act(focusCanvas);
       if (selectsWholeBoard(event)) return act(() => { focusCanvas(); placement.current?.selectAll(shiftKey); });
       if (blocksCanvasShortcuts(target)) {
         if (key === 'Delete' || key === 'Backspace') event.preventDefault();
@@ -480,7 +492,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       const onCanvas = holdsBoardFocus(target) || target === document.body;
       const letter = key.toLowerCase();
       if (modified && altKey && !shiftKey && !altGraph && onCanvas) {
-        if (code === 'Digit0') return act(() => command('reset'));
+        if (code === 'Digit0' || code === 'Numpad0') return act(() => command('reset'));
         const kind = event.ctrlKey ? insertShortcuts.get(code) : undefined;
         if (kind && canEdit && (kind === 'heading' || kind === 'paragraph' ? tools?.text : tools?.shapes)) act(() => gestures.insert(center(), kind, true));
         return;
@@ -505,6 +517,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       if (modified || altKey) return;
       if (key === 'Delete' || key === 'Backspace') {
         act(() => { if (canEdit && aimsAtBoard(target)) gestures.remove(); });
+      } else if (key === 'Escape' && reading.leaveKind()) {
+        event.preventDefault();
       } else if (key === 'Escape') {
         tapSelection.stop();
         if (following?.held && !selection.length) leaveHeld();
@@ -651,7 +665,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const voteActions = () => voteMenuActions({ finished: votes.finished, open: Boolean(voting.round), shown: Boolean(votes.shown), openResults: () => votes.openPage(),
     show: () => votes.show(), hide: votes.hide });
   const liveTimer = (idle?: ReactNode, onShown?: (shown: boolean) => void) => stage.timer ? <LiveTimer timer={stage.timer} shared idle={idle} onShown={onShown}/> : idle;
-  const react = presence.connected && !paused && contributes ? stage.react : undefined;
+  const react = presence.connected && !paused && contributes && !stage.reactionsMuted ? stage.react : undefined;
   const leaveFocusMode = () => {
     flushSync(() => setFocusMode(false));
     say(focusModeEnd);
@@ -779,11 +793,12 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           onManualNavigate={presence.navigate} viewLocked={following?.held}
           gridStyle={presenting ? 'none' : grid.style} snapToGrid={grid.snap} alignObjects={grid.align} showCursors={showCursors && !presenting} cursorOverlay={presence.overlay} followedOverlay={presence.followedOverlay} typing={presence.typing} motions={presence.motions} laserOverlay={stage.laser}
           showMinimap={minimap && !presenting}
-          onContextMenu={voting.joined || presenting ? undefined : openContext} onInteractionError={say} onKeyboardNavigationAnnouncement={text => setSpoken(current => ({ text, turn: (current?.turn ?? 0) + 1 }))} onPresence={presence.sharePointer}
+          onContextMenu={voting.joined || presenting ? undefined : openContext} onInteractionError={say} onKeyboardNavigationAnnouncement={speak} {...!presenting && reading.props} onPresence={presence.sharePointer}
           onCodeRequest={presenting ? undefined : read} onDocumentRequest={presenting ? undefined : read} onChartRequest={presenting ? undefined : read}/>
         {stage.shown?.veiled && <div className="presentation__veil" aria-hidden="true">{stage.shown.interrupted ? t('Présentation interrompue. Quittez-la pour revoir le tableau.') : t('Projection en pause.')}</div>}
         <span className="sr-only" aria-live="polite" aria-atomic="true" data-testid="canvas-object-announcement">{spoken && <span key={spoken.turn}>{spoken.text}</span>}</span>
         {!presenting && liveTimer()}
+        {reading.walked && !presenting && <KindChip walked={reading.walked}/>}
         {commenting && <div className="board-lens" role="status">{t('Commentaire')}
           <span>{touchScreen ? t('Touchez un post-it pour le commenter') : t('Cliquez un post-it pour le commenter · Échap pour annuler')}</span></div>}
         {armed && <div className="board-lens" role="status">{armed}
@@ -814,7 +829,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       <div className="board-bottom" ref={bottom}>
         <PresenceBar people={[ownPerson, ...others]} total={presence.available ? presence.total : Math.max(1, connection?.participants ?? 1)} limit={compact ? 2 : 6}
           showAll={presence.available ? togglePeople : undefined} allShown={peopleShown}
-          reactions={contributes && presence.available ? { disabled: !react, error: stage.reactionError || undefined, send: stage.react } : undefined}>
+          reactions={contributes && presence.available ? { disabled: !react, closed: stage.reactionsMuted, error: stage.reactionError || undefined, send: stage.react } : undefined}>
           {connection && !presence.available && connection.participants > 1 && <span className="presence-visitors">{t('{participants} visiteurs', { participants: connection.participants })}</span>}
         </PresenceBar>
         <NavigationBar percent={Math.round(zoom * 100)} fit={() => command('fit')} lost={!contentInView} zoomIn={() => command('in')} zoomOut={() => command('out')}

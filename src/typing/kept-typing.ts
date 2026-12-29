@@ -5,11 +5,17 @@ import type { TableCell } from '../table-style';
 import type { TypingPlace } from './typing-previews';
 
 /** Une saisie que la page précédente n’a pas pu finir. `base` : le texte de l’objet quand elle a commencé, inconnu pour une cellule. */
-export type KeptText = { objectId: string; text: string; base?: string; cell?: TableCell } & Pick<TypingPlace, 'format' | 'savedFormat'>;
+export type KeptText = { objectId: string; text: string; base?: string; cell?: TableCell;
+  /** Fini sans liaison : il attend de partir, son champ ne se rouvre pas. */
+  held?: true } & Pick<TypingPlace, 'format' | 'savedFormat'>;
 type KeptRecord = { id: string; userId: string; boardId: string; savedAt: number; iv: Uint8Array<ArrayBuffer>; ciphertext: ArrayBuffer };
 
 /** Assez pour rouvrir un onglet fermé par erreur ; au-delà, la saisie s’efface à la prochaine ouverture d’un tableau. */
 export const keptTypingLifetime = 2 * 60 * 60 * 1000;
+/** Un texte fini sans liaison n’est pas une saisie oubliée : il attend bien plus longtemps. */
+const heldTextLifetime = 14 * 24 * 60 * 60 * 1000;
+const heldPrefix = 'texte-';
+const lasts = (id: string) => id.startsWith(heldPrefix) ? heldTextLifetime : keptTypingLifetime;
 const saveInterval = 250;
 /** Au rechargement, l’ancienne page peut finir de se fermer après l’ouverture de la nouvelle. */
 const departureDelay = 1500;
@@ -119,8 +125,9 @@ const keyOf = ({ objectId, cell }: TypingPlace | KeptText) => `${objectId}/${cel
  * où l’on écrit. Rien pendant une manche privée ; fermer le champ l’efface, quelle qu’en soit l’issue. `allowed` refuse aussi les objets
  * que la frappe en direct tait depuis une manche.
  */
-export function createTypingKeeper(userId: string, boardId: string, allowed: (objectId: string) => boolean) {
-  const id = globalThis.crypto?.randomUUID?.() ?? '';
+export function createTypingKeeper(userId: string, boardId: string, allowed: (objectId: string) => boolean, finished = false) {
+  const unique = globalThis.crypto?.randomUUID?.() ?? '';
+  const id = unique && finished ? heldPrefix + unique : unique;
   const since = Date.now();
   let held: Promise<(() => void) | undefined> | undefined;
   let place: KeptText | undefined;
@@ -133,6 +140,8 @@ export function createTypingKeeper(userId: string, boardId: string, allowed: (ob
   let stored = false;
   let erasing = false;
   let failures = 0;
+  let failed = false;
+  let written: KeptText | undefined;
   let closed = false;
   /** Verrous des saisies lues ici : les rendre permet de les relire à la prochaine ouverture du tableau. */
   const borrowed = new Set<() => void>();
@@ -177,9 +186,11 @@ export function createTypingKeeper(userId: string, boardId: string, allowed: (ob
           const departure = departures.get(userId);
           departure.onsuccess = () => { if (started === era && !(departure.result >= since)) texts.put({ ...head, ciphertext }); };
         });
+        failed = false;
+        written = kept;
         if (started === era) await settle();
       }
-    } catch { /* Sans clé ou sans stockage, la page demande toujours avant de se fermer. */ } finally { running = false; }
+    } catch { failed = true; /* Sans clé ou sans stockage, la page demande toujours avant de se fermer. */ } finally { running = false; }
     // Un effacement demandé pendant une écriture qui a échoué ne se perd pas.
     if (due && erasing && !timer) void flush();
   }
@@ -209,7 +220,7 @@ export function createTypingKeeper(userId: string, boardId: string, allowed: (ob
       if (samePlace(place, next)) {
         if (place?.text === text && JSON.stringify(place.format) === JSON.stringify(format)) return;
       } else if (place) forget();
-      place = { objectId, text, ...(base !== undefined && { base }), ...(cell && { cell }),
+      place = { objectId, text, ...(finished && { held: true as const }), ...(base !== undefined && { base }), ...(cell && { cell }),
         ...(format !== undefined && { format, savedFormat }) };
       if (!timer) timer = window.setTimeout(save, saveInterval);
     },
@@ -220,6 +231,10 @@ export function createTypingKeeper(userId: string, boardId: string, allowed: (ob
       privateRound = active;
       if (active) forget();
     },
+    /** L’appareil a cette saisie, jusqu’au dernier mot. Faux : la page est seule à la tenir. */
+    keeps: () => !stopped && place !== undefined && written === place,
+    /** L’appareil la garde, ou va le faire. */
+    willKeep: () => !stopped && !failed && place !== undefined,
     /** Cette saisie vient d’être rouverte dans son champ. */
     replaces(forgetOld: (() => Promise<void>) | undefined) { replaced = forgetOld; },
     /** Le tableau se ferme avec un champ ouvert, session expirée par exemple : la saisie reste, et la prochaine ouverture peut la reprendre. */
@@ -245,10 +260,10 @@ export function createTypingKeeper(userId: string, boardId: string, allowed: (ob
     async read() {
       if (stopped) return [];
       closed = false;
-      const oldest = Date.now() - keptTypingLifetime;
+      const expired = ({ id: record, savedAt }: KeptRecord) => savedAt < Date.now() - lasts(record);
       const records = (await select(texts => texts.getAll()) as KeptRecord[]).sort((a, b) => a.savedAt - b.savedAt);
-      await Promise.all(records.filter(({ savedAt }) => savedAt < oldest).map(record => expire(record.id)));
-      const mine = records.filter(item => item.savedAt >= oldest && item.userId === userId && item.boardId === boardId && item.id !== id);
+      await Promise.all(records.filter(expired).map(record => expire(record.id)));
+      const mine = records.filter(item => !expired(item) && item.userId === userId && item.boardId === boardId && item.id !== id);
       const found: { kept: KeptText; forget: () => Promise<void> }[] = [];
       if (!mine.length) return found;
       // La clé d’abord : sans elle, aucune saisie n’est prise, et la prochaine ouverture du tableau les retrouve.

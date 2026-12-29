@@ -3,7 +3,7 @@ import { archiveRecoveryWindow } from './board-archive.mjs';
 import { RequestError } from './validation.mjs';
 import { selfAdvantage } from './organization-administrators.mjs';
 import { guestForbidden } from './organization-guests.mjs';
-import { organizationInviteId, revokeInvitesFrom } from './organization-invites.mjs';
+import { inviteAuthor, organizationInviteId, revokeInvitesFrom } from './organization-invites.mjs';
 import { accessSuspended } from './organization-suspensions.mjs';
 import { organizationSsoOrganizationVisibility } from './organization-sso-gate.mjs';
 import { phrase } from './phrase.mjs';
@@ -579,8 +579,10 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
         requireOrganizationSso(organization_id, userId, principal);
         const current = statement.organization.get(organization_id, userId);
         const membership = current && withRole(current, userId);
-        // Qui gère l’espace peut essayer son lien : il attend toujours la personne invitée. Un membre, lui, le consomme : gardé, il le ferait revenir après un retrait.
-        if (membership && administers(membership.role)) return { organization: organizationSummary(membership), boardIds: [], revokedBoardIds: [], notificationsChanged: false, changed: false };
+        // Qui gère l’espace peut essayer son propre lien : il attend toujours la personne invitée.
+        if (membership && administers(membership.role) && (invite.invited_by ?? inviteAuthor(db, organization_id, tokenHash)) === userId) {
+          return { organization: organizationSummary(membership), boardIds: [], revokedBoardIds: [], notificationsChanged: false, changed: false, inviteKept: true };
+        }
         // Le lien reste valable : la personne l’utilisera peut-être une fois réactivée, et rien ne l’a fait entrer.
         if (!membership && suspended.has(organization_id, userId)) throw accessSuspended();
         let change = { boardIds: [], revokedBoardIds: [], notificationsChanged: false };
@@ -731,18 +733,21 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
     boardScope: (boardId) => statement.boardScope.get(boardId),
     archivedBoardSpace(boardId, ownerId) { return returnSpace(statement.boardScope.get(boardId), ownerId); },
     /** Le salon n’est rendu que s’il a été annoncé à la personne qui restaure ; sinon le tableau revient pour elle seule. */
-    prepareRestore(boardId, ownerId, announcedSpaceId) {
+    /** `checkOnly` : les mêmes refus, sans rien écrire. */
+    prepareRestore(boardId, ownerId, announcedSpaceId, { checkOnly = false } = {}) {
       const scope = statement.boardScope.get(boardId);
       if (!scope) return null;
       refuseGuest(requireOrganization(scope.organization_id, ownerId).role);
       validateBoardCapacity(scope.organization_id, null);
-      statement.clearBoardGrants.run(boardId);
-      boardGroupGrants.clearBoard(boardId);
-      suspended.forgetBoard(scope.organization_id, boardId);
+      if (!checkOnly) {
+        statement.clearBoardGrants.run(boardId);
+        boardGroupGrants.clearBoard(boardId);
+        suspended.forgetBoard(scope.organization_id, boardId);
+      }
       const space = announcedSpaceId ? returnSpace(scope, ownerId) : null;
       if (space && space.id === announcedSpaceId && statement.spaceBoardCount.get(space.id).count < spaceBoardLimit) return space;
       requireLooseCapacity(scope.organization_id, ownerId, phrase('Vous avez déjà {max} tableaux hors salon dans cet espace. Archivez-en un avant de restaurer celui-ci.', { max: looseBoardLimit }));
-      statement.detachBoardSpace.run(boardId);
+      if (!checkOnly) statement.detachBoardSpace.run(boardId);
       return null;
     },
     /** Retirer d’un tableau une personne désactivée : sa réactivation ne lui rendra pas cet accès. */

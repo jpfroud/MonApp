@@ -766,7 +766,7 @@ Reportées des fiches des lots 18 à 55, et du lot 12, le 23 décembre 2026. **A
 | A-54.3 | Une étape masquée est présentée sous son rideau à tout le monde. Une zone masquée garde son titre, comme avant ; un post-it, un texte ou une forme dit « Étape masquée » | — |
 | A-54.4 | Une page ancienne suit un plan : une zone lui arrive comme avant, une autre étape comme un canevas ouvert et cadré. Elle ne peut pas en prendre la conduite | — |
 | A-54.5 | Le quiz et les commentaires de zone restent liés aux zones de premier niveau : une étape qui n’en est pas une ne les propose pas | — |
-| A-54.6 | « Couper les réactions » vaut pour son écran et jusqu’à la fermeture de la page ; les siennes s’affichent toujours | — |
+| A-54.6 | « Couper les réactions sur mon écran » vaut pour son écran et jusqu’à la fermeture de la page ; les siennes s’affichent toujours | — |
 | A-54.7 | « Outils des participants » garde ce nom, plus clair que « Barre personnalisée » | — |
 
 ### [Lot 55 · Voir bouger en direct, poser à côté](../../specs/018-experience-mural/lots/55-direct-et-place-libre.md)
@@ -824,6 +824,15 @@ Reportées des fiches des lots 18 à 55, et du lot 12, le 23 décembre 2026. **A
 | A-79.6 | « Rejoindre la présentation » reste un clic | Déplacer tout le monde d’office |
 | A-79.7 | Visiteurs qui écrivent en mode privé : à décider par le propriétaire, rien de construit | — |
 
+### [Lot 128 · La fin du chantier des ateliers](../../specs/018-experience-mural/lots/128-ateliers-fin.md)
+
+Retenus par délégation le 28 décembre 2026 : choix recommandés, à revoir par le propriétaire.
+
+| N° | Choix | Autre option |
+|---|---|---|
+| A-128.1 | Un navigateur garde une visite par lien visiteur, huit au plus. « Fermer la visite » ne ferme que celle de l’onglet | Une seule visite : un second lien ferme le premier |
+| A-128.2 | Qui anime coupe les réactions des participants et des visiteurs pour tout le tableau, et garde les siennes ; chacun peut toujours les couper sur son écran | Les couper aussi pour qui anime |
+
 ### [Lot 12 · Clôture du développement](../../specs/018-experience-mural/lots/12-cloture.md)
 
 | ID | Choix retenu | Écarté |
@@ -841,6 +850,26 @@ Reportées des fiches des lots 18 à 55, et du lot 12, le 23 décembre 2026. **A
 | A-12.11 | Un tableau personnel garde les adresses entières : son propriétaire les a saisies | — |
 | A-12.12 | Une grille qui refuse un dépôt n’écarte plus ses post-it | Les écarter puis les ramener |
 | A-12.13 | Un modèle se refuse au-delà de 24 Mio de source, quatre fois la limite du contenu | — |
+
+### [Lot 135 · Derniers points de confidentialité](../../specs/018-experience-mural/lots/135-derniers-points.md)
+
+Pris par délégation : le propriétaire a demandé le 28 décembre 2026 de retenir les choix recommandés. **À revoir par lui.**
+
+| Nº | Choix | Autre option |
+|---|---|---|
+| A-135.1 | Une étape masquée ne sort d’un export en image, PDF, PowerPoint ou CSV que pour qui peut la révéler ; les autres obtiennent un rideau « Étape masquée ». La fenêtre d’export le dit avant. Règle déjà retenue pour la copie | La laisser à tous ceux qui exportent, ou à personne |
+| A-135.2 | La déconnexion efface aussi les identifiants des derniers tableaux et salons : remplace A-12.9 | — |
+| A-135.3 | 300 inscriptions par mot de passe, par réseau et par cinq minutes, réglable : une salle de 120 personnes s’inscrit derrière une seule adresse (lot 138) | 100, qui en refusait vingt ; 500, comme en 1.0.5 |
+
+Le navigateur de qui peut modifier reçoit toujours ce contenu : question 4 de [En attente](en-attente.md), encore ouverte.
+
+### [Lot 125 · Fin du chantier serveur](../../specs/018-experience-mural/lots/125-fin-serveur.md)
+
+Retenu par le pilotage, par délégation, le 29 décembre 2026. **À revoir par le propriétaire.**
+
+| Réf. | Choix | Autre option |
+|---|---|---|
+| A-125.1 | Sur Kubernetes à un seul pod, Canevif éteint reste trois secondes à refuser les demandes (`CANEVIF_DEPARTURE_MS`), et la sonde le retire du Service après deux échecs d’une seconde. Chaque redémarrage coupe environ trois secondes de plus ; plus aucune demande ne reste muette jusqu’à deux minutes | Garder la coupure la plus courte : retirer le réglage et remettre la sonde à trois échecs de cinq secondes |
 
 ### [Lot 137 · Fin de l’accueil et du partage](../../specs/018-experience-mural/lots/137-accueil-fin.md)
 
