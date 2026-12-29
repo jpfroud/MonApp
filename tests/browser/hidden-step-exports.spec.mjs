@@ -92,6 +92,19 @@ for (const [format, [command, holds]] of Object.entries(formats)) {
   });
 }
 
+test('JSON : la fenêtre dit à chacun que le fichier contient les étapes masquées', async ({ page, browser }) => {
+  const { editor, close } = await hiddenBoard(page, browser);
+  try {
+    for (const [view, said] of [[page, 'ce fichier contiendra leur contenu'], [editor, 'Le fichier JSON contient aussi le contenu des étapes masquées.']]) {
+      await choosePaletteCommand(view, 'Exporter le tableau (JSON)');
+      const dialog = view.getByRole('dialog').filter({ hasText: said });
+      await expect(dialog).toBeVisible();
+      const [file] = await Promise.all([view.waitForEvent('download'), dialog.getByRole('button', { name: /JSON/u }).last().click()]);
+      expect(await readFile(await file.path(), 'utf8')).toMatch(kept);
+    }
+  } finally { await close(); }
+});
+
 test('la table des cartes ne montre ni n’exporte une carte masquée à qui ne peut pas la révéler', async ({ page }) => {
   await registerByApi(page, 'Lou Cartes');
   const area = object('frame', stepTitle, -500, -200, 300, 300);

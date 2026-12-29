@@ -599,11 +599,11 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
     const version = noteHistory.usesV13(session.id, author) ? { visitorHistoryVersion: 13 } : {};
     linkUsage.spend(session.link_id, written.reduce((bytes, { written: { operation } }) => bytes + Buffer.byteLength(JSON.stringify(operation)), 0));
     const commits = written.map(({ step, written: result }) => {
-      const { operation, broadcast, objectId, createdRevision, revision, time, textFormat, objectType } = result;
+      const { operation, broadcast, objectId, createdRevision, revision, time, textFormat, objectType, returnedBackground, returnedStep } = result;
       const payload = { ...operation, visitorObjectType: visitorEditHistoryType, visitorGesture: request.id, ...version,
         ...(historyAction && { visitorHistoryAction: historyAction }) };
       insertReceipt.run(session.id, revision, author, operation.id, digest, objectId, createdRevision, JSON.stringify(payload), time);
-      return { op: broadcast, revision, userId: author, objectType, ...(textFormat !== undefined && { textFormat }) };
+      return { op: broadcast, revision, userId: author, objectType, ...(textFormat !== undefined && { textFormat }), ...(returnedBackground && { returnedBackground }), ...(returnedStep && { returnedStep }) };
     });
     noteHistory.recordEdits(session.id, author, historyAction, written.map(({ step, written: result }) => ({ step, result })));
     if (!historyAction) noteHistory.trimEdits(session.id, author);

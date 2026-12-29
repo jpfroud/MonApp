@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createPasswordWork } from '../../server/password-work.mjs';
 import { createPassphraseTries } from '../../server/passphrase-tries.mjs';
 import { memoryLedger, memoryLimits } from '../support/shared-state.mjs';
 
@@ -54,4 +55,32 @@ test('la part réservée sert à tout un réseau, quel que soit le pod', async (
   await fail(here, '203.0.113.1');
   await new Promise(setImmediate);
   await assert.rejects(there.admit('203.0.113.1', 'lien'), refused);
+});
+
+test('des essais envoyés ensemble se comptent, et n’empêchent pas une autre personne d’entrer', async () => {
+  // Comme la route : la part se voit avant d’attendre son tour, puis juste avant le calcul.
+  const door = () => {
+    const [work, tries] = [createPasswordWork(), createPassphraseTries(memoryLimits(Date.now))];
+    let judged = 0;
+    const knock = async (address, right = false) => {
+      let wrong;
+      const admit = async () => { wrong = await tries.admit(address, 'lien'); };
+      await work.run({ address, kind: 'visitor', most: 4, refuse: () => new Error('occupé'), before: admit, due: admit }, async () => { judged++; await new Promise(setImmediate); });
+      if (!right) wrong();
+    };
+    return { knock, judged: () => judged };
+  };
+  const near = door();
+  const from = Array.from({ length: 1000 }, (_, index) => `2001:db8:0:${index.toString(16)}::1`);
+  await Promise.allSettled(from.map(address => near.knock(address)));
+  assert.ok(near.judged() >= 230 && near.judged() <= 245, `${near.judged()} phrases jugées pour un même /48`);
+  // La foule attend encore son tour quand une personne arrive d’ailleurs avec la bonne phrase.
+  const wide = door();
+  let ended = false;
+  const crowd = Promise.allSettled([1, 2, 3, 4].flatMap(site => from.slice(0, 230).map(address => wide.knock(address.replace('db8:0', `db8:${site}`))))).then(() => { ended = true; });
+  await new Promise(setImmediate);
+  await wide.knock('192.0.2.1', true);
+  assert.equal(ended, false);
+  await crowd;
+  await wide.knock('192.0.2.2', true);
 });
