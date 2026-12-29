@@ -841,3 +841,9 @@ Reportées des fiches des lots 18 à 55, et du lot 12, le 23 décembre 2026. **A
 | A-12.11 | Un tableau personnel garde les adresses entières : son propriétaire les a saisies | — |
 | A-12.12 | Une grille qui refuse un dépôt n’écarte plus ses post-it | Les écarter puis les ramener |
 | A-12.13 | Un modèle se refuse au-delà de 24 Mio de source, quatre fois la limite du contenu | — |
+
+### [Lot 137 · Fin de l’accueil et du partage](../../specs/018-experience-mural/lots/137-accueil-fin.md)
+
+| ID | Choix retenu | Écarté |
+|---|---|---|
+| A-137.1 | Retenu par délégation (session de pilotage, 29 décembre 2026), **à revoir par le propriétaire** : une personne connectée qui ouvre un lien visiteur trouve son nom prérempli, comme dans Mural. La page dit que les autres le verront si le lien permet de modifier, et qu’elle peut le vider. Complète A-48.6 | Laisser le champ vide, comme le préférait la relecture de sécurité |

@@ -72,7 +72,7 @@ export default function VisitorEntry({ visit, signIn, account, identity, rename,
             onChange={event => setName(event.currentTarget.value)}/>
         </label>
       </div>
-      {account && cleanVisitorName(name) === cleanVisitorName(account.name) && <p className="field-hint">{t('Nom repris de votre compte. Changez-le, ou videz-le pour entrer sans le montrer.')}</p>}
+      {account && cleanVisitorName(name) === cleanVisitorName(account.name) && <p className="field-hint">{t('Nom repris de votre compte : les autres le verront si ce lien permet de modifier. Changez-le, ou videz-le pour entrer sans le montrer.')}</p>}
       {needsPassphrase && <label>{t('Phrase secrète du lien')}
         <input ref={passphraseField} type="password" autoComplete="off" autoCapitalize="none" spellCheck={false}
           aria-describedby={failure ? 'visitor-landing-feedback' : undefined} required disabled={busy}/>

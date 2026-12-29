@@ -54,7 +54,7 @@ Seconde relecture, sur ces corrections : un important et six mineurs, tous trait
 Relecture de sécurité : ni critique ni élevé, deux moyens, cinq faibles.
 
 - Lien visiteur gardé pour « Précédent » : dix minutes au plus, et plus rien après une déconnexion, quel que soit l’onglet.
-- Nom du compte prérempli : gardé, comme Mural et comme demandé. La page dit d’où il vient et comment entrer sans le montrer. À confirmer par le propriétaire.
+- Nom du compte prérempli : gardé, comme Mural et comme demandé. La page dit d’où il vient et comment entrer sans le montrer. Retenu par délégation (A-137.1), à revoir par le propriétaire.
 - Texte cherché : en mémoire seulement, plus dans l’historique du navigateur.
 - Acceptés et notés dans TM-062, TM-063 et TM-072 : question « ce compte peut-il entrer ? » sans trace, lien d’invitation dans un message ouvert par le navigateur, ancien nom d’un espace absent du journal, faute de place en base.
 
@@ -72,5 +72,5 @@ Relecture de sécurité : ni critique ni élevé, deux moyens, cinq faibles.
 - Suite produit entière avant les relectures : 4 229 essais, 21 échecs. Quatre échecs attendus de PostgreSQL ou du pont ; cinq dus au lot, corrigés (route à ranger, nom du propriétaire dans la liste, vocabulaire) ; les autres, dus à la charge, passent rejoués seuls. Non rejouée en entier ensuite ; les fichiers touchés le sont.
 - Parcours Chromium : 484 dans 66 fichiers après la première tranche, un échec (`private-workshop:882`), passé trois fois sur trois rejoué, avec et sans le lot. 218 sur 218 dans 27 fichiers après les premières corrections.
 - Après fusion de la 1.0.5 (`1fe58579`) : huit fichiers sous les trois moteurs, 221 sur 222. L’échec, `home:194` sous Firefox, passe six fois sur six rejoué seul.
-- `languages-visitors:19` a échoué deux fois sous WebKit dans un lot de fichiers, et passe cinq fois sur cinq seul, avec et sans le lot. Cause non établie.
+- `languages-visitors:19` sous WebKit chargé : défaut de l’essai, pas du produit. Le service worker, installé assez tôt, répondait à la demande que l’essai devait retenir. Reproduit 6 fois sur 18 sous charge ; bloqué, 18 sur 18 sous la même charge.
 - Écrans regardés à 1440 et 390 px : salons, archivés, résultats de recherche, nom d’espace, invitation par adresses. Pas la demande de modification d’un visiteur.
