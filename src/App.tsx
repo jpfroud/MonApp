@@ -9054,7 +9054,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const textHeights = useRef(new Map<string, Map<string, number>>());
   const openedTexts = useRef<ReadonlyMap<string, BoardObject>>(undefined as never);
   openedTexts.current ??= new Map(initialSnapshot.objects.filter(({ type }) => type === 'text').map(object => [object.id, object]));
-  const writtenText = (object: BoardObject) => JSON.stringify([object.text ?? '', sync.richTextFormats.get(object.id) ?? null, paragraphLook(object)]);
+  const heightKey = (object: BoardObject) => JSON.stringify([object.text ?? '', sync.richTextFormats.get(object.id) ?? null, paragraphLook(object)]);
   /** Avant un changement qui remesure ce paragraphe. Une hauteur qui attend encore sa mesure n’est pas celle de ce texte. */
   const observeTextHeight = useCallback((object: BoardObject | undefined) => {
     if (object?.type !== 'text' || !object.text || textFits.current.has(object.id)) return;
@@ -9063,7 +9063,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (object.h < canvasModule.fittedTextHeight(object, sync.richTextFormats.get(object.id)) - 1
       && !(opened && opened.h === object.h && opened.text === object.text && paragraphLook(opened) === paragraphLook(object))) return;
     const heights = textHeights.current.get(object.id) ?? new Map<string, number>();
-    const key = writtenText(object);
+    const key = heightKey(object);
     heights.delete(key);
     heights.set(key, object.h);
     // Autant d’états que l’historique garde d’étapes.
@@ -9909,7 +9909,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (object?.type !== 'text' || !object.text || object.locked || !canEdit || linkedCopyIds.has(id) || privateRoundActive) return;
     const converted = convertedHeights.current.get(id);
     const height = converted?.text === object.text && converted.look === paragraphLook(object) && converted.format === JSON.stringify(sync.richTextFormats.get(id) ?? null) ? converted.h
-      : textHeights.current.get(id)?.get(writtenText(object)) ?? canvasModule.fittedTextHeight(object, sync.richTextFormats.get(id));
+      : textHeights.current.get(id)?.get(heightKey(object)) ?? canvasModule.fittedTextHeight(object, sync.richTextFormats.get(id));
     // Un agrandissement par un coin laisse moins d’une unité d’écart.
     if (Math.abs(height - object.h) <= 1) return;
     const patch = growText(object, height);
@@ -16177,13 +16177,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     } catch (error) { setNotice(error instanceof DOMException ? t('Le navigateur n’a pas autorisé l’écriture dans le presse-papiers. La sélection est intacte.') : errorText(error)); }
   };
   const cutGrid = useRef<{ id: string; box: { x: number; y: number; w: number; h: number } } | undefined>(undefined);
-  /** Une zone en grille, un croquis ou un texte mis en forme se coupe d’après l’état confirmé. */
-  const cutConfirmed = useQueued(commands, useCallback((written: boolean = false) => {
+  /** Une zone en grille, un croquis ou un texte mis en forme se coupe d’après l’état confirmé. `written` : les objets déjà dans le presse-papiers ;
+   * si la sélection a changé en attendant, comme après un collage, celle qui part s’y écrit d’abord. */
+  const cutConfirmed = useQueued(commands, useCallback((written?: readonly BoardObject[]) => {
     const selection = painted(withMindMapBranches(getSelection()), projectObjects(sync));
     const whole = areaGestures.current && selection.some(object => object.type === 'frame')
       ? areaContentSelection(projectObjects(sync), selection.map(object => object.id)) : selection;
     if (whole.some(isGridArea)) void cutGridSelection(selection);
-    else void cutRichSelection(withTables(whole), written);
+    else {
+      const leaving = withTables(whole), copied = new Set(written?.map(({ id }) => id));
+      void cutRichSelection(leaving, copied.size === leaving.length && leaving.every(({ id }) => copied.has(id)));
+    }
   }, [cutGridSelection, cutRichSelection, getSelection, sync, withMindMapBranches, withTables]), () => selectionRule(true, 'couper'));
 
   const pasteWorkshopSelection = useMemo(() => commands.track(async (action, data: DataTransfer, point: Point) => {
@@ -16588,7 +16592,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         // Comme une copie : un déplacement encore en route n’y change rien.
         try { writeBoardSelection(event.clipboardData, selection, false); }
         catch (error) { setNotice(errorText(error)); return; }
-        cutConfirmed(true);
+        cutConfirmed(content);
         return;
       }
       try {
@@ -16712,10 +16716,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return;
       }
       if (event.target instanceof Element && event.target.closest('dialog[open], .board-call-panel, .board-call-loading, .board-call-trigger')) return;
-      // Exporter et la palette valent aussi depuis un volet qui vient de s’ouvrir, champ de recherche compris. Ctrl+E y reste la fin de ligne sur Mac.
+      // Exporter et la palette valent aussi depuis un volet qui vient de s’ouvrir, champ de recherche compris, mais pas pendant qu’on y écrit un texte. Ctrl+E reste la fin de ligne sur Mac.
       const panelCommand = event.ctrlKey !== event.metaKey && !event.altKey && !event.isComposing && event.target instanceof Element
-        && Boolean(event.target.closest('.side-panel, .tool-panel')) && (event.key === '/' || event.code === 'Slash' || !event.shiftKey && event.key.toLowerCase() === 'e'
-          && !(event.ctrlKey && /Mac/u.test(navigator.platform) && event.target.matches('input, textarea')));
+        && Boolean(event.target.closest('.side-panel, .tool-panel')) && !event.target.matches('textarea') && (event.key === '/' || event.code === 'Slash' || !event.shiftKey && event.key.toLowerCase() === 'e'
+          && !(event.ctrlKey && /Mac/u.test(navigator.platform) && event.target.matches('input')));
       if (dialog || presenting || coverPicking || event.defaultPrevented || (event.target instanceof HTMLElement && !panelCommand && !searchesFromBoardText(event) && (event.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName) && !undoesFromSlider(event)))) return;
       // Tant que des commandes attendent, une touche tenue n’en ajoute pas d’autres.
       const repeatedInVain = event.repeat && commands.size > 0;
