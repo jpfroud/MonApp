@@ -79,7 +79,7 @@ Vrais ZIP publiés, installés par `canevif-kubernetes.ps1` sous PowerShell 7, d
 - Suite produit entière : 4 508 essais, 4 445 réussis, 58 ignorés, cinq écarts attendus du pont. Les corrections de la seconde relecture sont venues pendant et après : 21 fichiers touchés et voisins rejoués ensuite, sans échec.
 - Dix-neuf parcours voisins sous Chromium, 210 réussis ; cinq sous Firefox et WebKit.
 - Quatre relectures par des agents neufs, deux de code et deux de sécurité : aucun bloquant, aucun critique ; tous les points importants et moyens corrigés. Ces dernières corrections n’ont pas été relues à leur tour. Une relecture humaine de la sécurité reste à faire.
-- `canevif.mjs` sous PowerShell 7, Linux : deux essais. Windows PowerShell 5.1 : laissé à la CI.
+- `canevif.mjs` sous PowerShell 7, Linux : 28 essais réussis. Windows PowerShell 5.1 : laissé à la CI.
 
 ## Reste
 
