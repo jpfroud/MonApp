@@ -65,3 +65,12 @@ Relecture de sécurité : ni critique ni élevé, deux moyens, cinq faibles.
 
 - Avatar du compte pour un visiteur connecté (K4) : il garde l’animal des visiteurs.
 - K51 : les invitations déjà prêtes restent anonymes dans la liste d’attente, faute de place en base pour l’adresse.
+
+## Contrôles
+
+- Preuve rouge : les dix-sept essais de la première tranche échouent sur `173ab63d`. Les essais ajoutés après les relectures n’ont pas été joués sans leurs corrections.
+- Suite produit entière avant les relectures : 4 229 essais, 21 échecs. Quatre échecs attendus de PostgreSQL ou du pont ; cinq dus au lot, corrigés (route à ranger, nom du propriétaire dans la liste, vocabulaire) ; les autres, dus à la charge, passent rejoués seuls. Non rejouée en entier ensuite ; les fichiers touchés le sont.
+- Parcours Chromium : 484 dans 66 fichiers après la première tranche, un échec (`private-workshop:882`), passé trois fois sur trois rejoué, avec et sans le lot. 218 sur 218 dans 27 fichiers après les premières corrections.
+- Après fusion de la 1.0.5 (`1fe58579`) : huit fichiers sous les trois moteurs, 221 sur 222. L’échec, `home:194` sous Firefox, passe six fois sur six rejoué seul.
+- `languages-visitors:19` a échoué deux fois sous WebKit dans un lot de fichiers, et passe cinq fois sur cinq seul, avec et sans le lot. Cause non établie.
+- Écrans regardés à 1440 et 390 px : salons, archivés, résultats de recherche. Pas les fenêtres d’invitation, de nom d’espace ni de demande de modification.
