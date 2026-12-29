@@ -40,16 +40,16 @@ export function scimOptions(env, secureCookies, oidcConfig) {
   if ([directoryId, organization, hash, expiration, binding, enroll].every(value => value === undefined)) return null;
   const id = uuid(directoryId);
   const organizationId = uuid(organization);
-  if (!id || !organizationId) throw new Error('SCIM requires UUIDs in CANEVIF_SCIM_DIRECTORY_ID and CANEVIF_SCIM_ORGANIZATION_ID');
+  if (!id || !organizationId) throw new Error('CANEVIF_SCIM_DIRECTORY_ID et CANEVIF_SCIM_ORGANIZATION_ID doivent être deux UUID.');
   const origin = publicOrigin(originValue);
-  if (!secureCookies || !origin) throw new Error('SCIM requires a canonical HTTPS public origin and secure cookies');
-  if (typeof hash !== 'string' || !tokenHashPattern.test(hash)) throw new Error('SCIM requires a SHA-256 digest in CANEVIF_SCIM_TOKEN_SHA256');
+  if (!secureCookies || !origin) throw new Error('L’annuaire SCIM demande CANEVIF_PUBLIC_ORIGIN en https:// et CANEVIF_SECURE_COOKIES=1.');
+  if (typeof hash !== 'string' || !tokenHashPattern.test(hash)) throw new Error('CANEVIF_SCIM_TOKEN_SHA256 doit être l’empreinte SHA-256 du jeton : 64 caractères de 0 à 9 et de a à f.');
   const expiresAt = utcExpiry(expiration);
-  if (expiresAt === null) throw new Error('SCIM requires an ISO UTC expiration in CANEVIF_SCIM_TOKEN_EXPIRES_AT');
+  if (expiresAt === null) throw new Error('CANEVIF_SCIM_TOKEN_EXPIRES_AT doit être une date UTC comme 2027-06-30T00:00:00Z.');
   if (binding !== undefined && (binding !== '1' || typeof oidcConfig?.issuer !== 'string' || !oidcConfig.issuer)) {
-    throw new Error('CANEVIF_SCIM_BIND_OIDC_SUBJECT requires value 1 and an enabled OIDC issuer');
+    throw new Error('CANEVIF_SCIM_BIND_OIDC_SUBJECT n’accepte que 1, et demande la connexion d’entreprise.');
   }
-  if (enroll !== undefined && enroll !== '0' && enroll !== '1') throw new Error('CANEVIF_SCIM_ENROLL_MEMBERS accepts 0 or 1');
+  if (enroll !== undefined && enroll !== '0' && enroll !== '1') throw new Error('CANEVIF_SCIM_ENROLL_MEMBERS doit être 0 ou 1.');
   return { id, organizationId, origin, tokenHash: Buffer.from(hash, 'hex'), expiresAt, oidcIssuer: binding === '1' ? oidcConfig.issuer : null,
     enrollMembers: enroll !== '0' };
 }
@@ -210,11 +210,20 @@ export function createScimHandler(options, { directory, groups, allowsOrigin, en
   const scope = options && { id: options.id, organizationId: options.organizationId, oidcIssuer: options.oidcIssuer, enrollMembers: options.enrollMembers };
   const baseUrl = options ? `${options.origin}${basePath}` : null;
   const resources = options ? discovery(baseUrl, Boolean(groups)) : null;
+  // Le fournisseur, lui, ne lit qu’un refus : sans cette ligne, les départs ne passeraient plus et rien ne le dirait. Une fois, puis une par jour.
+  let told = -Infinity;
+  function tellExpiry() {
+    if (!options || Date.now() < options.expiresAt || Date.now() - told < 86_400_000) return;
+    told = Date.now();
+    console.error(`Canevif SCIM : le jeton de l’annuaire a expiré le ${new Date(options.expiresAt).toISOString()}. Les arrivées, les départs et les groupes ne sont plus reçus. Donner un jeton neuf : CANEVIF_SCIM_TOKEN_SHA256 et CANEVIF_SCIM_TOKEN_EXPIRES_AT, puis redémarrer.`); // hors traduction : journal, lu par l’exploitation
+  }
+  tellExpiry();
 
   return async (request, response, url) => {
     if (!options || !url.pathname.startsWith(`${basePath}/`)) return missing(response);
     try {
       if (!allowsOrigin(request)) return sendError(response, 403, 'Origine de requête refusée.');
+      tellExpiry();
       if (!authorized(request, options)) return unauthorized(response);
       const path = url.pathname.slice(basePath.length);
       const method = request.method;

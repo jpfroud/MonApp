@@ -202,9 +202,10 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
 
   function tableControls(table: BoardObject) {
     const { selection: cells } = gestures.tableCells!;
-    const change = (change: TableContentChange) => {
+    const change = (change: TableContentChange | string) => {
       gestures.changeTable(table.id, current => current.text === table.text && JSON.stringify(current.points) === JSON.stringify(table.points)
         ? change : t('Le tableau vient de changer. Réessayez.'));
+      if (typeof change === 'string') return;
       if (change.order) gestures.setOpenedCells(null);
       else if (cells && change.rows) {
         const { row, column } = tableRange(layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h }).style, cells.anchor, cells.focus);

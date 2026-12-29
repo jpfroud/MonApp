@@ -25,6 +25,7 @@ if (program === 'docker') {
   else if (process.env.DOCKER_CONTEXT !== 'essai') fail('docker sans contexte fixé');
   else if (args[0] === 'context') say(cluster.docker);
   else if (args[0] === 'load') say('Loaded image');
+  else if (args[0] === 'image' && args[1] === 'rm') { (cluster.retirees ??= []).push(args.at(-1)); save(); }
   else if (args[0] === 'image' && (cluster.effacees ?? []).includes(args.at(-1))) fail('No such image');
   else if (args[0] === 'image') say({ 'org.opencontainers.image.revision': cluster.commits[args.at(-1)] });
   else fail(`docker ${args.join(' ')} : non prévu`);

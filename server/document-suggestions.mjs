@@ -194,6 +194,7 @@ export function createDocumentSuggestions(db, { transaction, requireWriteBoard, 
   }
 
   return {
+    pendingCount: (boardId, objectId) => counts.get(objectId, boardId).document_count,
     read(boardId, userId, objectId, draftScope, principal) {
       return transaction(() => {
         requireWriteBoard(boardId, userId, draftScope, principal);

@@ -63,6 +63,7 @@ export const auditLabels: Record<string, string> = {
   'board.replay.published': t('Parcours de version partagé'),
   'board.replay.revoked': t('Partage d’un parcours retiré'),
   'board.duplicated': t('Tableau dupliqué'),
+  'board.exported': t('Fichier du tableau téléchargé'),
   'board.version_restored': t('Version restaurée dans un tableau'),
   'board.archived': t('Tableau archivé'),
   'board.restored': t('Tableau restauré'),

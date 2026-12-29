@@ -7,6 +7,7 @@ import { organizationSsoPolicySchema } from '../../server/organization-sso-polic
 import { organizationSsoProfileFingerprint, organizationSsoSubjectFingerprint } from '../../server/organization-sso-proof.mjs';
 import { scenePlacementInput } from '../../server/scene-placement.mjs';
 import { createStore } from '../../server/store.mjs';
+import { isTableExtra, writeTableExtras } from '../../server/table-extras.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { copyBase } from '../support/copies.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
@@ -513,4 +514,15 @@ test('zone en grille, texte mis en forme et tableau typé reviennent à l’iden
   const { objects, ...extra } = again;
   const second = await save(app, owner, source, objects, extra);
   assert.deepEqual((await call(app, owner, 'GET', second.id)).data.scene, read.scene);
+});
+
+test('un tableau dynamique gardé dans la bibliothèque rend ses types, ses choix et ses vues', async t => {
+  const app = await launch(t), owner = await account(app.url, 'Camille'), source = await board(app, owner);
+  const extra = writeTableExtras({ c: [null, { o: [['Fait', '#cdebc9']] }, { k: 'number' }], v: [{ i: 'v1', t: 't', n: 'Chers', h: [1] }] });
+  const table = { id: randomUUID(), type: 'table', x: 0, y: 0, w: 480, h: 160, text: serializeTableText([['Tâche', 'État', 'Prix'], ['Salle', 'Fait', '3']]),
+    points: [{ x: 9500 * 256 + 1, y: 1 }, { x: 9511 * 256 + 1, y: 1 }, ...extra] };
+  const { id, status, data } = await save(app, owner, source, [table]);
+  assert.equal(status, 201, JSON.stringify(data));
+  const kept = (await call(app, owner, 'GET', id)).data.scene.objects[0];
+  assert.deepEqual(kept.points.filter(isTableExtra), extra);
 });

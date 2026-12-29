@@ -10,12 +10,12 @@ export type Follower = AvatarPerson & { id: string };
 export type FollowControlMessage =
   | { type: 'followers'; count: number; people: Follower[]; hold: boolean }
   | { type: 'follow-hold'; userId: string; active: boolean }
-  | { type: 'cursor-policy'; animatorsOnly: boolean };
+  | { type: 'cursor-policy' | 'reaction-policy'; animatorsOnly: boolean };
 
 export type FollowControlRequest =
   | { type: 'follow-release' }
   | { type: 'follow-hold'; active: boolean }
-  | { type: 'cursor-policy'; animatorsOnly: boolean };
+  | { type: 'cursor-policy' | 'reaction-policy'; animatorsOnly: boolean };
 
 export type FollowControls = {
   /** Le serveur connaît proposer, rassembler, retenir, libérer et masquer les curseurs. */
@@ -25,16 +25,20 @@ export type FollowControls = {
   holding: boolean;
   heldBy: string | null;
   cursorsRestricted: boolean;
+  /** Le serveur sait couper les réactions des participants ; elles le sont. */
+  reactionPolicy: boolean;
+  reactionsMuted: boolean;
 };
 
 export const noFollowControls: FollowControls = {
-  available: false, followers: [], followerCount: 0, holding: false, heldBy: null, cursorsRestricted: false,
+  available: false, followers: [], followerCount: 0, holding: false, heldBy: null, cursorsRestricted: false, reactionPolicy: false, reactionsMuted: false,
 };
 
 export function updateFollowControls(state: FollowControls, message: FollowControlMessage): FollowControls {
   switch (message.type) {
     case 'followers': return { ...state, followers: message.people, followerCount: message.count, holding: message.hold };
     case 'follow-hold': return { ...state, heldBy: message.active ? message.userId : null };
+    case 'reaction-policy': return { ...state, reactionsMuted: message.animatorsOnly };
     case 'cursor-policy': return { ...state, cursorsRestricted: message.animatorsOnly };
   }
 }

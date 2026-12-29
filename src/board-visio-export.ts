@@ -1,6 +1,7 @@
 import { shownFigure, shownTip } from '../server/drawing-looks.mjs';
 import { strToU8, zipSync } from 'fflate';
 import { connectionEndpoints, connectionGeometry, connectionLabelFontSize, connectionPairKey, connectionPointAt, connectionStyle } from './connection-line.ts';
+import { readsRightToLeft } from './bidi.ts';
 import { canvasInk, objectBodyFill, orderObjects, textStyle } from './canvas-object-style.ts';
 import type { BoardObject, Point } from './model';
 import { shapeLabelArea, shapeLabelInset } from './shape-geometry.ts';
@@ -61,10 +62,13 @@ function label(object: BoardObject, connector: boolean) {
   const ink = color(connector ? canvasInk : style.textColor);
   const size = connector ? connectionLabelFontSize : style.fontSize;
   const align = connector ? 1 : style.textAlign === 'right' ? 2 : style.textAlign === 'center' ? 1 : 0;
+  // Un paragraphe par ligne, chacun dans son sens, dès qu’une ligne se lit de droite à gauche.
+  const lines = text.split(/\r\n?|\n/u);
+  const paragraphs = lines.some(readsRightToLeft) ? lines.map(readsRightToLeft) : [false];
   return {
     format: `<Section N="Character"><Row IX="0">${cell('Size', size / unitsPerInch)}${cell('Color', ink.rgb)}${cell('ColorTrans', 1 - ink.alpha * (object.opacity ?? 1))}${cell('Style', connector ? 1 : Number(style.fontWeight >= 700) + 2 * Number(style.fontStyle === 'italic'))}</Row></Section>`
-      + `<Section N="Paragraph"><Row IX="0">${cell('HorzAlign', align)}</Row></Section>`,
-    content: `<Text><cp IX="0"/><pp IX="0"/>${escaped(text)}</Text>`,
+      + `<Section N="Paragraph">${paragraphs.map((rtl, index) => `<Row IX="${index}">${cell('HorzAlign', rtl && !align && !object.textAlign ? 2 : align)}${rtl ? cell('Flags', 1) : ''}</Row>`).join('')}</Section>`,
+    content: `<Text><cp IX="0"/>${paragraphs.length < 2 ? `<pp IX="0"/>${escaped(text)}` : lines.map((line, index) => `<pp IX="${index}"/>${escaped(line)}`).join('\n')}</Text>`,
   };
 }
 

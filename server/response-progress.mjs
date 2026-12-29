@@ -13,8 +13,12 @@ const part = 64 * 1024;
 export function createResponseProgress({ idle = 120_000, room = Math.max(128 * mebibyte, Math.floor(getHeapStatistics().heap_size_limit / 4)), queue = 8, settled = 20_000, floor = 8 * 1024, owner }) {
   const held = new Map(), heavy = new Set(), open = new Set(), queued = new WeakMap();
   let total = 0, timer;
-  const add = (key, bytes) => {
-    total += bytes;
+  /** Contenu → réponses qui l’envoient : le même, envoyé à cent personnes, n’occupe la mémoire qu’une fois. */
+  const bodies = new Map();
+  const add = (key, body, sign) => {
+    const bytes = sign * body.length, before = bodies.get(body) ?? 0, users = before + sign;
+    if (users) bodies.set(body, users); else bodies.delete(body);
+    if (!before || !users) total += bytes;
     if (!key) return;
     const next = (held.get(key) ?? 0) + bytes;
     if (next > 0) held.set(key, next); else held.delete(key);
@@ -36,7 +40,13 @@ export function createResponseProgress({ idle = 120_000, room = Math.max(128 * m
       if (now - answer.at >= settled) slow.push([-1, answer]);
       else if (age >= settled && rate < floor) slow.push([rate, answer]);
     }
-    for (const [, answer] of slow.sort(([a], [b]) => a - b)) { if (total <= room) return; answer.close(); }
+    slow.sort(([a], [b]) => a - b);
+    // Un contenu partagé ne rend sa mémoire qu’avec son dernier lecteur : sans pouvoir les fermer tous, n’en fermer aucun.
+    const readers = Map.groupBy(slow.map(([, answer]) => answer), answer => answer.body);
+    for (const [body, answers] of readers) {
+      if (total <= room) return;
+      if (answers.length === bodies.get(body)) for (const answer of answers) answer.close();
+    }
   }
   function sweep() {
     const now = performance.now();
@@ -84,9 +94,10 @@ export function createResponseProgress({ idle = 120_000, room = Math.max(128 * m
         answer.close = () => { socket.destroy(); over(); };
         answer.since = performance.now();
         answer.first = left(socket);
-        settle = () => { heavy.delete(answer); add(key, -body.length); };
+        answer.body = body;
+        settle = () => { heavy.delete(answer); add(key, body, -1); };
         heavy.add(answer);
-        add(key, body.length);
+        add(key, body, 1);
         if (total > room) makeRoom();
         // Des demandes simultanées ont pu passer l’entrée ensemble.
         if (heavy.size > 1 && total > room * 1.5 || key && held.get(key) > room * 3 / 8 + body.length) { answer.close(); return response; }

@@ -29,6 +29,9 @@ export function isOrganizationSsoDenial(status: number, details: unknown): boole
     'code' in details && details.code === 'organization_sso_required';
 }
 
+/** Une lecture du tableau ouvert vient d’être refusée faute de preuve : il se cache sans attendre la fermeture du direct. */
+export const organizationProofMissing = 'canevif-proof-missing';
+
 export function isOrganizationSsoClosure(code: number, reason: string): boolean {
   return code === 1008 && reason === 'Organization verification required';
 }

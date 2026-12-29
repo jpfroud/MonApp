@@ -85,7 +85,7 @@ export { httpsOrigin as embedParentOrigin };
 export function versionEmbedOrigin(env, secureCookies) {
   if (env.CANEVIF_VERSION_EMBEDS !== '1') return null;
   const origin = httpsOrigin(env.CANEVIF_PUBLIC_ORIGIN);
-  if (!secureCookies || !origin) throw new Error('CANEVIF_VERSION_EMBEDS requires secure cookies and a canonical HTTPS public origin with a DNS or loopback host');
+  if (!secureCookies || !origin) throw new Error('CANEVIF_VERSION_EMBEDS demande CANEVIF_PUBLIC_ORIGIN en https://, avec un nom plutôt qu’une adresse IP, et CANEVIF_SECURE_COOKIES=1.');
   return origin;
 }
 
@@ -179,6 +179,35 @@ export function createVersionEmbeds(db, { transaction, requireOwner, readTags = 
     return { row, parentOrigin };
   }
 
+  function found(id, token) {
+    if (!validToken(token)) throw unavailable();
+    const { row } = publicPublication(id);
+    const expected = digestForScope(tokenDigest(token), row.frame_id);
+    if (!timingSafeEqual(Buffer.from(row.digest, 'hex'), expected)) throw unavailable();
+    return { row, stamp: JSON.stringify([row.version_id, row.name, readTags(row.board_id)]) };
+  }
+  function read(id, token) {
+    const { row } = found(id, token);
+    const expiresAt = iso(row.expires_at);
+    const version = content.get(row.board_id, row.version_id);
+    if (!version) throw unavailable();
+    const objects = JSON.parse(version.snapshot);
+    const colors = visible => {
+      const tagColors = carriedTagColors(readTags(row.board_id), visible);
+      return tagColors.length ? { tagColors } : {};
+    };
+    if (row.frame_id) {
+      const scoped = projectVersionEmbedFrame(objects, row.frame_id);
+      if (!scoped) throw unavailable();
+      const frame = scoped.find(object => object.id === row.frame_id);
+      const title = Array.from(frame.text?.trim() || boardWord('publishedArea')).slice(0, 120).join('');
+      return { title, objects: scoped.map(portableObject), frameId: row.frame_id, frameIds: [row.frame_id], ...colors(scoped), expiresAt };
+    }
+    const presentation = version.presentation ? JSON.parse(version.presentation) : null;
+    return { title: row.name, objects: objects.map(portableObject), frameIds: presentation?.frameIds ?? [],
+      ...(presentation?.background !== undefined && { background: presentation.background }), ...colors(objects), expiresAt };
+  }
+
   return {
     eligible,
     isPublished: boardId => Boolean(current.get(boardId, now())),
@@ -232,31 +261,15 @@ export function createVersionEmbeds(db, { transaction, requireOwner, readTags = 
     frame(id) {
       return transaction(() => ({ parentOrigin: publicPublication(id).parentOrigin }), 'DEFERRED');
     },
-    read(id, token, { metadataOnly = false } = {}) {
+    /** Le droit de lire, et ce dont dépend la réponse : une version ne change plus, sauf son nom et les couleurs d’étiquettes. */
+    authorize(id, token) {
+      return transaction(() => { const { stamp } = found(id, token); return { stamp, veil: '' }; }, 'DEFERRED');
+    },
+    /** La réponse entière, déjà écrite. */
+    answer(id, token) {
       return transaction(() => {
-        if (!validToken(token)) throw unavailable();
-        const { row } = publicPublication(id);
-        const expected = digestForScope(tokenDigest(token), row.frame_id);
-        if (!timingSafeEqual(Buffer.from(row.digest, 'hex'), expected)) throw unavailable();
-        const expiresAt = iso(row.expires_at);
-        if (metadataOnly) return { expiresAt };
-        const version = content.get(row.board_id, row.version_id);
-        if (!version) throw unavailable();
-        const objects = JSON.parse(version.snapshot);
-        const colors = visible => {
-          const tagColors = carriedTagColors(readTags(row.board_id), visible);
-          return tagColors.length ? { tagColors } : {};
-        };
-        if (row.frame_id) {
-          const scoped = projectVersionEmbedFrame(objects, row.frame_id);
-          if (!scoped) throw unavailable();
-          const frame = scoped.find(object => object.id === row.frame_id);
-          const title = Array.from(frame.text?.trim() || boardWord('publishedArea')).slice(0, 120).join('');
-          return { title, objects: scoped.map(portableObject), frameId: row.frame_id, frameIds: [row.frame_id], ...colors(scoped), expiresAt };
-        }
-        const presentation = version.presentation ? JSON.parse(version.presentation) : null;
-        return { title: row.name, objects: objects.map(portableObject), frameIds: presentation?.frameIds ?? [],
-          ...(presentation?.background !== undefined && { background: presentation.background }), ...colors(objects), expiresAt };
+        const { stamp } = found(id, token);
+        return { body: Buffer.from(JSON.stringify(read(id, token))), stamp, veil: '' };
       }, 'DEFERRED');
     },
     pruneExpired() { return expireBatch.run(now()).changes; },

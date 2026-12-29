@@ -291,6 +291,8 @@ test('suggestions enforce editor scope and object generation, and resolve withou
 
   const host = await f.open();
   assert.equal((await sendOperation(host, { kind: 'delete', objectId: f.document.id })).revision, 1);
+  // La personne qui supprime apprend ce qui ne reviendra pas ; les autres ne reçoivent rien de plus.
+  assert.deepEqual(await host.next(event => event.type === 'document-suggestions-cleared'), { type: 'document-suggestions-cleared', count: 1 });
   await expectJson(f.send(f.own), 404, 'document_not_found');
   assert.equal((await sendOperation(host, { kind: 'create', object: f.document })).revision, 2);
   const fresh = await expectJson(f.send(f.own), 200);

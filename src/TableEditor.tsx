@@ -363,6 +363,7 @@ export default function TableEditor({ text, canEdit, paused = false, canReplicat
     const column = state.fields?.findIndex(field => field.id === columnId && field.kind === 'text' && !field.formula) ?? -1;
     const expectedText = row > 0 && column >= 0 ? original[row]?.[column] : undefined;
     if (expectedText === undefined) return;
+    if (richCells?.ownWords?.(row, column)) { setError(t('Cette cellule a déjà des mots mis en forme sur le tableau blanc. Modifiez-les là-bas, dans la cellule.')); return; }
     const format = formatsByCell.get(`${rowId}/${columnId}`);
     if (format && format.basis !== expectedText.replace(/\r\n?/gu, '\n')) {
       setError(t('Attendez la synchronisation du format de la cellule.'));

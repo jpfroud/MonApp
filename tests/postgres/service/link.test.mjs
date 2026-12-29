@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { get as httpGet } from 'node:http';
 import { test } from 'node:test';
 import { createStore } from '../../../server/store.mjs';
 import { account, connectBoard, request, startServer } from '../../product/support.mjs';
@@ -118,6 +119,12 @@ test('pendant une coupure les pages reçoivent 503, puis tout reprend sans redé
   assert.equal(refused.headers.get('retry-after'), '1');
   assert.doesNotMatch(JSON.stringify(await refused.json()), /postgres|connexion|socket/iu, 'la panne ne décrit pas la base');
   assert.equal((await fetch(`${app.url}/api/ready`)).status, 503);
+  const opening = await new Promise(resolve => {
+    const socket = httpGet(`${app.url}/api/boards/${data.board.id}/live`, { headers: { Cookie: owner.cookie, Origin: app.url, Connection: 'Upgrade', Upgrade: 'websocket',
+      'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': Buffer.alloc(16).toString('base64') } }, answer => { answer.resume(); resolve(answer.statusCode); });
+    socket.on('upgrade', (_answer, link) => { link.destroy(); resolve(101); }).on('error', resolve);
+  });
+  assert.equal(opening, 503, 'le direct le dit comme les autres demandes');
   await closed; // Ce que la page croit savoir peut être faux : elle repart de la base.
 
   await link.restore();

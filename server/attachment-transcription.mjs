@@ -32,21 +32,24 @@ function inside(base, path) {
 export function transcriptionConfig(env) {
   const manifest = env.CANEVIF_TRANSCRIPTION_CONFIG;
   if (!manifest) return undefined;
-  if (!isAbsolute(manifest)) throw new Error('CANEVIF_TRANSCRIPTION_CONFIG must point to an absolute path');
-  const file = realpathSync(manifest);
+  const wrong = message => new Error(`CANEVIF_TRANSCRIPTION_CONFIG : ${message}`);
+  if (!isAbsolute(manifest)) throw wrong('donner un chemin absolu.');
+  let file, input;
+  try { file = realpathSync(manifest); } catch { throw wrong('ce fichier est introuvable ou illisible.'); }
   const base = dirname(file);
-  if (statSync(file).size > 16_384) throw new Error('Transcription manifest exceeds the allowed size');
-  const input = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/u, ''));
+  if (statSync(file).size > 16_384) throw wrong('ce fichier dépasse 16 Kio.');
+  try { input = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/u, '')); } catch { throw wrong('ce fichier est illisible, ou n’est pas du JSON.'); }
   const result = {};
   for (const key of ['ffmpeg', 'whisper', 'model']) {
     const entry = input?.[key];
     if (typeof entry?.path !== 'string' || !entry.path || isAbsolute(entry.path) || !/^[a-f0-9]{64}$/iu.test(entry.sha256 ?? '')) {
-      throw new Error(`Invalid transcription manifest entry: ${key}`);
+      throw wrong(`« ${key} » demande un chemin relatif (path) et une empreinte SHA-256 (sha256).`);
     }
-    const path = realpathSync(resolve(base, entry.path));
-    if (!inside(base, path) || !statSync(path).isFile()) throw new Error(`Transcription asset outside the configured directory: ${key}`);
+    let path;
+    try { path = realpathSync(resolve(base, entry.path)); } catch { throw wrong(`le fichier de « ${key} » est introuvable.`); }
+    if (!inside(base, path) || !statSync(path).isFile()) throw wrong(`le fichier de « ${key} » doit être dans le même dossier.`);
     const fingerprint = createHash('sha256').update(readFileSync(path)).digest('hex');
-    if (fingerprint !== entry.sha256.toLowerCase()) throw new Error(`Transcription asset hash mismatch: ${key}`);
+    if (fingerprint !== entry.sha256.toLowerCase()) throw wrong(`le fichier de « ${key} » n’a pas l’empreinte annoncée.`);
     result[key] = path;
   }
   return result;

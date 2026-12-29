@@ -53,7 +53,10 @@ Donner `CANEVIF_AI_MODELS_FILE`, le chemin d’un fichier JSON, **à la place** 
 | `CANEVIF_AI_SPACE_PER_HOUR` | Par espace | 600 |
 | `CANEVIF_AI_TOTAL_PER_HOUR` | Pour toute l’installation, reprises comprises ; la moitié au plus hors des espaces | 3000 |
 | `CANEVIF_AI_CONCURRENT` | En même temps ; les tableaux hors d’un espace en prennent la moitié au plus | 4 |
-| `CANEVIF_AI_PERSONAL_BOARDS` | `0` refuse l’IA hors d’un espace ; conseillé si chacun peut créer un compte | `1` |
+| `CANEVIF_AI_PERSONAL_BOARDS` | `0` refuse l’IA hors des espaces autorisés ; conseillé si chacun peut créer un compte | `1` |
+| `CANEVIF_AI_SPACES` | Identifiants des espaces autorisés, séparés par des virgules. Un espace absent de la liste suit la règle des tableaux personnels | vide |
+
+**Avec `CANEVIF_AI_PERSONAL_BOARDS=0`, nommer les espaces dans `CANEVIF_AI_SPACES`.** Chacun peut créer un espace : sans liste, aucun n’a l’IA. L’identifiant d’un espace se lit dans l’adresse de sa page d’administration, après `administration=`. Depuis la 1.0.6 ; avant, tout espace gardait l’IA.
 
 Un tableau plus grand que le contexte du modèle se lit en huit parties au plus, puis une dernière demande les réunit. Chacune compte dans les trois limites : un grand tableau prend jusqu’à neuf demandes à la personne. L’ensemble s’arrête après trois fois le délai d’une demande. Ce qui n’a pas été lu est annoncé. Une reprise après une réponse inutilisable compte pour l’espace et l’installation, pas pour la personne.
 
@@ -131,7 +134,7 @@ Pour plusieurs modèles, ne pas employer `compose.ai.yaml` : dans une surcharge 
 - Pour un compte rendu ou une question : le texte de tout le tableau que cette personne voit, le nom et les totaux des trois derniers votes terminés, et la question posée. Un avis à part le dit avant le premier envoi. Si l’animateur efface un de ces votes pendant la lecture, la demande s’arrête.
 - Ne part jamais : le contenu d’un mode privé, d’une étape masquée à cette personne, ou d’une carte liée venue d’un autre tableau.
 - Peuvent demander : les membres qui modifient le tableau. Ni les visiteurs, ni les invités d’un espace, ni les lecteurs.
-- Le propriétaire d’un espace coupe l’IA, entièrement ou pour certains niveaux, dans **Administration → Données et classification → IA**. Une copie faite hors de l’espace échappe à ce réglage : pour un niveau sensible, réserver aussi la copie, ou régler `CANEVIF_AI_PERSONAL_BOARDS` à `0`.
+- Le propriétaire d’un espace coupe l’IA, entièrement ou pour certains niveaux, dans **Administration → Données et classification → IA**. Une copie faite hors de l’espace échappe à ce réglage : pour un niveau sensible, réserver aussi la copie, ou régler `CANEVIF_AI_PERSONAL_BOARDS` à `0` et nommer les espaces autorisés dans `CANEVIF_AI_SPACES`.
 
 Chaque demande écrit une ligne `ai.request` dans le journal du serveur : date, identifiants de la personne et du tableau, fonction, modèle, nombre d’objets, nombre de demandes au modèle, tailles, durée et issue. Aucun contenu n’y figure.
 

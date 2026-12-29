@@ -28,3 +28,4 @@
 .cell-text-bar input[aria-invalid] { border-color: #b3261e; }
 .cell-text-bar small { width: 100%; padding: 0 4px 3px; color: #b3261e; }
 @media (pointer: coarse) { .cell-text-bar button { min-width: 44px; height: 44px; } .cell-text-bar input { height: 44px; font-size: 16px; } }
+.cell-text-bar__ink { width: 18px; height: 18px; border: 1px solid #8a8da0; border-radius: 50%; }

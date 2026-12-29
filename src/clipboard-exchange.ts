@@ -53,6 +53,10 @@ export function dressClipboard(data: DataTransfer, encoded: string, objects: rea
   if (paints) data.setData(backgroundsFormat, paints);
 }
 
+/** Une sélection du tableau sans aucun texte : ce que son `text/plain` en dit s’adresse à un autre logiciel, pas à un champ. */
+export const isWordlessSelection = (data: DataTransfer) => /<span data-canevif-selection="[^"]*"[^>]*><\/span>\s*(?:<!--[^]*?-->\s*)*(?:<\/body>\s*<\/html>\s*)?$/u.test(data.getData('text/html'));
+export const wordlessPaste = t('La sélection copiée n’a pas de texte. Sortez du champ, puis collez-la sur le tableau.');
+
 export const noClipboardImage = t('Le presse-papiers ne contient pas d’image.');
 export const clipboardImages = (data: DataTransfer) => Array.from(data.files).filter(file => file.type.startsWith('image/') || localImageType(file));
 

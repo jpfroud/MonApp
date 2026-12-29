@@ -457,6 +457,32 @@ test('a clipboard grid publishes atomically, is undone and redone as a complete 
   assert.deepEqual((await f.archive()).objects, []);
 });
 
+test('a grid copy whose note got then lost a link is undone, redone, cut and brought back', { timeout: 20_000 }, async t => {
+  const f = await fixture(t);
+  const { client: author, snapshot } = await f.connect(undefined, cutCapabilities);
+  const scope = snapshot.draftScope;
+  const scene = { objects, gridAreas, textFormats: [] };
+  const relink = async () => {
+    for (const patch of [{ linkUrl: 'https://exemple.test/' }, { linkUrl: null }, { layer: 0.5 }]) {
+      const id = randomUUID();
+      author.send({ type: 'op', draftScope: scope, op: { id, kind: 'update', objectId: second.id, patch } });
+      await author.next(message => message.op?.id === id);
+    }
+  };
+  const packet = create(scope, scene);
+  const committed = await publish(author, packet);
+  await relink();
+  const deleted = await publish(author, undo(scope, packet, committed));
+  await publish(author, create(scope, scene, deletionReceipts(deleted)));
+  await relink();
+  // La page qui coupe voit encore le champ vidé : son reçu le garde, et le retour se compare à lui.
+  const { revision } = await f.archive();
+  const emptied = { ...scene, objects: objects.map(object => object.id === second.id ? { ...object, linkUrl: null, layer: 0.5 } : object) };
+  const removed = await publish(author, cut(scope, revision, emptied));
+  await publish(author, create(scope, emptied, deletionReceipts(removed)));
+  assert.deepEqual((await f.archive()).objects.map(({ id }) => id).toSorted(), objects.map(({ id }) => id).toSorted());
+});
+
 test('clipboard grids require a capable editor and reject an incomplete scene or concurrent undo without partial changes', { timeout: 15000 }, async t => {
   const f = await fixture(t);
   const { client: author, snapshot } = await f.connect();
@@ -502,6 +528,61 @@ test('clipboard grids require a capable editor and reject an incomplete scene or
   const ordinaryGrid = create(scope, { objects: [other], textFormats: [], gridAreas: [{ objectId: other.id, noteIds: [] }] });
   await rejected(author, undo(scope, ordinaryGrid, [{ op: { object: other }, revision: data.receipt.lastRevision }]), 'object_replaced');
   assert.equal((await f.archive()).revision, data.receipt.lastRevision);
+});
+
+test('what waits for a cut grid is unreadable, leaves no trace outside, returns with it and expires with its receipt', { timeout: 20_000 }, async t => {
+  const source = { objects, gridAreas, textFormats: [] };
+  for (const outcome of ['returned', 'expired', 'archived']) {
+    let time = Date.now();
+    const f = await fixture(t, { source, now: () => time });
+    const { client: author, snapshot } = await f.connect(undefined, cutCapabilities);
+    const scope = snapshot.draftScope;
+    const inspect = read => { const sql = new DatabaseSync(f.database.path); try { return read(sql); } finally { sql.close(); } };
+    inspect(sql => {
+      const { created_revision: generation } = sql.prepare('SELECT created_revision FROM board_objects WHERE board_id = ? AND id = ?').get(f.board.id, first.id);
+      sql.prepare('INSERT INTO board_presentation_outlines (board_id, steps) VALUES (?, ?)').run(f.board.id, JSON.stringify([{ id: first.id, generation }]));
+      sql.prepare('INSERT INTO board_outline_instructions (board_id, object_id, generation, version, text) VALUES (?, ?, ?, ?, ?)').run(f.board.id, first.id, generation, randomUUID(), 'Consigne en attente');
+    });
+    const kept = () => inspect(sql => sql.prepare('SELECT generation, text FROM board_outline_instructions WHERE board_id = ?').all(f.board.id));
+    const deleted = await publish(author, cut(scope, snapshot.revision, source));
+    assert.equal(kept().length, 1);
+    const outside = [await f.archive(), (await f.call(f.path)).data, (await f.connect(undefined, cutCapabilities)).snapshot,
+      (await f.call(f.path + '/versions', 'POST', { name: 'Pendant' })).data, (await f.call(f.path + '/duplicate', 'POST')).data];
+    assert.doesNotMatch(JSON.stringify(outside), /Consigne en attente|:cut:/u);
+    if (outcome === 'returned') {
+      const back = await publish(author, create(scope, source, deletionReceipts(deleted)));
+      assert.deepEqual(kept().map(row => ({ ...row })), [{ generation: back.find(({ op }) => op.object.id === first.id).revision, text: 'Consigne en attente' }]);
+      assert.equal(inspect(sql => sql.prepare("SELECT count(*) AS n FROM board_objects WHERE id LIKE ':cut:%'").get().n), 0);
+    } else {
+      if (outcome === 'archived') assert.equal((await f.call(f.path, 'DELETE')).status, 200);
+      else time += deletedObjectRecoveryWindowMs + 1;
+      for (let tries = 0; tries < 60 && kept().length; tries++) await new Promise(done => setTimeout(done, 200));
+      assert.deepEqual(kept(), []);
+    }
+  }
+});
+
+test('the step of a sketch cut with its grid returns with its instruction', async t => {
+  const stroke = (id, x) => ({ id, type: 'pen', x, y: 300, w: 60, h: 40, groupId: 'sketch', frameParentId: frame.id, points: [{ x: 0, y: 0 }, { x: 60, y: 40 }] });
+  const strokes = [stroke('stroke-1', 120), stroke('stroke-2', 200)];
+  const source = { objects: [{ ...frame, h: 260 }, ...strokes, first, second], gridAreas, textFormats: [] };
+  for (const planned of strokes) {
+    const f = await fixture(t, { source });
+    const { client: author, snapshot } = await f.connect(undefined, cutCapabilities);
+    const inspect = read => { const sql = new DatabaseSync(f.database.path); try { return read(sql); } finally { sql.close(); } };
+    inspect(sql => {
+      const { created_revision: generation } = sql.prepare('SELECT created_revision FROM board_objects WHERE board_id = ? AND id = ?').get(f.board.id, planned.id);
+      sql.prepare('INSERT INTO board_presentation_outlines (board_id, steps) VALUES (?, ?)').run(f.board.id, JSON.stringify([{ id: planned.id, generation }]));
+      sql.prepare('INSERT INTO board_outline_instructions (board_id, object_id, generation, version, text) VALUES (?, ?, ?, ?, ?)').run(f.board.id, planned.id, generation, randomUUID(), 'Consigne du croquis');
+    });
+    const deleted = await publish(author, cut(snapshot.draftScope, snapshot.revision, source));
+    const back = await publish(author, create(snapshot.draftScope, source, deletionReceipts(deleted)));
+    const [step] = inspect(sql => JSON.parse(sql.prepare('SELECT steps FROM board_presentation_outlines WHERE board_id = ?').get(f.board.id).steps));
+    assert.ok(strokes.some(({ id }) => id === step?.id), planned.id);
+    assert.equal(step.generation, back.find(({ op }) => op.object.id === step.id).revision);
+    const kept = inspect(sql => sql.prepare('SELECT object_id, generation, text FROM board_outline_instructions WHERE board_id = ?').all(f.board.id));
+    assert.deepEqual(kept.map(row => ({ ...row })), [{ object_id: step.id, generation: step.generation, text: 'Consigne du croquis' }]);
+  }
 });
 
 function fullGrid() {

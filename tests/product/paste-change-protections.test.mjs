@@ -1,3 +1,4 @@
+import { textHash, writeTableExtras } from '../../server/table-extras.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -115,6 +116,23 @@ test('a pasted grid stops being replaceable once a column is typed or a cell for
     expectedTableFields: store.readTableFields(id, owner.id, formatted.id, principal), rowId: rowIds[0], columnId: fields[0].id,
     expectedText: 'Alpha', expectedTextFormat: null, text: 'Alpha', textFormat }, draftScope, sessionHash, principal);
   refused(id, formatted.id);
+});
+
+test('l’éditeur des propriétés n’efface pas un mot en forme rangé avec le tableau : il se refuse', async t => {
+  const { store, owner, principal, sessionHash, board, snapshot, write } = await fixture(t);
+  const value = 'Voir le guide', points = writeTableExtras({ w: [[1, 0, textHash(value), [[8, 13, 3, '', 'https://exemple.fr/']]]] });
+  const table = { id: randomUUID(), type: 'table', x: 0, y: 0, w: 400, h: 200, text: serializeTableText([['A'], [value]]), points };
+  const id = board(table), fields = [{ id: randomUUID(), kind: 'text' }], rowIds = [randomUUID()];
+  write(id, { kind: 'update', objectId: table.id, expectedText: table.text, expectedTableFields: store.readTableFields(id, owner.id, table.id, principal),
+    patch: { text: table.text, tableFields: fields, tableRowLayout: { ids: rowIds, edges: [] } } });
+  const edit = text => {
+    const { revision, draftScope } = snapshot(id);
+    return store.applyRichCell(id, owner.id, { id: randomUUID(), objectId: table.id, observedRevision: revision, expectedTableFields: store.readTableFields(id, owner.id, table.id, principal),
+      rowId: rowIds[0], columnId: fields[0].id, expectedText: value, expectedTextFormat: null, text, textFormat: { version: 1, label: { basis: text, runs: [{ start: 0, end: 4, bold: true }] } } }, draftScope, sessionHash, principal);
+  };
+  for (const text of ['Voir vite le guide', value]) assert.throws(() => edit(text), { code: 'rich_cell_unavailable' });
+  const now = snapshot(id).objects.find(object => object.id === table.id);
+  assert.deepEqual([now.text, now.points], [table.text, points]);
 });
 
 test('a linked copy names the boards it comes from, among those this person still reads', async t => {

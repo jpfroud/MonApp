@@ -496,15 +496,15 @@ for (const [size, viewport] of [['grand écran', { width: 1440, height: 900 }], 
       const menu = ownMenu(page);
       await expect(menu).toContainText('Propriétaire · vous animez');
       expect(await menu.locator('button').evaluateAll(all => all.map(item => item.getAttribute('aria-label')))).toEqual([
-        'Demander à être suivi', 'Rassembler les participants ici', 'Couper les réactions', 'Lancer des confettis', 'Partager mon curseur',
-        'Afficher les curseurs', 'Masquer les curseurs des participants', 'Réagir', 'Chat du curseur']);
+        'Demander à être suivi', 'Rassembler les participants ici', 'Couper les réactions sur mon écran', 'Lancer des confettis', 'Partager mon curseur',
+        'Afficher les curseurs', 'Masquer les curseurs des participants', 'Couper les réactions des participants', 'Réagir', 'Chat du curseur']);
       const box = await menu.boundingBox();
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
       expect(box.y).toBeGreaterThanOrEqual(0);
       if (testInfo.project.name === 'chromium') await page.screenshot({ path: testInfo.outputPath('avatar.png') });
 
-      const mute = menu.getByRole('menuitemcheckbox', { name: 'Couper les réactions', exact: true });
+      const mute = menu.getByRole('menuitemcheckbox', { name: 'Couper les réactions sur mon écran', exact: true });
       await expect(mute).not.toBeChecked();
       await mute.press('Enter');
       await expect(menu).toHaveCount(0);
@@ -524,14 +524,14 @@ for (const [size, viewport] of [['grand écran', { width: 1440, height: 900 }], 
       await expect(shown(zoe, 'laugh')).toBeVisible();
       await expect(page.locator('[data-reaction-kind="applaud"]')).toHaveCount(0);
 
-      await chooseOwn(page, 'Anne Pilote', 'Couper les réactions', 'menuitemcheckbox');
+      await chooseOwn(page, 'Anne Pilote', 'Couper les réactions sur mon écran', 'menuitemcheckbox');
       await react(emile, 'Surprise');
       await expect(shown(page, 'surprise')).toBeVisible();
 
       // Qui n’anime pas garde son rôle et n’a pas les commandes d’animation.
       await button(emile, 'Émile Relecteur (vous)').press('ArrowUp');
       await expect(ownMenu(emile)).not.toContainText('vous animez');
-      await expect(ownMenu(emile).getByRole('menuitemcheckbox', { name: 'Couper les réactions', exact: true })).toBeVisible();
+      await expect(ownMenu(emile).getByRole('menuitemcheckbox', { name: 'Couper les réactions sur mon écran', exact: true })).toBeVisible();
       await expect(ownMenu(emile).getByRole('menuitem', { name: 'Lancer des confettis', exact: true })).toHaveCount(0);
     } finally { await room.close(); }
   });

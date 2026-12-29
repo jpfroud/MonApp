@@ -331,6 +331,32 @@ test('hiding participant cursors hides those of guests too, and only animators s
   assert.equal(shown.cursors.length, 1);
 });
 
+test('turning off participants’ reactions covers guests too, those who arrive later included', async t => {
+  const { server, owner, boardId, enter } = await room(t);
+  const member = await server.member(owner, boardId, '&followControls=1');
+  const ana = await enter('Ana');
+  member.send({ type: 'reaction-policy', animatorsOnly: true });
+  await ana.next(({ type, muted }) => type === 'visitor-reaction-policy' && muted);
+  const bob = await enter('Bob');
+  await bob.next(({ type, muted }) => type === 'visitor-reaction-policy' && muted);
+  const mark = member.frames.length;
+  ana.send({ type: 'visitor-reaction', kind: 'love' });
+  await new Promise(resolve => setTimeout(resolve, 400));
+  assert.ok(!member.frames.slice(mark).some(({ type }) => type === 'reactions'));
+  member.send({ type: 'reaction-policy', animatorsOnly: false });
+  await ana.next(({ type, muted }) => type === 'visitor-reaction-policy' && !muted);
+  ana.send({ type: 'visitor-reaction', kind: 'love' });
+  await member.next(({ type }) => type === 'reactions', mark);
+
+  // La dernière personne qui anime s’en va : le réglage part avec la salle, et les visiteurs l’apprennent.
+  member.send({ type: 'reaction-policy', animatorsOnly: true });
+  const later = ana.frames.length;
+  await ana.next(({ type, muted }) => type === 'visitor-reaction-policy' && muted, later);
+  const left = ana.frames.length;
+  member.ws.close();
+  await ana.next(({ type, muted }) => type === 'visitor-reaction-policy' && !muted, left);
+});
+
 test('a revoked link takes the guest out at once', async t => {
   const { server, owner, boardId, enter, link } = await room(t);
   const member = await server.member(owner, boardId);

@@ -220,7 +220,8 @@
   "Couleur {label}": "Color {label}",
   "Couleurs de l’espace": "Workspace colors",
   "Couleurs supplémentaires": "Additional colors",
-  "Couper les réactions": "Turn off reactions",
+  "Couper les réactions sur mon écran": "Turn off reactions on my screen",
+  "Couper les réactions des participants": "Turn off participants’ reactions",
   "Couverture du tableau": "Board cover",
   "Crayon": "Pencil",
   "Crochets avec texte": "Brackets with text",
@@ -382,6 +383,7 @@
   "J’adore": "Love it",
   "Kanban du tableau": "Board Kanban",
   "La capture n’a pas pu être chargée.": "The recording couldn’t be loaded.",
+  "La cellule s’est fermée pendant votre frappe : la fin du texte n’y est pas.": "The cell closed while you were typing: the end of the text is not in it.",
   "La chronologie n’a pas pu être chargée. Rechargez le tableau pour réessayer.": "The timeline couldn’t be loaded. Reload the board to try again.",
   "La classification n’a pas pu être chargée.": "The classification couldn’t be loaded.",
   "La commande est limitée à {limit} post-it. Utilisez le verrouillage de la sélection pour les déverrouiller par lots.": "This command is limited to {limit} sticky notes. Use selection locking to unlock them in batches.",
@@ -411,6 +413,7 @@
   "Le masquer suspend aussi le chat du curseur": "Hiding it also pauses cursor chat",
   "Le nouveau salon du tableau n’a pas pu être confirmé.": "The board’s new room couldn’t be confirmed.",
   "Le parcours partagé n’a pas pu être chargé.": "The shared path couldn’t be loaded.",
+  "Le plan contient déjà ces objets.": "These objects are already in the outline.",
   "Le prototype n’a pas pu être chargé.": "The prototype couldn’t be loaded.",
   "Le regroupement n’a pas pu être ouvert. Fermez puis réessayez.": "Clustering couldn’t be opened. Close it and try again.",
   "Le suivi reprend avec la connexion au tableau.": "Following resumes once the board is connected.",
@@ -443,6 +446,7 @@
   "Liste complète, téléchargement et pages d’un PDF": "Full list, downloads and PDF pages",
   "Losange": "Diamond",
   "L’activité de cet objet n’est plus disponible.": "This object’s activity is no longer available.",
+  "L’animation a coupé les réactions.": "The facilitator turned off reactions.",
   "L’aperçu de la version n’a pas pu être chargé.": "The version preview couldn’t be loaded.",
   "L’aperçu n’a pas pu être ouvert. Fermez puis réessayez.": "The preview couldn’t be opened. Close it and try again.",
   "L’appel n’a pas pu être chargé.": "The call couldn’t be loaded.",
@@ -517,6 +521,7 @@
   "Ouvrir le diagramme": "Open the diagram",
   "PDF, Excel, photo…": "PDF, Excel, photo…",
   "PDF, Word, Excel, PowerPoint, texte, ZIP, son ou vidéo": "PDF, Word, Excel, PowerPoint, text, ZIP, audio or video",
+  "Plan, une étape par objet ({count})": "Outline, one step per object ({count})",
   "PNG, JPEG, GIF, WebP ou AVIF": "PNG, JPEG, GIF, WebP or AVIF",
   "Page Draw.io": "Draw.io page",
   "Panneau {label}": "{label} panel",
@@ -628,6 +633,7 @@
   "Rond": "Circle",
   "Routeur": "Router",
   "Ruban": "Ribbon",
+  "Réactions coupées par l’animation": "Reactions turned off by the facilitator",
   "Réactions du post-it": "Sticky note reactions",
   "Réagir": "React",
   "Récupération des brouillons…": "Recovering drafts…",
@@ -674,7 +680,6 @@
   "Supprimer {count} tableaux ?": "Delete {count} tables?",
   "Supprimer {count} zones ?": "Delete {count} areas?",
   "Sur ce canevas de dimensions fixes, l’objet peut être remis à zéro degré.": "On this fixed-size canvas, the object can be reset to zero degrees.",
-  "Sur votre écran seulement": "On your screen only",
   "Surligneur": "Highlighter",
   "Surprise": "Surprised",
   "Surveillance": "Monitoring",
@@ -748,6 +753,9 @@
   "Une ligne par post-it": "One line per sticky note",
   "Une personne": "Someone",
   "Une tâche avec responsable, statut et échéance": "A task with an assignee, a status and a due date",
+  "Une zone autour de la sélection": "An area around the selection",
+  "Ajoutez {most} objets au plus à la fois.": "Add at most {most} objects at a time.",
+  "Une étape par objet ({count})": "One step per object ({count})",
   "Utilisateur": "User",
   "Utilisez les flèches pour déplacer la vue, Maj pour accélérer et Origine pour centrer le tableau.": "Use the arrow keys to move the view, Shift to go faster and Home to center the board.",
   "Verrou d’animation": "Facilitator lock",
@@ -869,6 +877,30 @@
   "équilibreur load balancer": "balancer load balancing",
   "équipe utilisateurs users": "team users",
   "événement notification event publish": "event notification publish",
+  "Un objet changé ou supprimé depuis reste tel quel. | {count} objets changés ou supprimés depuis restent tels quels.": {
+    "one": "One object changed or deleted since stays as it is.",
+    "other": "{count} objects changed or deleted since stay as they are."
+  },
+  "Un objet changé ou supprimé depuis par une autre personne reste tel quel. | {count} objets changés ou supprimés depuis par une autre personne restent tels quels.": {
+    "one": "One object changed or deleted since by someone else stays as it is.",
+    "other": "{count} objects changed or deleted since by someone else stay as they are."
+  },
+  "Un objet dessiné ou importé n’a pas été enregistré. Copiez-le pour le coller sur un autre tableau. | {count} objets dessinés ou importés n’ont pas été enregistrés. Copiez-les pour les coller sur un autre tableau.": {
+    "one": "One drawn or imported object wasn’t saved. Copy it to paste it on another board.",
+    "other": "{count} drawn or imported objects weren’t saved. Copy them to paste them on another board."
+  },
+  "Copier l’objet | Copier les objets": {
+    "one": "Copy the object",
+    "other": "Copy the objects"
+  },
+  "Objet copié. Collez-le sur un tableau que vous pouvez modifier. | Objets copiés. Collez-les sur un tableau que vous pouvez modifier.": {
+    "one": "Object copied. Paste it on a board you can edit.",
+    "other": "Objects copied. Paste them on a board you can edit."
+  },
+  "Le document portait une suggestion en attente. Elle est effacée, et « Annuler » ne la rendra pas. | Le document portait {count} suggestions en attente. Elles sont effacées, et « Annuler » ne les rendra pas.": {
+    "one": "The document had one pending suggestion. It’s deleted, and Undo won’t bring it back.",
+    "other": "The document had {count} pending suggestions. They’re deleted, and Undo won’t bring them back."
+  },
   "Reconnectez le tableau avant de couper une zone et son contenu.": "Reconnect the board before cutting an area and its content.",
   "Les textes écrits hors connexion sur cet objet sont réunis. Relisez-le.": "The texts written offline on this object have been joined. Read it again.",
   "Crayon et gomme": "Pencil and eraser",

@@ -232,12 +232,11 @@ test('a mixed outline exposes only native visible paragraphs and a legacy client
   const { draftScope } = await f.scene(f.owner);
   await status(f.call(f.owner, `${f.path}/history/${deletion.revision}`, 'POST', { draftScope, operationId: randomUUID() }), 200);
   const { outline: afterRecovery } = await status(f.readOutline(viewer, mixed), 200);
-  assert.deepEqual(afterRecovery.steps, [second, first]);
-  const { outline: repinned } = await status(f.outlineCommand(editor, await f.scene(editor), afterRecovery, 'add', paragraph.id,
-    { kind: 'text' }, mixed), 200);
-  const fresh = repinned.steps.at(-1);
+  const fresh = afterRecovery.steps.at(-1);
+  assert.deepEqual(afterRecovery.steps, [second, first, { ...step, generation: fresh.generation }]);
   assert.ok(fresh.generation > step.generation);
-  assert.deepEqual((await status(f.read(viewer, fresh, mixed), 200)).instruction, { text: null, version: null });
+  await status(f.read(viewer, step, mixed), 409, 'presentation_outline_object_changed');
+  assert.deepEqual((await status(f.read(viewer, fresh, mixed), 200)).instruction, saved.instruction);
 });
 
 test('historical server can edit the scene while an atomic database guard protects the mixed outline on rollback', {
@@ -345,7 +344,7 @@ test('only negotiated free root frames are pinned, versioned and annotated witho
   assert.deepEqual(await sequence(), before);
 });
 
-test('older projections preserve temporarily hidden pins, their titles and instructions, but never revive a deleted frame', async t => {
+test('older projections preserve temporarily hidden pins, their titles and instructions, and so does a frame removed then recovered', async t => {
   const f = await fixture(t, true, [area]);
   const { editor, viewer, editorScene, paragraph } = f;
   const [first, second] = f.outline.steps;
@@ -379,14 +378,11 @@ test('older projections preserve temporarily hidden pins, their titles and instr
   const { draftScope } = await f.scene(f.owner);
   await status(f.call(f.owner, f.path + '/history/' + deletion.revision, 'POST', { draftScope, operationId: randomUUID() }), 200);
   const recovered = await read(allKinds);
-  assert.deepEqual(recovered.steps, [first, mixedPlan.steps.at(-1)]);
+  const back = recovered.steps.at(-1);
+  assert.deepEqual(recovered.steps, [first, mixedPlan.steps.at(-1), { ...frame, generation: back.generation }]);
+  assert.ok(back.generation > step.generation);
   await status(f.read(viewer, step, allKinds), 409, 'presentation_outline_object_changed');
-  await status(add(area, recovered, now), 409, 'presentation_outline_object_changed');
-  const { outline: fresh } = await status(add(area, recovered, await f.scene(editor)), 200);
-  const repinned = fresh.steps.at(-1);
-  assert.deepEqual(repinned, { id: area.id, generation: repinned.generation, kind: 'frame' });
-  assert.ok(repinned.generation > step.generation);
-  assert.deepEqual((await status(f.read(viewer, repinned, allKinds), 200)).instruction, { text: null, version: null });
+  assert.deepEqual((await status(f.read(viewer, back, allKinds), 200)).instruction, saved.instruction);
 });
 
 // Une version antérieure écrivait aussi « INSERT OR REPLACE » : PostgreSQL n’a pas cette forme, et ces versions ne l’ouvrent pas.

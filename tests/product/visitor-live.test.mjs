@@ -79,8 +79,8 @@ async function fixture(t, initialFactory) {
     return { ...result.data.user, cookie: result.cookie };
   }
   const liveAddress = () => app.url.replace(/^http/u, 'ws') + livePath;
-  function visitor(cookie) {
-    const socket = new WebSocket(liveAddress(), { headers: { ...headers, Cookie: cookie } });
+  function visitor(cookie, protocols = []) {
+    const socket = new WebSocket(liveAddress(), protocols, { headers: { ...headers, Cookie: cookie } });
     sockets.add(socket);
     const inbox = [];
     const queue = new EventEmitter();
@@ -189,6 +189,34 @@ async function freeTextStyleFixture(t, previous) {
   };
   return { f, owner, account, path, text, locked, grouped, other, rooms, format, link, generation, a, b, read, submit, confirm, change, history, initial };
 }
+
+test('la liaison en direct suit la visite du lien qu’elle nomme, jamais celle d’un autre', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const owner = await f.account('Animation');
+  const account = { cookie: owner.cookie, extraHeaders: { 'X-Canevif-Account': owner.id } };
+  const visits = [];
+  for (const name of ['Premier', 'Second']) {
+    const { data: { board } } = await f.call('/api/boards', { ...account, method: 'POST', body: { name } });
+    const { data: { link, token } } = await f.call(`/api/boards/${board.id}/visitor-link`, { ...account, method: 'POST', body: { role: 'contribute', durationHours: 1 } });
+    const admitted = await f.call('/api/visitors/redeem', { method: 'POST', body: { token } });
+    visits.push({ id: link.id, last: admitted.cookie, own: admitted.cookie.replace('=', `_${link.id}=`) });
+  }
+  const [first, second] = visits;
+  const cookies = `${second.last}; ${first.own}; ${second.own}`;
+  const joins = async (cookie, protocols, linkId) => {
+    const live = f.visitor(cookie, protocols);
+    await live.opened;
+    live.socket.send(JSON.stringify({ type: 'join', linkId }));
+    const joined = await Promise.race([live.next(notice('ready')).then(() => true, () => false), live.closed.then(() => false)]);
+    live.socket.close();
+    await live.closed;
+    return joined;
+  };
+  for (const { id } of visits) assert.equal(await joins(cookies, `canevif-visit.${id}`, id), true);
+  assert.equal(await joins(cookies, [], second.id), true, 'une page d’avant suit la dernière visite');
+  assert.equal(await joins(second.last, `canevif-visit.${first.id}`, first.id), false, 'le témoin d’un autre lien n’ouvre rien');
+  assert.equal(await joins(cookies, `canevif-visit.${first.id}`, second.id), false);
+});
 
 test('guest free-text style capability fences individual edits, history, links and old clients', { timeout: 20_000 }, async t => {
   const { f, owner, account, path, text, locked, grouped, other, rooms, format, link, a, b, generation, read, submit, confirm, change, history, initial } = await freeTextStyleFixture(t);

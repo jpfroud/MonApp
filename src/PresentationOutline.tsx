@@ -21,6 +21,7 @@ import { shapeRotationDegrees } from '../server/shape-rotation.mjs';
 import './outline-move.css';
 import './outline/outline-panel.css';
 import { t } from './i18n/text.ts';
+import { fieldOpen } from './typing/unasked-close.ts';
 
 export type PresentationOutlineState = {
   version: string;
@@ -56,6 +57,9 @@ type Props = {
   /** Volet ouvert à côté du tableau ; sinon, une fenêtre par-dessus. */
   panel?: { closeButton: RefObject<HTMLButtonElement | null> };
   currentId?: string;
+  /** Étape qui vient d’être ajoutée et dont le titre reste à taper. */
+  rename?: string;
+  onRenaming?: () => void;
   stepAddress?: (id: string, generation: number) => string | undefined;
   areaObjects?: BoardObject[];
   /** Traits de chaque étape dessinée ; un croquis en a plusieurs. */
@@ -147,7 +151,7 @@ function EditorSlot({ host }: { host: HTMLElement }) {
 }
 
 export default function PresentationOutline({ writing, panel, currentId, areaObjects, drawings, rows: sources, stepAddress, loading, busy, canEdit, present, presentVeiled, error, orderStatus, instructionAccess, titleAccess, moveScope, onMove, onOpen,
-  onRemove, onRetry, additions, covers, onPresent }: Props) {
+  onRemove, onRetry, additions, covers, onPresent, rename, onRenaming }: Props) {
   const [tiles, setTiles] = useState(false);
   const instructionId = useId();
   const [expandedKeys, setExpandedKeys] = useState(() => new Set<string>());
@@ -297,6 +301,14 @@ export default function PresentationOutline({ writing, panel, currentId, areaObj
     if (instruction?.trigger.isConnected) instruction.trigger.focus({ preventScroll: true });
     else listButton.current?.focus({ preventScroll: true });
   }
+
+  const newStep = rename && !busy && titleAccess ? sources.find(row => row.id === rename) : undefined;
+  useLayoutEffect(() => {
+    if (!newStep || !listButton.current) return;
+    // Le champ ne prend jamais le clavier à qui écrit déjà, ici ou sur le tableau.
+    if (!titleTarget && !instruction && !fieldOpen()) setTitleTarget({ id: newStep.id, generation: newStep.generation, trigger: listButton.current });
+    onRenaming?.();
+  }, [newStep]);
 
   function closeTitle(restoreFocus = true) {
     setTitleTarget(undefined);
