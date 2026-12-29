@@ -3659,7 +3659,7 @@ function publishProjection(state: SyncState): BoardScene {
 }
 
 /** Un seul geste groupe ou dissocie jusqu’à ce nombre d’objets, quand le serveur annonce `groupBatches`. */
-const groupMemberLimit = 2000;
+const groupMemberLimit = 600;
 const areaFullNotice = t('Une zone et son contenu réunissent jusqu’à {areaMemberLimit} objets. Les autres restent sur le tableau.', { areaMemberLimit });
 const areaPartedNotice = t('Ces objets ont quitté leur ancienne zone : la nouvelle ne pouvait pas y entrer.');
 

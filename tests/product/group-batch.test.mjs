@@ -48,7 +48,7 @@ test('un grand groupe décrit chaque objet une fois, avec le groupe que la page 
 });
 
 test('deux mille objets se groupent, se dissocient et une demande renvoyée ne s’écrit qu’une fois', { timeout: 60_000 }, async t => {
-  const objects = Array.from({ length: 2000 }, (_, at) => note(at, at === 7 ? { rotation: 30, rotationActive: true, type: 'rect' } : {}));
+  const objects = Array.from({ length: groupBatchLimit }, (_, at) => note(at, at === 7 ? { rotation: 30, rotationActive: true, type: 'rect' } : {}));
   const f = await workshop(t, objects);
   assert.equal(f.mine.snapshot.groupBatches, true);
   const group = randomUUID();
@@ -59,7 +59,7 @@ test('deux mille objets se groupent, se dissocient et une demande renvoyée ne s
   assert.equal(done.type, 'op', done.message);
   await f.theirs.next(({ op }) => op?.id === operations.at(-1).id);
   const { operations: told } = heard.find(({ type }) => type === 'ops');
-  assert.equal(told.length, 2000);
+  assert.equal(told.length, groupBatchLimit);
   assert.deepEqual(Object.keys(told[0].op).sort(), ['id', 'kind', 'objectId', 'patch']);
   const before = await f.read();
   assert.ok(before.objects.every(({ groupId }) => groupId === group));

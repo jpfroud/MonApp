@@ -1,7 +1,7 @@
 /**
- * Grouper ou dissocier jusqu’à 2 000 objets d’un seul geste, tout ou rien. Chaque opération dit le groupe que son auteur voyait : un objet
+ * Grouper ou dissocier jusqu’à 600 objets d’un seul geste, tout ou rien. Chaque opération dit le groupe que son auteur voyait : un objet
  * regroupé entre-temps par quelqu’un d’autre fait refuser le geste entier, à l’aller comme à l’annulation.
- * Lectures et écritures se font par ensembles : un objet à la fois, 2 000 objets retiendraient le tableau plus d’une seconde.
+ * Lectures et écritures se font par ensembles : un objet à la fois, la même demande retiendrait le tableau deux à trois fois plus longtemps.
  */
 import { createHash } from 'node:crypto';
 import { omitEmptyLooks } from './drawing-looks.mjs';
@@ -11,7 +11,8 @@ import { identifier, invalid, operationInput, requireRecord, RequestError, signa
 import { phrase } from './phrase.mjs';
 
 export const groupBatchType = 'op-batch-group';
-export const groupBatchLimit = 2000;
+/** Autant qu’une zone. Au-delà, l’écriture retiendrait celles des autres : 0,2 s à 600 objets, 0,7 s à 2 000 (mesuré). */
+export const groupBatchLimit = 600;
 
 // Un objet tourné entre dans un groupe avec l’écriture de son angle que les groupes acceptent, et la reprend en sortant.
 const angleFields = new Set(['rotation', 'rotationActive', 'turned']);

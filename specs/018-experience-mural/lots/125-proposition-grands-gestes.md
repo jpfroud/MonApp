@@ -40,6 +40,6 @@ Aucun changement de schéma ne paraît nécessaire ; à confirmer au premier ess
 
 ## État au 29 décembre 2026
 
-- **Grouper et dissocier : fait**, de 201 à 2 000 objets (`op-batch-group`, `server/group-batch.mjs`), sans changement de schéma.
-- **Vitesse : but non atteint à 2 000.** Mesuré : 201 objets en 70 ms, 600 en 200 ms, 1 000 en 360 ms, 2 000 en 740 à 800 ms, dans un poste ; le fil principal s’arrête 12 ms au plus. Le reste tient surtout aux déclencheurs et aux index, joués ligne par ligne : descendre plus bas demanderait de toucher au schéma.
+- **Grouper et dissocier : fait**, de 201 à 600 objets (`op-batch-group`, `server/group-batch.mjs`), sans changement de schéma.
+- **Borne à 600 et non 2 000, choix à revoir.** Pendant qu’un autre compte écrit, 600 objets arrêtent le service 0,2 s et 2 000 l’arrêtent 0,7 s, au-delà du but du lot. Le reste tient surtout aux déclencheurs et aux index, joués ligne par ligne. Une seule valeur à changer de chaque côté : `groupBatchLimit` et `groupMemberLimit`.
 - **Pose par ensembles et copie enrichie au-delà de 200 : non commencées.**
