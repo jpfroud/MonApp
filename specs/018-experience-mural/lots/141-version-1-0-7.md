@@ -37,6 +37,7 @@ Seconde relecture, un agent neuf, sur ces corrections : **aucun bloquant**. Un i
 |---|---|
 | `home-share-finish:405`, Chromium, une fois, `659e5b7d` | L’essai. Il copiait le lien avant que la page donne le clavier à « Copier le lien », une image plus tard. Même rouge en retardant l’image de 25 ms ; l’essai attend maintenant ce passage, vert avec 25 et 60 ms de retard |
 | Le même, Firefox, une fois, `589fd3a2` | Un défaut, déjà en 1.0.6. Un lien préparé à la souris, « Copier le lien » pouvait rester sans le clavier : la page le lui donnait à l’image suivante, parfois avant qu’il existe. Elle attend maintenant qu’il soit affiché (`use-focus-once-drawn`, lot 130). L’essai neuf retient la réponse et avance l’image : rouge à coup sûr sans le correctif, vert avec, trois moteurs |
+| `mind-map-style-selection:386`, Firefox, une fois, `f902a82b` | L’essai. Le serveur avait enregistré la dernière écriture, révision à l’appui ; Firefox ne l’avait pas encore signalée à l’essai, qui lisait la liste une seule fois. Les trois endroits pareils attendent maintenant cette liste : en retardant le signal de 60 ms, deux étaient rouges, tous sont verts. Trois moteurs |
 | `administration:601`, WebKit chargé, ici : 2 passages sur 10, jamais en CI | Une course ancienne, dans un code inchangé depuis la 1.0.6 ; 0 sur 5 avec la vraie 1.0.6, moins chargée. Un autre compte entré pendant l’administration : l’accueil s’ouvre sur « Salons » au lieu d’« Accueil ». Rien de l’ancien compte ne s’y voit. Laissé pour la version suivante |
 
 `dd635753`, sans les corrections de cette fiche : passe entière verte.
@@ -62,4 +63,5 @@ Le parcours « au réseau lent » du premier banc a été rouge une fois pendant
 - **Plusieurs pods, k3s à trois nœuds, depuis la 1.0.6** : mise à jour, retour, remontée, démonstration, version suivante : aucun refus, 0,2 s d’attente au plus.
 - **Un pod** : depuis la 1.0.5, tout réussit. Depuis la 1.0.6, 229 tables identiques à chaque passage, réglage gardé, coupure de 9,5 s.
 - **Une attente de 73 s**, une fois, à un pod, à une remontée depuis la 1.0.5 : une connexion ouverte pendant le changement de pod. Non revue en cinq passages mesurés entre la 1.0.6 et la 1.0.7, 11 s au plus. C’est la limite déjà annoncée avec la 1.0.6 quand la 1.0.5 s’arrête ; les relances du réseau l’expliqueraient aussi. Cause non prouvée ; le guide le dit en mots d’usage.
-- **Pas rejoué** : PowerShell tué à chaque commande, `canevif.ps1` n’ayant changé que par `Ranger-Restes`, dont les essais imités passent.
+
+**Rejoué ensuite.** Sur `589fd3a2` : tout ce qui précède, plus la 1.0.6 à un pod par le script, 10,6 s de coupure au plus, et PowerShell tué à chacune des 21 commandes de la mise à jour, relancée avec succès. Sur `f902a82b`, commit gelé : image, installation neuve, Docker depuis la 1.0.6 par les deux voies, plusieurs pods depuis la 1.0.6, 229 tables à un pod. Tout réussit.
