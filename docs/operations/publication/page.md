@@ -63,7 +63,19 @@ Elle télécharge la dernière version, vérifie sa somme, puis reconnaît ce qu
 
 Le guide donne les défauts connus et la taille d’installation mesurée.
 
-@VERIFICATIONS@
+## Vérifications
+
+- **Parcours automatiques** dans le navigateur : 3 492 réussis avec Chromium, 3 449 avec Firefox, 3 453 avec WebKit. [Passe complète du commit](https://github.com/jpfroud/canevif/actions/runs/52414734045), verte au premier essai.
+- **Essais du serveur**, sur un vrai PostgreSQL : 4 191 réussis. Cinq écarts attendus : ils demandent ce que PostgreSQL n’a pas.
+- **Mise à jour depuis la 1.0.4**, avec son vrai ZIP, puis retour, puis nouvelle mise à jour : réussie avec Docker, un pod et plusieurs pods sur trois nœuds simulés. Jetons et liens visiteurs marchent encore. **Depuis la 1.0.3 et la 1.0.0** : réussie aussi, sur un état du code un peu plus ancien.
+- **À plusieurs pods, aucune demande refusée** pendant la mise à jour et le retour : 0,3 seconde d’attente au plus.
+- **Une copie de 6 000 objets coupée net, puis le retour** : rien ne reste à moitié dans la version d’avant.
+- **Pages et serveurs de deux versions** : une page de la 1.0.4 devant un serveur 1.0.5, l’inverse, et un pod de chaque. Rien de perdu.
+- **À plusieurs, réseau malmené** : 13 parties avec lenteurs, coupures, serveurs figés ou arrêtés, sur un état du code un peu plus ancien. Aucune écriture perdue ni doublée.
+- **120 personnes qui écrivent ensemble** sur 5 000 objets : 95 % des écritures confirmées en 139 millisecondes, 140 avec la 1.0.4.
+- **Relectures** par des agents d’IA, lot par lot, puis de l’ensemble. Tous les défauts bloquants ou importants trouvés sont corrigés. Les toutes dernières corrections, sur le clavier, n’ont pas été relues.
+- **Ces essais ont été faits sous Linux**, avec PowerShell 7 et un Kubernetes jetable. Un serveur local y tient la place de GitHub. Sous un vrai Windows, PowerShell 5.1 et 7, les scripts sont joués avec Docker et Kubernetes imités.
+- **Image** : seule alerte haute ou critique, CVE-2026-146838 ; aucun secret ; aucune faille de Node.js connue d’OSV au 29 décembre 2026.
 
 ## Fichiers
 
