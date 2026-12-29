@@ -163,7 +163,7 @@ test('version embeds are opt-in and require a canonical HTTPS origin and secure 
     [{ CANEVIF_VERSION_EMBEDS: '1', CANEVIF_PUBLIC_ORIGIN: origin }, false],
   ]) {
     assert.throws(() => withEmbedEnvironment(settings, () => createCanevifServer({ dbPath: ':memory:', secureCookies })),
-      /requires secure cookies and a canonical HTTPS public origin/u);
+      /CANEVIF_VERSION_EMBEDS demande CANEVIF_PUBLIC_ORIGIN/u);
   }
   const f = await fixture(t, false);
   const board = await f.importBoard([frame('Diapositive', 0)]);
@@ -531,7 +531,7 @@ test('live board embeds have a separate opt-in and HTTPS admission', { timeout: 
     [{ CANEVIF_LIVE_BOARD_EMBEDS: '1', CANEVIF_PUBLIC_ORIGIN: origin }, false],
   ]) {
     assert.throws(() => withEmbedEnvironment(settings, () => createCanevifServer({ dbPath: ':memory:', secureCookies })),
-      /CANEVIF_LIVE_BOARD_EMBEDS requires secure cookies and a canonical HTTPS public origin/u);
+      /CANEVIF_LIVE_BOARD_EMBEDS demande CANEVIF_PUBLIC_ORIGIN/u);
   }
   const f = await fixture(t);
   const board = await f.importBoard([]);

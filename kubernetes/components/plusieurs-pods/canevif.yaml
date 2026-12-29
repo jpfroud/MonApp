@@ -34,8 +34,10 @@ spec:
             - { name: CANEVIF_POD_NAME, valueFrom: { fieldRef: { fieldPath: metadata.name } } }
             - { name: CANEVIF_POD_IP, valueFrom: { fieldRef: { fieldPath: status.podIP } } }
             - { name: CANEVIF_POD_PORT, value: '4174' }
+            - { name: CANEVIF_DEPARTURE_MS, value: '0' }
             - { name: CANEVIF_BOARD_DESKS, value: '4' } # Fixé : le compte des connexions en dépend.
           resources: { requests: { memory: 1Gi } }
+          readinessProbe: { periodSeconds: 5, failureThreshold: 3 } # Une base muette deux secondes ne retire pas tous les pods à la fois.
           lifecycle: { preStop: { exec: { command: [node, -e, 'setTimeout(() => {}, 10000)'] } } }
           volumeMounts:
             - { mountPath: /var/lib/canevif, $patch: delete }

@@ -7,6 +7,10 @@ export function organizationInviteId(tokenHash) {
   return digest.slice(0, 32).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/u, '$1-$2-$3-$4-$5');
 }
 
+/** Qui a créé cette invitation de membre, d’après le journal. */
+export const inviteAuthor = (db, organizationId, tokenHash) => db.prepare(`SELECT actor_id FROM organization_audit
+  WHERE organization_id = ? AND type = 'organization.invite.created' AND subject_id = ? LIMIT 1`).get(organizationId, organizationInviteId(tokenHash))?.actor_id;
+
 /**
  * Retirer quelqu’un ferme les invitations qu’il avait créées : il reviendrait seul par l’une d’elles. L’auteur d’une invitation
  * de membre n’est connu que du journal, dont les lignes anciennes partent : sans auteur connu, elle se ferme aussi.

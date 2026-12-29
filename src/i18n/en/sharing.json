@@ -417,5 +417,7 @@
   "« {wrong} » n’est ni une personne proposée, ni une adresse e-mail complète.": "“{wrong}” is neither a suggested person nor a complete email address.",
   "Écrire": "Write",
   "à {email}": "to {email}",
-  "« {role} », {until}": "“{role}”, {until}"
+  "« {role} », {until}": "“{role}”, {until}",
+  "Vous avez déjà accès à ce tableau. L’invitation reste valable pour une autre personne.": "You already have access to this board. The invitation can still be used by someone else.",
+  "Vous êtes déjà dans cet espace de travail. L’invitation reste valable pour une autre personne.": "You are already in this workspace. The invitation can still be used by someone else."
 }

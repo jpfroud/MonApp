@@ -31,7 +31,7 @@ export async function passwordDigest(password) {
 /** Inscription par mot de passe : ouverte par défaut. La fermer laisse entrer les comptes qui existent. */
 export function passwordRegistrationOpen(env) {
   const value = env.CANEVIF_PASSWORD_REGISTRATION;
-  if (value !== undefined && value !== '0' && value !== '1') throw new Error('CANEVIF_PASSWORD_REGISTRATION requires 0 or 1');
+  if (value !== undefined && value !== '0' && value !== '1') throw new Error('CANEVIF_PASSWORD_REGISTRATION doit être 0 ou 1.');
   return value !== '0';
 }
 

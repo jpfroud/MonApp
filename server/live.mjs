@@ -1,5 +1,5 @@
 import { isFormerLivePage } from './former-name.mjs';
-import { errorName } from './error-name.mjs';
+import { errorName, placeLost } from './error-name.mjs';
 import { keepDynamicTable, keepTableView, refuseLargeTable } from './table-view-keep.mjs';
 import { randomUUID } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -2127,7 +2127,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(batchId ? { type: 'batch-error', id: batchId } : { type: 'error', opId }),
       code: expected ? error.code : 'internal_error',
       ...(expected && Array.isArray(error.objectIds) && { objectIds: error.objectIds }),
-      ...spoken(expected ? error.spoken : 'L’opération n’a pas pu être enregistrée.'),
+      ...spoken(expected ? error.spoken : placeLost(error) ? 'Le serveur n’a plus de place : rien ne s’enregistre pour l’instant. Prévenez la personne qui gère Canevif.' : 'L’opération n’a pas pu être enregistrée.'),
     }));
   }
 

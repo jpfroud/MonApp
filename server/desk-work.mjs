@@ -44,6 +44,9 @@ const requests = {
   presenterNote: (store, boardId, userId, ...rest) => store.presenterNotes.set(boardId, userId, ...rest),
   saveFrameStage: (store, boardId, userId, ...rest) => store.frameStages.save(boardId, userId, ...rest),
   restoreArchive: (store, boardId, userId, ...rest) => store.restoreArchivedBoard(boardId, userId, ...rest),
+  areaLayout: (store, boardId, userId, ...rest) => store.writeAreaLayout(boardId, userId, ...rest),
+  gridAreaPlan: (store, boardId, userId, ...rest) => store.writeGridAreaPlan(boardId, userId, ...rest),
+  favorite: (store, boardId, userId, ...rest) => store.setFavorite(boardId, userId, ...rest),
   placeScene: (store, boardId, userId, ...rest) => store.scenePlacements.change(boardId, userId, ...rest),
   revealPart: (store, boardId, userId, ...rest) => store.privateWorkshop.revealPart(boardId, userId, ...rest),
   finishReveal: (store, boardId, userId, ...rest) => store.privateWorkshop.change(boardId, userId, ...rest),
@@ -75,6 +78,9 @@ const creations = {
     const { requestId, name, objects, options } = boardImportInput(bytes, userId, headers);
     return store.importBoard(userId, name, objects, options, requestId, principal, parts);
   },
+  /** Deux cents objets au plus : une seule écriture. */
+  createFromTemplate: (store, userId, _parts, ...rest) => store.boardTemplates.createBoard(userId, ...rest),
+  prepareArchivedRestore: (store, userId, _parts, boardId, ...rest) => store.prepareArchivedRestore(boardId, userId, ...rest),
   duplicateBoard: (store, userId, parts, boardId, ...rest) => store.duplicateBoard(boardId, userId, ...rest, parts),
   restoreVersion: (store, userId, parts, boardId, ...rest) => store.versions.restore(boardId, userId, ...rest, parts),
   importMural(store, _userId, parts, organizationId, principal, bytes) {
