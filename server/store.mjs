@@ -6528,7 +6528,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const object = JSON.parse(row.payload);
       const frame = object.type === 'frame';
       if (id === objectId) frames = frame;
-      if (frames !== frame || object.groupId || managedByGrid(board.id, object) || object.mindMapParentId || object.opacity === 0) {
+      const moves = id === objectId || writes.has(id);
+      if (frames !== frame || moves && (object.groupId || object.mindMapParentId) || managedByGrid(board.id, object) || object.opacity === 0) {
         throw layerStepChanged();
       }
       if (boardSyncedCopies.isLinked(board.id, id, row.created_revision)) throw syncedCopyReadOnly();
@@ -6537,7 +6538,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         facilitatorLocks.requireMutable(board.id, id);
       }
     }
-    checkLayerStepOrder(statement.layerRanks.all(board.id, Number(frames)), batch);
+    checkLayerStepOrder(statement.layerRanks.all(board.id, Number(frames)), batch, id => {
+      const object = JSON.parse(statement.objectById.get(board.id, id).payload);
+      return Boolean(object.groupId || object.mindMapParentId) && object.opacity !== 0;
+    });
   }
 
   function checkStickyClearBatch(board, batch) {

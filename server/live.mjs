@@ -7,7 +7,7 @@ import { spoken } from './phrase.mjs';
 import { createBoardCalls } from './board-calls.mjs';
 import { createBoardDesks } from './board-desks.mjs';
 import { comesBack, createWorkshopKeeper, returnDelay, tabName, touchInterval } from './live-workshops.mjs';
-import { isLeaseLost } from './database.mjs';
+import { databaseLinkLost, isLeaseLost } from './database.mjs';
 import { workshopToolsProjection } from './workshop-tools.mjs';
 import { connectedShapeBatchType, connectedShapeGuardInput } from './connected-shape.mjs';
 import { breakoutTypes, createBreakoutFrames } from './breakout-frames.mjs';
@@ -2995,6 +2995,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (error instanceof RequestError && error.code === 'organization_sso_required') return rejectUpgrade(socket, 403, 'Forbidden');
     if (error instanceof RequestError || error instanceof URIError) return rejectUpgrade(socket, 404, 'Not Found');
     console.error('Canevif live upgrade:', errorName(error));
+    // Base injoignable, comme pour les autres demandes : la page réessaie.
+    if (error.code === databaseLinkLost || isLeaseLost(error)) return rejectUpgrade(socket, 503, 'Service Unavailable');
     return rejectUpgrade(socket, 500, 'Internal Server Error');
   }
 

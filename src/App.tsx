@@ -104,6 +104,7 @@ import { firstIconDrag, toolDrag, type LastChoices, type ToolDrag } from './boar
 import ShapesPanel, { connectorChoices, isConnectorChoice, type ConnectorChoice, type ShapePanelChoice } from './board-shell/ShapesPanel';
 import { shapeSections } from './shape-options';
 import PlannerControls from './object-bar/PlannerControls';
+import PlannerPanel, { type PlannerCommands } from './planner-panel/PlannerPanel';
 import { readName } from './visitor/visitor-names';
 import { addedColumn, isPlanner, isPlannerColumn, plannerAround, plannerScene, plannerSize, steppedColumn, wholePlanners } from './planner';
 import TablesPanel, { type TablesPanelChoice } from './board-shell/TablesPanel';
@@ -325,7 +326,7 @@ import InviteDialog from './admin/InviteDialog';
 import ApplicationSidebar from './application/ApplicationSidebar';
 import { applicationSections, useApplicationRole, type ApplicationSection } from './application/application-place';
 import BoardTile from './home/BoardTile';
-import { clearBoardPreviews } from './home/board-previews';
+import { clearBoardPreviews, forgetBoardPreview } from './home/board-previews';
 import { clearContentLibrary, libraryMessage, readLibraryScene, type LibraryItem } from './content-library/library-data';
 import LibraryPanel from './content-library/LibraryPanel';
 import { captureScene, copyLibraryScene, librarySelection, restoredDefaults, suggestedName, type LibraryScene } from './content-library/library-scene';
@@ -375,7 +376,7 @@ import { effectiveLabelFamilies, selectionRichFontFits, selectionRichFontIntent,
   reverseSelectionRichFont, type SelectionRichFont } from './mind-map-rich-font';
 import { arrange, arrangementUnitCount, foldedBranches, isPackingArrangement, selectionWithGroups, type Arrangement, type PackingArrangement } from './arrange';
 import { canCopyPlainText, clipboardSelectionCenter, containsStickySketch, copyClipboardScene, detachExternalLinks, recreateObjects, matchesClipboardScene,
-  readClipboardScene, readableSelectionText, writeClipboardScene, type ClipboardScene, type CopySources } from './clipboard';
+  readClipboardScene, readableSelectionText, withinEnrichedLimit, writeClipboardScene, type ClipboardScene, type CopySources } from './clipboard';
 import { isWordlessSelection, wordlessPaste, clipboardCode, clipboardImages, clipboardTags, clipboardTextBackgrounds, dressClipboard, noClipboardImage, readClipboardHtml, writeSystemClipboard } from './clipboard-exchange';
 import { carriedTagColors } from '../server/board-tag-rules.mjs';
 import { fullPictureSides, largestImage } from './board-export/largest-image';
@@ -2842,6 +2843,8 @@ const placementFields = new Set(['x', 'y', 'w', 'h', 'layer', 'rotation', 'frame
 
 /** `placed` : un déplacement ou une suppression en route ne changent pas le contenu, et n’empêchent donc pas la copie de ce qui est affiché. */
 function selectionWithTextFormats(objects: BoardObject[], state: SyncState, placed = false): ClipboardScene {
+  // Un fond de paragraphe et une condition de prototype partent aussi en un seul lot.
+  withinEnrichedLimit(objects.length, objects.some(object => state.textBackgrounds.has(object.id) || object.prototypeBranch));
   const textFormats = objects.flatMap(object => {
     const format = state.richTextFormats.get(object.id);
     return format ? [{ objectId: object.id, format }] : [];
@@ -4126,13 +4129,18 @@ function keepLaterChange(state: SyncState, operation: BoardOperation, own: boole
 
 /** Après une coupure, les changements manqués se lisent dans la différence. Une référence vidée par une autre de mes suppressions n’en est pas un. */
 function keepMissedChanges(state: SyncState, received: ReadonlyMap<string, BoardObject>) {
+  // Le rang aussi : un geste d’ordre retenu ne défait pas celui d’une autre personne.
+  const missed = new Set<string>([...received].flatMap(([id, now]) => {
+    const known = [state.objects.get(id), state.pendingByObject.has(id) ? getProjectedObject(state, id) : undefined].filter(object => object !== undefined);
+    return known.every(before => (before.layer ?? 0) !== (now.layer ?? 0)) ? [id] : [];
+  }));
   // Un ajout ou un changement de cette page, enregistré sans que sa réponse arrive, n’est pas le travail d’un autre : l’objet reçu est alors celui
   // qu’elle montre déjà. Un ajout dans ce cas n’est connu que par ce qu’elle montre.
   for (const id of new Set([...state.objects.keys(), ...state.pendingByObject.keys()])) {
     const now = received.get(id);
-    if (!now) continue;
+    if (!now) { missed.add(id); continue; }
     const known = [state.objects.get(id), state.pendingByObject.has(id) ? getProjectedObject(state, id) : undefined].filter(object => object !== undefined);
-    if (known.length && known.every(before => changedObject(before, now) || Boolean(before.locked) !== Boolean(now.locked))) state.foreign.add(id);
+    if (known.length && known.every(before => changedObject(before, now) || Boolean(before.locked) !== Boolean(now.locked))) { state.foreign.add(id); missed.add(id); }
     if (known.length && known.every(before => changedObject(before, now, true))) state.foreignContent.add(id);
   }
   for (const { body, fields } of state.removals.values()) {
@@ -4143,6 +4151,7 @@ function keepMissedChanges(state: SyncState, received: ReadonlyMap<string, Board
       if (was !== is && !objectReferences.has(field)) fields.add(field);
     }
   }
+  return missed;
 }
 
 /** Les nœuds que ces suppressions retireraient sous une branche accrochée par quelqu’un d’autre : elle resterait orpheline. */
@@ -4189,8 +4198,12 @@ const arrangedWithOthers = ({ frameParentId, mindMapParentId }: BoardObject) => 
 type StoredLooks = Pick<SyncState, 'richTextFormats' | 'tableTextFormats' | 'textBackgrounds' | 'tableLayouts'>;
 /** La mise en forme vit à côté des objets : ce qui a été ajouté ou changé pendant la coupure se lit aussi dans la différence. */
 function keepMissedLooks(state: SyncState, before: StoredLooks) {
+  const missed = new Set<string>();
   for (const name of ['richTextFormats', 'tableTextFormats', 'textBackgrounds', 'tableLayouts'] as const) {
     const was = before[name] as ReadonlyMap<string, unknown> | undefined;
+    const now = state[name] as ReadonlyMap<string, unknown> | undefined;
+    // Sans ces mises en forme d’un côté, on ne sait pas : tout objet qui en porte une a pu changer.
+    for (const id of new Set([...was?.keys() ?? [], ...now?.keys() ?? []])) if (JSON.stringify(was?.get(id)) !== JSON.stringify(now?.get(id))) missed.add(id);
     if (!was) continue;
     for (const [id, look] of state[name] as ReadonlyMap<string, unknown> | undefined ?? []) {
       // Ce que cette page a elle-même en route n’est pas le travail d’un autre.
@@ -4199,6 +4212,7 @@ function keepMissedLooks(state: SyncState, before: StoredLooks) {
       state.foreignLook.add(id);
     }
   }
+  return missed;
 }
 
 /** Ma suppression arrive : pour ces champs, l’objet enregistré juste avant elle fait foi, que mes propres écritures aient été acceptées ou non. */
@@ -4770,6 +4784,26 @@ function remainingDeletions(bodies: readonly OperationBody[], state: SyncState, 
 
 /** Ce changement peut modifier le nombre de lignes d’un texte sans avoir fixé sa hauteur. */
 const lockedMindMapBranchNotice = t('Déverrouillez les nœuds de la branche avant de la supprimer.');
+
+/** Un nœud rétabli après le départ de son parent commence sa propre carte, comme un nœud collé : le serveur refuse une branche sans parent. */
+function withoutLostParents(operations: BoardOperation[], present: (id: string) => boolean): BoardOperation[] {
+  const created = new Set(operations.flatMap(operation => operation.kind === 'create' ? [operation.object.id] : []));
+  if (!created.size) return operations;
+  return operations.map(operation => {
+    if (operation.kind !== 'create' || !isMindMapNode(operation.object)) return operation;
+    const parent = operation.object.mindMapParentId;
+    if (parent === null || created.has(parent) || present(parent)) return operation;
+    const { mindMapBranchStyle: _style, mindMapBranchLabel: _label, ...object } = operation.object;
+    return { ...operation, object: { ...object, mindMapParentId: null } };
+  });
+}
+
+const sketched = (object: BoardObject) => object.type === 'pen' || ['rect', 'ellipse', 'line', 'arrow'].includes(object.type) && !object.fromId && !object.toId && object.mindMapParentId === undefined;
+
+/** Le texte d’un nœud, ou la taille de ses lettres, change : le nœud s’y ajuste. */
+function rewritesNode({ patch }: Extract<OperationBody, { kind: 'update' }>) {
+  return patch.w === undefined && patch.h === undefined && (['text', 'fontSize', 'fontWeight', 'fontStyle'] as const).some(field => patch[field] !== undefined);
+}
 
 function reflowsText(operation: BoardOperation) {
   if (operation.kind === 'create') return operation.object.type === 'text' && Boolean(operation.object.text);
@@ -6400,7 +6434,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       lastList.current = now;
       list = [];
     };
+    /** Objets que cette file crée avant l’écriture examinée : une création placée après elle ne la retient pas. */
+    const born = new Set<string>();
     for (const op of state.pending.values()) {
+      if (op.kind === 'create') born.add(op.object.id);
       if (state.sent.has(op.id)) continue;
       if (state.draftStatus.get(op.id) === 'writing') break;
       // Un geste sur beaucoup d’objets part en listes, à sa place dans la file.
@@ -6447,6 +6484,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           setNotice(message);
           refresh();
           continue;
+        }
+        // Déposé dans une zone qui vient de naître ici : le serveur la compare à la révision vue, donc le dépôt attend sa confirmation.
+        const drops = (atomic?.operations ?? [op]).filter(isFrameDrop);
+        const frames = drops.flatMap(({ expectedFrameLayout: { drop } }) => drop.frames.map(({ id }) => id));
+        if (!state.frameDropsSent.has(op.id) && frames.some(id => born.has(id))) {
+          if (!sendTimer.current) sendTimer.current = window.setTimeout(() => { sendTimer.current = 0; dispatchPending(); }, 100);
+          break;
+        }
+        // Le lot n’annonce qu’une révision : tous ses dépôts prennent la même.
+        if (!state.frameDropsSent.has(op.id) && drops.some(({ expectedFrameLayout: { drop } }) => drop.frames.some(({ id }) => (state.createdRevisions.get(id) ?? 0) > drop.observedRevision))) {
+          for (const { expectedFrameLayout: { drop } } of drops) drop.observedRevision = state.revision;
         }
       }
       const wholeArea = atomic?.area && atomic.operations.every(op => op.kind === atomic.operations[0].kind && op.kind !== 'update')
@@ -8214,7 +8262,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
                 immediatePublicationPending.current = true;
               }
               const received = objectIndex(data.objects);
-              keepMissedChanges(state, received);
+              const missed = keepMissedChanges(state, received);
               // Ce que personne n’a changé pendant la coupure est encore ce que l’auteur voyait.
               for (const [opId, held] of state.held) {
                 const id = operationObjectId(state.pending.get(opId)!);
@@ -8222,12 +8270,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
                 if (state.others.since([id], held.revision) || held.at === undefined && state.elsewhere.since([id], held.revision)) continue;
                 if (stillSeen(state.objects.get(id), received.get(id), JSON.stringify(former.get(id)) === JSON.stringify(lookOf(state, id)))) held.revision = data.revision;
               }
-              keepMissedLooks(state, looks);
+              for (const id of keepMissedLooks(state, looks)) missed.add(id);
               state.objects = received;
               invalidateProjection(state);
               state.revision = data.revision;
               state.lockHistory.reset(data.revision);
-              state.others.reset(data.revision);
+              // Ce que la page montrait et retrouve tel quel n’a été changé par personne d’autre : un geste retenu pendant la coupure peut suivre.
+              state.others.resume(data.revision, missed);
               state.elsewhere.reset(data.revision);
               connectionSelectionEpoch.current++;
               for (const frameId of [...presenterDrafts.current.keys()]) if (!state.objects.has(frameId)) returnFrameNotes(frameId);
@@ -8608,6 +8657,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           case 'presentation-outline-covers-changed':
             if (!Array.isArray(data.covers)) return;
             setOutlineCovers(data.covers);
+            forgetBoardPreview(board.id);
             // Une étape masquée revient avec l’objet que l’on rétablit.
             if ((data.covers as OutlineCover[]).some(step => !state.objects.has(step.id))) setOutlineRefresh(value => value + 1);
             return;
@@ -8972,7 +9022,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const mindMapFits = useRef(new Map<string, { w: number; h: number; /** Taille choisie à la main avant que le texte ne l’agrandisse. */ least?: { w: number; h: number } }>());
   /** Taille qu’avait chaque nœud avec un texte donné, écrit de la même façon : l’annuler la rend, même si la police avait changé sans lui. */
   const mindMapSizes = useRef(new Map<string, Map<string, { w: number; h: number }>>());
-  const writtenAs = useCallback((node: BoardObject) => JSON.stringify([node.text, node.fontSize, node.fontWeight, node.fontStyle, sync.richTextFormats.get(node.id)]), [sync]);
+  const writtenAs = useCallback((node: BoardObject) => JSON.stringify([node.text, node.fontSize ?? 17, node.fontWeight ?? 'normal', node.fontStyle ?? 'normal', sync.richTextFormats.get(node.id)]), [sync]);
   /** Avant un nouveau texte : après un rechargement, seul l’ancien texte dit si la taille du nœud vient de lui. */
   const observeMindMapSize = useCallback((node: BoardObject | undefined) => {
     if (!isMindMapNode(node)) return;
@@ -8992,6 +9042,26 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const convertedHeights = useRef(new Map<string, { h: number; text: string; format: string; look: string }>());
   /** Ce qui, avec le texte, décide de la hauteur d’un paragraphe. */
   const paragraphLook = ({ w, fontSize, fontWeight, fontStyle }: Pick<BoardObject, 'w' | 'fontSize' | 'fontWeight' | 'fontStyle'>) => JSON.stringify([w, fontSize ?? null, fontWeight ?? null, fontStyle ?? null]);
+  /** Hauteur qu’avait chaque paragraphe avec un texte et une allure donnés : un fichier importé peut en porter une autre que la mesure, et l’annuler la rend. */
+  const textHeights = useRef(new Map<string, Map<string, number>>());
+  const openedTexts = useRef<ReadonlyMap<string, BoardObject>>(undefined as never);
+  openedTexts.current ??= new Map(initialSnapshot.objects.filter(({ type }) => type === 'text').map(object => [object.id, object]));
+  const writtenText = (object: BoardObject) => JSON.stringify([object.text ?? '', sync.richTextFormats.get(object.id) ?? null, paragraphLook(object)]);
+  /** Avant un changement qui remesure ce paragraphe. Une hauteur qui attend encore sa mesure n’est pas celle de ce texte. */
+  const observeTextHeight = useCallback((object: BoardObject | undefined) => {
+    if (object?.type !== 'text' || !object.text || textFits.current.has(object.id)) return;
+    // Trop basse, elle peut attendre la mesure d’une autre personne ou d’une coupure : seul l’état lu à l’ouverture la justifie.
+    const opened = openedTexts.current.get(object.id);
+    if (object.h < canvasModule.fittedTextHeight(object, sync.richTextFormats.get(object.id)) - 1
+      && !(opened && opened.h === object.h && opened.text === object.text && paragraphLook(opened) === paragraphLook(object))) return;
+    const heights = textHeights.current.get(object.id) ?? new Map<string, number>();
+    const key = writtenText(object);
+    heights.delete(key);
+    heights.set(key, object.h);
+    // Autant d’états que l’historique garde d’étapes.
+    if (heights.size > 50) heights.delete(heights.keys().next().value!);
+    textHeights.current.set(object.id, heights);
+  }, [canvasModule, sync]);
   type TextRefusal = [refused: Extract<BoardOperation, { kind: 'update' }>, message: string, code: string];
   /** Retire un à un les objets d’une suppression groupée que personne n’a changés. */
   const removeRest = useRef<(ids: readonly string[]) => void>(() => {});
@@ -9020,8 +9090,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const withTables = useCallback((selection: BoardObject[]) => sync.tableContents && sync.tableLayouts && selection.some(object => object.type === 'table')
     ? withTableContents(currentAreaScene(), selection) : selection, [currentAreaScene, sync]);
   /** Un objet nouveau appartient à la zone où il est posé. Une zone dont le déplacement attend prendra elle-même, en partant, ce qu’elle couvre. */
-  const placeInAreas = useCallback((created: BoardObject[]) => areaGestures.current
-    ? joinAreas(currentAreaScene([...projectObjects(sync), ...created]), created, canvasPlacement.current?.moving()) : created, [currentAreaScene, sync]);
+  const placeInAreas = useCallback((created: BoardObject[]) => {
+    if (!areaGestures.current) return created;
+    const objects = projectObjects(sync);
+    const placed = joinAreas(currentAreaScene([...objects, ...created]), created, canvasPlacement.current?.moving());
+    if (!coverPanels.current.length) return placed;
+    // Une zone masquée qui tient les autres nœuds d’une carte ne prend pas celui qu’on ajoute à découvert : il disparaîtrait.
+    const { hidden } = coveredView([...objects, ...placed], coverPanels.current);
+    const drawn = new Map(created.map(object => [object.id, object]));
+    return placed.map(object => isMindMapNode(object) && object.frameParentId && hidden.has(object.id) && !underCover(coverPanels.current, object) ? drawn.get(object.id) ?? object : object);
+  }, [currentAreaScene, sync]);
 
   /** Une demande HTTP, un texte mis en forme ou un changement de verrou de cette personne attend sa réponse. */
   const requestInFlight = () => Boolean(commands.open || recoveringRemoved.current || shapeCopyFlight.current || conversionFlight.current || stickyLockFlight.current || unlockAllFlight.current
@@ -9158,6 +9236,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (track && sync.drawingChoices) operations = operations.map(operation => keepsAngle(operation, sync));
     if (sync.ready && !sync.handRoutes) operations = operations.map(withoutHandRoute);
     operations = leadWithBoardTags(operations);
+    operations = withoutLostParents(operations, id => isMindMapNode(getProjectedObject(sync, id)));
     // Annuler ou rétablir remet un objet que le serveur connaît : il le compare et tranche.
     const hidden = workshopHidden();
     if (hidden.length && operations.some(op => !(op.kind === 'create' && !track && sync.facilitation) && !operationAllowed(hidden, op, id => getProjectedObject(sync, id)))) {
@@ -9497,7 +9576,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const tableLayers = track && sync.tableContents && operations.some(operation => operation.kind === 'delete' && readProjected(operation.objectId)?.type === 'table')
       ? layersUnderContents(currentAreaScene(), new Set(operations.flatMap(operation => operation.kind === 'delete' ? [operation.objectId] : []))) : undefined;
     const removals = track && !richSelection ? operations.flatMap(operation => operation.kind === 'delete' ? [operation.objectId] : []) : [];
-    const ranks = removals.length && removals.length <= 200 ? returnRanks(projectObjects(sync), new Set(removals)) : undefined;
+    // Comparer chaque retrait à tout le tableau coûte trop au-delà : les objets reviennent alors dans leur ordre, sans rang entre ceux qui restent.
+    const ranks = !removals.length ? undefined : removals.length <= 600 ? returnRanks(projectObjects(sync), new Set(removals))
+      : { layers: new Map<string, number>(), raised: new Map<string, number>(), order: painted(operations.flatMap(({ kind, ...operation }) => kind === 'delete' && 'objectId' in operation ? getProjectedObject(sync, operation.objectId) ?? [] : []), projectObjects(sync)).map(({ id }) => id) };
     const seated = track ? cellArrivals.current(operations) : undefined;
     for (const operation of operations) {
       const id = operationObjectId(operation);
@@ -9508,7 +9589,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           to: { x, y, ...(frameParentId !== undefined && { parentId: frameParentId }) } });
       }
       if (operation.kind !== 'update') retireSyncedObject(id);
-      else if (operation.patch.text !== undefined) observeMindMapSize(previous);
+      else if (operation.patch.text !== undefined || operations.length === 1 && rewritesNode(operation)) observeMindMapSize(previous);
+      // Supprimé puis rendu, un paragraphe se remesure aussi.
+      if (operation.kind === 'delete' || selectionRichFont || reflowsText(operation)) observeTextHeight(previous);
       if (operations.length === 1) confirmed ||= confirmsSingleOperation(operation, previous);
       if (track) {
         // Historical servers accept an explicit ink in the inverse, but do not accept resetting an implicit paragraph ink to null.
@@ -9595,8 +9678,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (kind !== 'create' || operations.length === 1) {
       for (const operation of operations) {
         const id = operationObjectId(operation);
-        // Un nœud suit son texte, pas un changement de style : une mise en forme commune garde les tailles qu’elle a lues.
-        if (isMindMapNode(getProjectedObject(sync, id)) ? operation.kind === 'update' && operation.patch.text !== undefined : selectionRichFont || reflowsText(operation)) keepTextFitted(id);
+        // Une mise en forme commune à plusieurs nœuds garde les tailles qu’elle a lues : son annulation les compare.
+        if (isMindMapNode(getProjectedObject(sync, id)) ? operation.kind === 'update' && (operation.patch.text !== undefined || operations.length === 1 && rewritesNode(operation)) : selectionRichFont || reflowsText(operation)) keepTextFitted(id);
       }
     }
     if (covering) setNotice(sentUnderCoverNotice);
@@ -9782,7 +9865,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const objects = projectObjects(sync);
     const next = resizeMindMapNode(objects, id, size, mindMapNodeFixed);
     if (!next) return;
-    const pushes = [...mindMapPushes.current.get(id) ?? []];
+    const former = mindMapPushes.current.get(id) ?? [], fits = mindMapFits.current.get(id);
+    const pushes = [...former];
     // Plusieurs agrandissements se défont ensemble : chaque branche retourne d’où le premier l’a prise.
     const returns = new Map<string, { from: Point; to: Point }>();
     for (let last = pushes.at(-1); last && size.w <= last.w + 1 && size.h <= last.h + 1; last = pushes.at(-1)) {
@@ -9795,11 +9879,19 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     const moves = returns.size ? pullBackMindMap(objects, id, next.box, next.moves, returns, mindMapNodeFixed) : next.moves;
     const grows = size.w > node.w || size.h > node.h;
-    if (grows && moves.size) pushes.push({ w: node.w, h: node.h, places: new Map([...moves].flatMap(([moved, to]) => {
+    // Revenu à une taille passée, le nœud ne pousse rien de nouveau, même un peu plus large : des lettres plus petites tiennent sur moins de lignes.
+    if (grows && moves.size && pushes.length === (mindMapPushes.current.get(id)?.length ?? 0)) pushes.push({ w: node.w, h: node.h, places: new Map([...moves].flatMap(([moved, to]) => {
       const from = getProjectedObject(sync, moved);
       return from ? [[moved, { from: { x: from.x, y: from.y }, to }]] : [];
     })) });
-    if (!enqueueOperations(moveMindMapNodes(new Map([[id, next.box], ...moves])), false)) return;
+    const operations = moveMindMapNodes(new Map([[id, next.box], ...moves]));
+    // Une étape masquée peut retenir une des branches à écarter : le nœud grandit alors seul, sans déplacer la moitié visible.
+    if (!enqueueOperations(operations, false, moves.size && moves.size < 200 && coverPanels.current.length ? { reject: (_message, code) => {
+      mindMapPushes.current.set(id, former);
+      if (fits) mindMapFits.current.set(id, fits); else mindMapFits.current.delete(id);
+      if (code !== 'presentation_outline_step_hidden') return false;
+      return enqueueOperations(moveMindMapNodes(new Map([[id, next.box]])), false);
+    } } : undefined)) return;
     mindMapFits.current.set(id, { ...size, least });
     mindMapPushes.current.set(id, pushes);
   }, [canEdit, canvasModule, enqueueOperations, linkedCopyIds, mindMapNodeFixed, moveMindMapNodes, privateRoundActive, sync, writtenAs]);
@@ -9809,7 +9901,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (object?.type !== 'text' || !object.text || object.locked || !canEdit || linkedCopyIds.has(id) || privateRoundActive) return;
     const converted = convertedHeights.current.get(id);
     const height = converted?.text === object.text && converted.look === paragraphLook(object) && converted.format === JSON.stringify(sync.richTextFormats.get(id) ?? null) ? converted.h
-      : canvasModule.fittedTextHeight(object, sync.richTextFormats.get(id));
+      : textHeights.current.get(id)?.get(writtenText(object)) ?? canvasModule.fittedTextHeight(object, sync.richTextFormats.get(id));
     // Un agrandissement par un coin laisse moins d’une unité d’écart.
     if (Math.abs(height - object.h) <= 1) return;
     const patch = growText(object, height);
@@ -10032,21 +10124,43 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   const addMindMapNode = useCallback((node: MindMapNode, moves: MindMapMoves = new Map()) => {
     const [object] = placeInAreas([node]);
+    const objects = new Set(projectObjects(sync).map(({ id }) => id));
     if (!enqueueOperations([newOperation({ kind: 'create', object }), ...moveMindMapNodes(moves)])) return false;
     revealMindMapObject(node);
     onSelection([node.id]);
     setTool('select');
     publishScene();
     setNodeToEdit(node.id);
+    // Deux personnes ajoutent au même instant : la seconde enregistrée range son nœud à côté du premier.
+    void objectSettled(sync, node.id).then(ready => {
+      const own = ready ? getProjectedObject(sync, node.id) : undefined;
+      if (!isMindMapNode(own) || own.mindMapParentId === null || own.x !== object.x || own.y !== object.y) return;
+      const others = projectObjects(sync).filter(({ id }) => id !== own.id);
+      if (!others.some(other => isMindMapNode(other) && !objects.has(other.id) && other.x < own.x + own.w && own.x < other.x + other.w && other.y < own.y + own.h && own.y < other.y + other.h)) return;
+      const parent = others.find(({ id }) => id === own.mindMapParentId);
+      const side = parent && (own.x >= parent.x + parent.w ? 'right' : own.x + own.w <= parent.x ? 'left' : own.y >= parent.y + parent.h ? 'bottom' : 'top');
+      const next = placeMindMapBranch(own.id, others, own.mindMapParentId, 'child', { side, fixed: mindMapNodeFixed });
+      const panels = coverPanels.current;
+      if (next && !(panels.length && (underCover(panels, next.node) || slipsUnderCover(others, panels, next.moves)))) {
+        enqueueOperations(moveMindMapNodes(new Map([[own.id, { x: next.node.x, y: next.node.y }], ...next.moves])), false);
+      }
+    });
     return true;
-  }, [enqueueOperations, moveMindMapNodes, onSelection, placeInAreas, publishScene, revealMindMapObject]);
+  }, [enqueueOperations, mindMapNodeFixed, moveMindMapNodes, onSelection, placeInAreas, publishScene, revealMindMapObject]);
 
   const addMindMapBranch = useCallback((nodeId: string, relation: MindMapRelation, side?: MindMapSide) => {
     const selected = getProjectedObject(sync, nodeId);
     if (!canEdit || !isMindMapNode(selected) || selected.locked) return false;
     // Le texte qui vient d’être écrit donne d’abord sa taille au nœud : la place du suivant en dépend.
     fitMindMapNode(nodeId);
-    const placed = placeMindMapBranch(crypto.randomUUID(), projectObjects(sync), nodeId, relation, { side, fixed: mindMapNodeFixed });
+    const objects = projectObjects(sync), id = crypto.randomUUID(), panels = coverPanels.current;
+    const covered = panels.length ? coveredView(objects, panels).hidden : undefined;
+    const held = (node: MindMapNode) => mindMapNodeFixed(node) || Boolean(covered?.has(node.id));
+    const place = (at?: MindMapSide) => placeMindMapBranch(id, objects, nodeId, relation, { side: at, fixed: held });
+    // Un nœud neuf ne naît pas sous une étape masquée : il disparaîtrait, et la frappe irait au nœud d’avant.
+    const seen = (branch: ReturnType<typeof place>) => branch && (!covered || !underCover(panels, branch.node) && !slipsUnderCover(objects, panels, branch.moves));
+    const first = place(side);
+    const placed = seen(first) ? first : covered ? (['right', 'bottom', 'top', 'left'] as const).map(place).find(seen) ?? null : first;
     if (placed) return addMindMapNode(placed.node, placed.moves);
     setNotice(t('Ce nœud ne peut pas être ajouté à cet emplacement.'));
     return false;
@@ -10129,7 +10243,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     propertyFocusFrom?: Element | null, animate = true) => {
     const object = getProjectedObject(sync, id);
     if (!object) return false;
-    let bounds = { x: object.x, y: object.y, w: object.w, h: object.h };
+    // Un objet tourné se cadre comme on le voit.
+    let bounds = rotatedShapeBounds(object);
     if (isConnectionLine(object)) {
       const linked = connectionLanePair(object)
         ? new Map(projectObjects(sync).map(item => [item.id, item])) : new Map<string, BoardObject>();
@@ -10787,17 +10902,30 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     });
   }
 
+  /** Étapes à ajouter pour montrer cet objet au plan : lui, ou, pour une zone rangée dans d’autres, celles-ci d’abord. */
+  function outlineArrival(id: string) {
+    if (presentationOutlineSource(id)) return outlineRows?.has(id) ? undefined : [id];
+    if (!outlineFrames) return;
+    const path: string[] = [];
+    for (let frame = sync.objects.get(id); frame; frame = frame.frameParentId ? sync.objects.get(frame.frameParentId) : undefined) {
+      if (frame.type !== 'frame' || path.length === 3 || !presentationOutlineSource(frame.id, frame.frameParentId ?? undefined)) return;
+      path.unshift(frame.id);
+    }
+    const missing = path.filter(step => !outlineRows?.has(step));
+    return missing.at(-1) === id ? missing : undefined;
+  }
+
   /** Ajoute plusieurs zones d’affilée : chaque écriture part de la version rendue par la précédente. */
   function addOutlineSteps(ids: readonly string[]) {
     const draftScope = sync.draftScope;
     if (!canEditOutline || !draftScope) return;
     setOutlineOrderStatus('');
-    void runPresentationOutlineAction(true, async (signal, current) => {
+    void runPresentationOutlineAction(outlineOpen, async (signal, current) => {
       let { outline } = await readPresentationOutline(signal);
       let added = 0;
       try {
         for (const id of ids) {
-          const note = presentationOutlineSource(id);
+          const note = presentationOutlineSource(id, sync.objects.get(id)?.frameParentId ?? undefined);
           if (!current() || !replication.current.allowed || sync.draftScope !== draftScope || !sync.ready || !sync.writeAllowed) return;
           if (!note || sync.pendingByObject.has(id) || outline.steps.some(step => step.id === id)) continue;
           const changed = await request<{ outline: PresentationOutlineState }>(presentationOutlinePath, 'PATCH',
@@ -10807,7 +10935,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           added++;
         }
       } finally { if (added && current()) setOutlineRefresh(value => value + 1); }
-      if (current()) setOutlineOrderStatus(added ? plural(added, 'Étape ajoutée au plan.', '{added} étapes ajoutées au plan.', { added }) : t('Le plan contient déjà ces zones.'));
+      if (!current()) return;
+      const outcome = added ? plural(added, 'Étape ajoutée au plan.', '{added} étapes ajoutées au plan.', { added }) : t('Le plan contient déjà ces zones.');
+      setOutlineOrderStatus(outcome);
+      // Volet fermé, depuis le menu d’une zone : le résultat se dit sur le tableau.
+      if (!outlineOpen) setNotice(outcome);
     });
   }
 
@@ -10831,7 +10963,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const id = (sync.presentationOutlineSketches && selectedSketch(chosen, sync.objects)?.[0].id) || (chosen.length === 1 ? chosen[0].id : undefined);
     if (id) {
       const sketch = selectedSketch(chosen, sync.objects);
-      return !presentationOutlineSource(id) || (sketch ?? chosen).some(item => outlineRows?.has(item.id)) ? undefined : () => addToOutline(id);
+      if ((sketch ?? chosen).some(item => outlineRows?.has(item.id))) return undefined;
+      if (presentationOutlineSource(id)) return () => addToOutline(id);
+      const steps = outlineArrival(id);
+      return steps && (() => addOutlineSteps(steps));
     }
     const scope = outlineAreaAvailable;
     return areaRoots && scope ? () => openSettledCluster('area', undefined, scope) : undefined;
@@ -11875,6 +12010,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (after.text === null && before.text !== null) return Promise.resolve(undefined);
     }
     observeMindMapSize(object);
+    observeTextHeight(object);
     const attempt: RichTextAttempt = retry ? previous : {
       scope, before, after, intent, order: intent === 'undo' ? sync.historyOrder : ++sync.historyOrder,
       op: { id: crypto.randomUUID(), kind: 'update', objectId, observedRevision, expectedText: before.text,
@@ -12075,6 +12211,24 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       : outside ? t('La zone ne peut pas reprendre ce contenu : il est revenu à côté.') : t('Contenu rétabli.'));
   }, [board.id, enqueueOperations, members, sync]);
 
+  /** Avant de supprimer ces objets, pose leurs liaisons où on les voit. Hors de l’étape : elle reste une suppression, que rien d’autre n’arrête. */
+  const settleLines = useCallback((removed: readonly string[]) => {
+    const lines = settledLines(removed, projectObjects(sync)).filter(({ id }) => !awaitsBatch(sync, id));
+    for (const id of removed) sync.settledLines.delete(id);
+    const operations = lines.map(({ id, after }) => newOperation({ kind: 'update', objectId: id, patch: after }));
+    if (!lines.length || !enqueueOperations(operations, false)) return;
+    for (const id of sync.settling) if (!sync.pending.has(id)) sync.settling.delete(id);
+    for (const { id } of operations) sync.settling.add(id);
+    for (const id of removed) sync.settledLines.set(id, lines);
+  }, [enqueueOperations, sync]);
+  /** L’objet revient : ses liaisons reprennent leurs points d’avant, sauf celles que quelqu’un a changées ou verrouillées depuis. */
+  const unsettleLines = useCallback((bodies: readonly OperationBody[]) => {
+    const lines = new Map(bodies.flatMap(body => body.kind === 'create' ? sync.settledLines.get(body.object.id) ?? [] : []).map(line => [line.id, line]));
+    for (const body of bodies) if (body.kind === 'create') sync.settledLines.delete(body.object.id);
+    const back = [...lines.values()].filter(({ id, after }) => { const line = getProjectedObject(sync, id); return line && !line.locked && samePlace(line, after) && !awaitsBatch(sync, id); });
+    if (back.length) enqueueOperations(back.map(({ id, before }) => newOperation({ kind: 'update', objectId: id, patch: before })), false);
+  }, [enqueueOperations, sync]);
+
   const changeRichSelectionHistory = useCallback((entry: HistoryEntry, direction: 'undo' | 'redo') => {
     const selection = entry.richSelection;
     const observedRevision = entry.afterRevision;
@@ -12111,6 +12265,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const order = direction === 'redo' ? ++sync.historyOrder : sync.historyOrder;
       const from = direction === 'redo' ? setRedoHistory : setUndoHistory;
       const to = direction === 'redo' ? setUndoHistory : setRedoHistory;
+      if (selection.kind === 'delete' && direction === 'redo') settleLines(scene.objects.map(({ id }) => id));
       enqueueOperations(operations, false, {
         richSelection,
         accept: afterRevision => {
@@ -12127,6 +12282,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             const nextEntry = gridSelection && creating ? historyForCreationBatch(confirmed, operations, afterRevision) : confirmed;
             to(history => withReplayed(history, nextEntry, direction));
           }
+          if (selection.kind === 'delete' && direction === 'undo') unsettleLines(scene.objects.map(object => ({ kind: 'create', object })));
         },
         reject: (_message, code) => {
           if (code && expectedDeletions && !gridSelection && recoverableCodes.has(code)) {
@@ -12139,7 +12295,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         },
       });
     } catch (error) { setNotice(errorText(error)); }
-  }, [enqueueOperations, recoverRemoved, sync]);
+  }, [enqueueOperations, recoverRemoved, settleLines, sync, unsettleLines]);
 
   type WorkshopCopyAttempt = {
     input: WorkshopShapeCopyInput | WorkshopShapeBatchInput; sourceIds: string[]; order: number; origin: Origin;
@@ -13245,7 +13401,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const order = undo ? sync.historyOrder : ++sync.historyOrder;
     const direction = undo ? (guard.direction === 1 ? -1 : 1) : guard.direction;
     enqueueOperations(entry[action].map(body => replayOperation(body, members)), false, {
-      layerStep: { ...command, guard: { ...guard, direction, observedRevision: sync.revision } },
+      layerStep: { ...command, guard: { ...guard, direction, ...(undo && guard.lastId && { neighborId: guard.lastId, lastId: guard.neighborId }), observedRevision: sync.revision } },
       accept: () => {
         retire();
         if (undo) {
@@ -13332,8 +13488,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const order = direction === 'redo' ? ++sync.historyOrder : sync.historyOrder;
     const [from, to] = direction === 'undo' ? [setUndoHistory, setRedoHistory] : [setRedoHistory, setUndoHistory];
     const retire = () => from(history => history.filter(candidate => candidate !== entry));
-    const send = (attempt: number): boolean => {
-      const carried = carryAttachments(carryGridLines(changes, entry.gridLines, id => getProjectedObject(sync, id)), id => getProjectedObject(sync, id));
+    const send = (attempt: number, withLocked = true): boolean => {
+      const carried = carryAttachments(carryGridLines(changes, entry.gridLines, id => getProjectedObject(sync, id)), id => getProjectedObject(sync, id), withLocked);
       const operations = carried.map(body => replayOperation(body, members));
       const left = changes.length - carried.length;
       const completion: PendingCompletion = {
@@ -13342,12 +13498,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           if (direction === 'redo' || sync.historyOrder === order) {
             to(history => withReplayed(history, { ...entry, order }, direction));
           }
+          if (direction === 'undo') unsettleLines(changes);
           if (direction === 'undo' && left) {
             setNotice(plural(left, 'Un objet changé depuis est resté hors de la zone.', '{left} objets changés depuis sont restés hors de la zone.', { left }));
           }
         },
         reject: (_message, code) => {
-          if (code && attempt < 3 && changedMemberCodes.has(code) && send(attempt + 1)) return true;
+          // Un objet que l’animation retient depuis reste dehors : la zone revient sans lui.
+          if (withLocked && code === 'object_locked' && send(attempt, false)) return true;
+          if (code && attempt < 3 && changedMemberCodes.has(code) && send(attempt + 1, withLocked)) return true;
           settleRefused(entry, direction, code);
         },
       };
@@ -13355,8 +13514,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return operations.length > 1 ? enqueueOperations(operations, false, { ...completion, area: true })
         : enqueueOperations(operations, false, undefined, completion);
     };
+    if (direction === 'redo') settleLines(changes.flatMap(body => body.kind === 'delete' ? [body.objectId] : []));
     send(1);
-  }, [enqueueOperations, members, sync]);
+  }, [enqueueOperations, members, settleLines, sync, unsettleLines]);
 
   /** Un passage de gomme ne se rejoue que sur le dessin qu’il a laissé, et sur un serveur qui le connaît ; sinon l’étape s’en va. */
   const cutUnavailable = useCallback((entry: HistoryEntry, direction: 'undo' | 'redo') => {
@@ -13368,24 +13528,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       : t('Cette version du serveur ne reprend pas un passage de gomme.'));
     return true;
   }, [sync]);
-
-  /** Avant de supprimer ces objets, pose leurs liaisons où on les voit. Hors de l’étape : elle reste une suppression, que rien d’autre n’arrête. */
-  const settleLines = useCallback((removed: readonly string[]) => {
-    const lines = settledLines(removed, projectObjects(sync)).filter(({ id }) => !awaitsBatch(sync, id));
-    for (const id of removed) sync.settledLines.delete(id);
-    const operations = lines.map(({ id, after }) => newOperation({ kind: 'update', objectId: id, patch: after }));
-    if (!lines.length || !enqueueOperations(operations, false)) return;
-    for (const id of sync.settling) if (!sync.pending.has(id)) sync.settling.delete(id);
-    for (const { id } of operations) sync.settling.add(id);
-    for (const id of removed) sync.settledLines.set(id, lines);
-  }, [enqueueOperations, sync]);
-  /** L’objet revient : ses liaisons reprennent leurs points d’avant, sauf celles que quelqu’un a changées ou verrouillées depuis. */
-  const unsettleLines = useCallback((bodies: readonly OperationBody[]) => {
-    const lines = new Map(bodies.flatMap(body => body.kind === 'create' ? sync.settledLines.get(body.object.id) ?? [] : []).map(line => [line.id, line]));
-    for (const body of bodies) if (body.kind === 'create') sync.settledLines.delete(body.object.id);
-    const back = [...lines.values()].filter(({ id, after }) => { const line = getProjectedObject(sync, id); return line && !line.locked && samePlace(line, after) && !awaitsBatch(sync, id); });
-    if (back.length) enqueueOperations(back.map(({ id, before }) => newOperation({ kind: 'update', objectId: id, patch: before })), false);
-  }, [enqueueOperations, sync]);
 
   /** Reprises d’une même étape refusée parce que le tableau venait de changer. */
   const cellReplays = useRef(new WeakMap<HistoryEntry, number>());
@@ -13759,7 +13901,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       accept();
       return true;
     };
-    if (!together && operations.every(({ kind }) => kind === 'delete')) settleLines(operations.map(operationObjectId));
+    if (operations.every(({ kind }) => kind === 'delete')) settleLines(operations.map(operationObjectId));
     const queued = enqueueOperations(operations, false, together ? completion : undefined, guarded ? completion : undefined);
     if (queued && !together && replaysText(sync, operations)) sync.textSteps.set(operations[0].id, redone.order);
     if (queued && !together && !guarded) accept();
@@ -14500,6 +14642,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (drawn.length && tool === 'select' && !selectedIds.length) replaceSelection(selectionWithGroups(projectObjects(sync), drawn).map(({ id }) => id));
   });
   const enqueueCanvasOperation = useCallback<CanvasProps['onOperation']>((operation, localIntent) => {
+    if (operation.kind === 'update' && (operation.patch.w !== undefined || operation.patch.h !== undefined)) {
+      const node = getProjectedObject(sync, operation.objectId);
+      const box = node && { ...node, ...operation.patch } as BoardObject;
+      const covers = (other: BoardObject) => isMindMapNode(other) && other.id !== node!.id && other.x < box!.x + box!.w && box!.x < other.x + other.w && other.y < box!.y + box!.h && box!.y < other.y + other.h;
+      // Un nœud étiré sur ses voisins les écarte, comme lorsqu’il grandit avec son texte.
+      if (isMindMapNode(node) && box && (box.w > node.w || box.h > node.h) && !shapeRotationDegrees(node)) {
+        const objects = projectObjects(sync);
+        const moves = objects.some(covers) ? resizeMindMapNode(objects, node.id, box, mindMapNodeFixed)?.moves : undefined;
+        if (moves?.size && moves.size < 200) return enqueueOperations([operation, ...moveMindMapNodes(moves)], true, {});
+      }
+    }
     if (typeof localIntent === 'object') {
       const source = localIntent.keyboardShapeResize;
       if (operation.kind !== 'update' || operation.objectId !== source.id || sync.pendingByObject.has(source.id)
@@ -14530,7 +14683,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       followTypedText(sync, operation.id);
       return true;
     }
-    if (operation.kind === 'create' && operation.object.type === 'pen' && sketch.current && !cursorChatPrivate.current) {
+    // Un tracé régulier converti en forme fait partie du croquis, comme les traits.
+    if (operation.kind === 'create' && sketched(operation.object) && sketch.current && !cursorChatPrivate.current) {
       const { stroke, joined, groupId } = joinSketch(sketch.current, operation.object, id => getProjectedObject(sync, id), id => awaitsBatch(sync, id));
       const [placed] = placeInAreas([stroke]);
       return enqueueOperations([...joined.map(objectId => newOperation({ kind: 'update', objectId, patch: { groupId } })), { ...operation, object: placed }]);
@@ -15539,7 +15693,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const removeAreasAlone = useCallback((areas: ReadonlySet<string>) => {
     const send = (attempt: number): boolean => {
       const scene = projectObjects(sync);
-      const released = releaseAreas(scene, areas);
+      const released = releaseAreas(scene, areas, undefined, sync.areaLockedContent);
       if (!released.ok) { setNotice(released.error.message); return false; }
       const operations = [...released.operations.map(newOperation),
         ...orderGridCutObjects(scene.filter(object => areas.has(object.id)), { allowExternalFrames: true }).reverse()
@@ -15583,6 +15737,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (locked) {
       const held = heldRemoval(getSelection());
       if (held) {
+        settleLines(held.map(({ id }) => id));
         if (enqueueOperations(held.map(object => newOperation({ kind: 'delete', objectId: object.id })), true, { held: true })) replaceSelection([]);
         return;
       }
@@ -15629,7 +15784,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         setNotice(t('Sortez le contenu de la zone avant de la supprimer.'));
         return;
       }
-      if (content === 'keep') { if (removeAreasAlone(areas)) replaceSelection([]); return; }
+      if (content === 'keep') { settleLines([...areas]); if (removeAreasAlone(areas)) replaceSelection([]); return; }
       if (content !== 'remove' && whole.some(object => !selected.has(object.id))) {
         setAreaRemoval({ title: areas.size === 1 ? scene.find(object => areas.has(object.id))?.text?.trim() ?? '' : '', count: areas.size,
           mixed: removed.some(object => !areas.has(object.id)), known: removalReach(removed),
@@ -15706,6 +15861,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       try {
         const ordered = orderGridCutObjects(removed, { allowExternalFrames: true });
         const scene = selectionWithTextFormats(ordered, sync);
+        settleLines(removed.map(({ id }) => id));
         enqueueOperations(richSelectionDeleteOperations(richSelectionDeletionOrder(ordered, !cutsAreas)), true, {
           richSelection: { kind: 'delete', scene, observedRevision: sync.revision, requireRecovery: true, ...(!cutsAreas && { localRecovery: true }) },
           accept: () => { leaveSelection(new Set(removed.map(object => object.id)), origin); tellKept(); },
@@ -15723,6 +15879,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     // Une branche dont une étape masquée retient des nœuds aussi : séparées, les suppressions laisseraient ceux-ci sans parent.
     const heldBranch = removed.length > 1 && Boolean(outlineCovers?.length) && removed.some(isMindMapNode);
     if ((withContent || tableContent || heldBranch || grids.length > 0 && removed.length > 1) && sync.areaRemovals && areaGestures.current) {
+      settleLines(removed.map(({ id }) => id));
       if (enqueueAtomic(removed.map(object => newOperation({ kind: 'delete', objectId: object.id })), true)) { replaceSelection([]); tellKept(); }
       return;
     }
@@ -16502,7 +16659,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return;
       }
       if (event.target instanceof Element && event.target.closest('dialog[open], .board-call-panel, .board-call-loading, .board-call-trigger')) return;
-      if (dialog || presenting || coverPicking || event.defaultPrevented || (event.target instanceof HTMLElement && !searchesFromBoardText(event) && (event.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName) && !undoesFromSlider(event)))) return;
+      // Exporter et la palette valent aussi depuis un volet qui vient de s’ouvrir, champ de recherche compris. Ctrl+E y reste la fin de ligne sur Mac.
+      const panelCommand = event.ctrlKey !== event.metaKey && !event.altKey && !event.isComposing && event.target instanceof Element
+        && Boolean(event.target.closest('.side-panel, .tool-panel')) && (event.key === '/' || event.code === 'Slash' || !event.shiftKey && event.key.toLowerCase() === 'e'
+          && !(event.ctrlKey && /Mac/u.test(navigator.platform) && event.target.matches('input, textarea')));
+      if (dialog || presenting || coverPicking || event.defaultPrevented || (event.target instanceof HTMLElement && !panelCommand && !searchesFromBoardText(event) && (event.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName) && !undoesFromSlider(event)))) return;
       // Tant que des commandes attendent, une touche tenue n’en ajoute pas d’autres.
       const repeatedInVain = event.repeat && commands.size > 0;
       if (!sharedCanvas && !accessLost && !loggingOut && isBackToBoard(event)
@@ -16518,7 +16679,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return;
       }
       const removal = event.key === 'Delete' || event.key === 'Backspace';
-      if (blocksCanvasShortcuts(event.target, (event.ctrlKey || event.metaKey) && !removal) || (desktopOutlineOpen && event.target === document.body)) {
+      if (!panelCommand && (blocksCanvasShortcuts(event.target, (event.ctrlKey || event.metaKey) && !removal) || (desktopOutlineOpen && event.target === document.body))) {
         if (removal) event.preventDefault();
         return;
       }
@@ -17666,7 +17827,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }
 
   const mindMapBranchId = isMindMapNode(selected) ? selected.id : undefined;
-  const mindMapBranchSize = useMemo(() => mindMapBranchId ? mindMapDescendantCount(objects, mindMapBranchId) : 0, [objects, mindMapBranchId]);
+  const mindMapBranchSize = useMemo(() => mindMapBranchId ? mindMapDescendantCount(objects, mindMapBranchId, coveredSteps.hidden) : 0, [coveredSteps.hidden, objects, mindMapBranchId]);
   const mindMapBranchCollapsed = mindMapBranchId !== undefined && collapsedMindMapBranches.has(mindMapBranchId);
   function toggleMindMapBranch(id: string) {
     if (sync.terminal || !isMindMapNode(getProjectedObject(sync, id))) return;
@@ -17684,11 +17845,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setNotice(t('Déverrouillez et dégroupez les nœuds de la carte avant de changer sa disposition.'));
       return;
     }
-    enqueueSeparately(moveMindMapNodes(moves));
+    // Avec une étape masquée, tout se range ou rien ne bouge.
+    if (coverPanels.current.length && moves.size > 1 && moves.size <= 200) enqueueAtomic(moveMindMapNodes(moves));
+    else enqueueSeparately(moveMindMapNodes(moves));
   }, () => selectionRule());
   const mindMapWritable = canEdit && offered('mindMaps') && !presentationOffer;
-  const mindMapTools = useMemo(() => ({ collapsed: collapsedMindMapBranches, objects, toggle: toggleMindMapBranch,
-    ...(mindMapWritable && { writable: (node: MindMapNode) => !node.locked && !linkedCopyIds.has(node.id) }) }), [collapsedMindMapBranches, linkedCopyIds, mindMapWritable, objects]);
+  const mindMapTools = useMemo(() => ({ collapsed: collapsedMindMapBranches, objects, toggle: toggleMindMapBranch, covered: coveredSteps.hidden,
+    ...(mindMapWritable && { writable: (node: MindMapNode) => !node.locked && !linkedCopyIds.has(node.id) }) }), [collapsedMindMapBranches, coveredSteps.hidden, linkedCopyIds, mindMapWritable, objects]);
   const mindMapFold = mindMapBranchId && mindMapBranchSize > 0 && !presenting && contentReady
     && !accessLost && !loggingOut && !renewingSession
     ? <button type="button" className="button button-secondary" aria-expanded={!mindMapBranchCollapsed}
@@ -18139,6 +18302,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const outlineObjects = useMemo(() => !searchedScene || !reachableScene ? [] : isSearching(activeSearch)
     ? findObjects(reachableScene, activeSearch, searchedText, searchedEditors, objectLabel) : searchedScene.objects,
     [activeSearch, reachableScene, searchedEditors, searchedScene, searchedText]);
+  const foundText = useCallback((text: string) => searchedText.pattern ? searchedText.pattern.test(text) : foldSearch(text).includes(searchedText.folded), [searchedText]);
   const replaceable = useMemo(() => replacing && searchedText.pattern ? replaceableObjects(outlineObjects, linkedCopyIds, scene.richTextFormats) : [],
     [linkedCopyIds, outlineObjects, replacing, scene.richTextFormats, searchedText]);
   function changeBoardSearch(patch: Partial<BoardSearch>) {
@@ -18157,10 +18321,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setOutlinePage(Math.floor(results.findIndex(object => object.id === id) / outlinePageSize) + 1);
     }
   }
+  // Le résultat montré vient d’être supprimé : le parcours reprend à sa place, et non au premier.
+  const leftResult = useRef<{ id: string; index: number }>(undefined);
+  useLayoutEffect(() => {
+    if (outlineResultIndex >= 0) leftResult.current = { id: outlineObjects[outlineResultIndex].id, index: outlineResultIndex };
+    else if (!activeOutlineResults || selectedIds.length) leftResult.current = undefined;
+  });
   function stepOutlineResult(step: -1 | 1) {
     const total = outlineObjects.length;
     if (!activeOutlineResults || !total) return;
-    const index = outlineResultIndex < 0 ? (step === 1 ? 0 : total - 1) : (outlineResultIndex + step + total) % total;
+    const left = outlineResultIndex < 0 && leftResult.current && !getProjectedObject(sync, leftResult.current.id) ? leftResult.current.index : undefined;
+    const index = left !== undefined ? (step === 1 ? left : left - 1 + total) % total
+      : outlineResultIndex < 0 ? (step === 1 ? 0 : total - 1) : (outlineResultIndex + step + total) % total;
     showOutlineResult(outlineObjects[index].id);
   }
   function enterOutlineResult(step: -1 | 1) {
@@ -18186,6 +18358,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const searchMatchIds = useMemo(() => outlineCanvasMatches.length ? new Set(outlineCanvasMatches) : undefined, [outlineCanvasMatches]);
   function selectOutlineResults(trigger: HTMLButtonElement) {
     if (!outlineCanvasMatches.length || sync.terminal || breakoutNavigation.current || logoutPending.current) return;
+    // Un résultat replié s’ouvre, comme quand on le montre seul : le nombre annoncé le compte.
+    for (const id of outlineCanvasMatches) { const object = getProjectedObject(sync, id); if (object) revealMindMapObject(object); }
     onSelection(outlineCanvasMatches);
     setTool('select');
     // Sur un petit écran, la barre de la sélection attend que le volet lui laisse le tableau.
@@ -18371,6 +18545,39 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     } : undefined };
   }
 
+  /** Volet du planificateur choisi, par sa zone, une colonne ou une carte. */
+  function plannerPanel() {
+    if (!sync.planners) return null;
+    const objects = projectObjects(sync), held = selectedIds.flatMap(id => getProjectedObject(sync, id) ?? []);
+    const zones = new Set(held.flatMap(object => {
+      const near = object.type === 'sticky' && object.frameParentId ? getProjectedObject(sync, object.frameParentId) : object;
+      const place = plannerAround(objects, near);
+      return place && !coveredSteps.hidden.has(place.zone.id) ? [place.zone.id] : [];
+    }));
+    const place = zones.size === 1 ? plannerAround(objects, getProjectedObject(sync, [...zones][0])) : undefined;
+    if (!place) return null;
+    const writable = canEdit && gridAreaAvailable && !place.zone.locked && !linkedCopyIds.has(place.zone.id);
+    const commands: PlannerCommands | undefined = !writable ? undefined : {
+      rename: privateRoundActive ? undefined : (zone, text, from) => {
+        const now = getProjectedObject(sync, zone.id);
+        if (!now || now.locked) { setNotice(t('Cette colonne n’est plus disponible.')); return; }
+        // Le nom écrit entre-temps par une autre personne n’est pas écrasé : le serveur refuse, et la page le dit.
+        enqueueOperations([newOperation({ kind: 'update', objectId: zone.id, patch: { text }, expectedText: from })]);
+      },
+      step: (column, by) => {
+        const now = plannerAround(projectObjects(sync), sync.objects.get(column.id));
+        const x = now && steppedColumn(now, by), source = now?.columns[now.index];
+        if (source && x !== undefined) editGridArea({ kind: 'geometry', source, geometry: { x, y: source.y, w: source.w } });
+      },
+      add: offered('tables') ? () => {
+        const now = plannerAround(projectObjects(sync), getProjectedObject(sync, place.zone.id)), column = now && addedColumn(now);
+        if (now && !column) setNotice(t('Ce planificateur a déjà toutes ses colonnes.'));
+        return column && enqueueOperations([newOperation({ kind: 'create', object: column })]) ? column.id : undefined;
+      } : undefined,
+    };
+    return <PlannerPanel zone={place.zone} columns={place.columns} busy={gridAreaSettling || place.columns.some(({ id }) => sync.pendingByObject.has(id))} commands={commands}/>;
+  }
+
   function moveGridNote(direction: -1 | 1 | 'outside') {
     if (!gridAreaAvailable || gridAreaSettling || !selected || selected.locked || !selectedGridParent || selectedGridParent.locked) return;
     const currentIndex = selectedGridParent.gridArea.noteIds.indexOf(selected.id);
@@ -18439,7 +18646,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   function updateObject(patch: Extract<BoardOperation, { kind: 'update' }>['patch']) {
     if (!selected) return false;
-    if (typeof patch.locked === 'boolean' && Object.keys(patch).length === 1 && changeTableLocks([selected], patch.locked)) return true;
+    if (typeof patch.locked === 'boolean' && Object.keys(patch).length === 1 && changeCarriedLocks([selected], patch.locked)) return true;
     const linkedCard = typeof patch.linkUrl === 'string' && Object.keys(patch).length === 1 ? readLinkCard(selected) : undefined;
     if (linkedCard && patch.linkUrl) {
       void writeLinkCard(selected.id, relinkedCardText(linkedCard, patch.linkUrl, window.location.origin), patch.linkUrl).then(written => {
@@ -19604,7 +19811,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (scope !== 'selection' && !facilitating && (locked || scope !== 'all')) return false;
     const targets = lockScopeObjects(scope).filter(object => Boolean(object.locked) !== locked);
     if (!targets.length) { setNotice(locked ? t('Tout est déjà verrouillé.') : t('Tout est déjà déverrouillé.')); return false; }
-    if (scope === 'selection' && changeTableLocks(lockScopeObjects(scope), locked)) return;
+    if (scope === 'selection' && changeCarriedLocks(lockScopeObjects(scope), locked)) return;
     void changeBoardLocks(targets, locked, 'member');
   }, (scope, _locked) => ({ target: scope === 'selection' ? selectionContext.current.selectedIds.join() : undefined,
     ready: () => !canSendNow() || !sync.pending.size && !requestInFlight() && !receiptAhead() && !applyingProtection && !lockReport && !pendingSelectionLock }));
@@ -19616,19 +19823,25 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const object = sync.objects.get(id);
       return object?.locked && !linkedCopyIds.has(id) ? [object] : [];
     });
-    if (locked.length === 1 && changeTableLocks(locked, false)) return;
+    if (locked.length === 1 && changeCarriedLocks(locked, false)) return;
     void changeBoardLocks(locked, false, 'facilitator');
   }
   /**
    * Un tableau se verrouille et se libère avec les objets posés dans ses cellules, en une annulation. Le niveau est celui du tableau, ouvert à
-   * tout membre : ce que l’animation retient reste retenu. « false » si aucun tableau choisi ne porte d’objet à changer.
+   * tout membre : ce que l’animation retient reste retenu. Une branche repliée suit de même le nœud qui la montre.
+   * « false » si rien de choisi ne porte d’objet à changer.
    */
-  function changeTableLocks(chosen: readonly BoardObject[], locked: boolean) {
-    if (!sync.tableContents || !chosen.some(({ type }) => type === 'table')) return false;
-    const whole = withTableContents(currentAreaScene(), chosen);
+  function changeCarriedLocks(chosen: readonly BoardObject[], locked: boolean) {
+    const placed = sync.tableContents && chosen.some(({ type }) => type === 'table') ? withTableContents(currentAreaScene(), chosen) : chosen;
+    const folded = placed.some(isMindMapNode) ? foldedBranches(projectObjects(sync), unfoldedView.hidden, placed) : [];
+    const whole = folded.length ? [...placed, ...folded] : placed;
     const targets = whole.filter(object => Boolean(object.locked) !== locked && !linkedCopyIds.has(object.id));
     if (whole.length === chosen.length || !targets.length) return false;
-    if (!enqueueOperations(targets.map(object => newOperation({ kind: 'update', objectId: object.id, patch: { locked } })))) return true;
+    // Qui anime lève aussi le verrou d’animation du nœud qui montre la branche.
+    if (folded.length && !locked && facilitating) { void changeBoardLocks(targets, false, 'facilitator'); return true; }
+    for (let index = 0; index < targets.length; index += 200) {
+      if (!enqueueOperations(targets.slice(index, index + 200).map(object => newOperation({ kind: 'update', objectId: object.id, patch: { locked } })))) return true;
+    }
     setLockReport({ ids: targets.map(({ id }) => id), locked, note: '', separate: !locked });
     return true;
   }
@@ -19995,6 +20208,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (started) {
           setToolPanel(null);
           focusBoardSurface();
+          // Son titre et ses colonnes se règlent à côté. Sur un petit écran, le volet couvrirait le planificateur.
+          if (!isCompactBoard()) setPanel('properties');
         }
         return started;
       } }, position, commit);
@@ -21079,6 +21294,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (single && context.announceSelection) information.push(menuItem(t('Objet'), t('Annoncer la sélection'), 'keyboard', context.announceSelection));
     information.push(menuItem(t('Objet'), t('Propriétés'), 'settings', () => setPanel('properties')));
 
+    // La légende d’une image s’ajoute et se modifie sans sous-menu.
+    const captions: BoardContextAction[] = [];
     const content: BoardContextAction[] = [];
     if (single && canComment) {
       const { point, anchor } = context;
@@ -21103,7 +21320,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     if (canViewImage(single)) content.push(menuItem(t('Contenu'), t('Voir en grand'), 'expand', () => openImage(single)));
     if (single?.type === 'image' && canEdit && !single.locked && !linkedCopyIds.has(single.id)) {
-      content.push(menuItem(t('Contenu'), hasImageCaption(single) ? t('Modifier la légende') : t('Ajouter une légende'), 'text', () => openBarPanel('caption')));
+      captions.push(menuItem(t('Contenu'), hasImageCaption(single) ? t('Modifier la légende') : t('Ajouter une légende'), 'text', () => openBarPanel('caption')));
       if (workshopImagesAllowed) content.push(menuItem(t('Contenu'), t('Remplacer l’image'), 'upload', () => chooseLocalImage(single)));
       if (hasImageCaption(single)) content.push(menuItem(t('Contenu'), imageCaptionHidden(single) ? t('Afficher la légende') : t('Masquer la légende'), 'text',
         () => updateObject(imageCaptionPatch(!imageCaptionHidden(single)))));
@@ -21225,6 +21442,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       destinations.push(menuItem(t('Destination'), t('Plan de présentation'), 'layers', () => openSettledCluster('area', undefined, outlineAreaAvailable), { captureOnPress: true }));
     } else if (canEditOutline && single && presentationOutlineSource(single.id)) {
       destinations.push(menuItem(t('Destination'), t('Plan de présentation'), 'layers', () => addToOutline(single.id), { captureOnPress: true }));
+    } else if (canEditOutline && single && outlineArrival(single.id)) {
+      destinations.push(menuItem(t('Destination'), t('Plan de présentation'), 'layers', () => addOutlineSteps(outlineArrival(single.id) ?? []), { captureOnPress: true }));
     }
     const librarySources = canSaveToLibrary ? libraryContent(selection.map(({ id }) => id)).saved : [];
     if (librarySources.length) destinations.push({ group: t('Destination'), label: t('Bibliothèque de contenu'), icon: <LibraryBig size={16}/>, run: () => {
@@ -21236,6 +21455,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       ...choosingActions(),
       ...menuFolder(t('Repères'), t('Informations'), 'document', information),
       ...(single ? [menuItem(t('Repères'), t('Copier le lien'), 'link', () => void copyContextObjectLink(single.id))] : []),
+      ...captions,
       ...menuFolder(t('Contenu'), t('Ajouter du contenu'), 'plus', content),
       ...menuFolder(t('Contenu'), t('Organiser'), 'layers', organization),
       ...locks,
@@ -21590,7 +21810,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     lockRequests.current++;
     if (!allLocked && level) rememberLockLevel(user.id, level);
     else if (!allLocked && chooseLockLevelNow && lastLockLevel(user.id) === 'facilitator') return chooseLockLevelNow('facilitator');
-    if (changeTableLocks(lockTarget ? [lockTarget] : groupSelection!, !allLocked)) return;
+    if (changeCarriedLocks(lockTarget ? [lockTarget] : groupSelection!, !allLocked)) return;
     if (lockTarget) {
       if (lockTarget.type === 'sticky' || lockTarget === singleObjectLock) void toggleObjectLock(lockTarget);
       else updateObject({ locked: !lockTarget.locked });
@@ -21620,7 +21840,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const { level, seen, change } = selectionLevel;
     if (seen && lockSelection.every((object, index) => object === seen[index])) return;
     if (lockSelection.some(object => object.locked)) {
-      const unlock = () => selectionLockAction(lockSelection, false)?.run(change);
+      const unlock = () => {
+        // Sans verrou d’animation à lever, les objets libres rejoignent les autres en une écriture.
+        if (level === 'member' && !seen) { setSelectionLevel(undefined); selectionLockAction(lockSelection, true)?.run(change); }
+        else selectionLockAction(lockSelection, false)?.run(change);
+      };
       setSelectionLevel({ ...selectionLevel, seen: lockSelection });
       if (seen) unlock();
       else void changeSelectionProtection('open', unlock, change);
@@ -22398,7 +22622,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const shownSketchStep = shownSketch?.find(stroke => outlineRows?.has(stroke.id))?.id;
   const outlineAdditions = canEditOutline && scopedOutline && outlineRows && outlineFrames ? {
     selection: selectionAsStep(),
-    zones: slideFrames.filter(({ id }) => !outlineRows.has(id) && presentationOutlineSource(id)).map(frame => ({ id: frame.id, label: sourceLabel(frame) })),
+    zones: slideFrames.filter(({ id }) => !outlineRows.has(id) && outlineArrival(id)).map(frame => ({ id: frame.id, label: sourceLabel(frame) })),
     add: addOutlineSteps,
   } : undefined;
   const presentationOutlineContent = outlineOpen && <PresentationOutline key={activeOutlineScope}
@@ -23605,8 +23829,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           pages={{ current: currentOutlinePage, count: outlinePageCount, show: setOutlinePage }}>
           {outlineObjects.slice((currentOutlinePage - 1) * outlinePageSize, currentOutlinePage * outlinePageSize).map(object =>
              <ObjectRow key={object.id} object={resolveCardMirror(object, shownCards)} selected={outlineSelection.has(object.id)} select={replacing ? id => selectAndCenter(id, 'outline') : selectAndCenter} reveal={revealOutlineResult} play={openVideo}
-               editorLabel={noteEditorLabels?.get(object.id)} unavailableCopy={searchedScene.unavailable.has(object.id)}/>)}
+               found={isSearching(activeSearch) && activeSearch.text.trim() ? foundText : undefined} editorLabel={noteEditorLabels?.get(object.id)} unavailableCopy={searchedScene.unavailable.has(object.id)}/>)}
         </SearchPanel>}
+        {panel === 'properties' && plannerPanel()}
         {panel === 'properties' && <ObjectProperties drawingChoices={sync.drawingChoices} textSizeLimit={textSizeLimit} object={selected && resolveCardMirror(selected, shownCards)} paragraphInk={selectedParagraphInk} connectionColorAction={propertyConnectionColor} members={members} selectionCount={selectedIds.length} canEdit={canEdit} paused={editingPauses} updateText={updateObjectText} update={updateObject} remove={() => removeSelected()} duplicate={duplicateSelection}
           stickyFontSize={stickyFontSize} hasRichTextFormat={Boolean(selected && scene.richTextFormats?.has(selected.id))}
           onRichTextEdit={canFormatObjectText(selected) ? () => setRichTextEditRequest({ id: selected.id }) : undefined}
@@ -25298,6 +25523,8 @@ function RenameDialog({ board, close, onBoard, accountId, restoreFocus }: {
   board: BoardSummary; close: () => void; onBoard: (board: BoardSummary) => void; accountId?: string; restoreFocus?: HTMLButtonElement;
 }) {
   const nameInput = useRef<HTMLInputElement>(null);
+  // À l’ouverture, l’ancien nom est choisi : la frappe le remplace.
+  const named = useRef(false);
   const librarySave = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -25336,7 +25563,7 @@ function RenameDialog({ board, close, onBoard, accountId, restoreFocus }: {
   }
   return <Dialog title={t('Renommer le tableau')} icon="edit" initialFocus={nameInput} restoreFocus={restoreFocus}
     dismissible={!accountId || !busy} onClose={close}><form className="stack-form" onSubmit={submit}>
-      <label>{t('Nom du tableau')}<input name="name" defaultValue={board.name} ref={nameInput} maxLength={120} required/></label>
+      <label>{t('Nom du tableau')}<input name="name" onFocus={event => { if (!named.current) { named.current = true; event.currentTarget.select(); } }} defaultValue={board.name} ref={nameInput} maxLength={120} required/></label>
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="dialog-actions">
         <button type="button" className="button button-secondary" disabled={Boolean(accountId && busy)} onClick={close}>{t('Annuler')}</button>

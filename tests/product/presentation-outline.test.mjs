@@ -394,7 +394,9 @@ test('nesting requires HTTP negotiation and only projects two generations of eli
   assert.deepEqual(outline.steps, [root, { ...chapter, parentId: 'root' }, { ...leaf, parentId: 'chapter' },
     { ...sibling, parentId: 'root' }, other, { ...extra, parentId: 'other' }, sticky, text]);
   assert.notEqual(outline.version, roots.version);
-  await status(f.patch(outline, 'add', 'chapter', { kind: 'frame' }), 409, 'presentation_outline_object_changed');
+  // Une page qui ne connaît pas l’emboîtement ne peut pas y ajouter une zone rangée dans une autre.
+  await status(f.patch(roots, 'add', 'chapter', { kind: 'frame' }, flat), 409, 'presentation_outline_object_changed');
+  assert.deepEqual((await f.edit(outline, 'add', 'chapter', { kind: 'frame' })).steps, outline.steps);
   await status(f.patch(outline, 'add', 'deep', { kind: 'frame' }), 409, 'presentation_outline_object_changed');
   await status(f.patch(outline, 'remove', 'deep'), 409, 'presentation_outline_object_changed');
   await f.attach('deep', 'root', 'leaf');
@@ -492,6 +494,18 @@ test('a restored nested area returns to its rank under its parent with its new g
   assert.deepEqual(ids(after), ids(previous));
   await status(f.instruction(chapter), 409, 'presentation_outline_object_changed');
   await status(f.patch(previous, 'remove', chapter.id), 409, 'presentation_outline_changed');
+});
+
+test('a nested area joins the plan again under the area that holds it, never without it', async t => {
+  const f = await nestedFixture(t);
+  await f.attach('chapter', 'root');
+  const seen = { observedRevision: (await f.scene()).revision };
+  const without = await f.edit(await f.read(), 'remove', 'chapter', seen);
+  const again = await f.edit(without, 'add', 'chapter', { kind: 'frame', ...seen });
+  assert.equal(again.steps.find(({ id }) => id === 'chapter').parentId, 'root');
+  // Sans la zone qui la tient, elle n’aurait pas de place au plan.
+  const alone = await f.edit(await f.edit(again, 'remove', 'chapter', seen), 'remove', 'root', seen);
+  await status(f.patch(alone, 'add', 'chapter', { kind: 'frame', ...seen }), 409, 'presentation_outline_object_changed');
 });
 
 test('one shape, card, grid or drawing makes a step for pages that know it, and keeps its place for the others', async t => {

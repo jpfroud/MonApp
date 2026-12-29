@@ -279,11 +279,12 @@ export function attachedMindMapMoves(objects: readonly BoardObject[], nodeId: st
  * Donne sa nouvelle taille à un nœud : le bord tourné vers son parent reste en place, ses enfants gardent leur écart. Si l’un de ceux qui
  * devraient s’écarter ne peut pas bouger, aucun ne bouge.
  */
-export function resizeMindMapNode(objects: readonly BoardObject[], nodeId: string, { w, h }: Pick<Box, 'w' | 'h'>, fixed?: (node: MindMapNode) => boolean) {
+export function resizeMindMapNode(objects: readonly BoardObject[], nodeId: string, size: Pick<Box, 'w' | 'h'> & Partial<Point>, fixed?: (node: MindMapNode) => boolean) {
   const before = new MindMapScene(objects, fixed);
   const node = before.nodes.get(nodeId);
   if (!node) return;
-  const { x, y } = resizedMindMapBox(objects, node, { w, h });
+  // Étiré à la main, le nœud garde la place que le geste lui a donnée.
+  const { x, y, w, h } = size.x !== undefined && size.y !== undefined ? { x: size.x, y: size.y, w: size.w, h: size.h } : resizedMindMapBox(objects, node, size);
   const sides = new Map(before.children(nodeId).map(child => [child.id, before.side(child)]));
   if (node.mindMapParentId !== null) sides.set(nodeId, before.side(node));
   const scene = new MindMapScene(objects, fixed);
