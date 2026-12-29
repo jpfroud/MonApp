@@ -196,6 +196,35 @@ test('image d’avant effacée, port changé, sauvegarde à la demande, données
   }
 });
 
+test('après une mise à jour, l’image qui sort du retour s’efface, elle seule, et pas si une autre installation la nomme', async () => {
+  await listen();
+  const three = Object.keys(versions).slice(0, 3), name = version => `canevif:${version.includes('.') ? '' : 'recette-'}${version}`;
+  // Le port est celui de l’essai, tenu par le faux Canevif : la première pose s’y fait pendant qu’il est fermé.
+  const through = async named => {
+    rmSync(join(profile, 'Canevif-Kubernetes', uid), { recursive: true, force: true });
+    change({ pose: null, espaces: {}, retirees: [] });
+    await close();
+    const opening = (async () => { while (!cluster().pose) await new Promise(resolve => setTimeout(resolve, 50)); await listen(); })();
+    for (const version of three) {
+      const done = await install(version);
+      assert.equal(done.code, 0, done.output);
+      if (version === three[1]) assert.deepEqual(cluster().retirees, [], 'celle du retour reste');
+    }
+    await opening;
+    assert.deepEqual(cluster().retirees, named ? [] : [name(three[0])]);
+    assert.ok(!calls().some(call => call.includes('rm') && call.some(word => /^(?:-f|--force)$/u.test(word))));
+  };
+  await through(false);
+  // Avec canevif.ps1, puis sur un autre cluster.
+  for (const [folder, file, text] of [[['Canevif', '1.0.0-20260101-000000-1'], 'reglages.json', { 'x-canevif': { image: name(three[0]) } }], [['Canevif-Kubernetes', 'un-autre'], 'etat.json', { actuelle: `${three[0]}-8443` }]]) {
+    const place = join(profile, ...folder);
+    mkdirSync(place, { recursive: true });
+    writeFileSync(join(place, file), JSON.stringify(text));
+    await through(true);
+    rmSync(place, { recursive: true });
+  }
+});
+
 test('mise à jour, retour coupé puis repris, version refusée, retrait', async () => {
   const [a, b, c] = Object.keys(versions).map(version => `${version}-${port}`);
   // Le port ne s’ouvre qu’une fois Canevif posé, comme le fait Docker Desktop.

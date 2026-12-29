@@ -86,9 +86,10 @@ test('word and type filters support atomic text replacement and keep a concurren
     const afterRedo = { ...replaced, [second.id]: 'Texte ajusté après remplacement' };
     await expect.poll(texts).toEqual(afterRedo);
     await undo.click();
-    await expect(page.getByText('Le texte d’un objet vient de changer. Relisez-le avant de réessayer.', { exact: true })).toBeVisible();
+    // Avant la 1.0.6, un seul texte récrit par une autre personne empêchait de rendre tous les autres (lot 136).
+    await expect(page.getByText('Un objet changé ou supprimé depuis par une autre personne reste tel quel.', { exact: true })).toBeVisible();
+    await expect.poll(texts).toEqual({ ...concurrent, [second.id]: 'Texte ajusté après remplacement' });
     await expect(undo).toBeDisabled();
-    await expect.poll(texts).toEqual(afterRedo);
     await share(page, peerEmail, 'viewer');
     await openBoardSearch(peer);
     await expect(peer.getByRole('button', { name: 'Remplacer du texte', exact: true })).toHaveCount(0);

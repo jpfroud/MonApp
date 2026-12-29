@@ -71,6 +71,8 @@ test('keyboard-built mind-map branches stay attached when a node moves and throu
     await page.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true }).click();
     await expect.poll(async () => (await persisted()).length).toBe(3);
 
+    // « 100 % » garde le centre de la vue : la carte s’y place d’abord.
+    await page.getByRole('button', { name: 'Tout afficher (0)', exact: true }).click();
     await page.getByRole('button', { name: /^Niveau de zoom/ }).click();
     await page.getByRole('menuitemradio', { name: '100 % · Taille réelle', exact: true }).click();
     await expect(page.locator('.zoom-percent')).toHaveText('100%');
@@ -146,9 +148,12 @@ test('mind-map nodes expose independent fill, contour and text sizes without alt
     await showObjectProperties(view);
     await expect(properties(view).getByRole('textbox', { name: 'Texte' })).toHaveValue(object.text);
   }
+  // Le nœud suit la taille de son texte et écarte ses enfants : places et tailles se comparent à part.
+  const look = objects => objects.map(({ x, y, w, h, ...object }) => object.locked ? { ...object, x, y, w, h } : object);
+  const places = objects => objects.map(({ id, x, y, w, h }) => ({ id, x, y, w, h }));
   async function change(patch, before) {
     const expected = before.map(object => object.id === root.id ? { ...object, ...patch } : object);
-    await expect.poll(read).toEqual(expected);
+    await expect.poll(async () => look(await read())).toEqual(look(expected));
     return expected;
   }
   const readerContext = await browser.newContext({ baseURL, viewport: { width: 1280, height: 760 }, reducedMotion: 'reduce' });
@@ -198,6 +203,7 @@ test('mind-map nodes expose independent fill, contour and text sizes without alt
       expected = await change(patch, expected);
     }
     expect(expected).toEqual(original);
+    await expect.poll(async () => places(await read())).toEqual(places(original));
     for (const patch of [{ fill: '#b7e5f4' }, { stroke: '#234567' }, { fontSize: 24 }, { fontSize: 16 }, { fontSize: 31 }, { fontWeight: 'bold' }]) {
       await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
       expected = await change(patch, expected);
@@ -218,7 +224,7 @@ test('mind-map nodes expose independent fill, contour and text sizes without alt
     await grantByApi(page, id, email, 'viewer');
     await expect(sharedPanel).toHaveCount(0);
     await expect(button(toolbar(reader), 'Couleur du contour')).toHaveCount(0);
-    expect(await read()).toEqual(expected);
+    expect(look(await read())).toEqual(look(expected));
     await select(page, locked);
     await expect(fill).toHaveCount(0);
     await expect(contour).toHaveCount(0);
@@ -229,7 +235,7 @@ test('mind-map nodes expose independent fill, contour and text sizes without alt
     await expect(page.locator('#connection-status')).toContainText('En direct');
     await select(page, root);
     await expect(size).toHaveValue('31');
-    expect(await read()).toEqual(expected);
+    expect(look(await read())).toEqual(look(expected));
   } finally { await readerContext.close(); }
 });
 

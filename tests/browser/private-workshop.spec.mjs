@@ -889,6 +889,8 @@ test('a late refusal never blocks the next round, and a removal that came too la
     // La fin répond avant l’envoi d’une note posée entre-temps : la page de l’animateur ignore encore la fin.
     const live = await holdMessages(owner.page);
     await startRound(owner.page);
+    // Sa fenêtre d’explication prendrait le clic qui pose la note.
+    await privateModeRead(owner.page);
     const late = {};
     const gate = name => new Promise(resolve => { late[name] = resolve; });
     const closing = gate('close');
@@ -921,6 +923,7 @@ test('a late refusal never blocks the next round, and a removal that came too la
     await owner.page.unroute(url);
     await expect(bar(owner.page)).toHaveCount(0);
     await startRound(owner.page);
+    await privateModeRead(owner.page);
     await owner.page.keyboard.press('n');
     await owner.page.mouse.click(700, 560);
     await owner.page.keyboard.type('Manche suivante');

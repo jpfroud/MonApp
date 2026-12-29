@@ -95,7 +95,15 @@ export function createImageCropStore(db) {
     original_url, visible_digest, source_width, source_height, crop_left, crop_top, crop_width, crop_height)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
 
+  const saved = db.prepare('SELECT * FROM board_image_crops WHERE board_id = ? AND object_id = ? AND generation = ?');
+
   return {
+    /** La ligne telle quelle, objet présent ou supprimé : seulement pour la garder d’une suppression à son retour. */
+    saved: (boardId, objectId, generation) => saved.get(boardId, objectId, generation),
+    keep(crop) {
+      insert.run(crop.board_id, crop.object_id, crop.generation, crop.source_revision, crop.crop_revision, crop.original_url, crop.visible_digest,
+        crop.source_width, crop.source_height, crop.crop_left, crop.crop_top, crop.crop_width, crop.crop_height);
+    },
     stamp(boardId, objectId, generation) { return stamp.get(boardId, objectId, generation)?.revision ?? generation; },
     read(boardId, objectId, generation, visibleUrl) {
       const current = row.get(boardId, objectId, generation);

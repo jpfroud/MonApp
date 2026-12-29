@@ -6,7 +6,7 @@ const notFound = () => new RequestError(404, 'not_found', 'Ressource introuvable
 export const isBoardTemplatesPath = path => route.test(path);
 
 /** Modèles que le compte connecté peut lire, publier, modifier, retirer, garder en favori ou ouvrir en nouveau tableau. */
-export async function answerBoardTemplates({ request, response, url, user, hash, principal, templates, breakoutActive, withinBudget, heavyReads, templateRate, json, readJson, segment }) {
+export async function answerBoardTemplates({ request, response, url, user, hash, principal, templates, breakoutActive, withinBudget, heavyReads, templateRate, creating, json, readJson, segment }) {
   const [, encoded, action] = route.exec(url.pathname) ?? [];
   const { method } = request;
   // Le contenu d’un modèle livré suit la langue de qui le pose. Une langue inconnue donne le français.
@@ -36,7 +36,8 @@ export async function answerBoardTemplates({ request, response, url, user, hash,
   }
   if (action === 'boards') {
     if (method !== 'POST') throw notFound();
-    return json(response, 201, { board: await heavy(input => templates.createBoard(user.id, hash, id, input, principal, request.headers.origin, language)) });
+    return json(response, 201, { board: await heavy(input => creating({ userId: user.id, sessionHash: hash }, { request, response },
+      create => create('createFromTemplate', [hash, id, input, principal, request.headers.origin, language]))) });
   }
   if (method === 'GET') {
     await heavyReads.take(user.id);

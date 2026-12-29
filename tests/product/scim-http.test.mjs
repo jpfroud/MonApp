@@ -74,16 +74,16 @@ test('SCIM configuration stays disabled by default and validates origin, scope, 
   assert.equal(tokenHash.length, 32);
   assert.equal(oidcIssuer, null);
   assert.throws(() => scimOptions({ CANEVIF_SCIM_DIRECTORY_ID: directoryId }, true), /UUID/u);
-  assert.throws(() => scimOptions(env, false), /secure cookies/u);
+  assert.throws(() => scimOptions(env, false), /CANEVIF_SECURE_COOKIES/u);
   for (const invalid of ['http://directory.example.test', 'https://directory.example.test/path', 'https://directory.example.test:443']) {
-    assert.throws(() => scimOptions({ ...env, CANEVIF_PUBLIC_ORIGIN: invalid }, true), /HTTPS/u);
+    assert.throws(() => scimOptions({ ...env, CANEVIF_PUBLIC_ORIGIN: invalid }, true), /en https:/u);
   }
   for (const invalid of ['2026-02-31T12:00:00Z', '2026-11-29T12:00:00+01:00', '2026-11-29']) {
-    assert.throws(() => scimOptions({ ...env, CANEVIF_SCIM_TOKEN_EXPIRES_AT: invalid }, true), /ISO UTC/u);
+    assert.throws(() => scimOptions({ ...env, CANEVIF_SCIM_TOKEN_EXPIRES_AT: invalid }, true), /date UTC/u);
   }
-  assert.throws(() => scimOptions({ ...env, CANEVIF_SCIM_TOKEN_SHA256: 'not-a-digest' }, true), /digest/u);
+  assert.throws(() => scimOptions({ ...env, CANEVIF_SCIM_TOKEN_SHA256: 'not-a-digest' }, true), /empreinte SHA-256/u);
   const binding = { ...env, CANEVIF_SCIM_BIND_OIDC_SUBJECT: '1' };
-  assert.throws(() => scimOptions(binding, true), /OIDC/u);
+  assert.throws(() => scimOptions(binding, true), /CANEVIF_SCIM_BIND_OIDC_SUBJECT/u);
   assert.equal(scimOptions(binding, true, { issuer: 'https://identity.example.test' }).oidcIssuer, 'https://identity.example.test');
 });
 

@@ -271,10 +271,13 @@ export function createNotifications(db, { canEdit, transaction, ssoVisibilityFor
     removeExpiredDirectLimits: 'DELETE FROM notification_direct_mention_limits WHERE reset_at <= ?',
     directMention: `INSERT INTO notification_direct_mention_limits (author_id, recipient_id, reset_at, deliveries)
       VALUES (?, ?, ?, 1) ON CONFLICT (author_id, recipient_id) DO UPDATE SET deliveries = deliveries + 1 WHERE deliveries < ?`,
-    insert: 'INSERT INTO notifications (id, recipient_id, board_id, comment_id, kind) VALUES (?, ?, ?, ?, ?)',
-    trim: `DELETE FROM notifications WHERE recipient_id = ? AND ordinal < (
-      SELECT ordinal FROM notifications WHERE recipient_id = ? ORDER BY ordinal DESC LIMIT 1 OFFSET ?
-    )`,
+    // Un commentaire suivi par toute une salle s’annonce et se range en trois demandes, quel que soit le nombre de personnes.
+    insert: `INSERT INTO notifications (id, recipient_id, board_id, comment_id, kind)
+      SELECT json_extract(entry.value, '$[0]'), json_extract(entry.value, '$[1]'), ?, ?, json_extract(entry.value, '$[2]') FROM json_each(?) entry ORDER BY CAST(entry.key AS INTEGER)`,
+    crowded: `SELECT recipient_id FROM notifications WHERE recipient_id IN (SELECT value FROM json_each(?)) GROUP BY recipient_id HAVING count(*) > ?`,
+    trim: `DELETE FROM notifications WHERE ordinal IN (SELECT ordinal FROM (
+      SELECT ordinal, row_number() OVER (PARTITION BY recipient_id ORDER BY ordinal DESC) AS place
+      FROM notifications WHERE recipient_id IN (SELECT value FROM json_each(?))) AS ranked WHERE place > ?)`,
     ...readQueries(recipientActivity()),
     setRead: 'UPDATE notifications SET read = ? WHERE recipient_id = ? AND id = ?',
     boardRecipients: 'SELECT DISTINCT recipient_id FROM notifications WHERE board_id = ?',
@@ -367,11 +370,12 @@ export function createNotifications(db, { canEdit, transaction, ssoVisibilityFor
       return recipients;
     },
     deliver(boardId, commentId, recipients) {
-      for (const [userId, kind] of recipients) {
-        statement.insert.run(randomUUID(), userId, boardId, commentId, kind);
-        statement.trim.run(userId, userId, maxPerRecipient - 1);
-      }
-      tell(boardId, [...recipients.keys()]);
+      if (!recipients.size) return;
+      const people = [...recipients.keys()];
+      statement.insert.run(boardId, commentId, JSON.stringify(Array.from(recipients, ([userId, kind]) => [randomUUID(), userId, kind])));
+      const crowded = statement.crowded.all(JSON.stringify(people), maxPerRecipient).map(row => row.recipient_id);
+      if (crowded.length) statement.trim.run(JSON.stringify(crowded), maxPerRecipient);
+      tell(boardId, people);
     },
     deliverCardAssignment({ boardId, objectId, generation, revision, authorId, recipientId, time }) {
       const inserted = statement.insertCardAssignment.run(randomUUID(), recipientId, boardId, objectId, generation, revision, authorId, time).changes;

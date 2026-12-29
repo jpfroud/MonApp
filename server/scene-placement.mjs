@@ -128,7 +128,7 @@ export function createScenePlacements({
   const weight = db.prepare('SELECT SUM(octet_length(payload)) AS bytes FROM board_operations WHERE board_id = ? AND revision BETWEEN ? AND ?');
 
   /** Toute la pose et ce que le tableau en garde, en quelques demandes, quel que soit le nombre d’objets. */
-  const placedOperations = db.prepare('SELECT revision, payload, user_id FROM board_operations WHERE board_id = ? AND revision BETWEEN ? AND ? ORDER BY revision');
+  const placedOperations = db.prepare('SELECT /* board ?0 */ revision, payload, user_id FROM board_operations WHERE board_id = ? AND revision BETWEEN ? AND ? ORDER BY revision');
   const presentObjects = db.prepare('SELECT id, payload, created_revision FROM board_objects WHERE board_id = ? AND id IN (SELECT value FROM json_each(?)) AND deleted = 0');
   const presentBackgrounds = db.prepare('SELECT object_id, generation, color FROM board_text_backgrounds WHERE board_id = ? AND object_id IN (SELECT value FROM json_each(?))');
 

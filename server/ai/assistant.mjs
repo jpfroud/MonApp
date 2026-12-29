@@ -127,7 +127,8 @@ export function createAssistant(env, { log = entry => console.log(JSON.stringify
     enabled: Boolean(providers),
     config,
     providers,
-    personalBoards: Boolean(settings?.personalBoards),
+    /** Où l’IA est permise : hors des espaces ou non, et dans lesquels. Voir board-ai.mjs. */
+    offer: { personalBoards: Boolean(settings?.personalBoards), spaces: settings?.spaces ?? null },
     /** Nom lisible de l’IA qui répond à chaque fonction, quand l’exploitation en donne un. */
     labels: providers && Object.fromEntries(Object.keys(features).flatMap(feature => { const { label } = providerFor(feature); return label ? [[feature, label]] : []; })),
     /** Avant toute lecture du tableau : une demande déjà refusée ne fait rien travailler. Rend de quoi libérer la place. */

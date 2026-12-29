@@ -53,6 +53,13 @@ async function fixture(t) {
         assert.equal(entry.type, 'op', entry.message);
         return entry;
       },
+      async write(body) {
+        const op = { id: randomUUID(), ...body };
+        socket.send({ type: 'op', op, draftScope: initial.draftScope });
+        const entry = await socket.next(message => message.op?.id === op.id || message.opId === op.id);
+        assert.equal(entry.type, 'op', entry.message);
+        return entry;
+      },
       committed: (revision) => socket.next(message => message.type === 'op' && message.revision === revision),
     };
   }
@@ -190,4 +197,65 @@ test('successive crops undo and redo in order, and a legacy write breaks the cha
   assert.equal(denied.status, 409);
   assert.equal(denied.data.code, 'image_crop_changed');
   await expectState(replacement, afterSecond.objects);
+});
+
+/** Recadre deux fois, à travers des suppressions que Ctrl+Z défait. */
+test('une image recadrée puis supprimée revient avec son original, et ses recadrages s’annulent et se rétablissent encore', async t => {
+  const f = await fixture(t);
+  const initial = visible(await f.scene()).objects;
+  const page = await f.live(f.owner);
+  const perform = async (action, previousId) => ok(await f.invoke(f.owner, 'PUT', { requestId: randomUUID(), action, previousId })).receipt;
+  const current = async () => visible(await f.scene()).objects;
+  const again = async () => {
+    const [object] = await current();
+    await page.write({ kind: 'delete', objectId: object.id });
+    await page.write({ kind: 'create', object });
+  };
+  const first = ok(await f.invoke(f.owner, 'PUT', write(ok(await f.invoke(f.owner)).proof))).receipt;
+  const cropped = await current();
+  await again();
+  const source = ok(await f.invoke(f.owner));
+  assert.equal(source.originalUrl, square);
+  assert.deepEqual(source.crop, crop);
+  // Nouveau recadrage après le retour, annulé, puis le premier, d’avant la suppression.
+  const second = ok(await f.invoke(f.owner, 'PUT', { ...write(source.proof), crop: { ...crop, left: 0, top: 1 } })).receipt;
+  const recropped = await current();
+  const undoneSecond = await perform('undo', second.requestId);
+  assert.deepEqual(await current(), cropped);
+  await again();
+  const undoneFirst = await perform('undo', first.requestId);
+  assert.deepEqual(await current(), initial);
+  await again();
+  const redoneFirst = await perform('redo', undoneFirst.requestId);
+  assert.deepEqual(await current(), cropped);
+  const redoneSecond = await perform('redo', undoneSecond.requestId);
+  assert.deepEqual(await current(), recropped);
+  // Sans nouvelle suppression, toute la suite se défait encore.
+  await perform('undo', redoneSecond.requestId);
+  await perform('undo', redoneFirst.requestId);
+  assert.deepEqual(await current(), initial);
+  assert.ok(redoneFirst.generation > first.generation);
+});
+
+test('le recadrage s’annule après un déplacement défait, pas quand l’image est ailleurs ou d’un autre auteur', async t => {
+  const f = await fixture(t);
+  const initial = visible(await f.scene()).objects;
+  const page = await f.live(f.owner);
+  const undo = previousId => f.invoke(f.owner, 'PUT', { requestId: randomUUID(), action: 'undo', previousId });
+  const { receipt } = ok(await f.invoke(f.owner, 'PUT', write(ok(await f.invoke(f.owner)).proof)));
+  const [{ x }] = (await f.scene()).objects;
+  await page.update({ x: x + 40 });
+  assert.equal((await undo(receipt.requestId)).data.code, 'image_crop_changed');
+  await page.update({ x });
+  ok(await undo(receipt.requestId));
+  assert.deepEqual(visible(await f.scene()).objects, initial);
+
+  // Quelqu’un d’autre a recadré à l’identique avant la suppression : l’étape de la première personne ne vaut plus.
+  const mine = ok(await f.invoke(f.owner, 'PUT', write(ok(await f.invoke(f.owner)).proof))).receipt;
+  const theirs = ok(await f.invoke(f.editor, 'PUT', { ...write(ok(await f.invoke(f.editor)).proof), crop: { ...crop, top: 1 } })).receipt;
+  ok(await f.invoke(f.editor, 'PUT', { requestId: randomUUID(), action: 'undo', previousId: theirs.requestId }));
+  const [object] = (await f.scene()).objects;
+  await page.write({ kind: 'delete', objectId: object.id });
+  await page.write({ kind: 'create', object });
+  assert.equal((await undo(mine.requestId)).data.code, 'image_crop_changed');
 });

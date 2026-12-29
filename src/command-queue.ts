@@ -62,8 +62,9 @@ export type OwnWrites = {
   changedByOthers: (objectId: string, since: number) => boolean;
   /** Applique un geste dès que ses objets peuvent être écrits : tout de suite, le plus souvent. */
   apply: (gesture: CanvasGesture) => void;
-  /** Rend à la personne un texte qui n’a pas pu être enregistré. `closing` : le champ où il s’écrivait se ferme à l’instant. */
-  returnText: (text: string, reason: DropReason, closing?: boolean) => void;
+  /** Rend à la personne un texte qui n’a pas pu être enregistré. `closing` : le champ où il s’écrivait se ferme à l’instant.
+   * `writing` : la personne était dans le champ ; la suite de sa phrase rejoint ce texte, même après une pause. */
+  returnText: (text: string, reason: DropReason, closing?: boolean, writing?: boolean) => void;
 };
 
 /** Suivi d’une action qui lit, attend ou enchaîne plusieurs écritures avant de prendre son numéro. */
@@ -113,6 +114,8 @@ type Action = Origin & {
   failedAt?: number;
   /** Déjà annulée, ou déjà rétablie. */
   spent?: boolean;
+  /** Étape que cette annulation défait, une fois partie. */
+  step?: number;
   /** Sommet de la pile à rétablir, avant cette annulation. */
   undone?: unknown;
 };
@@ -166,6 +169,19 @@ export class CommandQueue {
   get acting() {
     this.#observe();
     return this.#actions.some(action => action.kind !== 'undo' && pending(action));
+  }
+  /**
+   * Étape que viserait une annulation demandée maintenant ; 0 s’il n’y en a pas, l’infini si son action n’a pas encore de numéro. Un geste
+   * qui attend sa réponse compte déjà, une étape qu’une annulation vise encore ne compte plus.
+   */
+  get next() {
+    this.#observe();
+    const { absorbed } = this.environment;
+    const undos = this.#actions.filter(action => action.kind === 'undo' && pending(action));
+    const taken = new Set(undos.map(({ step }) => step));
+    const waiting = this.#actions.filter(action => action.kind !== 'undo' && pending(action)).flatMap(({ orders }) => orders.length ? orders : [Infinity]);
+    const steps = [...new Set([...this.environment.steps(), ...waiting])].filter(order => !taken.has(order) && !absorbed?.(order)).sort((a, b) => b - a);
+    return steps[undos.filter(({ step }) => step === undefined).length] ?? 0;
   }
   /** Une étape à rétablir arrive. */
   get undoing() { return this.#actions.some(action => action.kind === 'undo' && pending(action)); }
@@ -438,6 +454,7 @@ export class CommandQueue {
   }
 
   #start(held: Held, step: number) {
+    if (held.kind === 'undo') held.step = step;
     held.undone = this.environment.undone();
     const outer = this.#running;
     this.#running = held;

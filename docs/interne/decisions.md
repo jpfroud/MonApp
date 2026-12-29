@@ -841,3 +841,22 @@ Reportées des fiches des lots 18 à 55, et du lot 12, le 23 décembre 2026. **A
 | A-12.11 | Un tableau personnel garde les adresses entières : son propriétaire les a saisies | — |
 | A-12.12 | Une grille qui refuse un dépôt n’écarte plus ses post-it | Les écarter puis les ramener |
 | A-12.13 | Un modèle se refuse au-delà de 24 Mio de source, quatre fois la limite du contenu | — |
+
+### [Lot 135 · Derniers points de confidentialité](../../specs/018-experience-mural/lots/135-derniers-points.md)
+
+Pris par délégation : le propriétaire a demandé le 28 décembre 2026 de retenir les choix recommandés. **À revoir par lui.**
+
+| Nº | Choix | Autre option |
+|---|---|---|
+| A-135.1 | Une étape masquée ne sort d’un export en image, PDF, PowerPoint ou CSV que pour qui peut la révéler ; les autres obtiennent un rideau « Étape masquée ». La fenêtre d’export le dit avant. Règle déjà retenue pour la copie | La laisser à tous ceux qui exportent, ou à personne |
+| A-135.2 | La déconnexion efface aussi les identifiants des derniers tableaux et salons : remplace A-12.9 | — |
+
+Le navigateur de qui peut modifier reçoit toujours ce contenu : question 4 de [En attente](en-attente.md), encore ouverte.
+
+### [Lot 125 · Fin du chantier serveur](../../specs/018-experience-mural/lots/125-fin-serveur.md)
+
+Retenu par le pilotage, par délégation, le 29 décembre 2026. **À revoir par le propriétaire.**
+
+| Réf. | Choix | Autre option |
+|---|---|---|
+| A-125.1 | Sur Kubernetes à un seul pod, Canevif éteint reste trois secondes à refuser les demandes (`CANEVIF_DEPARTURE_MS`), et la sonde le retire du Service après deux échecs d’une seconde. Chaque redémarrage coupe environ trois secondes de plus ; plus aucune demande ne reste muette jusqu’à deux minutes | Garder la coupure la plus courte : retirer le réglage et remettre la sonde à trois échecs de cinq secondes |

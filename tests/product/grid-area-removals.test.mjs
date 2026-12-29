@@ -200,9 +200,9 @@ test('a grid, then its notes, return from the history one after the other', { ti
   };
   await recover('grille');
   await expectOrder([]);
-  // Leur place n’est connue que de la page qui les a retirés : ils se rangent dans l’ordre des récupérations.
+  // Leur copie de secours garde leur place : ils retrouvent leur ordre d’avant, quel que soit celui des récupérations.
   for (const id of ['n2', 'n1', 'n3']) await recover(id);
-  await expectOrder(['n2', 'n1', 'n3']);
+  await expectOrder(ids(3));
   assert.equal((await read()).byId.get('grille').h, before.byId.get('grille').h);
 });
 

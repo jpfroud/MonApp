@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { plannedBoard } from './planned-board.mjs';
-import { openAtStartView, openExport, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { continueAsEditor, plannedBoard } from './planned-board.mjs';
+import { openAtStartView, openExport, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const note = (text, x, y) => ({ id: randomUUID(), type: 'sticky', text, x, y, w: 200, h: 140 });
@@ -83,6 +83,40 @@ test('un tableau réservé ne laisse pas un lecteur exporter les votes, qu’il 
   }
 });
 
+test('un export par zone et une partie choisie s’arrêtent aussi aux limites du canevas', async ({ page }) => {
+  await registerByApi(page, 'Lou Zones');
+  const { user } = await json(await page.request.get('/api/auth/me'));
+  const zone = (id, x, text) => ({ id, type: 'frame', x, y: -200, w: 500, h: 300, text });
+  const [near, far] = [randomUUID(), randomUUID()];
+  // Le canevas va de -320 à 320 : la première zone le dépasse à droite, la seconde est dehors.
+  const { board } = await json(await page.request.post('/api/boards/import', { data: { name: 'Zones bornées', objects: [zone(near, 0, 'À cheval'), zone(far, 4000, 'Zone dehors'),
+    { ...note('Dedans', 60, -100), frameParentId: near }, { ...note('Dépasse', 380, -100), frameParentId: near }, { ...note('Dehors', 4100, -100), frameParentId: far }] } }), 201);
+  const path = `/api/boards/${board.id}`;
+  const { draftScope } = await json(await page.request.get(path));
+  await json(await page.request.patch(`${path}/appearance/canvas-bounds`, { headers: { 'X-Canevif-Account': user.id }, data: { expectedVersion: 0, bounds: { width: 640, height: 480 }, draftScope } }));
+  let view;
+  page.on('websocket', socket => socket.on('framesent', ({ payload }) => { const message = JSON.parse(String(payload)); if (message.type === 'view') ({ view } = message); }));
+  await page.goto(`/?board=${board.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await expect.poll(() => view?.zoom).toBeGreaterThan(0);
+  // Par son titre, sur le canevas : la recherche mène à la zone et lève les limites qu’elle dépasse.
+  const surface = await page.getByTestId('board-canvas').boundingBox();
+  await page.mouse.click(surface.x + surface.width / 2 + (30 - view.x) * view.zoom, surface.y + surface.height / 2 + (-212 - view.y) * view.zoom);
+  const properties = await showObjectProperties(page, 'Exporter la zone');
+  const [picture] = await Promise.all([page.waitForEvent('download'), button(properties, 'Exporter la zone en SVG').click()]);
+  const svg = await readFile(await picture.path(), 'utf8');
+  expect(svg).toContain('Dedans');
+  expect(svg).not.toContain('Dépasse');
+  expect(Number(/viewBox="[^"]* ([\d.]+) [\d.]+"/u.exec(svg)[1])).toBe(320);
+
+  await openExport(page, 'Exporter en PDF');
+  const dialog = page.getByRole('dialog', { name: 'Exporter', exact: true });
+  await dialog.locator('input[name="export-content"][value="zones"]').check();
+  const [file] = await Promise.all([page.waitForEvent('download'), button(dialog, 'Exporter les zones en PDF').click()]);
+  const pdf = await readFile(await file.path(), 'latin1');
+  expect(pdf.match(/\/Type\s*\/Page\b/gu)).toHaveLength(1);
+});
+
 test('le double d’une carte sous une étape masquée sort aussi vide qu’à l’écran', async ({ page }) => {
   await registerByApi(page, 'Lou Carte');
   const card = (x, fields) => ({ id: randomUUID(), type: 'card', x, y: -100, w: 260, h: 160, ...fields });
@@ -117,6 +151,10 @@ test('le double d’une carte sous une étape masquée sort aussi vide qu’à l
   for (const file of [selection, part]) expect(await file()).toContain('gardée');
   await board.cover('hide', area);
   await expect(page.getByRole('img', { name: 'Étape masquée', exact: true })).toHaveCount(1);
+  // Qui anime peut révéler l’étape : ses exports la gardent.
+  for (const file of [selection, part]) expect(await file()).toContain('gardée');
+  // Une personne qui modifie sans animer ne l’obtient pas.
+  await continueAsEditor(page, board.id);
   for (const file of [selection, part]) {
     const text = await file();
     expect(text).toContain('Voisin');

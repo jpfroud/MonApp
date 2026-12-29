@@ -109,7 +109,11 @@ Sur un Kubernetes jetable d’un seul nœud, avec l’image réelle, pendant que
 | Pod figé | 22 s |
 | Pod isolé du réseau | 23 s |
 | PostgreSQL redémarré | 11 s |
+| Nœud perdu, avec un autre nœud en service | 45 s, sans rien faire |
+| Nœud perdu qui portait PostgreSQL | Pas de reprise seule ; 20 à 25 s après le geste ci-dessous |
 | Mise à jour avec étape de schéma, puis retour | 3,9 s, puis 3,5 s ; aucune demande refusée |
+
+**Nœud perdu qui portait PostgreSQL** : Kubernetes ne déplace pas la base seul, car il ne sait pas si l’ancienne écrit encore. S’assurer d’abord que ce nœud est éteint, puis `oc delete pod canevif-postgres-0 --force --grace-period=0`. **Jamais sur un nœud seulement injoignable** : deux PostgreSQL ouvriraient les mêmes données. Le volume doit aussi pouvoir suivre sur un autre nœud. Essayé sur trois nœuds, avec un stockage commun : toutes les écritures confirmées étaient là.
 
 **Les 22 à 23 s d’un pod figé ou isolé viennent de la page**, qui attend 20 s de silence avant d’ouvrir une autre liaison ; l’autre pod, lui, reprend le tableau en 5 s environ. Il n’est pas raccourci : PostgreSQL met jusqu’à 11 s à redémarrer, et toutes les pages se reconnecteraient d’un coup au pire moment.
 

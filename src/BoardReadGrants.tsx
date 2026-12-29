@@ -17,6 +17,12 @@ function statusOf(error: unknown) {
   return error instanceof Error && 'status' in error && typeof error.status === 'number' ? error.status : undefined;
 }
 
+/** Le serveur dit ce qui manque à l’installation : sa phrase remplace la nôtre. */
+function needsHttps(error: unknown): error is Error {
+  return error instanceof Error && 'details' in error && typeof error.details === 'object' && error.details !== null
+    && 'code' in error.details && error.details.code === 'read_grants_need_https';
+}
+
 function delegationRestricted(error: unknown): boolean {
   return error instanceof Error && 'details' in error && typeof error.details === 'object' && error.details !== null
     && 'code' in error.details && error.details.code === 'board_read_grant_restricted';
@@ -93,6 +99,9 @@ function BoardApiGrantPanel({ boardId, accountId, request, scope }: Props) {
         setGrants([]);
         setSecret(null);
         setError(t('La classification du tableau bloque la délégation de lecture.'));
+      } else if (needsHttps(failure)) {
+        setGrants(null);
+        setError(failure.message);
       } else if (status === 401 || status === 403 || status === 404) {
         setGrants(null);
         setSecret(null);

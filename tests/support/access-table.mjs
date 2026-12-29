@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
  * Tableau : `viewer` < `commenter` < `editor` < `facilitator` < `owner`. Espace : `member` < `administrator` < `holder` (son propriétaire).
  * `steward` : qui modifie le tableau et administre aussi son espace ; le propriétaire du tableau seul ne suffit pas.
  * `account` : tout compte ; `application` : administration générale ; `open` : sans compte ; `visitor`, `contributor` : un lien de visite ; `read-token`, `note-token` : un connecteur.
+ * Après `#`, une variante : même adresse, autre demande.
  * `{…}` se remplace par un identifiant du décor (access-world.mjs).
  */
 export const boardRoutes = `
@@ -14,6 +15,7 @@ DELETE /api/boards/{board} owner
 POST /api/boards/{board}/share owner
 PATCH /api/boards/{board}/share owner
 DELETE /api/boards/{board}/share?email={address} owner
+DELETE /api/boards/{board}/share?member={editor} owner
 POST /api/boards/{board}/share/members owner
 POST /api/boards/{board}/share/candidates owner
 GET /api/boards/{board}/group-grants owner
@@ -57,10 +59,22 @@ POST /api/boards/{board}/note-tag-clusters/preview editor
 POST /api/boards/{board}/note-author-clusters/preview editor
 POST /api/boards/{board}/note-keyword-clusters/preview editor
 POST /api/boards/{board}/note-theme-clusters/preview editor
+POST /api/boards/{board}/note-clusters editor
+POST /api/boards/{board}/note-color-clusters editor
+POST /api/boards/{board}/note-color-clusters/history editor
+POST /api/boards/{board}/note-tag-clusters editor
+POST /api/boards/{board}/note-tag-clusters/history editor
+POST /api/boards/{board}/note-author-clusters editor
+POST /api/boards/{board}/note-author-clusters/history editor
+POST /api/boards/{board}/note-keyword-clusters editor
+POST /api/boards/{board}/note-keyword-clusters/history editor
+POST /api/boards/{board}/note-theme-clusters editor
+POST /api/boards/{board}/note-theme-clusters/history editor
 GET /api/boards/{board}/versions owner
 POST /api/boards/{board}/versions owner
 GET /api/boards/{board}/versions/{version} owner
 PATCH /api/boards/{board}/versions/{version} owner
+PATCH /api/boards/{board}/versions/{version}#objets owner
 DELETE /api/boards/{board}/versions/{version} owner
 POST /api/boards/{board}/versions/{version} owner
 GET /api/boards/{board}/replays viewer
@@ -112,6 +126,7 @@ POST /api/boards/{board}/room-chat commenter
 POST /api/boards/{board}/archive owner
 POST /api/boards/{board}/restore owner
 POST /api/boards/{board}/local-data-key editor
+POST /api/boards/{board}/local-data-key#table-views viewer
 PUT /api/boards/{board}/favorite viewer
 DELETE /api/boards/{board}/favorite viewer
 POST /api/boards/{board}/scene-placements editor
@@ -195,7 +210,21 @@ PATCH /api/boards/{board}/synced-copies/{missing}?view=table editor
 PUT /api/boards/{board}/synced-copies/{missing}?view=table-presentation owner
 GET /api/boards/{board}/data-discovery steward
 POST /api/boards/{board}/data-discovery steward
-POST /api/boards/{board}/ai/summary editor`;
+POST /api/boards/{board}/ai/summary editor
+POST /api/boards/{board}/ai/themes editor
+POST /api/boards/{board}/ai/tone editor
+POST /api/boards/{board}/ai/title editor
+POST /api/boards/{board}/ai/correct editor
+POST /api/boards/{board}/ai/rewrite editor
+POST /api/boards/{board}/ai/shorten editor
+POST /api/boards/{board}/ai/translate editor
+POST /api/boards/{board}/ai/ideas editor
+POST /api/boards/{board}/ai/mindmap editor
+POST /api/boards/{board}/ai/diagram editor
+POST /api/boards/{board}/ai/grid editor
+POST /api/boards/{board}/ai/branch editor
+POST /api/boards/{board}/ai/report editor
+POST /api/boards/{board}/ai/question editor`;
 
 export const spaceRoutes = `
 GET /api/organizations/{org}/overview administrator
@@ -310,7 +339,8 @@ POST /api/organization-invites/preview
 POST /api/organization-invites/redeem
 GET /api/notifications
 GET /api/notifications/preferences
-PATCH /api/notifications/preferences
+PUT /api/notifications/preferences
+PUT /api/notifications/preferences#choix
 PATCH /api/notifications/{missing}
 GET /api/boards
 POST /api/boards
@@ -340,6 +370,11 @@ const fresh = () => randomUUID();
 const zeros = '0'.repeat(64);
 const clusters = (mode = {}) => ({ scope, ids }) => ({ draftScope: scope, requestId: fresh(), noteIds: [ids.note, ids.second], ...mode });
 const undo = extra => ({ scope }) => ({ action: 'undo', requestId: fresh(), draftScope: scope, ...extra });
+const sorts = { color: { titles: null }, tag: {}, author: { publishNames: true }, keyword: {}, theme: ({ ids }) => ({ groups: [{ title: 'Idées', noteIds: [ids.note, ids.second] }] }) };
+const backwards = ({ scope }) => ({ draftScope: scope, requestId: fresh(), previousRequestId: fresh(), direction: 'undo' });
+/** Chaque demande à l’IA : sans contenu, sur tout le tableau, ou sur des objets choisis. */
+const asks = { ...Object.fromEntries(['ideas', 'mindmap', 'diagram', 'grid', 'question'].map(name => [name, { prompt: 'Une demande' }])), report: {},
+  ...Object.fromEntries(['themes', 'tone', 'title', 'correct', 'rewrite', 'shorten', 'translate', 'branch'].map(name => [name, { chosen: true }])) };
 /** Corps bien formés : sans eux, une route qui lit la demande avant le droit répondrait 400 à tout le monde et ne prouverait rien. */
 export const bodies = {
   'PATCH /api/boards/{board}': { name: 'Nouveau nom' },
@@ -363,6 +398,16 @@ export const bodies = {
   'POST /api/boards/{board}/connector-steps': undo({ previousRequestId: fresh() }),
   'POST /api/boards/{board}/connector-attachments': undo({ previousRequestId: fresh() }),
   'POST /api/boards/{board}/note-clusters/preview': ({ scope, ids }) => ({ draftScope: scope, requestId: fresh(), noteIds: [ids.note, ids.second], title: 'Idées' }),
+  'POST /api/boards/{board}/note-clusters': clusters({ title: 'Idées', previewToken: `${Date.now()}.${'A'.repeat(43)}` }),
+  ...Object.fromEntries(Object.entries(sorts).flatMap(([name, extra]) => [
+    [`POST /api/boards/{board}/note-${name}-clusters`, context => clusters({ ...typeof extra === 'function' ? extra(context) : extra, previewToken: `${Date.now()}.${'A'.repeat(43)}` })(context)],
+    [`POST /api/boards/{board}/note-${name}-clusters/history`, backwards]])),
+  ...Object.fromEntries(Object.entries(asks).map(([name, { chosen, ...extra }]) => [`POST /api/boards/{board}/ai/${name}`,
+    ({ scope, ids }) => ({ draftScope: scope, objectIds: chosen ? [ids.note] : [], ...extra })])),
+  'PUT /api/notifications/preferences': { cardAssignments: true },
+  'PUT /api/notifications/preferences#choix': { kind: 'mention', enabled: true },
+  'PATCH /api/boards/{board}/versions/{version}#objets': ({ scope, ids }) => ({ operationId: fresh(), draftScope: scope, objectId: ids.note, expectedText: 'note à lire' }),
+  'POST /api/boards/{board}/local-data-key#table-views': { purpose: 'table-views' },
   'POST /api/boards/{board}/note-clusters/history': ({ scope }) => ({ draftScope: scope, requestId: fresh(), previousRequestId: fresh(), direction: 'undo' }),
   'POST /api/boards/{board}/note-color-clusters/preview': clusters({ titles: null }),
   'POST /api/boards/{board}/note-tag-clusters/preview': clusters(),

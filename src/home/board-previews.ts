@@ -20,6 +20,15 @@ export function clearBoardPreviews() {
   owner = undefined;
 }
 
+/** Masquer ou révéler une étape change le dessin sans dater le tableau : son image se relit au prochain passage à l’accueil. */
+export function forgetBoardPreview(boardId: string) {
+  for (const [key, { url }] of kept) {
+    if (!key.startsWith(`${boardId} `)) continue;
+    kept.delete(key);
+    if (url) URL.revokeObjectURL(url);
+  }
+}
+
 function remember(key: string, state: PreviewState) {
   kept.set(key, state);
   if (kept.size <= limits.kept) return;

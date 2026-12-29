@@ -62,12 +62,14 @@ test('member snapshot advertises only the text backgrounds of live object incarn
   assert.equal((await socket.next(message => message.opId === rawWrite.id)).code, 'invalid_request');
   assert.equal((await call(path)).data.revision, current.revision);
 
-  for (const fields of [{ kind: 'delete', objectId: paragraph.id }, { kind: 'create', object: paragraph }]) {
+  // Remis tel quel, le texte retrouve son fond ; un autre texte sous le même identifiant n’en hérite pas.
+  for (const [fields, backgrounds] of [[{ kind: 'delete', objectId: paragraph.id }, []], [{ kind: 'create', object: paragraph }, current.textBackgrounds],
+    [{ kind: 'delete', objectId: paragraph.id }, []], [{ kind: 'create', object: { ...paragraph, text: 'Un autre texte' } }, []]]) {
     const op = { id: randomUUID(), ...fields };
     socket.send({ type: 'op', op, draftScope: current.draftScope });
     await socket.next(message => message.op?.id === op.id);
+    assert.deepEqual((await snapshot(owner, [['textBackgrounds', '1']])).snapshot.textBackgrounds, backgrounds);
   }
-  assert.deepEqual((await snapshot(owner, [['textBackgrounds', '1']])).snapshot.textBackgrounds, []);
 });
 
 test('a scene field for a text background breaks the previous version’s strict frame projection', {

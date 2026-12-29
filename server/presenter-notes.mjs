@@ -78,7 +78,7 @@ export function createPresenterNotes(db, { requireBoard, transaction, now = Date
   const captureCut = db.prepare(`INSERT /* board :boardId */ INTO board_presenter_note_cuts
     (board_id, frame_id, delete_revision, user_id, expires_at, version, text)
     SELECT board_id, frame_id, :deleteRevision, user_id, :expiresAt, version, text
-    FROM board_presenter_notes WHERE board_id = :boardId AND frame_id = :frameId`);
+    FROM board_presenter_notes WHERE board_id = :boardId AND frame_id = :frameId AND (text IS NOT NULL OR :emptied = 1) ON CONFLICT DO NOTHING`);
   const restoreCut = db.prepare(`INSERT /* board :boardId */ INTO board_presenter_notes (board_id, user_id, frame_id, version, text)
     SELECT board_id, user_id, frame_id, version, text FROM board_presenter_note_cuts
     WHERE board_id = :boardId AND frame_id = :frameId AND delete_revision = :deleteRevision AND expires_at > :cutoff`);
@@ -123,9 +123,10 @@ export function createPresenterNotes(db, { requireBoard, transaction, now = Date
         return { text, version, frameRevision };
       });
     },
-    captureCut(boardId, frameId, deleteRevision, expiresAt) {
+    /** `emptied` : garde aussi la trace des notes vidées, comme la coupe d’une grille l’a toujours fait. */
+    captureCut(boardId, frameId, deleteRevision, expiresAt, emptied = true) {
       if (!db.isTransaction) throw new Error('Presenter note capture requires a transaction.');
-      captureCut.run({ boardId, frameId, deleteRevision, expiresAt });
+      captureCut.run({ boardId, frameId, deleteRevision, expiresAt, emptied: Number(emptied) });
     },
     restoreCut(boardId, frameId, deleteRevision, cutoff) {
       if (!db.isTransaction) throw new Error('Presenter note recovery requires a transaction.');

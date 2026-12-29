@@ -8,7 +8,7 @@ import { omitDefaultFrameAppearance } from './frame-appearance.mjs';
 import { rotatedShapeBounds } from './shape-rotation.mjs';
 import { scalesStroke, visitorCreationFields, visitorEditableFields, visitorFormattedTypes, visitorGeometryFields, visitorRemovableFields,
   visitorStickyAppearanceFields } from './visitor-edit-fields.mjs';
-import { boardObjectInput, identifier, invalid, RequestError, requireRecord, signature, validateObjectFields } from './validation.mjs';
+import { boardObjectInput, identifier, invalid, RequestError, requireRecord, objectSignature, signature, validateObjectFields } from './validation.mjs';
 
 /**
  * Modifications ordinaires du tableau ouvertes à un invité : créer, modifier, supprimer, à un ou plusieurs objets.
@@ -345,7 +345,8 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const objectId = operation.objectId ?? operation.object.id;
     if (plannerManaged(boardId, operation)) throw gridAreaManaged();
     const { carried, ...writeOptions } = options;
-    const store = () => writeSceneOperation(boardId, null, operation, revision, time, { requireUnlocked: true, visitorEdit: true,
+    let changes;
+    const store = () => changes = writeSceneOperation(boardId, null, operation, revision, time, { requireUnlocked: true, visitorEdit: true,
       captureForRecovery: false, coverGuard: session.curtain, ...writeOptions });
     const write = () => carried ? withGridPermits(boardId, [objectId], store) : store();
     try {
@@ -362,7 +363,8 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     }
     updateRevision.run(revision, time, boardId);
     const { expectedCreatedRevision, expectedFrameLayout, expectedText, expectedImageAlt, ...broadcast } = operation;
-    return { operation: broadcast, broadcast, objectId, createdRevision, revision, time, before, textFormat: format };
+    return { operation: broadcast, broadcast, objectId, createdRevision, revision, time, before, textFormat: format,
+      ...(changes?.returnedBackground && { returnedBackground: changes.returnedBackground }), ...(changes?.returnedStep && { returnedStep: true }) };
   }
 
   /** Les anciennes commandes, gardées pour les pages déjà ouvertes, ne sortent pas plus un objet du canevas que la commande générale. */
@@ -606,7 +608,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const object = target(boardId, objectId, createdRevision);
     if (source.kind === 'create') {
       const format = boardRichText.read(boardId, objectId, createdRevision) ?? null;
-      if (signature(object) !== signature(source.object) || signature(format) !== signature(source.visitorFormat ?? null)
+      if (objectSignature(object) !== objectSignature(source.object) || signature(format) !== signature(source.visitorFormat ?? null)
         || holdsCells(boardId, object, createdRevision)) throw historyConflict();
       return remove(session, revision, id, object, createdRevision, { ownCreation: true });
     }

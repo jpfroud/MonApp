@@ -263,3 +263,46 @@ test('lien périmé, compte étranger à l’espace, session finie et compte rem
     expect(state.failed).toBe(false);
   });
 });
+
+test('connexion d’entreprise manuelle : un compte connu revient à son invitation', async ({ browser }) => {
+  await runWithProvider(browser, async fixture => {
+    const shop = await workshop(fixture);
+    const page = await fixture.tab(), password = randomUUID();
+    await fixture.post(page, '/auth/register', { name: 'Camille Essai', email: 'camille@example.test', password });
+    await page.goto('/');
+    await chooseAccountCommand(page, 'Associer une identité d’organisation');
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Mot de passe actuel').fill(password);
+    await dialog.getByRole('button', { name: 'Associer mon identité' }).click();
+    await expect(page.getByText('Votre identité d’organisation est associée à ce compte.')).toBeVisible();
+    await chooseAccountCommand(page, 'Se déconnecter');
+    const token = await shop.token('commenter');
+    await page.goto(shop.link(token));
+    await sso(page).click();
+    await expect(consent(page)).toBeVisible();
+    await button(page, 'Rejoindre ce tableau').click();
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    expect(await known(page)).not.toContain(token);
+  }, { autoLogin: '0' });
+});
+
+test('le propriétaire qui ouvre une invitation ne la consomme pas, et le lit', async ({ browser }) => {
+  await runWithProvider(browser, async fixture => {
+    const shop = await workshop(fixture);
+    const [token, space] = [await shop.token('commenter'), await shop.spaceToken()];
+    await shop.owner.goto(shop.link(token));
+    const notice = shop.owner.getByRole('status').filter({ hasText: 'L’invitation reste valable pour une autre personne.' });
+    await expect(notice).toBeVisible();
+    await notice.getByRole('button', { name: 'Compris' }).click();
+    await expect(notice).toHaveCount(0);
+    await shop.owner.goto(shop.spaceLink(space));
+    await expect(notice).toBeVisible();
+    const page = await fixture.tab();
+    await page.goto(shop.link(token));
+    await sso(page).click();
+    await button(page, 'Rejoindre ce tableau').click();
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    await page.goto(shop.spaceLink(space));
+    await expect(page.getByRole('heading', { name: 'Salons', exact: true })).toBeVisible();
+  });
+});

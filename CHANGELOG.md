@@ -2,7 +2,67 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
-## 1.0.5 · en préparation
+## 1.0.6 · en préparation
+
+**En bref**
+
+- **Un gros geste ne fait plus attendre les autres** : grande copie, tableau archivé rouvert, contenu posé, commentaire suivi par toute une salle.
+- **Beaucoup de visiteurs à la fois** : leurs gestes s’enregistrent bien plus vite.
+- **Kubernetes à un seul pod** : une demande partie pendant un redémarrage ne reste plus sans réponse jusqu’à deux minutes.
+
+**À savoir avant de mettre à jour** : sur Kubernetes à un seul pod, chaque redémarrage coupe environ trois secondes de plus. La première mise à jour depuis la 1.0.5 peut encore laisser une demande sans réponse : c’est l’ancienne version qui s’arrête.
+
+**À faire avant de mettre à jour, si l’IA est réglée avec `CANEVIF_AI_PERSONAL_BOARDS=0`** : nommer les espaces autorisés dans `CANEVIF_AI_SPACES`. Sans cette liste, l’IA se ferme dans tous les espaces, et Canevif le dit à son démarrage. Avant, chacun la rouvrait en créant son propre espace. [Réglages de l’IA](docs/operations/ia-installation.md#limites).
+
+### Corrigé
+
+- **Atelier avec une centaine de visiteurs** : quand tous écrivent, un geste s’enregistre le plus souvent en moins d’une seconde, au lieu de cinq.
+- **Commentaires suivis par beaucoup de personnes** : une rafale de commentaires ne bloque plus le service.
+- **Dupliquer un tableau de plus de 10 000 objets, ou avec une vidéo**, et **rouvrir un grand tableau archivé** : les autres continuent de travailler pendant ce temps.
+- **Poser ou retirer un contenu de la bibliothèque, ranger des post-it en grille, mettre un tableau en favori** : le reste du service répond pendant le geste.
+- **Page restée sans réponse** : après cinq secondes de silence, une lecture, ou la création d’un tableau ou d’un commentaire, repart seule, sans doublon.
+- **Kubernetes à un seul pod** : éteint, Canevif refuse aussitôt les nouvelles demandes pendant trois secondes, le temps que Kubernetes cesse de lui en envoyer.
+- **Journal** : télécharger le fichier d’un tableau, seul, dans un lot ou en PowerPoint modifiable, y laisse une ligne par personne, tableau et jour.
+- **Lien visiteur avec phrase** : une salle entière entre avec la bonne phrase. Seules les phrases fausses comptent.
+- **Déconnexion** : ce navigateur oublie vos tableaux récents, vos dernières vues et vos lectures. Un travail pas encore envoyé vous attend, chiffré.
+- **Tableau gelé** : les sous-titres d’une vidéo ne se retirent plus et ne se remplacent plus.
+- **Exports par zone et d’une partie choisie** : ils s’arrêtent aux limites du canevas.
+- **Étapes masquées** : un export en image, PDF, PowerPoint ou CSV ne contient leur contenu que pour qui peut les révéler. Les autres obtiennent un cadre « Étape masquée ». La fenêtre d’export le dit avant.
+- **Tableaux intégrés à un site** : beaucoup de lecteurs à la fois ne ralentissent plus Canevif.
+- **Invitations** : règles des liens d’invitation resserrées. Après une connexion d’entreprise manuelle, vous revenez à votre invitation. Un message vous dit que votre propre lien, essayé, reste valable.
+- **Jetons de lecture sans HTTPS** : la fenêtre dit ce qui manque et avec quels réglages.
+- **Serveur sans place** : la page le dit, au lieu d’une erreur sans cause.
+- **Exploitation** : réglage faux au démarrage dit en français ; jeton d’annuaire expiré et appels de groupe perdus écrits au journal, avec quoi faire.
+- **Windows, Kubernetes** : une mise à jour efface l’image de la version qui ne sert plus au retour, et elle seule.
+- **Documents joints au ZIP** : plus de lien cassé.
+- **Guide à plusieurs pods** : quoi faire quand le nœud de PostgreSQL est perdu.
+
+- **Planificateur** : son volet règle le titre, les noms, l’ordre et l’ajout des colonnes. Il s’ouvre à la pose, sauf sur un petit écran.
+- **Plus de 200 objets choisis** : copier, couper et doubler vont jusqu’à 2 000 objets simples, en une seule annulation. Avec une grille, un tableau, un croquis ou un texte mis en forme, la limite reste de 200.
+- **Cartes mentales** : un nœud suit la taille de son texte et écarte ses voisins ; verrouiller une carte verrouille sa branche repliée ; deux ajouts au même instant ne se recouvrent plus.
+- **Zones** : « Zone seule » accepte un objet verrouillé ; plusieurs post-it entrent ensemble dans une grille ; une zone rangée dans une autre s’ajoute au plan, sous celle qui la tient.
+- **Flèche dont l’objet part avec sa zone** : elle reste où on la voyait, et l’annulation la rend.
+- **Recherche** : « Tout sélectionner » ouvre les branches repliées, « suivant » continue après une suppression, et un tableau montre la cellule trouvée.
+- **Pendant une saisie** : le bouton du milieu déplace la vue sans fermer le texte, et la barre ne couvre plus le champ.
+- **Annuler sur un texte importé** : il retrouve sa hauteur.
+
+### Exploiter
+
+- **Inscriptions par mot de passe** : cent par adresse réseau en cinq minutes. `CANEVIF_REGISTRATIONS_PER_NETWORK` change ce nombre.
+
+## 1.0.5 · 29 décembre 2026
+
+**En bref**
+
+- **Votre texte et ceux des autres** : objet verrouillé, supprimé ou changé pendant que vous écrivez, coupure, second onglet, mode privé : le texte revient ou se réunit, au lieu de se perdre.
+- **Annuler et rétablir** : un geste arrêté par un verrou ou par une autre personne ne bloque plus les précédents.
+- **Flèches** : plus de crochet entre objets proches ; l’aller et le retour s’écartent.
+- **Tableaux de cellules** : taper dans une ligne ou une colonne neuve, coller une plage et travailler à deux sans erreur.
+- **Ateliers** : une coupure brève n’arrête plus la présentation ; vote, minuteur et mode privé reprennent où ils en étaient.
+- **Téléphone et clavier** : pincer agrandit partout, et le clavier reste où vous étiez.
+- **Installation** : `-Restaurer` sous Windows, un script de mise à jour sous Linux, et des arrêts qui disent quoi faire.
+
+**À savoir avant de mettre à jour** : personne n’a à se reconnecter depuis la 1.0.4. Une étape s’ajoute à la base pendant le service, et le retour à la version d’avant reste possible.
 
 ### Nouveau
 
@@ -43,6 +103,15 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Clavier** : après Échap, `Alt+H` entre de nouveau dans le groupe choisi.
 - **Chat du curseur** : la bulle ne se cache plus sous la barre d’outils.
 - **Kanban au téléphone** : les dates s’affichent en entier.
+
+**Annuler et rétablir**
+
+- **Geste arrêté par un verrou** : il attend, et les plus anciens s’annulent. Le verrou levé, il s’annule à son tour.
+- **Plusieurs objets changés ensemble, l’un supprimé par quelqu’un** : le changement s’annule sur les autres.
+- **Objet sorti d’une zone, verrouillée ensuite** : il reprend sa place, et la page dit qu’il n’est plus dans la zone.
+- **Objet remis** : il reprend son rang, entre ce qu’il couvrait et ce qui le couvrait. Les copies aussi gardent leur ordre.
+- **`Ctrl+Z`** marche aussi depuis un curseur de réglage.
+- **Clic simple dans une sélection de plusieurs objets** : il ne garde que l’objet cliqué. Glisser emporte toujours tout.
 
 **Tableaux et cellules**
 

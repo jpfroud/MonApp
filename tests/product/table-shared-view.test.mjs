@@ -93,5 +93,9 @@ test('shared table view belongs to the confirmed original grid and its current a
   await call(viewer, viewPath(), { status: 404, code: 'table_not_found' });
   const recreated = await submit({ kind: 'create', object });
   await call(viewer, viewPath(), { status: 409, code: 'shared_table_view_generation' });
-  assert.deepEqual(await call(viewer, viewPath(recreated.revision)), { ...empty, generation: recreated.revision });
+  // La même grille remise retrouve sa vue ; une autre sous le même identifiant n’en hérite pas.
+  assert.deepEqual(await call(viewer, viewPath(recreated.revision)), { ...replaced, generation: recreated.revision });
+  await submit({ kind: 'delete', objectId: object.id });
+  const other = await submit({ kind: 'create', object: { ...object, text: serializeTableText([['Autre', 'Grille'], ['', '']]) } });
+  assert.deepEqual(await call(viewer, viewPath(other.revision)), { ...empty, generation: other.revision });
 });

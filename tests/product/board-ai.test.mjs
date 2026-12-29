@@ -267,3 +267,43 @@ test('une réécriture part entière ou ne part pas, et laisse de côté ce qui 
   assert.equal(code(await f.ask(f.editor, 'translate', ['long'], { options: { language: 'en' } })), '413 ai_too_long');
   assert.equal(f.llm.calls.length, sent);
 });
+
+test('l’IA fermée hors des espaces ne se rouvre pas en créant le sien : l’exploitation nomme les espaces autorisés', async t => {
+  const closed = { CANEVIF_AI_PERSONAL_BOARDS: '0' };
+  const f = await fixture(t, { env: closed, organization: true, objects: ideas });
+  const organizationId = f.path.split('/').at(-1);
+  assert.equal((await f.ok(f.owner, f.at)).ai, undefined);
+  assert.equal(code(await f.ask(f.owner, 'summary', ['a'])), '403 ai_unavailable_here');
+  assert.equal((await f.ok(f.owner, '/api/organizations')).organizations[0].ai, undefined, 'aucun réglage à montrer là où l’IA n’est pas');
+
+  const server = async (t, env) => {
+    const app = await startServer(f.database.path, { staticDir: null, aiOptions: { log() {}, env: { CANEVIF_AI_BASE_URL: f.llm.url, CANEVIF_AI_MODEL: 'petit-modele', ...env } } });
+    t.after(() => app.close());
+    const get = async path => (await request(app.url, path, { cookie: f.owner.cookie, headers: { 'X-Canevif-Account': f.owner.id } })).data;
+    const ask = async at => fetch(`${app.url}${at}/ai/summary`, { method: 'POST', headers: { Cookie: f.owner.cookie, 'Content-Type': 'application/json', 'X-Canevif-Account': f.owner.id },
+      body: JSON.stringify({ draftScope: (await get(at)).draftScope, objectIds: ['a'] }) }).then(async response => ({ status: response.status, text: await response.text() }));
+    return { get, ask };
+  };
+  const personal = `/api/boards/${(await f.ok(f.owner, '/api/boards', 'POST', { name: 'À moi' })).board.id}`;
+  await t.test('un espace autorisé, et lui seul', async t => {
+    const { get, ask } = await server(t, { ...closed, CANEVIF_AI_SPACES: organizationId.toUpperCase() });
+    assert.ok((await get(f.at)).ai);
+    assert.equal((await get('/api/organizations')).organizations[0].ai, true);
+    const answered = await ask(f.at);
+    assert.equal(answered.status, 200);
+    assert.match(answered.text, /"type":"done"/u);
+    assert.equal(f.llm.calls.length, 1);
+    assert.equal((await get(personal)).ai, undefined);
+    assert.equal((await ask(personal)).status, 403);
+  });
+  await t.test('un autre espace autorisé ne l’ouvre pas ici', async t => {
+    const { get, ask } = await server(t, { ...closed, CANEVIF_AI_SPACES: randomUUID() });
+    assert.equal((await get(f.at)).ai, undefined);
+    assert.equal((await ask(f.at)).status, 403);
+  });
+  await t.test('sans rien fermer, chaque espace garde l’IA', async t => {
+    const { get } = await server(t, {});
+    assert.ok((await get(f.at)).ai);
+    assert.ok((await get(personal)).ai);
+  });
+});

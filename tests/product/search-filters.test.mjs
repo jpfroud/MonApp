@@ -242,6 +242,9 @@ test('replacing goes from one rewritable result to the next and leaves protected
   assert.equal(replaceObjectText('Lot un, lot deux, pilote', pattern, '$& €'), '$& € un, $& € deux, pi$& €e');
   const { pattern: word } = textQuery({ ...emptySearch, text: 'lot', wholeWord: true, matchCase: true }, true);
   assert.equal(replaceObjectText('Lot un, lot deux, pilote', word, 'phase'), 'Lot un, phase deux, pilote');
+  // Une espace trouve l’insécable, mais deux lignes ne se réunissent pas.
+  const { pattern: spaced } = textQuery({ ...emptySearch, text: 'Paris Lyon' }, true);
+  assert.equal(replaceObjectText('Paris\nLyon, Paris\u00a0Lyon', spaced, 'Paris-Lyon'), 'Paris\nLyon, Paris-Lyon');
 });
 
 test('an exact search still reads both apostrophes and any space, and a case-sensitive one reads every field', () => {
