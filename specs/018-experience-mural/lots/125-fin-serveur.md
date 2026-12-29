@@ -92,3 +92,27 @@ La cadence du serveur n’a pas bougé : 0,60 à 0,70 renouvellement par seconde
 6. Troisième liste du lot (**F12, F13, F17, F22, F40, F41, F57, F58**) et **G31** : non commencés. F34 demanderait un schéma : proposition à écrire.
 
 Écarté : la création depuis un modèle par parts, un modèle étant borné à 200 objets.
+
+## Demande sans réponse pendant un redémarrage, Kubernetes à un pod
+
+**Constat du lot 132.** Environ un redémarrage sur huit, une demande reste muette 39 à 134 s, dans toutes les versions depuis la 1.0.0. Rien ne se perd.
+
+**Cause, reproduite sur un cluster k3s à deux nœuds.** Entre la fin du pod et le moment où Kubernetes l’apprend au Service, environ 50 ms, une liaison neuve part vers l’adresse du pod éteint. Quand un autre pod partage son nœud, ce qui est le cas de PostgreSQL, le nœud croit encore cette adresse vivante : rien ne refuse la demande. Le système la renvoie au même endroit et n’abandonne qu’après 39, 71 ou 134 s. Pod seul sur son nœud : refus en 3 s.
+
+**Correction.**
+
+- `CANEVIF_DEPARTURE_MS`, 3 000 dans `kubernetes/base` : éteint, Canevif reste en vie sans écouter. Une demande neuve est refusée aussitôt, le temps que la sonde, à présent deux échecs d’une seconde, retire le pod du Service. Sans ce réglage, avec Docker ou un manifeste d’avant, rien ne change. À plusieurs pods, `preStop` fait déjà ce travail : réglage à zéro, sonde d’avant.
+- La page renvoie une fois, après cinq secondes de silence, une lecture ou la création d’un tableau ou d’un commentaire, qui portent un identifiant reconnu par le serveur. Le premier essai n’est pas coupé : la première réponse l’emporte. Aucune autre écriture ne repart seule, pour ne pas la doubler ; elle garde le délai qu’elle avait.
+
+| Vrai serveur de Canevif, liaisons neuves toutes les 15 ms | Avant | Après |
+|---|---|---|
+| Demandes restées muettes | 19 en 5 redémarrages, 71 à 135 s | 0 en 14 |
+| Coupure à chaque redémarrage | 6,6 à 7,0 s | 8,6 à 9,6 s |
+
+**Prix.** Environ trois secondes de coupure en plus à chaque redémarrage à un pod. Retour : retirer le réglage et remettre la sonde à trois échecs de cinq secondes.
+
+**Contrôles.** `silent-server` (six essais), `http-connections`, `surcouches` 18 sur 18 ; parcours serveur injoignable, serveur calé, chargement manqué et liaison muette sous les trois moteurs. Relecture `enterprise-reviewer` : aucun bloquant ; deux importants corrigés, lecture lente coupée et sonde trop sensible à plusieurs pods. Sa correction n’a pas été relue.
+
+**Non essayé.** OpenShift et sa Route à un pod ; Docker Desktop. Les réglages Kubernetes demandent une validation humaine.
+
+**Mineurs laissés.** Un commentaire renvoyé ne redit pas qu’un avis de mention a été retenu. `compose.yaml` ne fixe pas `stop_grace_period` : Docker arrête à dix secondes, avant la fin possible d’un long arrêt.

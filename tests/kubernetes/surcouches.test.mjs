@@ -24,6 +24,9 @@ test('par défaut, un seul pod, remplacé et jamais doublé, et trois sondes dis
     const app = appOf(every[name]);
     assert.deepEqual([app.startupProbe, app.readinessProbe, app.livenessProbe].map(({ httpGet }) => httpGet.path), ['/api/health', '/api/ready', '/api/health']);
     assert.ok(app.livenessProbe.periodSeconds * app.livenessProbe.failureThreshold > 90, 'une base muette 90 s ne fait pas tuer le service');
+    // Le Service oublie le pod après ces échecs ; le pod doit vivre un peu au-delà, et bien moins que son délai de grâce.
+    const forgotten = app.readinessProbe.periodSeconds * app.readinessProbe.failureThreshold * 1000, departure = Number(setting(app, 'CANEVIF_DEPARTURE_MS'));
+    assert.ok(departure >= forgotten + 1000 && departure < spec.template.spec.terminationGracePeriodSeconds * 1000 / 2, name);
     assert.equal(setting(app, 'CANEVIF_POD_PORT'), undefined);
     assert.deepEqual(every[name].filter(({ kind }) => ['HorizontalPodAutoscaler', 'PodDisruptionBudget'].includes(kind)), []);
   }
@@ -154,6 +157,7 @@ test('plusieurs pods : jamais un pod de moins, un arrêt qui tient dans son dél
     const pod = podOf(objects), app = appOf(objects);
     assert.deepEqual(spec.strategy, { type: 'RollingUpdate', rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } });
     assert.equal('replicas' in spec, false, 'le nombre de pods appartient à l’autoscaler');
+    assert.ok(app.readinessProbe.periodSeconds * app.readinessProbe.failureThreshold >= 15, 'une base muette un instant ne retire pas tous les pods');
     const pause = Number(/(\d+)\)$/u.exec(app.lifecycle.preStop.exec.command.at(-1))[1]) / 1000;
     assert.ok(pause >= 5 && pod.terminationGracePeriodSeconds >= pause + forcedExit / 1000 + 10);
     assert.ok(spec.minReadySeconds * 2 > pod.terminationGracePeriodSeconds, 'pas plus de deux pods qui finissent à la fois');
