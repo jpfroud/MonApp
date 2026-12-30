@@ -225,6 +225,7 @@ import { useObjectMotions } from './motions/use-object-motions';
 import { useTyping } from './typing/use-typing';
 import { forgetKeptTyping, watchDepartures } from './typing/kept-typing';
 import { useResumedTyping } from './typing/use-resumed-typing';
+import { createOpenDrafts } from './typing/open-drafts';
 import type { DropReason } from './command-queue';
 import type { HeldAgain } from './typing/use-resumed-typing';
 import type { KeptText } from './typing/kept-typing';
@@ -3371,6 +3372,8 @@ interface SyncState {
   anonymousRounds?: number;
   /** Le champ de cet objet portait déjà un texte quand une manche anonyme est passée sans que cette page l’ait vue. */
   missedField: (objectId: string) => boolean;
+  /** Écriture qui reprend un texte tapé avant une manche anonyme manquée, dans n’importe quel champ. */
+  missedDraft: (operation: BoardOperation) => boolean;
   writtenRounds: Map<string, number>;
   privateWrites: Set<string>;
   privateWritesKnown: boolean;
@@ -3893,7 +3896,8 @@ const missedRound = (state: SyncState, id: string) => state.anonymousRounds !== 
 /** Ce texte date d’avant une manche anonyme terminée depuis. */
 const passedSince = (state: SyncState, rounds: number | undefined) => rounds !== undefined && state.anonymousRounds !== undefined && rounds < state.anonymousRounds;
 /** Écrit dans un champ resté ouvert pendant une manche manquée, il est traité comme écrit pendant elle. */
-const writtenBefore = (state: SyncState, operation: BoardOperation) => operation.kind === 'update' && operation.patch.text !== undefined && state.missedField(operation.objectId);
+const writtenBefore = (state: SyncState, operation: BoardOperation) => operation.kind === 'update' && operation.patch.text !== undefined && state.missedField(operation.objectId)
+  || state.missedDraft(operation);
 
 function addPending(state: SyncState, operation: BoardOperation, existing?: BoardObject, waitForCommit = false) {
   const id = operationObjectId(operation);
@@ -5900,6 +5904,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const { revision } = sync;
     return () => (paintedScene.current.observedRevision ?? revision) >= revision;
   };
+  const [drafts] = useState(createOpenDrafts);
+  useEffect(() => drafts.watch(), [drafts]);
   const typing = useTyping(socket, () => ownCursorHiddenRef.current || votingPrivately.current || cursorChatPrivate.current || Boolean(activeDiagram.current),
     id => unsent([id]) || !settledObjects([id], false) || commands.size > 0 && sync.missedField(id),
     // La clé d’un tableau protégé par son organisation se retire avec la preuve : la saisie n’y est pas gardée.
@@ -5955,7 +5961,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     richTextCells: false, richTextCellLists: false, richTextCellLinks: false,
     tableTextFormats: emptyTableTextFormats, publishedTableTextFormats: emptyTableTextFormats,
     richTextFormats: emptyRichTextFormats, publishedRichTextFormats: emptyRichTextFormats, heldTexts: noHeldTexts, publishedHeldTexts: noHeldTexts, ownRemovals: new Set(),
-    textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds, textBackgroundEdits: false, anonymousRounds: initialSnapshot.anonymousRounds, missedField: typing.missed, writtenRounds: new Map(), privateRound: Boolean(initialSnapshot.privateRoundActive), privateWrites: new Set(), privateWritesKnown: false, colorBatches: false,
+    textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds, textBackgroundEdits: false, anonymousRounds: initialSnapshot.anonymousRounds, missedField: typing.missed, missedDraft: drafts.carries, writtenRounds: new Map(), privateRound: Boolean(initialSnapshot.privateRoundActive), privateWrites: new Set(), privateWritesKnown: false, colorBatches: false,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), removals: new Map(), lockedSteps: { undo: new Map(), redo: new Map() }, historyOrder: 0,
     createdRevisions: new Map(), removed: new Set(), held: new Map(), connectedAt: 0, seenWrites: false, operationLists: false, textShifts: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), foreign: new Set(), foreignLook: new Set(), foreignContent: new Set(), elsewhere: new ForeignChanges(initialSnapshot.revision), tableViews: false, dynamicTables: false, tableColumns: false, gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, gridAreaBlocks: false, areaLockedContent: false, areaLockedPicks: false, tableContents: false, connectorCells: false,
@@ -8509,7 +8515,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.shapeRotation = data.shapeRotation === true;
             state.textBackgroundEdits = data.textBackgroundEdits === true && Array.isArray(data.textBackgrounds);
             state.privateWritesKnown = data.privateWrites === true;
-            if ((state.anonymousRounds ?? Infinity) < (data.anonymousRounds ?? 0)) typing.miss();
+            if ((state.anonymousRounds ?? Infinity) < (data.anonymousRounds ?? 0)) { typing.miss(); drafts.miss(); }
             state.anonymousRounds = data.anonymousRounds;
             for (const id of state.pending.keys()) if (missedRound(state, id)) state.privateWrites.add(id);
             state.colorBatches = state.textBackgroundEdits && data.colorBatches === true;
@@ -9153,7 +9159,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             }
             if (data.opId && state.richCellWrite?.op.id === data.opId) {
               const blocked = data.code === 'object_locked' || data.code === 'rich_cell_private_workshop';
-              if (data.code === 'rich_cell_private_workshop') typing.accept(state.richCellWrite.op.objectId);
+              if (data.code === 'rich_cell_private_workshop') { typing.accept(state.richCellWrite.op.objectId); drafts.returned(state.richCellWrite.op); }
               const result = blocked ? 'blocked' : data.code === 'rate_limited' || data.code === 'internal_error' ? 'retry' : 'conflict';
               finishRichCellWrite(state, result);
               setNotice(data.message);
@@ -9163,7 +9169,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               const { code } = data;
               if (code === 'rich_text_changed' || code === 'object_replaced' || code === 'object_not_found') finishRichTextWrite(state, code);
               else {
-                if (code === 'text_private_workshop') typing.accept(state.richTextWrite.attempt.op.objectId);
+                if (code === 'text_private_workshop') { typing.accept(state.richTextWrite.attempt.op.objectId); drafts.returned(state.richTextWrite.attempt.op); }
                 finishRichTextWrite(state, undefined, { retainAttempt: code === 'rate_limited' || code === 'internal_error' });
                 setNotice(data.message);
               }
@@ -9202,6 +9208,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             }
             if (data.opId && isMindMapLink(state.pending.get(data.opId))) {
               const written = state.pending.get(data.opId);
+              drafts.returned(written);
               const label = written?.kind === 'update' ? written.patch.mindMapBranchLabel?.text : undefined;
               const message = data.code === 'frame_layout_changed' || data.code === 'object_replaced'
                 ? t('La liaison de carte mentale a changé. Vérifiez-la avant de réessayer.') : data.message;
@@ -9212,6 +9219,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               break;
             }
             const refused = data.opId ? state.pending.get(data.opId) : undefined;
+            if (refused) drafts.returned(refused);
             // Posé juste avant l’annonce du mode privé : personne ne l’a vu, son auteur le garde.
             if (refused?.kind === 'create' && bornInRound(data.code, [refused])) {
               keepRefusedStickies([refused], () => finishPending(state, refused.id, undefined, data.message, data.code));
@@ -9285,6 +9293,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               && !['object_not_found', 'object_locked', 'frame_layout_changed', 'card_assignee_unavailable', 'object_replaced', 'text_changed', 'tags_changed', 'board_tags_changed', 'board_tags_full', 'board_tags_private_workshop', 'card_dates_changed', 'card_details_changed', 'card_has_dependencies', 'workshop_tool_restricted', 'text_private_workshop', 'presentation_outline_step_hidden', 'presentation_outline_hidden_limit'].includes(data.code) ? t('Une modification n’a pas pu être enregistrée.') : data.message);
             break;
           case 'batch-error': {
+            drafts.returned(state.pendingBatches.get(data.id)?.operations);
             if (data.code === 'text_private_workshop') for (const op of state.pendingBatches.get(data.id)?.operations ?? []) if (op.kind === 'update' && op.patch.text !== undefined) typing.accept(op.objectId);
             if (data.code === 'write_scope_changed') {
               state.writeAllowed = false;
@@ -12464,7 +12473,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         resolve(result);
       } };
       signal?.addEventListener('abort', onAbort, { once: true });
-      try { connection.send(JSON.stringify({ type: 'op-rich-cell', draftScope, op, ...((sync.privateRound || typing.missed(objectId)) && sync.privateWritesKnown && { privateRound: true }) })); }
+      try { connection.send(JSON.stringify({ type: 'op-rich-cell', draftScope, op, ...((sync.privateRound || typing.missed(objectId) || drafts.carries(op)) && sync.privateWritesKnown && { privateRound: true }) })); }
       catch { finishRichCellWrite(sync, 'retry'); }
     });
   }, [logoutPending, sync]);
@@ -12542,7 +12551,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (typeof result === 'object') keepTextFitted(objectId);
         resolve(typeof result === 'object' ? { ...result, order: attempt.order } : result);
       } };
-      try { connection.send(JSON.stringify({ type: 'op-rich-text', draftScope: currentScope, op: attempt.op, ...((sync.privateRound || attempt.missed || typing.missed(objectId) || passedSince(sync, sync.heldTexts.get(objectId)?.rounds)) && sync.privateWritesKnown && { privateRound: true }) })); }
+      try { connection.send(JSON.stringify({ type: 'op-rich-text', draftScope: currentScope, op: attempt.op, ...((sync.privateRound || attempt.missed || typing.missed(objectId) || drafts.carries(attempt.op) || passedSince(sync, sync.heldTexts.get(objectId)?.rounds)) && sync.privateWritesKnown && { privateRound: true }) })); }
       catch { finishRichTextWrite(sync, undefined, { retainAttempt: retry }); }
     });
   }, [keepTextFitted, logoutPending, observeMindMapSize, sync]);
@@ -22503,7 +22512,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           return;
         }
         const body = labelMindMapBranch(current, change, branchRevision);
-        if (body) enqueue(newOperation(body));
+        // Sans liaison, une étiquette ne peut pas attendre : elle revient à son auteur.
+        if (body && !enqueue(newOperation(body)) && change.text?.trim()) returnTypedText(change.text, unsavedTextNotice('unable'));
       } : undefined,
       change: (patch: Partial<MindMapBranchStyle> | null) => {
         const current = sync.objects.get(branchNode.id);

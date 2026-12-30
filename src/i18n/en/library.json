@@ -196,6 +196,8 @@
   "« {name} » retiré de votre bibliothèque.": "“{name}” removed from your library.",
   "Suspendu : le tableau d’où il vient ne permet plus la copie. Vous seul le voyez encore ; il reviendra si la restriction est levée.": "Suspended: the board it comes from no longer allows copying. Only you still see it; it will come back if the restriction is lifted.",
   "Ce modèle n’est pas disponible pour le moment.": "This template isn’t available right now.",
+  "Modèle indisponible": "Unavailable template",
+  "Suspendu, il garde sa place dans l’espace. Vous pouvez le retirer, sans voir ce qu’il contient.": "Suspended, it still takes up room in the workspace. You can remove it without seeing what it contains.",
   "Un objet changé ou repris depuis par une autre personne reste sur le tableau. | {count} objets changés ou repris depuis, ou qui en dépendent, restent sur le tableau.": {
     "one": "An object someone else has since changed or used stays on the board.",
     "other": "{count} objects changed or used since, or that depend on them, stay on the board."

@@ -41,7 +41,8 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Associer votre identité d’organisation** : refusée, la page dit enfin pourquoi, et à qui demander l’autorisation ou la réactivation.
 - **Changer de compte pendant l’administration** : l’accueil s’ouvre toujours sur « Accueil ».
 - **Lecteur d’écran** : la description demandée juste après un déplacement n’est plus remplacée par lui.
-- **Modèles** : contrôles renforcés.
+- **Modèles** : contrôles renforcés ; l’administration d’un espace peut retirer un modèle suspendu, sans voir ce qu’il contient.
+- **Étiquette d’une liaison de carte mentale** : tapée quand la liaison réseau tombe, elle revient à son auteur au lieu de se perdre.
 
 ### Documentation
 

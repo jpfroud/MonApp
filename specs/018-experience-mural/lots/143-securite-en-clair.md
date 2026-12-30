@@ -15,7 +15,9 @@
 | Compte désactivé dans un espace à connexion obligatoire : l’association refusée dit de demander la réactivation. Ce motif, comme celui de l’autorisation à demander, ne s’affichait pas du tout | `oidc`, `identity-refusals`, trois moteurs |
 | Autre compte entré pendant l’administration : l’accueil s’ouvre toujours sur « Accueil » | `administration`, page occupée, trois moteurs |
 | Description demandée juste après un déplacement : l’annonce du déplacement la remplaçait | `spoken-board`, trois moteurs |
-| Modèles : contrôle renforcé | `board-templates` |
+| Modèles : contrôle renforcé. Suspendu, un modèle garde sa place ; l’administration de l’espace peut le retirer, sans nom, sans auteur et sans contenu. Avant, elle ne pouvait pas | `board-templates`, `templates` |
+| Textes en attente dans les fenêtres : une même règle pour tous les champs | `late-window-writing`, `open-drafts`, trois moteurs |
+| Étiquette de liaison tapée quand le réseau tombe : elle se perdait | `late-window-writing` |
 
 **Relecture.** Deux agents neufs, code et sécurité. Leurs constats sur ces corrections sont repris avec leurs essais ; une seconde relecture a suivi.
 

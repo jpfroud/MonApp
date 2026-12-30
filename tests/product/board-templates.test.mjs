@@ -228,9 +228,15 @@ test('un modèle dont le tableau devient réservé est suspendu pour tous, et re
     await f.ok(f.member, `/api/boards/${boardId}/classification`, 'PUT', { expectedVersion: version, catalogVersion: publishedVersion, labelId, reason, draftScope });
   };
   await assign('prive');
-  for (const person of [f.other, f.admin, f.owner]) {
-    assert.deepEqual(await list(person), []);
-    for (const answer of [await f.call(person, at(template.id)), await use(person, template.id), await f.call(person, at(template.id), 'DELETE')]) refused(answer, 404, 'template_not_found');
+  assert.deepEqual(await list(f.other), []);
+  refused(await f.call(f.other, at(template.id), 'DELETE'), 404, 'template_not_found');
+  for (const person of [f.other, f.admin, f.owner]) for (const answer of [await f.call(person, at(template.id)), await use(person, template.id),
+    await f.call(person, at(template.id), 'PATCH', { name: 'Autre', description: '', category: 'other' })]) refused(answer, 404, 'template_not_found');
+  // L’administration voit une place prise, sans nom, sans auteur et sans tableau.
+  for (const person of [f.admin, f.owner]) {
+    const [held, ...rest] = await list(person);
+    assert.deepEqual([rest, held], [[], { id: template.id, scope: 'space', organizationId: f.organization.id, unavailable: true, withheld: true, manage: true,
+      name: 'Modèle indisponible', description: '', category: 'other', objects: 0, bytes: held.bytes, w: 0, h: 0 }]);
   }
   assert.deepEqual((await list(f.member)).map(({ suspended }) => suspended), [true, true]);
   for (const id of [template.id, own.id]) for (const answer of [await f.call(f.member, at(id)), await use(f.member, id)]) refused(answer, 409, 'template_suspended');
@@ -243,6 +249,11 @@ test('un modèle dont le tableau devient réservé est suspendu pour tous, et re
   assert.deepEqual((await list(f.member)).map(({ suspended, unavailable }) => [suspended, unavailable]), [[undefined, true], [undefined, true]]);
   refused(await use(f.member, own.id), 409, 'template_unavailable');
   assert.equal((await f.call(f.member, at(own.id), 'DELETE')).status, 200, 'its author still removes it');
+  // L’administration libère la place sans le lire ; le journal ne nomme pas le tableau.
+  assert.equal((await f.call(f.admin, at(template.id), 'DELETE')).status, 200);
+  assert.deepEqual(await list(f.member), []);
+  const line = f.sql(db => db.prepare("SELECT board_id, subject_id FROM organization_audit WHERE type = 'board.template_removed'").get());
+  assert.deepEqual({ ...line }, { board_id: null, subject_id: f.member.id });
 });
 
 test('un modèle suit le tableau d’où il vient, où qu’il soit rangé', async t => {
