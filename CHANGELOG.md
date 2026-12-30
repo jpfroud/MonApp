@@ -2,6 +2,20 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
+## 1.0.8 · en préparation
+
+### Corrigé
+
+- **Texte commencé avant une manche anonyme manquée** : resté dans un champ ouvert pendant une coupure, il ne s’enregistre plus sous votre nom sans votre accord.
+- **Associer votre identité d’organisation avec un compte désactivé** : la page dit de demander d’abord votre réactivation.
+- **Changer de compte pendant l’administration** : l’accueil s’ouvre toujours sur « Accueil ».
+- **Lecteur d’écran** : la description demandée juste après un déplacement n’est plus remplacée par lui.
+- **Modèles** : contrôles renforcés.
+
+### Documentation
+
+- **[Faiblesses corrigées, en clair](docs/security/corrigees.md)** : ce que les versions 1.0.5 et 1.0.6 laissaient faire, qui pouvait en profiter, et quoi vérifier chez vous.
+
 ## 1.0.7 · 30 décembre 2026
 
 **En bref**
@@ -41,7 +55,7 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Liens d’invitation copiés à la main** : fermer la fenêtre ne demande plus rien. Une fois les liens prêts, le clavier est toujours sur « Copier le lien ».
 - **Rétablir un contenu retiré** : 180 objets reviennent trois fois plus vite, et les autres attendent moins.
 - **Grands gestes et regroupements de post-it** : le service répond mieux quand plusieurs personnes en font en même temps.
-- **Étapes masquées, classification automatique** : plusieurs contrôles renforcés.
+- **Étapes masquées, classification automatique** : plusieurs contrôles renforcés. [Ce que la 1.0.6 laissait faire](docs/security/corrigees.md#corrigées-par-la-107).
 - **Fichiers du tableau** : quand quelqu’un ajoute ou change un fichier, vos boutons ne bougent plus sous la souris.
 - **Windows** : fenêtre fermée pendant une copie, le lancement suivant range le conteneur resté là.
 
@@ -82,7 +96,7 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 
 - **Étapes masquées du plan** : elles restent masquées dans une copie, une archive JSON ou une version rouverte. Qui ne peut pas les révéler reçoit l’archive sans elles ; la fenêtre le dit avant, et l’archive de plusieurs tableaux dit combien manquent.
 - **Mode privé** : pas de réactions pendant une manche ; un visiteur y relit les totaux d’un vote terminé.
-- **Confidentialité et comptes d’un espace** : plusieurs contrôles renforcés.
+- **Confidentialité et comptes d’un espace** : plusieurs contrôles renforcés, dont l’association d’une identité d’organisation. [Ce que la 1.0.5 laissait faire](docs/security/corrigees.md#corrigées-par-la-106).
 
 ### Corrigé
 
@@ -114,7 +128,7 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Tableaux intégrés à un site** : beaucoup de lecteurs à la fois ne ralentissent plus Canevif.
 - **Gros tableaux** : les ouvrir à plusieurs, en enregistrer une version ou les exporter en PowerPoint modifiable ne fait plus attendre les autres.
 - **Première installation** : importer ou dupliquer un gros tableau prend quelques secondes, au lieu de vingt et plus.
-- **Invitations** : règles des liens d’invitation resserrées. Après une connexion d’entreprise manuelle, vous revenez à votre invitation. Un message vous dit que votre propre lien, essayé, reste valable.
+- **Invitations** : une personne retirée d’un espace ne peut plus y revenir avec l’invitation d’un autre, gardée de son administration. Après une connexion d’entreprise manuelle, vous revenez à votre invitation. Un message vous dit que votre propre lien, essayé, reste valable.
 - **Jetons de lecture sans HTTPS** : la fenêtre dit ce qui manque et avec quels réglages.
 - **Serveur sans place** : la page le dit, au lieu d’une erreur sans cause.
 - **Exploitation** : réglage faux au démarrage dit en français ; jeton d’annuaire expiré et appels de groupe perdus écrits au journal, avec quoi faire.

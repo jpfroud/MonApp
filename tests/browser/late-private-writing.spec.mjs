@@ -232,3 +232,57 @@ for (const reloaded of [false, true]) test(`un post-it écrit hors ligne avant u
   await expect(page.getByRole('dialog').filter({ hasText: late })).toContainText('secret');
   expect(await texts()).toEqual(['Commun']);
 });
+
+for (const kind of ['simple', 'mis en forme', 'cellule']) test(`un champ resté ouvert pendant une manche sans auteurs que la page a manquée (${kind}) : son texte ne part pas sans son accord`, async ({ page }) => {
+  let cut = false;
+  const routes = new Set();
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
+    if (cut) return route.close();
+    routes.add(route);
+    const server = route.connectToServer();
+    route.onMessage(raw => { if (!cut) server.send(raw); });
+    server.onMessage(raw => { if (!cut) route.send(raw); });
+  });
+  await registerByApi(page, 'Anne Écrit');
+  const object = kind === 'cellule' ? { id: randomUUID(), ...item } : { id: randomUUID(), type: 'sticky', text: 'Commun', x: -80, y: -80, w: 160, h: 160 };
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const answer = await page.request.post('/api/boards/import', { headers: { 'X-Canevif-Account': user.id }, data: kind === 'mis en forme' ? { format: 'canevif-board', version: 2, name: 'Champ ouvert',
+    scene: { objects: [object], textFormats: [{ objectId: object.id, format: { version: 1, label: { basis: 'Commun', runs: [{ start: 0, end: 6, bold: true }] } } }] } } : { name: 'Champ ouvert', objects: [object] } });
+  expect(answer.status(), await answer.text()).toBe(201);
+  const { board } = await answer.json(), path = `/api/boards/${board.id}`;
+  await openAtStartView(page, board.id);
+  const stored = async () => JSON.stringify((await (await page.request.get(path)).json()).objects);
+  const box = await page.getByTestId('board-canvas').boundingBox(), [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  const open = async () => { await page.mouse.dblclick(...kind === 'cellule' ? [x - 100, y - 50] : [x, y]); await page.keyboard.press('ControlOrMeta+End'); };
+  await open();
+  await page.keyboard.type(' secret');
+  // La liaison tombe, la manche commence et finit, la liaison revient : le champ est resté ouvert.
+  cut = true;
+  for (const route of routes) await route.close().catch(() => {});
+  await expect(page.locator('#connection-status')).not.toContainText('En direct');
+  const { round } = await (await page.request.post(`${path}/private-workshop`, { data: { action: 'start', anonymous: true, allowOthersToClose: false } })).json();
+  expect((await page.request.post(`${path}/private-workshop`, { data: { action: 'close', roundId: round.id } })).status()).toBe(200);
+  cut = false;
+  await expect(page.locator('#connection-status')).toContainText('En direct', { timeout: 20_000 });
+  await page.mouse.click(x + 420, y + 200);
+  if (kind === 'mis en forme') {
+    // Le champ garde le texte et dit pourquoi : l’enregistrer de nouveau est le choix de son auteur.
+    await expect(page.getByRole('status').filter({ hasText: late })).toBeVisible();
+    await expect(page.getByTestId('canvas-text-editor')).toHaveValue('Commun secret');
+    expect(await stored()).not.toContain('secret');
+    await page.getByRole('button', { name: 'Terminer', exact: true }).click();
+    await expect.poll(stored).toContain('secret');
+    return;
+  }
+  const back = page.getByRole('dialog').filter({ hasText: 'secret' }).or(page.getByRole('dialog').filter({ has: page.getByRole('textbox') }));
+  await expect(back.first()).toBeVisible();
+  await page.waitForTimeout(700);
+  expect(await stored()).not.toContain('secret');
+  await back.first().getByRole('button', { name: 'Fermer', exact: true }).first().click();
+  // Le champ s’est fermé : ce qui s’écrit maintenant est à tous.
+  await open();
+  await page.keyboard.type(' public');
+  await page.mouse.click(x + 420, y + 200);
+  await expect.poll(stored).toContain('public');
+  expect(await stored()).not.toContain('secret');
+});

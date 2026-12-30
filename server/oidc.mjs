@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import * as client from 'openid-client';
-import { createIdentityLinkGrants, identityLinkReserved } from './identity-links-guard.mjs';
+import { createIdentityLinkGrants, identityLinkReserved, identityLinkSuspended } from './identity-links-guard.mjs';
 import { createOidcFlows } from './oidc-flows.mjs';
 import { emailAddress, RequestError } from './validation.mjs';
 import { organizationSsoProfileFingerprint, organizationSsoSubjectFingerprint } from './organization-sso-proof.mjs';
@@ -323,7 +323,7 @@ export function createOidc(config, auth, store, state, startKey) {
           : await auth.completeOidcLogin(request, response, entry.identity, confirmation);
         if (result.associationReserved) {
           await dispose();
-          throw identityLinkReserved();
+          throw store.identityLinks.suspended(entry.accountId) ? identityLinkSuspended() : identityLinkReserved();
         }
         if (!result.associationRequired) {
           await grants.spend(reserving, entry.accountId);
@@ -441,8 +441,9 @@ export function createOidc(config, auth, store, state, startKey) {
           const cleared = reserving.length
             ? await clearance(user.id, loginProfile(iss, sub, verifiedAt, await addressed(configured, tokens, sub))) : new Set();
           if (!store.identityLinks.allows(user.id, cleared)) {
-            refused('oidc_link_reserved');
-            return { location: '/?oidc=reserved' };
+            const suspended = store.identityLinks.suspended(user.id);
+            refused(suspended ? 'oidc_link_suspended' : 'oidc_link_reserved');
+            return { location: suspended ? '/?oidc=suspended' : '/?oidc=reserved' };
           }
           if (!store.linkOidcIdentity(iss, sub, hash, user.id, cleared)) return refused('oidc_link_refused');
           await grants.spend(reserving, user.id);

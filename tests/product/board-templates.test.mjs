@@ -245,6 +245,31 @@ test('un modèle dont le tableau devient réservé est suspendu pour tous, et re
   assert.equal((await f.call(f.member, at(own.id), 'DELETE')).status, 200, 'its author still removes it');
 });
 
+test('un modèle suit le tableau d’où il vient, où qu’il soit rangé', async t => {
+  const f = await workspace(t);
+  const label = (id, restrictReplication) => ({ id, name: id, description: '', color: 'red', guidelineUrl: null, restrictReplication });
+  const { state } = await f.ok(f.owner, `${f.path}/classification`, 'PUT', { expectedVersion: 0, catalog: { labels: [label('libre', false), label('prive', true)], defaultId: 'libre' } });
+  const { state: { publishedVersion } } = await f.ok(f.owner, `${f.path}/classification/publish`, 'POST', { expectedVersion: state.version });
+  const boardId = await f.personal(f.member, [note()]);
+  const own = (await f.publish(f.member, boardId)).data.template;
+  const common = (await f.publish(f.member, boardId, { organizationId: f.organization.id })).data.template;
+  const use = (person, id) => f.call(person, `/api/templates/${encodeURIComponent(id)}/boards`, 'POST', { name: 'Tiré du modèle' });
+  assert.deepEqual([(await use(f.member, own.id)).status, (await use(f.other, common.id)).status], [201, 201]);
+  const draftScope = async () => (await f.ok(f.member, `/api/boards/${boardId}`)).draftScope;
+  const { preview } = await f.ok(f.member, `/api/boards/${boardId}/space-move/preview`, 'POST', { destinationSpaceId: f.space.id, draftScope: await draftScope() });
+  await f.ok(f.member, `/api/boards/${boardId}/space-move`, 'POST', { destinationSpaceId: f.space.id, draftScope: await draftScope(), previewToken: preview.token });
+  assert.equal((await use(f.member, own.id)).status, 201, 'the space allows copies');
+  const assign = async (labelId, reason = null) => {
+    const { classification: { version } } = await f.ok(f.member, `/api/boards/${boardId}/classification`);
+    await f.ok(f.member, `/api/boards/${boardId}/classification`, 'PUT', { expectedVersion: version, catalogVersion: publishedVersion, labelId, reason, draftScope: await draftScope() });
+  };
+  await assign('prive');
+  refused(await use(f.member, own.id), 409, 'template_suspended');
+  refused(await use(f.other, common.id), 404, 'template_not_found');
+  await assign('libre', 'Contenu relu');
+  assert.deepEqual([(await use(f.member, own.id)).status, (await use(f.other, common.id)).status], [201, 201]);
+});
+
 test('ni comment, ni vote, ni personne, ni étape masquée n’entre dans un modèle', async t => {
   const f = await workspace(t);
   const secret = note('Secret masqué', { x: 400 });

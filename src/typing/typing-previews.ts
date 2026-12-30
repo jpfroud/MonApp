@@ -125,6 +125,9 @@ export function createTypingSender({ connection, hidden, awaits, resumes = false
    * une ligne insérée par une autre personne déplace la cellule où l’on écrit.
    */
   const sealed = new Set<string>();
+  /** Parmi eux, ceux dont le champ portait déjà un texte quand une manche anonyme est passée sans que cette page l’ait vue. */
+  const missed = new Set<string>();
+  const unseal = (objectId: string) => { sealed.delete(objectId); missed.delete(objectId); };
   let privateRound = false;
   /** Le champ s’est fermé hors d’une manche : son texte est parti s’enregistrer. */
   let released = false;
@@ -175,9 +178,9 @@ export function createTypingSender({ connection, hidden, awaits, resumes = false
       finishTimer = 0;
       if (!reopened && place?.objectId === next.objectId && place.cell?.row === next.cell?.row && place.cell?.column === next.cell?.column && place.text === next.text && place.format === next.format) return;
       if (privateRound) sealed.add(next.objectId);
-      else if (reopened && released && place) sealed.delete(place.objectId);
+      else if (reopened && released && place) unseal(place.objectId);
       // Un texte changé par une autre personne change aussi sa base : seule la frappe de celle-ci compte.
-      else if (resumes && place?.objectId === next.objectId && place.text !== next.text && place.base === next.base) sealed.delete(next.objectId);
+      else if (resumes && place?.objectId === next.objectId && place.text !== next.text && place.base === next.base) unseal(next.objectId);
       place = next;
       if (!sendTimer) send();
     },
@@ -202,7 +205,7 @@ export function createTypingSender({ connection, hidden, awaits, resumes = false
         }
         finishTimer = 0;
         place = undefined;
-        if (released) sealed.delete(objectId);
+        if (released) unseal(objectId);
         stop();
       };
       window.clearTimeout(finishTimer);
@@ -225,6 +228,17 @@ export function createTypingSender({ connection, hidden, awaits, resumes = false
       if (place) sealed.add(place.objectId);
       stop();
     },
+    /** Une manche anonyme a commencé et fini pendant une coupure : ce qui était écrit avant paraîtrait sous le nom de son auteur. */
+    miss() {
+      if (!place?.changed) return;
+      sealed.add(place.objectId);
+      missed.add(place.objectId);
+      stop();
+    },
+    /** Le texte de cet objet doit revenir à son auteur au lieu de partir. */
+    missed: (objectId: string) => missed.has(objectId),
+    /** Son auteur sait maintenant que la manche est passée : l’enregistrer de nouveau est son choix. */
+    accept: (objectId: string) => { missed.delete(objectId); },
     /** La personne vient de masquer ou de montrer son curseur. */
     refresh() {
       if (hidden()) stop();

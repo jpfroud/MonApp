@@ -19,6 +19,7 @@ export function useTyping(socket: { current: WebSocket | null }, hidden: () => b
     const keeper = createTypingKeeper(kept.userId, kept.boardId, id => latest.current.kept.allowed() && !sender.sealed(id));
     return { ...received, keeper, applyPolicy: sender.applyPolicy,
       setPrivate: (active: boolean) => { sender.setPrivate(active); keeper.setPrivate(active); }, refresh: sender.refresh, close: sender.close,
+      miss: sender.miss, missed: sender.missed, accept: sender.accept,
       unfinished: () => current?.changed && current.text.trim() ? current : undefined,
       control: { overlay: received.overlay, write: (place: TypingPlace) => { current = place; sender.write(place); keeper.write(place); },
         finish: () => { current = undefined; sender.finish(); keeper.finish(); } } };

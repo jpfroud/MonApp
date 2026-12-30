@@ -69,7 +69,7 @@ export function createBoardTemplates(db, {
   /** Un modèle suit le tableau d’où il vient : tant que celui-ci interdit la copie, il ne sert plus. La restriction levée, il revient tel quel. */
   const suspended = row => {
     const { boardId, organizationId: origin } = about(row);
-    return Boolean(origin) && nowReserved(boardId, origin);
+    return nowReserved(boardId, origin);
   };
   /** La cause ne se dit qu’à l’auteur qui ouvre encore ce tableau : pour un autre, elle en dirait le niveau. */
   const knowsWhy = (row, userId) => opens(about(row).boardId, userId);

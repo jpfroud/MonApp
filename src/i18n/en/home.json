@@ -775,6 +775,7 @@
   "Équipe design": "Design team",
   "à l’instant": "just now",
   "Votre espace de travail réserve la création de salons aux personnes qui l’administrent. Demandez-leur ce salon.": "Your workspace lets only its administrators create rooms. Ask them for this one.",
+  "Votre compte est désactivé dans un espace qui exige la connexion de l’organisation. Demandez d’abord votre réactivation à une personne qui l’administre.": "Your account is deactivated in a workspace that requires signing in with your organization. First ask one of its administrators to reactivate you.",
   "Votre espace exige la connexion de l’organisation : une personne qui l’administre doit d’abord autoriser cette association.": "Your workspace requires signing in with your organization: a workspace administrator must allow this link first.",
   "Un salon est privé : seules les personnes ajoutées voient ses tableaux. Vous en serez éditeur : vous verrez et pourrez modifier tous ses tableaux.": "A room is private: only people added to it see its boards. You’ll be an editor in it: you’ll see all its boards and can edit them.",
   "Cet espace": "This workspace",

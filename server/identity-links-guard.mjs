@@ -4,6 +4,9 @@ import { RequestError } from './validation.mjs';
 const lifetime = 24 * 60 * 60 * 1000;
 export const identityLinkReserved = () => new RequestError(403, 'identity_link_reserved',
   'Votre espace exige la connexion de l’organisation : une personne qui l’administre doit d’abord autoriser cette association.');
+/** Désactivée, la personne n’attend plus d’autorisation : personne ne peut la lui donner avant de la réactiver. */
+export const identityLinkSuspended = () => new RequestError(403, 'identity_link_suspended',
+  'Votre compte est désactivé dans un espace qui exige la connexion de l’organisation. Demandez d’abord votre réactivation à une personne qui l’administre.');
 
 /**
  * Associer une identité à un compte déjà membre d’un espace à SSO obligatoire ouvrirait cet espace : le mot de passe du compte n’y suffit pas.
@@ -30,6 +33,7 @@ export function createIdentityLinkGuard(db, { transaction, requireAdministrator,
 
   return {
     reservedBy,
+    suspended: userId => suspendedIn(userId).length > 0,
     /** Membres de l’espace qui attendent cette autorisation, hors annuaire. */
     waiting: organizationId => new Set(waiting(organizationId)),
     /** Dans la transaction qui associe : `cleared` a été établi avant, et l’appartenance a pu changer depuis. */

@@ -158,6 +158,7 @@ L’écran dit seulement que la connexion n’a pas pu être confirmée, et donn
 | `OAUTH_JWT_TIMESTAMP_CHECK_FAILED` | L’horloge du serveur ou du fournisseur est fausse |
 | `oidc_account_not_linked` | En mode manuel, aucun compte Canevif n’est associé à cette identité |
 | `oidc_link_reserved` | Compte déjà membre d’un espace à SSO obligatoire, sans identité associée : le fournisseur n’a pas certifié l’adresse du compte. Une personne qui administre l’espace l’autorise depuis **Membres**, menu ⋮, **Autoriser son association** ; l’autorisation vaut un jour et sert une fois |
+| `oidc_link_suspended` | Compte désactivé dans un espace à SSO obligatoire. Aucune autorisation n’y vaut : une personne qui administre l’espace le réactive d’abord |
 | `oidc_link_refused` | Identité déjà associée à un autre compte, compte géré par l’annuaire, ou session finie entre-temps |
 | `oidc_identity_or_time` | Une autre personne s’est identifiée, ou l’heure d’identification annoncée est trop ancienne ou absente |
 | `oidc_token_invalid`, `oidc_answer_invalid`, `provider_error` | Réponse du fournisseur inattendue : lire son propre journal |

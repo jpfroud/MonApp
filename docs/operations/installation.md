@@ -422,7 +422,7 @@ Il n’est pas utile de les signaler.
 
 - **110 visiteurs qui écrivent tous en même temps** : le serveur peut s’arrêter jusqu’à 0,4 seconde. Rien ne se perd.
 - **Mise à jour à un seul pod** : Canevif répond « 503 » jusqu’à une demi-minute, puis les pages reprennent seules. À plusieurs pods, le service continue.
-- **Kubernetes à un seul pod, redémarrage ou mise à jour** : il arrive qu’une demande partie à cet instant reste sans réponse une à deux minutes. *En attendant* : recharger la page.
+- **Kubernetes à un seul pod, première mise à jour depuis la 1.0.5 ou avant** : une demande partie à cet instant peut rester sans réponse une à deux minutes, car c’est l’ancienne version qui s’arrête. *En attendant* : recharger la page.
 - **Animateur qui ne revient pas** : la présentation reste affichée, sans personne aux commandes, 30 secondes au plus. Pareil si on lui retire son droit pendant sa coupure.
 - **Session fermée depuis un autre appareil** : le tableau reste affiché 7 à 10 secondes. Il ne reçoit plus rien et n’accepte plus d’écriture.
 - **Page figée au moment d’enregistrer un tableau de cellules, avec le moteur de Safari** : vue une seule fois, dans un essai automatique, pendant une vingtaine de secondes. Jamais reproduite en 120 essais, cause inconnue. *En attendant* : recharger la page si elle ne répond plus ; ce qui n’était pas encore enregistré est à refaire.

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { plural, t } from '../i18n/text.ts';
 import type { BoardObject, BoardOperation } from '../model';
 import { listKinds } from './describe-object.ts';
@@ -78,6 +78,8 @@ export function useSpokenHistory(undo: readonly SpokenStep[], redo: readonly Spo
     timer.current = window.setTimeout(() => latest.current.say(text), settled);
   }, [undo, redo]);
   useEffect(() => () => window.clearTimeout(timer.current), []);
+  /** La personne vient de demander autre chose, comme une description : la phrase en attente ne la couvre pas. */
+  return useCallback(() => window.clearTimeout(timer.current), []);
 }
 
 /** La connexion ne se dit que quand elle tombe, puis quand elle revient : chaque enregistrement n’a pas à être lu. */

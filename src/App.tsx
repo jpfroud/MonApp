@@ -651,8 +651,9 @@ type IdentityOutcome = 'linked' | 'error' | null;
 type IdentityConfig = { enabled: boolean; linked: boolean; autoLogin?: true; registration?: false };
 type InvitationRecovery = { accountId: string; invitation: IdentityInvitation; reason: 'proof' | 'interrupted'; identityFailed?: boolean };
 /** Le serveur a refusé une association que l’espace réserve : le dire, plutôt qu’un échec sans raison. */
-const linkReserved = new URLSearchParams(window.location.search).get('oidc') === 'reserved';
-const identityError = linkReserved ? t('Votre espace exige la connexion de l’organisation : une personne qui l’administre doit d’abord autoriser cette association.')
+const linkRefusal = new URLSearchParams(window.location.search).get('oidc');
+const identityError = linkRefusal === 'suspended' ? t('Votre compte est désactivé dans un espace qui exige la connexion de l’organisation. Demandez d’abord votre réactivation à une personne qui l’administre.')
+  : linkRefusal === 'reserved' ? t('Votre espace exige la connexion de l’organisation : une personne qui l’administre doit d’abord autoriser cette association.')
   : t('La connexion avec votre organisation n’a pas pu être confirmée.');
 const identityHelp = signInReference ? t('Si cela continue, contactez la personne qui gère Canevif et donnez-lui ce code : {code}.', { code: signInReference })
   : t('Si cela continue, contactez la personne qui gère Canevif.');
@@ -1005,7 +1006,7 @@ export default function App() {
     const landing = new URL(initialUrl.current);
     const plainEntry = landing.pathname === '/' && !landing.hash && !landing.search;
     const completeReturn = landing.pathname === '/' && !landing.hash && landing.search === '?oidc=complete';
-    const failedSignIn = landing.searchParams.size === 1 && ['error', 'reserved'].includes(landing.searchParams.get('oidc') ?? '');
+    const failedSignIn = landing.searchParams.size === 1 && ['error', 'reserved', 'suspended'].includes(landing.searchParams.get('oidc') ?? '');
     const verificationReturn = landing.pathname === '/' && !landing.hash &&
       landing.searchParams.size === 1 && landing.searchParams.get('oidc') === 'verify';
     /** Connexion d’organisation demandée à la main, sur un compte déjà associé. */
@@ -1897,7 +1898,11 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
   const lostOrganization = Boolean(place.organizationId) && !organization && Boolean(organizations.items || organizations.denied);
   const lostRoom = place.view === 'room' && !selectedSpace && allRooms !== null;
   const lostSettings = place.view === 'organization' && organizations.items !== null && !administers(organization);
+  /** Le compte vient d’être mis à l’écart, l’accueil vide n’est pas encore affiché : ce que prévoyait la page d’avant ne vaut plus. */
+  const hidingAccount = useRef(false);
+  useLayoutEffect(() => { hidingAccount.current = false; }, [place]);
   useEffect(() => {
+    if (hidingAccount.current) return;
     const administered = place.view === 'organization';
     if (administered && (lostOrganization || lostSettings)) forgetAdminAddress();
     else if (lostOrganization || lostRoom || lostSettings) forgetKeptPlace();
@@ -1924,6 +1929,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
     setBoards(null);
     if (listed.current) {
       listed.current = false;
+      hidingAccount.current = true;
       forgetAdminAddress();
       setPlace({ view: 'home', organizationId: '' });
       setSearch('');
@@ -2965,6 +2971,8 @@ type RichTextIntent = 'draft' | 'undo' | 'redo';
 type RichTextAttempt = {
   scope: string; op: BoardRichTextOperation; before: RichTextValue; after: RichTextValue; intent: RichTextIntent; order: number;
   written?: WrittenText;
+  /** Écrit avant une manche anonyme que cette page n’a pas vue. */
+  missed?: true;
 };
 /** Ce que la personne a écrit elle-même, tel que le champ l’a rendu : l’envoi peut porter en plus les mots ou le style d’un autre. `landed` : enregistré, puis changé depuis par quelqu’un. */
 type WrittenText = { before: RichTextValue; after: RichTextValue; landed?: true };
@@ -3361,6 +3369,8 @@ interface SyncState {
   privateRound: boolean;
   /** Manches sans auteurs connues de cette page, et celles que connaissait chaque écriture en attente. */
   anonymousRounds?: number;
+  /** Le champ de cet objet portait déjà un texte quand une manche anonyme est passée sans que cette page l’ait vue. */
+  missedField: (objectId: string) => boolean;
   writtenRounds: Map<string, number>;
   privateWrites: Set<string>;
   privateWritesKnown: boolean;
@@ -3879,6 +3889,8 @@ function writtenIn(state: SyncState, privateRound: boolean, write: () => boolean
 }
 
 /** Une manche sans auteurs a commencé depuis cette écriture sans que la page le sache : partie maintenant, elle porterait le nom de son auteur. */
+/** Le texte d’un champ resté ouvert pendant une manche anonyme que cette page n’a pas vue. */
+const writtenBefore = (state: SyncState, operation: BoardOperation) => operation.kind === 'update' && operation.patch.text !== undefined && state.missedField(operation.objectId);
 const missedRound = (state: SyncState, id: string) => state.anonymousRounds !== undefined && (state.writtenRounds.get(id) ?? state.anonymousRounds) < state.anonymousRounds;
 
 function addPending(state: SyncState, operation: BoardOperation, existing?: BoardObject, waitForCommit = false) {
@@ -3892,7 +3904,7 @@ function addPending(state: SyncState, operation: BoardOperation, existing?: Boar
   state.pending.set(operation.id, operation);
   // Supprimé de nouveau : c’est cette dernière demande qui compte, même confirmée avant que la page ait vérifié ce qui manque.
   if (operation.kind === 'delete') state.withdrawn.delete(id);
-  if (state.privateRound) state.privateWrites.add(operation.id);
+  if (state.privateRound || writtenBefore(state, operation)) state.privateWrites.add(operation.id);
   if (state.anonymousRounds !== undefined) state.writtenRounds.set(operation.id, state.anonymousRounds);
   if (waitForCommit || isPrototypeBranchOperation(operation) || waitsForEditorUnlock(state, operation)) state.awaitingCommit.add(operation.id);
   else markProjectionChanged(state, existing, applyObjectOperation(existing, operation), positionOnly(operation));
@@ -5934,7 +5946,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     richTextCells: false, richTextCellLists: false, richTextCellLinks: false,
     tableTextFormats: emptyTableTextFormats, publishedTableTextFormats: emptyTableTextFormats,
     richTextFormats: emptyRichTextFormats, publishedRichTextFormats: emptyRichTextFormats, heldTexts: noHeldTexts, publishedHeldTexts: noHeldTexts, ownRemovals: new Set(),
-    textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds, textBackgroundEdits: false, anonymousRounds: initialSnapshot.anonymousRounds, writtenRounds: new Map(), privateRound: Boolean(initialSnapshot.privateRoundActive), privateWrites: new Set(), privateWritesKnown: false, colorBatches: false,
+    textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds, textBackgroundEdits: false, anonymousRounds: initialSnapshot.anonymousRounds, missedField: typing.missed, writtenRounds: new Map(), privateRound: Boolean(initialSnapshot.privateRoundActive), privateWrites: new Set(), privateWritesKnown: false, colorBatches: false,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), removals: new Map(), lockedSteps: { undo: new Map(), redo: new Map() }, historyOrder: 0,
     createdRevisions: new Map(), removed: new Set(), held: new Map(), connectedAt: 0, seenWrites: false, operationLists: false, textShifts: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), foreign: new Set(), foreignLook: new Set(), foreignContent: new Set(), elsewhere: new ForeignChanges(initialSnapshot.revision), tableViews: false, dynamicTables: false, tableColumns: false, gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, gridAreaBlocks: false, areaLockedContent: false, areaLockedPicks: false, tableContents: false, connectorCells: false,
@@ -8487,6 +8499,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.shapeRotation = data.shapeRotation === true;
             state.textBackgroundEdits = data.textBackgroundEdits === true && Array.isArray(data.textBackgrounds);
             state.privateWritesKnown = data.privateWrites === true;
+            if ((state.anonymousRounds ?? Infinity) < (data.anonymousRounds ?? 0)) typing.miss();
             state.anonymousRounds = data.anonymousRounds;
             for (const id of state.pending.keys()) if (missedRound(state, id)) state.privateWrites.add(id);
             state.colorBatches = state.textBackgroundEdits && data.colorBatches === true;
@@ -9130,6 +9143,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             }
             if (data.opId && state.richCellWrite?.op.id === data.opId) {
               const blocked = data.code === 'object_locked' || data.code === 'rich_cell_private_workshop';
+              if (data.code === 'rich_cell_private_workshop') typing.accept(state.richCellWrite.op.objectId);
               const result = blocked ? 'blocked' : data.code === 'rate_limited' || data.code === 'internal_error' ? 'retry' : 'conflict';
               finishRichCellWrite(state, result);
               setNotice(data.message);
@@ -9139,6 +9153,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               const { code } = data;
               if (code === 'rich_text_changed' || code === 'object_replaced' || code === 'object_not_found') finishRichTextWrite(state, code);
               else {
+                if (code === 'text_private_workshop') typing.accept(state.richTextWrite.attempt.op.objectId);
                 finishRichTextWrite(state, undefined, { retainAttempt: code === 'rate_limited' || code === 'internal_error' });
                 setNotice(data.message);
               }
@@ -10045,8 +10060,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     if (outbox) {
       const entries = batchId
-        ? [{ id: batchId, atomic: true, operations, grouping, privateRound: sync.privateRound, rounds: sync.anonymousRounds, ...heldSeen(sync, operations) }]
-        : operations.map(operation => ({ id: operation.id, atomic: false, operations: [operation], privateRound: sync.privateRound, rounds: sync.anonymousRounds, ...heldSeen(sync, [operation]) }));
+        ? [{ id: batchId, atomic: true, operations, grouping, privateRound: sync.privateRound || operations.some(operation => writtenBefore(sync, operation)), rounds: sync.anonymousRounds, ...heldSeen(sync, operations) }]
+        : operations.map(operation => ({ id: operation.id, atomic: false, operations: [operation], privateRound: sync.privateRound || writtenBefore(sync, operation), rounds: sync.anonymousRounds, ...heldSeen(sync, [operation]) }));
       const finishWriting = (saved: boolean) => {
         window.clearTimeout(late);
         if (sync.outbox !== outbox || !sync.writeAllowed || sync.terminal) return;
@@ -12425,7 +12440,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         resolve(result);
       } };
       signal?.addEventListener('abort', onAbort, { once: true });
-      try { connection.send(JSON.stringify({ type: 'op-rich-cell', draftScope, op, ...(sync.privateRound && sync.privateWritesKnown && { privateRound: true }) })); }
+      try { connection.send(JSON.stringify({ type: 'op-rich-cell', draftScope, op, ...((sync.privateRound || typing.missed(objectId)) && sync.privateWritesKnown && { privateRound: true }) })); }
       catch { finishRichCellWrite(sync, 'retry'); }
     });
   }, [logoutPending, sync]);
@@ -12487,7 +12502,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     observeMindMapSize(object);
     observeTextHeight(object);
     const attempt: RichTextAttempt = retry ? previous : {
-      scope, before, after, intent, written, order: intent === 'undo' ? sync.historyOrder : ++sync.historyOrder,
+      ...(typing.missed(objectId) && { missed: true as const }), scope, before, after, intent, written, order: intent === 'undo' ? sync.historyOrder : ++sync.historyOrder,
       op: { id: crypto.randomUUID(), kind: 'update', objectId, observedRevision, expectedText: before.text,
         expectedTextFormat: confirmedFormat, patch: after.text === before.text ? {} : { text: after.text ?? '' }, textFormat: after.format },
     };
@@ -12503,7 +12518,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (typeof result === 'object') keepTextFitted(objectId);
         resolve(typeof result === 'object' ? { ...result, order: attempt.order } : result);
       } };
-      try { connection.send(JSON.stringify({ type: 'op-rich-text', draftScope: currentScope, op: attempt.op, ...(sync.privateRound && sync.privateWritesKnown && { privateRound: true }) })); }
+      try { connection.send(JSON.stringify({ type: 'op-rich-text', draftScope: currentScope, op: attempt.op, ...((sync.privateRound || attempt.missed) && sync.privateWritesKnown && { privateRound: true }) })); }
       catch { finishRichTextWrite(sync, undefined, { retainAttempt: retry }); }
     });
   }, [keepTextFitted, logoutPending, observeMindMapSize, sync]);
@@ -14648,7 +14663,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const performRedo = useCallback(() => requestRedo(), [requestRedo]);
   const spokenSteps = (history: HistoryEntry[]) => history.map(({ order, follows, undo, redo, scenePlacement, workshopShapeCopy }) =>
     ({ order, follows, undo, redo, placed: scenePlacement?.scene.objects, copies: workshopShapeCopy?.sourceIds.length }));
-  useSpokenHistory(useMemo(() => spokenSteps(undoHistory), [undoHistory]), useMemo(() => spokenSteps(redoHistory), [redoHistory]), id => getProjectedObject(sync, id),
+  const hushHistory = useSpokenHistory(useMemo(() => spokenSteps(undoHistory), [undoHistory]), useMemo(() => spokenSteps(redoHistory), [redoHistory]), id => getProjectedObject(sync, id),
     text => announceOnBoard(text));
   useLayoutEffect(() => { again.current = { undo: requestUndo, redo: requestRedo }; });
   /** Depuis une note privée, Ctrl+Z suit le même ordre que depuis le tableau. */
@@ -24535,6 +24550,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           snowing={snowing} background={board.background} gridStyle={presenting ? 'none' : grid.style} snapToGrid={!presenting && grid.snap} alignObjects={!presenting && grid.align} showCursors={!presenting && showCursors} showMinimap={!presenting && !canvasOnlyActive && showMinimap}
           keyboardKind={walkedKind} onKeyboardKind={setWalkedKind}
           onAnnounceObject={(object, spoken) => {
+            if (spoken?.whole !== undefined) hushHistory();
             describing.current?.abort();
             if (projectionVeiled) { announceOnBoard(t('Projection en pause.')); return; }
             let text = spoken?.selection ? describeSelection(spoken.selection) : t('Aucun objet accessible sélectionné.');

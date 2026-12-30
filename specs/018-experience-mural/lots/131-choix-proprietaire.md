@@ -18,7 +18,7 @@
 | 8 | Contours d’une série affichés ensemble, sans auteurs | Risque accepté, écrit au modèle de menaces (TM-048) | sans code | Fait |
 | 9 | Laser visible même curseur masqué | Déjà le cas ; l’option et le guide le disent | `workshop-quiet`, pas vu rouge avant | Fait |
 | 10 | L’auteur d’un fil le suit d’office et peut arrêter | Vaut pour les fils ouverts à partir de cette version | `workshop-quiet` | Fait |
-| 11 à 15 | Confidentialité et comptes | Détail ajouté après publication | `closed-board-levels`, `board-templates`, `ownership`, `identity-removal`, `oidc` | Fait |
+| 11 à 15 | Confidentialité et comptes | Tableau fermé tu à l’administration ; niveau retiré du catalogue ; modèle suspendu avec son tableau ; vingt transmissions par tableau et par jour ; association d’une identité, autorisée un jour et une fois. [Détail](../../../docs/security/corrigees.md) | `closed-board-levels`, `board-templates`, `ownership`, `identity-removal`, `oidc` | Fait |
 
 Annexes : E65, un post-it écrit hors ligne avant une manche anonyme manquée revient à son auteur (`late-private-writing`) ; H110, les dates du tableau dynamique suivent la langue de la personne (`dynamic-table`) ; G62 inchangé.
 

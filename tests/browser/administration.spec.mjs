@@ -597,8 +597,13 @@ test.describe('server answers', () => {
     }
   });
 
-  for (const [first, second] of [['organizations', 'boards'], ['boards', 'organizations']]) {
-    test(`an account replaced during the administration leaves no address and no refusal when ${first} answer first`, async ({ page }) => {
+  for (const [first, second, slow] of [['organizations', 'boards'], ['boards', 'organizations'], ['organizations', 'boards', true]]) {
+    test(`an account replaced during the administration leaves no address and no refusal when ${first} answer first${slow ? ', on a busy page' : ''}`, async ({ page }) => {
+      // Une page occupée : ce que l’affichage prévoit pour plus tard passe après la réponse suivante.
+      if (slow) await page.addInitScript(() => {
+        const { postMessage } = MessagePort.prototype;
+        MessagePort.prototype.postMessage = function (...args) { setTimeout(() => postMessage.apply(this, args), 150); };
+      });
       await registerByApi(page, 'Camille Martin');
       const { organization } = await json(await page.request.post('/api/organizations', { data: { name: 'Atelier neuf' } }), 201);
       const late = Promise.withResolvers();

@@ -186,3 +186,18 @@ test('un visiteur parcourt les objets au clavier et les entend (H46)', async ({ 
     await expect(spoken(guest)).toHaveText('Post-it. Second');
   } finally { await shared.close(); }
 });
+
+test('une description demandée juste après un déplacement n’est pas couverte par lui', async ({ page }) => {
+  await registerByApi(page, 'Noé Pressé');
+  const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Vite dit', objects: [{ id: randomUUID(), type: 'sticky', text: 'Budget', x: -80, y: -80, w: 160, h: 160 }] } })).json();
+  await openAtStartView(page, board.id);
+  const canvas = page.getByTestId('board-canvas'), said = page.getByTestId('canvas-object-announcement');
+  await canvas.press('ControlOrMeta+a');
+  await canvas.press('ArrowRight');
+  await expect.poll(async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects[0].x).toBeGreaterThan(-80);
+  await canvas.press('Alt+KeyD');
+  await expect(said).toHaveText(/^Post-it.*Budget/u);
+  // Le déplacement se dirait après 0,4 s de calme.
+  await page.waitForTimeout(700);
+  await expect(said).toHaveText(/^Post-it.*Budget/u);
+});

@@ -7134,7 +7134,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     opens: (boardId, userId) => Boolean(access(boardId, userId)),
     nowReserved: (boardId, origin) => {
       const scope = organizations.boardScope(boardId);
-      return scope?.organization_id === origin && boardClassification.label(boardId, scope.organization_id)?.restrictReplication === true;
+      if (!scope?.organization_id || origin && scope.organization_id !== origin) return false;
+      return boardClassification.label(boardId, scope.organization_id)?.restrictReplication === true;
     },
     reservesCopies: board => Boolean(board.organization_id) && boardClassification.label(board.id, board.organization_id)?.restrictReplication === true,
     privateRound: boardId => privateWorkshop.isActive(boardId),
