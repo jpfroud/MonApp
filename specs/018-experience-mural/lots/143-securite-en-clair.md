@@ -11,11 +11,11 @@
 
 | Point | Essai rouge sans le correctif |
 |---|---|
-| Mode privé : contrôles renforcés | `late-private-writing`, `late-window-writing`, `open-drafts`, `missed-typing`, trois moteurs |
+| Mode privé, manche manquée (TM-067) : [détail](../../../docs/security/corrigees.md) | `late-private-writing`, `late-window-writing`, `open-drafts`, `missed-typing`, trois moteurs |
 | Compte désactivé dans un espace à connexion obligatoire : l’association refusée dit de demander la réactivation. Ce motif, comme celui de l’autorisation à demander, ne s’affichait pas du tout | `oidc`, `identity-refusals`, trois moteurs |
 | Autre compte entré pendant l’administration : l’accueil s’ouvre toujours sur « Accueil » | `administration`, page occupée, trois moteurs |
 | Description demandée juste après un déplacement : l’annonce du déplacement la remplaçait | `spoken-board`, trois moteurs |
-| Modèles : contrôle renforcé. Suspendu, un modèle garde sa place ; l’administration de l’espace peut le retirer sans en voir le nom ni le contenu ; le journal garde qui l’a retiré et de qui il venait. Avant, elle ne pouvait pas | `board-templates`, `templates` |
+| Modèles : [détail](../../../docs/security/corrigees.md). Suspendu, un modèle garde sa place ; l’administration de l’espace peut le retirer sans en voir le nom ni le contenu ; le journal garde qui l’a retiré et de qui il venait. Avant, elle ne pouvait pas | `board-templates`, `templates` |
 | Étiquette de liaison tapée quand le réseau tombe : elle se perdait | `late-window-writing` |
 
 **Rencontre avec le lot 142**, relue par un agent neuf sur la tête réunie : aucun bloquant.

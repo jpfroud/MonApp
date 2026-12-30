@@ -211,7 +211,7 @@ export default function TemplatesWindow({ accountId, hint, restoreFocus, choose,
             <button type="button" className="template-card__choice" data-template={template.id} aria-disabled={template.suspended ?? template.unavailable} aria-describedby={template.suspended || template.unavailable ? `held-${template.id}` : template.description ? `about-${template.id}` : undefined} onClick={() => { if (!template.suspended && !template.unavailable) choose(template); }}>
               <Drawing accountId={accountId} template={template}/><strong>{template.name}</strong></button>
             {template.suspended && <p id={`held-${template.id}`} className="template-card__held">{t('Suspendu : le tableau d’où il vient ne permet plus la copie. Vous seul le voyez encore ; il reviendra si la restriction est levée.')}</p>}
-            {template.unavailable && <p id={`held-${template.id}`} className="template-card__held">{template.withheld ? t('Suspendu, il garde sa place dans l’espace. Vous pouvez le retirer, sans voir ce qu’il contient.')
+            {template.unavailable && <p id={`held-${template.id}`} className="template-card__held">{template.withheld ? t('Indisponible pour le moment, il garde sa place dans l’espace. Vous pouvez le retirer, sans voir ce qu’il contient.')
               : t('Ce modèle n’est pas disponible pour le moment.')}</p>}
             {template.description && <p id={`about-${template.id}`}>{template.description}</p>}
             <div className="template-card__tools">
