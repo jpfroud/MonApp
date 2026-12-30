@@ -660,7 +660,7 @@ const identityHelp = signInReference ? t('Si cela continue, contactez la personn
 
 function identityFromUrl(): IdentityOutcome {
   const state = new URLSearchParams(window.location.search).get('oidc');
-  return state === 'linked' || state === 'error' ? state : null;
+  return state === 'linked' ? state : state === 'error' || state === 'reserved' || state === 'suspended' ? 'error' : null;
 }
 
 function AuthShell({ children }: { children: ReactNode }) {

@@ -12,7 +12,7 @@
 | Point | Essai rouge sans le correctif |
 |---|---|
 | Champ resté ouvert pendant une manche anonyme manquée (TM-067) : contrôles renforcés | `late-private-writing`, trois moteurs |
-| Compte désactivé dans un espace à connexion obligatoire : l’association refusée dit de demander la réactivation | `oidc` |
+| Compte désactivé dans un espace à connexion obligatoire : l’association refusée dit de demander la réactivation. Ce motif, comme celui de l’autorisation à demander, ne s’affichait pas du tout | `oidc`, `identity-refusals`, trois moteurs |
 | Autre compte entré pendant l’administration : l’accueil s’ouvre toujours sur « Accueil » | `administration`, page occupée, trois moteurs |
 | Description demandée juste après un déplacement : l’annonce du déplacement la remplaçait | `spoken-board`, trois moteurs |
 | Modèles : contrôle renforcé | `board-templates` |
