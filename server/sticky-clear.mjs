@@ -1,6 +1,6 @@
 import { normalizeEditableLabelFormat, seesFormat } from './board-rich-text.mjs';
 import { normalizeStickySketch } from './sticky-sketch.mjs';
-import { originalStickyLook, stickyLook, stickyLookStyles } from './sticky-look.mjs';
+import { originalStickyLook, seenStickyLook, stickyLook, stickyLookStyles } from './sticky-look.mjs';
 import { atomicUpdateMessageLimit, identifier, invalid, operationInput, requireRecord, RequestError, signature } from './validation.mjs';
 
 export const stickyClearBatchType = 'op-batch-sticky-clear';
@@ -126,7 +126,7 @@ export function checkStickyClearContent(object, currentFormat, item, clear, patc
     const original = originalStickyLook(item.look, object.shape);
     const [before, after] = clear ? [item.look, original] : [original, item.look];
     const sized = 'w' in after;
-    if (signature(stickyLook(object, sized)) !== signature(before) || signature(stickyLook(patch, sized)) !== signature(after)) throw stickyClearChanged();
+    if (signature(seenStickyLook(stickyLook(object, sized))) !== signature(seenStickyLook(before)) || signature(stickyLook(patch, sized)) !== signature(after)) throw stickyClearChanged();
   }
   return { expectedText: object.text ?? null, expectedTags: object.tags ?? [] };
 }

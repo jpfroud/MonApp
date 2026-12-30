@@ -26,6 +26,8 @@
 | Deux objets posés au clavier en moins d’une demi-seconde : le second pouvait se poser sur le premier, enregistré mais pas encore affiché | `familiar-gestures`, WebKit |
 | L’aide disait encore que poser un planificateur ouvre « Propriétés » | — |
 
+**Bancs à graines neuves**, avec la vraie 1.0.7. Une graine rouge sur douze, 20033 : vider un post-it, changer son style, puis annuler deux fois ne rendait pas le texte. Défaut ancien, présent en 1.0.7 (5 rouges sur 6). Annuler un style écrit sa valeur ordinaire, que le serveur prenait pour un changement. Corrigé : 18 passages verts sur 18 (`sticky-clear`, `sticky-clear-look`). Au premier passage de cette graine, un autre écart, la hauteur d’un texte après annulation, n’est pas revenu en 31 passages ; cause non établie.
+
 **Relecture.** Deux agents neufs, code et sécurité. Leurs constats sur ces corrections sont repris avec leurs essais ; une seconde relecture a suivi.
 
 **Demande muette à un seul pod** : rien à corriger. Vue une fois, 73 s, quand la 1.0.5 s’arrêtait, cause fermée par la 1.0.6. Aucune des bascules suivantes entre la 1.0.6 et la 1.0.7, une quinzaine, n’a dépassé 11,5 s. Le guide le dit maintenant ainsi.

@@ -37,6 +37,7 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Tableau vide ouvert à plusieurs** : le premier post-it de quelqu’un ne déplace plus la vue des autres quand ils le voient déjà.
 - **Présenter** : un message affiché juste avant ne reste plus sur la première étape.
 - **Ligne ou connecteur ajouté au clavier** : il ne se colle plus au trait d’avant.
+- **« Vider le contenu » d’un post-it** : vider, changer un style, puis annuler les deux rend bien le texte. Avant, la seconde annulation était refusée.
 - **Mode privé** : contrôles renforcés.
 - **Associer votre identité d’organisation** : refusée, la page dit enfin pourquoi, et à qui demander l’autorisation ou la réactivation.
 - **Changer de compte pendant l’administration** : l’accueil s’ouvre toujours sur « Accueil ».

@@ -14,6 +14,10 @@ export function stickyLook(object, sized) {
   return { ...(sized && { w: object.w, h: object.h }), ...Object.fromEntries(stickyLookStyles.map(field => [field, object[field] ?? null])) };
 }
 
+/** Changer un style puis l’annuler écrit sa valeur ordinaire là où il n’y en avait pas : le post-it se lit pareil. */
+const ordinary = { fontWeight: 'normal', fontStyle: 'normal', textAlign: 'center', textColor: '#29263d' };
+export const seenStickyLook = look => Object.fromEntries(Object.entries(look).map(([field, value]) => [field, value ?? ordinary[field] ?? null]));
+
 /** Taille et style d’un post-it vidé ; sans dimensions observées, la taille ne change pas. */
 export function originalStickyLook(look, shape) {
   return stickyLook('w' in look ? originalStickySize({ shape, w: look.w, h: look.h }) : {}, 'w' in look);

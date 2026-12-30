@@ -344,3 +344,26 @@ test('après la perte de la confirmation, le rejeu conserve l’annulation même
   await expect.poll(archive).toEqual({ ...before, revision: before.revision + 4 });
   await expect(undo).toBeDisabled();
 });
+
+for (const [style, change] of [
+  ['gras', page => button(page, 'Gras').click()],
+  ['alignement', async page => { await button(page, 'Alignement du texte').click(); await page.getByRole('menuitemradio', { name: 'Aligner le texte à gauche' }).or(button(page, 'Aligner le texte à gauche')).first().click(); }],
+]) test(`vider, changer un style (${style}), puis annuler deux fois : le texte revient`, async ({ page }) => {
+  await registerByApi(page, 'Zoé Annule');
+  const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Vidé', objects: [{ id: randomUUID(), type: 'sticky', text: 'Mon texte', x: -80, y: -80, w: 160, h: 160 }] } })).json();
+  expect((await page.request.put(`/api/boards/${board.id}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+  const read = async () => { const { revision, objects: [note] } = await (await page.request.get(`/api/boards/${board.id}`)).json(); return { revision, ...note }; };
+  await page.goto('/?board=' + board.id);
+  await live(page);
+  const canvas = page.getByTestId('board-canvas'), { width, height } = await canvas.boundingBox();
+  await canvas.click({ button: 'right', position: { x: width / 2, y: height / 2 } });
+  await clear(page).or(page.getByRole('menuitem', { name: 'Vider le contenu', exact: true })).first().click();
+  await expect.poll(async () => (await read()).text).toBe('');
+  const { revision } = await read();
+  await change(page);
+  await expect.poll(async () => (await read()).revision).toBe(revision + 1);
+  await canvas.press('Control+z');
+  await expect.poll(async () => (await read()).revision).toBe(revision + 2);
+  await canvas.press('Control+z');
+  await expect.poll(async () => (await read()).text).toBe('Mon texte');
+});
