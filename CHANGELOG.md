@@ -22,7 +22,7 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Archive JSON faite sans connexion** : elle garde les masques du plan.
 - **Assistant IA au téléphone** : une correction faite après avoir rouvert une proposition se garde, même si l’on ferme par la croix.
 - **Stockage du navigateur bloqué** : un message dit pourquoi le tableau reste en lecture.
-- **Mode privé** : contrôles renforcés.
+- **Mode privé** : contrôles renforcés ([ce que la 1.0.8 laissait faire](docs/security/corrigees.md#corrigées-par-la-109)).
 - **Texte supprimé puis rendu** : importé trop bas pour son contenu, il garde sa hauteur au lieu de revenir agrandi.
 
 ### Documentation

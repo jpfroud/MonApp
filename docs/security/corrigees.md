@@ -4,6 +4,17 @@ Ce qu’une version publiée laissait faire, et ce que la suivante ferme. Écrit
 
 **Que faire : installer la dernière version**, puis suivre les conseils qui vous concernent.
 
+## Corrigées par la 1.0.9
+
+Présentes dans la 1.0.8 et avant.
+
+| Faiblesse | Qui, et à quelle condition | Gravité | Conseil |
+|---|---|---|---|
+| Un texte écrit avant une manche privée sans auteurs pouvait encore, dans la 1.0.8, s’enregistrer après elle sous le nom de la personne, quand la page ne le reconnaissait pas : texte de trois signes au plus réuni à d’autres mots, texte transformé par sa fenêtre à l’enregistrement, ou plus de 200 saisies en attente. Il est maintenant rattaché aussi à la fenêtre d’où il part | Page coupée du réseau pendant toute la manche. Le texte s’enregistrait ensuite depuis la fenêtre où il avait été tapé | Faible à moyenne | — |
+| Un texte enregistré pendant une manche privée, mais arrivé au serveur juste après sa fin, se montrait aux autres au lieu de revenir à son auteur, à trois endroits : cellule d’une copie liée, sous-titres d’une vidéo, suggestion dans un document | Personne qui enregistre dans les derniers instants de la manche, avec une liaison lente | Faible | Après la mise à jour, recharger les pages restées ouvertes : une page d’avant n’annonce pas la manche |
+
+Essais : `open-drafts`, `private-side-doors`, `document-suggestions`, `synced-table-edit`.
+
 ## Corrigées par la 1.0.8
 
 Présentes dans la 1.0.7 et la 1.0.6. La 1.0.5 est touchée aussi, plus largement : elle n’avait encore aucune de ces deux protections.
@@ -11,7 +22,7 @@ Présentes dans la 1.0.7 et la 1.0.6. La 1.0.5 est touchée aussi, plus largemen
 | Faiblesse | Qui, et à quelle condition | Gravité | Conseil |
 |---|---|---|---|
 | Un modèle restait utilisable alors que le tableau d’où il vient ne permettait plus la copie : quand ce tableau était personnel au moment de la publication, puis rangé dans un espace, ou quand il passait d’un espace à un autre | L’auteur du modèle, et les membres de l’espace où il l’avait publié. Il faut un niveau de classification qui interdit la copie | Moyenne | Ces modèles sont suspendus dès la mise à jour. Les tableaux déjà tirés d’eux restent, parfois hors de l’espace : demander à l’auteur et aux membres. Le journal n’en garde pas toujours la trace |
-| Un texte écrit avant une manche privée sans auteurs pouvait s’enregistrer après elle sous le nom de la personne | Page coupée du réseau pendant toute la manche, avec un texte resté dans un champ ou une fenêtre, ou mis en forme et en attente. Les textes simples déjà validés, eux, revenaient à leur auteur | Faible à moyenne | — |
+| Un texte écrit avant une manche privée sans auteurs pouvait s’enregistrer après elle sous le nom de la personne | Page coupée du réseau pendant toute la manche, avec un texte resté dans un champ ou une fenêtre, ou mis en forme et en attente. Les textes simples déjà validés, eux, revenaient à leur auteur. Des cas plus rares n’ont été fermés que [par la 1.0.9](#corrigées-par-la-109) | Faible à moyenne | — |
 
 Essais : `board-templates`, `late-private-writing`, `late-window-writing`, `open-drafts`, `missed-typing`.
 
