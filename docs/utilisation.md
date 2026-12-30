@@ -303,7 +303,7 @@ Une zone délimite une partie du tableau. Ce qu’elle contient se déplace avec
 
 - Dans « Tableaux et zones », « Planificateur » pose trois colonnes : à faire, en cours et fait. Double-cliquez dans une colonne pour y ajouter un post-it.
 - Glissez un post-it d’une colonne à l’autre : son étiquette prend le nom de la nouvelle. Renommez une colonne d’un double-clic sur son titre, et les étiquettes suivent.
-- Choisissez le planificateur ou une colonne : « Ajouter une colonne » est dans la barre. Glissez une colonne par son titre pour changer l’ordre.
+- Choisissez le planificateur ou une colonne : « Ajouter une colonne » est dans la barre. Glissez une colonne par son titre pour changer l’ordre. « Titre et colonnes » ouvre à côté tous les noms.
 - Le volet « Propriétés », ouvert à la pose, règle aussi le titre, les noms et l’ordre des colonnes.
 - Si vous supprimez une colonne en gardant son contenu, ses post-it se posent sous le planificateur.
 
@@ -862,7 +862,7 @@ Emportez le tableau dans le format qu’il vous faut.
 - Dans « Options du tableau », ouvrez « Exporter », ou faites `Ctrl/⌘` + `E`. Choisissez le format : PNG pour une image, PDF pour imprimer, PowerPoint pour présenter, CSV pour un tableur, SVG pour une image nette à toute taille.
 - Un PNG se fait en taille normale ou haute : ses dimensions sont annoncées. Le fond est blanc, celui du tableau, ou transparent.
 - En PDF et en PowerPoint, vous pouvez demander une page par zone, dans l’ordre du plan. Une zone placée dans une autre n’a pas la sienne.
-- Le format « PowerPoint modifiable » fait une diapositive par zone, avec des textes et des formes que l’on peut retoucher.
+- Le format « PowerPoint modifiable » fait une diapositive par zone, avec des textes, des formes, des images et des connecteurs que l’on peut retoucher. Une carte mentale, un groupe ou un dessin demande le PowerPoint ordinaire.
 
 **Une partie**
 

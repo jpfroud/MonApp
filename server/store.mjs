@@ -4168,6 +4168,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   const placedObjects = db.prepare(`SELECT id, json_extract(payload, '$.type') AS type, json_extract(payload, '$.x') AS x, json_extract(payload, '$.y') AS y,
     json_extract(payload, '$.w') AS w, json_extract(payload, '$.h') AS h FROM board_objects WHERE board_id = ? AND deleted = 0`);
+  const copyNeighbours = db.prepare(`SELECT id, json_extract(payload, '$.type') AS type, json_extract(payload, '$.x') AS x, json_extract(payload, '$.y') AS y,
+    json_extract(payload, '$.w') AS w, json_extract(payload, '$.h') AS h, json_extract(payload, '$.opacity') AS opacity, json_extract(payload, '$.rotation') AS rotation,
+    json_extract(payload, '$.rotationActive') AS active, json_extract(payload, '$.turned') AS turned FROM board_objects WHERE board_id = ? AND deleted = 0`);
+  const flagged = value => value === true || value === 1 || value === 'true';
+  /** Ce qu’une copie ne doit pas couvrir, tel que la page le voit : angle et transparence compris. */
+  const neighbours = boardId => copyNeighbours.all(boardId).map(({ active, turned, opacity, ...row }) => ({ ...row, rotationActive: flagged(active), turned: flagged(turned), ...(opacity !== null && { opacity: Number(opacity) }) }));
   const noteThemeClusters = createNotePartitionClusterCommands(noteThemeClusterReceipts, { ...notePartitionPolicy,
     namespace: 'note-theme-cluster', planNotes: planNoteThemeClusters, readOptions: ({ groups }) => ({ groups }),
     readSource(boardId, selection) {
@@ -4777,7 +4783,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const row = frameParentId && sources.every(source => source.frameParentId === frameParentId) ? statement.objectById.get(boardId, frameParentId) : undefined;
     const area = row && !row.deleted ? JSON.parse(row.payload) : undefined;
     return copyShift(sources.map(source => rotatedShapeBounds(source)), { bounds: boardCanvasBounds.read(boardId).bounds,
-      zone: area && !area.locked && !area.gridArea ? area : undefined, taken: placesTaken(sources, () => placedObjects.all(boardId)) });
+      zone: area && !area.locked && !area.gridArea ? area : undefined, taken: placesTaken(sources, () => neighbours(boardId)) });
   }
 
   function duplicateWorkshopShape(boardId, userId, input, principal) {
@@ -5468,7 +5474,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const source = activeTableCopyTarget(board, sourceId, sourceGeneration, observedRevision);
       requireTableCopyBounds(boardId, source);
       const shift = group?.shift ?? copyShift([rotatedShapeBounds(source)], { bounds: boardCanvasBounds.read(boardId).bounds,
-        taken: placesTaken([source], () => placedObjects.all(boardId)) });
+        taken: placesTaken([source], () => neighbours(boardId)) });
       const copy = { ...source, id: objectId, x: source.x + shift.x, y: source.y + shift.y, locked: false };
       releaseOutsideAreas(boardId, [copy]);
       object = boardObjectInput(copy);
@@ -5602,7 +5608,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return row && !row.deleted ? [JSON.parse(row.payload)] : [];
       });
       const shift = sources?.length ? copyShift(sources.map(source => rotatedShapeBounds(source)), { bounds: boardCanvasBounds.read(boardId).bounds,
-        taken: placesTaken(sources, () => placedObjects.all(boardId)) }) : undefined;
+        taken: placesTaken(sources, () => neighbours(boardId)) }) : undefined;
       for (let index = 0; index < size; index++) {
         const itemId = tableCopyGroupMemberId(id, index);
         // A partial receipt can never be resumed as a new group.

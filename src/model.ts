@@ -698,7 +698,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
   | { type: 'reactions'; reactions: BoardReaction[] }
   | { type: 'private-workshop-changed'; active: boolean; anonymousRounds?: number }
   | { type: 'workshop-timer'; timer: WorkshopTimerState }
-  | { type: 'voting-changed' }
+  | { type: 'voting-changed'; startedBy?: string }
   | { type: 'activities-changed' }
   | { type: 'workshop-tools'; workshopTools: WorkshopToolsState }
   | { type: 'notifications-changed' }
@@ -841,7 +841,8 @@ export type CanvasPlacementSurface = {
   /** Garde la vue telle quelle à l’arrivée du premier objet, que l’on vient de poser soi-même. */
   holdView: () => void;
   /** Fait glisser la vue, à la même échelle, si ce cadre n’y paraît presque pas, ou pas en entier avec `whole`. Rend vrai si elle bouge. */
-  reveal: (box: NonNullable<CameraCommand['bounds']>, whole?: boolean | 'aside') => boolean;
+  reveal: (box: NonNullable<CameraCommand['bounds']>, whole?: boolean) => boolean;
+  makeRoom: (box: NonNullable<CameraCommand['bounds']>) => (() => void) | undefined;
   /** Point du tableau à cet endroit de la page. */
   pointAt: (clientX: number, clientY: number) => Point;
   /** « Tout sélectionner », demandé quand un bouton garde le clavier. */
@@ -1160,6 +1161,8 @@ export interface CanvasProps {
   toolPanelFooter?: ReactNode;
   onToolPanelClose?: (restoreFocus?: boolean) => void;
   placement?: Ref<CanvasPlacementSurface>;
+  /** Le tableau est lu, et vide : son premier objet viendra de quelqu’un, pas du chargement. */
+  knownEmpty?: boolean;
   onPaletteChoice?: (choice: LastPaletteChoices) => void;
   /** Annuler demandé dans un texte ouvert où rien n’a changé : revient sur le geste d’avant. */
   onUndo?: () => void;

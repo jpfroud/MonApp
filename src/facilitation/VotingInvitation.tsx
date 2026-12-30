@@ -16,7 +16,7 @@ const Gesture = ({ kind }: { kind: 'give' | 'take' | 'anonymous' }) => <svg view
 </svg>;
 
 /** Fenêtre ouverte chez chaque personne au départ d’un vote, à la fin de sa saisie, chez qui l’a lancé aussi : le tableau attend qu’elle y réponde. */
-export default function VotingInvitation({ round, touch, launched, start, later }: { round: VotingRound; touch: boolean; launched: boolean; start: () => void; later: () => void }) {
+export default function VotingInvitation({ round, touch, launched, starter, start, later }: { round: VotingRound; touch: boolean; launched: boolean; starter?: string; start: () => void; later: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const ready = useCalm(launched);
   useLayoutEffect(() => {
@@ -30,7 +30,7 @@ export default function VotingInvitation({ round, touch, launched, start, later 
   if (!ready) return null;
   return <dialog ref={dialog} tabIndex={-1} className="voting-invitation" aria-labelledby="voting-invitation-title" aria-describedby="voting-invitation-rules"
     onCancel={event => { event.preventDefault(); later(); }} onKeyDown={event => event.stopPropagation()}>
-    <p className="voting-invitation__from">{launched ? t('Vous lancez un vote') : t('L’animation du tableau lance un vote')}</p>
+    <p className="voting-invitation__from">{launched ? t('Vous lancez un vote') : starter ? t('{name} lance un vote', { name: starter }) : t('L’animation du tableau lance un vote')}</p>
     <h2 id="voting-invitation-title">{round.name}</h2>
     <div id="voting-invitation-rules">
       <p>{plural(round.votes, 'Vous avez {count} vote.', 'Vous avez {count} votes.', { count: round.votes })}</p>

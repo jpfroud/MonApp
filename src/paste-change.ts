@@ -48,9 +48,9 @@ export function pasteUntouched(laid: BoardObject, current: BoardObject | undefin
 
 /** Pose le même texte sous une autre forme, au coin haut gauche de celle qu’elle remplace. */
 export function placePastedForm(mode: ExternalPasteMode, current: readonly BoardObject[], color: string, frame?: BoardObject,
-  fit?: (object: BoardObject) => number) {
-  const { bounds: { w, h } } = placeExternalBoardPaste(mode, { x: 0, y: 0 }, color, frame, fit);
+  fit?: (object: BoardObject) => number, textWidth?: number) {
+  const { bounds: { w, h } } = placeExternalBoardPaste(mode, { x: 0, y: 0 }, color, frame, fit, textWidth);
   const left = Math.min(...current.map(object => object.x));
   const top = Math.min(...current.map(object => object.y));
-  return placeExternalBoardPaste(mode, { x: left + w / 2, y: top + h / 2 }, color, frame, fit);
+  return placeExternalBoardPaste(mode, { x: left + w / 2, y: top + h / 2 }, color, frame, fit, textWidth);
 }

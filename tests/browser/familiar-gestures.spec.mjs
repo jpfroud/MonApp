@@ -103,7 +103,8 @@ test('à 1300 px, le volet du planificateur s’ouvre sur demande et laisse voir
   await expect.poll(async () => await right() <= (await panel.boundingBox()).x).toBe(true);
   // Double-clic au milieu de la troisième colonne, là où le volet la cachait : un post-it y naît.
   const box = await panel.boundingBox();
-  await page.waitForTimeout(400);
+  // La vue a fini de glisser quand la barre ne bouge plus.
+  await expect.poll(async () => { const first = await right(); await page.evaluate(() => new Promise(requestAnimationFrame)); return await right() === first; }).toBe(true);
   await page.mouse.dblclick(box.x - 60, 400);
   await expect.poll(async () => (await read(page, id)).filter(({ type, frameParentId }) => type === 'sticky' && frameParentId).length).toBe(1);
   const objects = await read(page, id), card = objects.find(({ type }) => type === 'sticky');
@@ -123,7 +124,7 @@ test('une infobulle reste entière contre la barre du haut, et ne couvre pas ses
   await page.mouse.click(5, 400);
   const draw = page.getByRole('toolbar', { name: 'Outils de tableau', exact: true }).getByRole('button', { name: /^Dessiner/u });
   await draw.hover();
-  await expect.poll(async () => { const { shown, bottom, button: { top } } = await tip(draw); return !shown || bottom <= top; }).toBe(true);
+  await expect.poll(async () => { const { shown, bottom, button: { top } } = await tip(draw); return shown && bottom <= top; }).toBe(true);
 });
 
 test('un message d’avant ne reste pas sur la présentation', async ({ page }) => {
@@ -168,7 +169,6 @@ test('un volet ouvert sur une grande zone ne déplace pas la vue', async ({ page
   await page.getByRole('menuitem', { name: 'Informations', exact: true }).hover();
   await page.getByRole('menuitem', { name: 'Propriétés', exact: true }).click();
   await expect(page.locator('.side-panel')).toBeVisible();
-  await page.waitForTimeout(500);
   // Le post-it est resté sous le même point de l’écran.
   await page.mouse.click(...await at(page, 0, 0));
   await expect(button(page, 'Couleur du post-it')).toBeVisible();
@@ -178,13 +178,22 @@ test('un texte collé a la taille d’un paragraphe', async ({ page }) => {
   const id = await open(page, []);
   await page.mouse.move(...await at(page, 0, 0));
   await canvas(page).focus();
-  await page.evaluate(() => { const data = new DataTransfer(); data.setData('text/plain', 'Une phrase copiée ailleurs'); document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })); });
+  await canvas(page).evaluate(element => {
+    const data = new DataTransfer(), event = new Event('paste', { bubbles: true, cancelable: true });
+    data.setData('text/plain', 'Une phrase copiée ailleurs');
+    // Firefox vide le presse-papiers d’un collage fabriqué.
+    Object.defineProperty(event, 'clipboardData', { value: data });
+    element.dispatchEvent(event);
+  });
   await expect.poll(async () => (await read(page, id)).map(({ type, fontSize, w }) => [type, fontSize, w])).toEqual([['text', 46, 500]]);
 });
 
 test('le premier post-it d’une autre personne ne déplace pas la vue', async ({ page, browser, baseURL }) => {
-  await open(page, []);
-  const id = new URL(page.url()).searchParams.get('board');
+  // Sans vue de départ : c’est elle qui, sinon, tiendrait la vue de l’autre personne.
+  await registerByApi(page, 'Anne Habituée');
+  const { board: { id } } = await (await page.request.post('/api/boards/import', { data: { name: 'Vide', objects: [] } })).json();
+  await page.goto(`/?board=${id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
   const other = await (await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' })).newPage();
   try {
     await withoutGuides(other);
@@ -195,11 +204,34 @@ test('le premier post-it d’une autre personne ne déplace pas la vue', async (
     await page.keyboard.type('Premier');
     await page.keyboard.press('Escape');
     await expect.poll(async () => (await read(page, id)).map(({ text }) => text)).toEqual(['Premier']);
-    await other.waitForTimeout(800);
+    await expect.poll(async () => (await read(other, id)).length).toBe(1);
+    // Le post-it est arrivé et peint : le tableau n’annonce plus qu’il est vide.
+    await expect(other.locator('.canvas-empty')).toHaveCount(0);
     // Il est au même endroit chez l’autre personne : un clic là le choisit.
     await other.mouse.click(...await at(other, -350, -150));
     await expect(button(other, 'Couleur du post-it')).toBeVisible();
   } finally { await other.context().close(); }
+});
+
+test('l’invitation à voter nomme la personne qui la lance, chez qui la voit déjà présente', async ({ page, browser, baseURL }) => {
+  const id = await open(page, [note('Un choix', -80, -80)]);
+  const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
+  try {
+    const other = await context.newPage();
+    await withoutGuides(other);
+    await grantByApi(page, id, await registerByApi(other, 'Bruno Votant'), 'editor');
+    await other.goto(`/?board=${id}`);
+    await expect(other.locator('#connection-status')).toContainText('En direct');
+    await button(page, 'Animer').click();
+    await page.getByRole('menuitem', { name: 'Vote', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Lancer un vote', exact: true }).click();
+    await button(page, 'Lancer le vote').click();
+    await expect(page.getByText('Vous lancez un vote', { exact: true })).toBeVisible();
+    await expect(other.getByText('Anne Habituée lance un vote', { exact: true })).toBeVisible();
+    // Arrivée après le départ, la page ne sait plus qui l’a lancé.
+    await other.reload();
+    await expect(other.getByText('L’animation du tableau lance un vote', { exact: true })).toBeVisible();
+  } finally { await context.close(); }
 });
 
 test('un connecteur posé au clavier ne se colle pas à la ligne d’avant', async ({ page }) => {
@@ -217,29 +249,30 @@ test('un connecteur posé au clavier ne se colle pas à la ligne d’avant', asy
 test('« PowerPoint modifiable » garde images et connecteurs', async ({ page }, testInfo) => {
   const png = await page.evaluate(() => { const area = document.createElement('canvas'); [area.width, area.height] = [60, 30]; const pen = area.getContext('2d'); pen.fillStyle = '#c33'; pen.fillRect(0, 0, 60, 30); return area.toDataURL('image/png'); });
   const webp = await page.evaluate(() => { const area = document.createElement('canvas'); [area.width, area.height] = [20, 20]; area.getContext('2d').fillRect(0, 0, 20, 20); const url = area.toDataURL('image/webp'); return url.startsWith('data:image/webp') ? url : undefined; });
+  const veiled = webp && await page.evaluate(() => { const area = document.createElement('canvas'); [area.width, area.height] = [20, 20]; area.getContext('2d').fillRect(0, 0, 10, 20); return area.toDataURL('image/webp'); });
   const zone = { id: randomUUID(), type: 'frame', text: 'Parcours', x: -450, y: -250, w: 900, h: 500 };
   const inZone = { frameParentId: zone.id };
   const [from, to] = [note('Départ', -400, -150, inZone), note('Arrivée', 100, 40, inZone)];
   const picture = { id: randomUUID(), type: 'image', url: png, x: -400, y: 60, w: 160, h: 160, imageAlt: 'Un repère rouge', text: 'Légende gardée', ...inZone };
   const line = { id: randomUUID(), type: 'connector', x: -240, y: -70, w: 340, h: 190, fromId: from.id, toId: to.id, lineRoute: 'elbow', color: '#33404b', text: 'ensuite',
     points: [{ x: 0, y: 0 }, { x: 340, y: 190 }, { x: 1, y: 0 }, { x: -1, y: 0 }], ...inZone };
-  await open(page, [zone, from, to, picture, line, ...webp ? [{ ...picture, id: randomUUID(), url: webp, x: -200, text: undefined, imageAlt: '' }] : []], 'Parcours');
+  await open(page, [zone, from, to, picture, line, ...webp ? [{ ...picture, id: randomUUID(), url: webp, x: -200, text: undefined, imageAlt: '' }, { ...picture, id: randomUUID(), url: veiled, x: 270, text: undefined, imageAlt: '' }] : []], 'Parcours');
   await openExport(page, 'Exporter en PowerPoint modifiable');
   const [file] = await Promise.all([page.waitForEvent('download'), button(page, 'Exporter en PowerPoint modifiable').click()]);
   const output = testInfo.outputPath('parcours.pptx');
   await file.saveAs(output);
   const parts = unzipSync(await readFile(output));
   const slide = strFromU8(parts['ppt/slides/slide1.xml']);
-  expect(slide.match(/<p:pic>/gu)).toHaveLength(webp ? 2 : 1);
+  expect(slide.match(/<p:pic>/gu)).toHaveLength(webp ? 3 : 1);
   expect(slide).toContain('descr="Un repère rouge"');
   for (const text of ['Départ', 'Arrivée', 'ensuite', 'Légende gardée']) expect(slide).toContain(text);
   expect(slide).toMatch(/<p:cxnSp>.*prst="bentConnector3"/u);
   // PowerPoint garde le connecteur attaché aux deux post-it.
   expect(slide).toMatch(/<a:stCxn id="\d+" idx="3"\/><a:endCxn id="\d+" idx="1"\/>/u);
   const media = Object.keys(parts).filter(name => name.startsWith('ppt/media/'));
-  expect(media).toHaveLength(webp ? 2 : 1);
+  expect(media).toHaveLength(webp ? 3 : 1);
   // Une photo opaque devient un JPEG, bien plus léger qu’un PNG ; une image transparente reste un PNG.
   const signatures = media.map(name => `${name.split('.').at(-1)} ${Array.from(parts[name].slice(0, 2), code => code.toString(16)).join('')}`).sort();
-  expect(signatures).toEqual(webp ? ['jpg ffd8', 'png 8950'] : ['png 8950']);
+  expect(signatures).toEqual(webp ? ['jpg ffd8', 'png 8950', 'png 8950'] : ['png 8950']);
   expect(strFromU8(parts['ppt/slides/_rels/slide1.xml.rels'])).toContain('media/');
 });

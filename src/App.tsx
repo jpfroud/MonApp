@@ -5877,7 +5877,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, []);
   const cursorChatLayer = useRef<CursorChatLayerHandle>(null);
   const cursorChatPrivate = useRef(Boolean(initialSnapshot.privateRoundActive));
+  /** Largeur d’un texte collé : celle d’un paragraphe neuf, sans dépasser un petit écran ni la zone d’un atelier. */
+  function pastedTextWidth() {
+    const width = roomForText(isCompactBoard() ? { width: canvasArea.current?.clientWidth ?? 0, zoom: viewCenter.current.zoom } : undefined);
+    return navigationFrame ? Math.max(160, Math.min(width, navigationFrame.w - 16)) : width;
+  }
   const votingChanged = useRef<() => void>(undefined);
+  /** Compte qui vient de lancer le vote, s’il a commencé sous nos yeux. */
+  const [voteStarter, setVoteStarter] = useState<string>();
   const [activityChanges, setActivityChanges] = useState(0);
   const [votingChanges, setVotingChanges] = useState(0);
   const { allowed: cursorChatAllowed, draft: cursorChatDraft, messages: cursorChatMessages, open: openCursorChat,
@@ -8905,7 +8912,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             setPrivateRoundActive(data.active);
             setPrivateWorkshopRevision(value => value + 1);
             break;
-          case 'voting-changed': votingChanged.current?.(); return;
+          case 'voting-changed': setVoteStarter(data.startedBy); votingChanged.current?.(); return;
           case 'activities-changed': setActivityChanges(count => count + 1); return;
           case 'workshop-timer':
             if (receivedSnapshot && !state.terminal) setWorkshopTimer(shown => followTimer(shown, data.timer));
@@ -11779,13 +11786,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   viewHeld.current = viewIsHeld;
   const showBoardPanel = Boolean(panel && !canvasOnlyActive && !(sharedMode && presenting && panel === 'comments')
     && (panel !== 'presentation-outline' || desktopOutlineOpen));
-  // Un volet ouvert pour l’objet choisi ne le couvre pas : la vue glisse juste ce qu’il faut. Sur un petit écran, le volet prend toute la place.
+  // Un volet ouvert pour l’objet choisi ne le couvre pas : la vue glisse juste ce qu’il faut. Fermé, elle revient. Sur un petit écran, le volet prend toute la place.
   const objectPanelOpen = showBoardPanel && (panel === 'properties' || panel === 'object-history');
   useEffect(() => {
     // Suivre quelqu’un passe avant : la vue est la sienne.
     if (!objectPanelOpen || isCompactBoard() || followingRef.current) return;
     const chosen = getSelection().filter(object => !mindMapView.hidden.has(object.id));
-    if (chosen.length && canvasPlacement.current?.reveal(selectionBounds(shownPlaces(chosen)), 'aside')) resumeNavigation();
+    const back = chosen.length ? canvasPlacement.current?.makeRoom(selectionBounds(shownPlaces(chosen))) : undefined;
+    if (back) resumeNavigation();
+    return back;
   }, [objectPanelOpen]);
   const leaveCanvasOnly = useCallback(() => {
     restoreCanvasControlsFocus.current = true;
@@ -17257,11 +17266,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (styled && support) {
         const piece = styledParagraph(styled.lines[0], support);
         const { made: laid, show } = landing.land(point, at => placeExternalBoardPaste({ kind: 'paragraphs', texts: [piece.text], styles: [piece] },
-          at, defaultStickyColor, undefined, canvasModule.fittedTextHeight), ({ objects }) => objects);
+          at, defaultStickyColor, undefined, canvasModule.fittedTextHeight, pastedTextWidth()), ({ objects }) => objects);
         if (createObjects(laid.objects, laid.formats)) { reportMasked(); show(); }
         return true;
       }
-      const width = roomForText(isCompactBoard() ? { width: canvasArea.current?.clientWidth ?? 0, zoom: viewCenter.current.zoom } : undefined);
+      const width = pastedTextWidth();
       const linkedText = address ? undefined : linkedSentence(text.replace(/\r\n?/gu, '\n'), window.location.origin);
       const withLinks = linkedText && sync.richCopyBatches && sync.richTextLinks && selectionReplicationAccess();
       const pastedText: BoardObject = { id: crypto.randomUUID(), type: 'text', text: linkedText?.text ?? safeText, x: 0, y: 0, w: width, h: 64, fontSize: pastedTextSize };
@@ -21500,7 +21509,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return false;
     }
     try {
-      const { made: placed } = landing.land(draft.point, at => placeExternalBoardPaste(mode, at, defaultStickyColor, draft.frame, canvasModule.fittedTextHeight),
+      const { made: placed } = landing.land(draft.point, at => placeExternalBoardPaste(mode, at, defaultStickyColor, draft.frame, canvasModule.fittedTextHeight, pastedTextWidth()),
         ({ objects }) => objects);
       const { objects: laid, bounds } = placed;
       const objects = mode.kind === 'link-cards' && !draft.frame ? placeInAreas(laid) : laid;
@@ -21549,7 +21558,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const { origin } = commands;
     const current = form.objects.flatMap(({ id }) => getProjectedObject(sync, id) ?? []);
     try {
-      const { objects } = placePastedForm(mode, current, defaultStickyColor, form.frame, canvasModule.fittedTextHeight);
+      const { objects } = placePastedForm(mode, current, defaultStickyColor, form.frame, canvasModule.fittedTextHeight, pastedTextWidth());
       const placed = form.frame ? objects : placeInAreas(objects);
       enqueueOperations([...current.map(({ id }) => newOperation({ kind: 'delete', objectId: id })),
         ...placed.map(object => newOperation({ kind: 'create', object }))], true, {
@@ -24552,7 +24561,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           onPlaceText={insertCanvasObject}
           toolPanel={toolPanel === 'sticky' || toolPanel === 'text' ? toolPanel : undefined} toolPanelHost={toolPanelHost} onToolPanelClose={closeToolPanel}
           toolPanelFooter={canEdit && <button type="button" className="tool-panel__disclosure" onClick={openStickyBatch}>{t('Ajouter des post-it en série')}</button>}
-          placement={canvasPlacement} onPaletteChoice={rememberChoice} onUndo={performUndo} onRedo={performRedo} connectorStyle={connectorChoice.style} connectionPoints={connectionPoints}
+          placement={canvasPlacement} knownEmpty={contentReady && status === 'live' && objects.length === 0} onPaletteChoice={rememberChoice} onUndo={performUndo} onRedo={performRedo} connectorStyle={connectorChoice.style} connectionPoints={connectionPoints}
           containerNavigationScope={containerNavigationScope}
           onKeyboardNavigationAnnouncement={text => announceOnBoard(text)}
           onSummarizeCanvas={scope => {
@@ -24619,7 +24628,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         {projectionVeiled && <div className="presentation__veil" aria-hidden="true">{activeShared?.interrupted ? t('Présentation interrompue. Quittez-la pour revoir le tableau.') : t('Projection en pause.')}</div>}
         {!presentationBar && liveTimer()}
         {/* Une seule barre à cette place : celle du mode privé, puis celle du vote. Les textes privés à reprendre se rangent sous celle-ci. */}
-        {!loggingOut && !accessLost && !coverPicking && !privateBarShown && (voting.round || !presenting) && <VotingBar voting={{ ...voting, join: () => { onSelection([]); setPanel(null); handlePresence(null); voting.join(); } }}
+        {!loggingOut && !accessLost && !coverPicking && !privateBarShown && (voting.round || !presenting) && <VotingBar starter={peers.find(({ userId }) => userId === voteStarter)?.name} voting={{ ...voting, join: () => { onSelection([]); setPanel(null); handlePresence(null); voting.join(); } }}
           objects={withoutCovered(objects, coveredSteps.hidden)} covered={coveredSteps.hidden} onBand={setVoteBand} touch={canvasTouchInput || compactBoard} live={status === 'live'} votes={votes}
           openResults={votes.openPage}/>}
         {!loggingOut && !presenting && <PrivateBar mode={privateMode} active={privateRoundActive && !accessLost} getCenter={getViewCenter}/>}

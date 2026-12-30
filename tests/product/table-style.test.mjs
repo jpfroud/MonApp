@@ -314,6 +314,17 @@ test('a second copy of the same original goes one step further instead of hiding
   assert.deepEqual(beside([at(124, 0)], { zone: { x: -20, y: -20, w: 260, h: 300 } }), { x: 0, y: 124 }, 'la zone est pleine à droite');
   assert.deepEqual(beside([at(124, 0), at(0, 124)], { zone: { x: -20, y: -20, w: 260, h: 260 } }), { x: 248, y: 0 }, 'la zone est pleine');
   assert.deepEqual(beside([at(124, 0)], { bounds: { width: 460, height: 2000 } }), { x: 0, y: 124 });
+  // Tournée d’un quart de tour, une forme longue prend sa place à l’écran, pas celle de son cadre.
+  const tall = { id: 'debout', type: 'rect', shape: 'rectangle', x: 0, y: 0, w: 400, h: 40, rotation: 90, rotationActive: true };
+  const twice = [{ ...tall, id: 'copie', x: 64 }];
+  const besideTall = others => Math.round(copyShift([rotatedShapeBounds(tall)], { taken: placesTaken([tall], () => [tall, ...others]) }).x);
+  assert.equal(besideTall(twice), 128);
+  assert.equal(besideTall([{ ...object, id: 'en face du bout', type: 'sticky', x: 270, y: -170, w: 30 }]), 128, 'un voisin en face du bout compte');
+  assert.deepEqual(beside([{ ...at(130, 0), opacity: 0 }]), { x: 124, y: 0 }, 'un objet invisible ne compte pas');
+  const row = Array.from({ length: 12 }, (_, index) => at(110 * (index + 1), 0));
+  assert.deepEqual(beside(row, { zone: { x: -20, y: -20, w: 3000, h: 600 } }), { x: 0, y: 124 }, 'dans une grande zone aussi, elle reste près de l’original');
+  const wall = Array.from({ length: 81 }, (_, index) => at((index % 9 - 4) * 110, (Math.floor(index / 9) - 4) * 110)).filter(({ x, y }) => x || y);
+  assert.deepEqual(beside(wall), { x: 124, y: 0 }, 'entourée de partout, elle se pose à droite');
   const large = { x: -490, y: -280, w: 900, h: 500 }, bounds = { width: 1000, height: 600 };
   const first = copyShift([large], { bounds });
   const copy = { ...large, x: large.x + first.x, y: large.y + first.y };

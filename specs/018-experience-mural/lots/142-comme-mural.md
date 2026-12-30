@@ -20,7 +20,7 @@ Une centaine de gestes joués dans Chromium, à 1440 et 390 px. Seize pages de l
 | `T` pose un texte de 23, « Paragraphe » de 46 | Une seule taille | 46 partout, cliqué ou tiré | `familiar-gestures` |
 | Un paragraphe ajouté grandit sur le titre voisin | — | Il cherche une place de trois lignes | `familiar-gestures` |
 | Infobulle coupée par la barre du haut ; en fenêtre étroite, elle couvre les outils | Bulle entière | Dessous contre le haut, au-dessus en bas | `familiar-gestures` |
-| Un volet couvre l’objet choisi | — | La vue glisse du strict nécessaire | `familiar-gestures`, à 1300 px |
+| Un volet couvre l’objet choisi | — | La vue glisse du strict nécessaire, puis revient quand il se ferme | `familiar-gestures`, à 1300 px |
 | Un message d’avant reste sur la présentation | — | Effacé au départ | `familiar-gestures` |
 | `Ctrl+Alt+C` colle un connecteur à la ligne d’avant | — | Place à côté | `familiar-gestures` |
 | Image, icône, ligne ou connecteur : « PowerPoint modifiable » refusé | — | Repris, voir ci-dessous | `board-pptx-editable-scene.test`, `presentation-pptx-editable-endpoint.test`, `familiar-gestures` |
@@ -58,12 +58,14 @@ Trois personnes, dont un téléphone émulé (Chromium) : suivre, être suivi, r
 |---|---|---|
 | Tableau vide ouvert à plusieurs : le premier post-it de quelqu’un déplaçait la vue des autres | Elle ne bouge plus s’il est déjà en vue ; sinon elle le cadre, comme avant (A-25.6) | `familiar-gestures` |
 | Au téléphone, « Participer » collé au texte de la bande | À droite, comme sur grand écran | Regardé, sans essai |
-| L’invitation à voter dit « L’animation du tableau », pas le nom de la personne | Laissé, à décider | |
-| Au téléphone, l’avis « Le suivi s’arrête » couvre un instant le minuteur | Laissé : il part seul | |
+| L’invitation à voter dit « L’animation du tableau », pas le nom de la personne | Elle la nomme, décision du pilotage. Le signal du départ désigne un compte que la liste des présents montre déjà ; un visiteur reçoit le repère de sa propre liste. Rien n’est enregistré : après un rechargement, la phrase d’avant revient | `familiar-gestures`, `visitor-presence.test` |
+| Au téléphone, l’avis « Le suivi s’arrête » couvre un instant le minuteur et la bande | Il s’affiche dessous | Réglé en style, sans essai |
 
 ## Relecture
 
 `enterprise-reviewer`, lecture seule : **aucun bloquant**, quatre importants, quatre mineurs, tous corrigés avec leurs essais : libellé de connecteur au bord de la zone, photos trop lourdes en PNG (JPEG si opaques), vue qui sautait devant une très grande sélection, suivi interrompu par le volet, objet inconnu de la page, image au bord, texte au téléphone, essais trop proches du code.
+
+Seconde, sur ces corrections et sur les décisions du pilotage : **aucun bloquant**, trois importants et trois mineurs, corrigés : forme tournée comparée à son cadre droit, limite de trois pas absente dans une zone, collage plus large qu’un téléphone, objet invisible compté par le serveur, essais trop indulgents. Le dernier, cadrage d’ouverture peut-être sauté, était réel : la CI l’a montré (`note-reading`, `note-type-change`, `canvas-sticky-sketch`). La vue ne reste en place que si le tableau était lu et vide.
 
 ## Décisions prises en autonomie
 

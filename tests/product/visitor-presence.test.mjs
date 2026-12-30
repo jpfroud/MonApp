@@ -297,7 +297,7 @@ test('a private round hides every guest cursor and stops following, a vote only 
   assert.ok(!JSON.stringify([member.frames.slice(marks[0]).filter(({ type }) => type === 'presence' || type === 'follow-view'), bob.frames.slice(marks[2]), ana.frames.slice(marks[1])]).includes('6666.5'));
 });
 
-test('a vote that starts, ends or is erased is told at once, without saying anything else', async t => {
+test('a vote that starts, ends or is erased is told at once: only its start names the launcher, as the room already shows them', async t => {
   const { server, owner, boardId, enter, command } = await room(t);
   const member = await server.member(owner, boardId);
   const ana = await enter('Ana');
@@ -305,8 +305,15 @@ test('a vote that starts, ends or is erased is told at once, without saying anyt
   for (const body of [{ action: 'start', id, name: 'Priorités', votes: 1, closers: 'owner', kinds: ['sticky'], objectIds: null }, { action: 'close', id }, { action: 'delete', id }]) {
     const marks = [member.frames.length, ana.frames.length];
     await command('/voting', body);
-    assert.deepEqual(await member.next(({ type }) => type === 'voting-changed', marks[0]), { type: 'voting-changed' });
-    assert.deepEqual(await ana.next(({ type }) => type === 'visitor-voting', marks[1]), { type: 'visitor-voting' });
+    const [told, guest] = [await member.next(({ type }) => type === 'voting-changed', marks[0]), await ana.next(({ type }) => type === 'visitor-voting', marks[1])];
+    if (body.action === 'start') {
+      const account = (await server.call('/api/auth/me', owner)).data.user.id;
+      assert.deepEqual(told, { type: 'voting-changed', startedBy: account });
+      // Un visiteur reçoit le repère de sa liste de présents, jamais le compte.
+      const { people } = await ana.next(({ type, people }) => type === 'visitor-people' && people.some(({ animal }) => !animal), 0);
+      assert.deepEqual(guest, { type: 'visitor-voting', startedBy: people.find(({ animal }) => !animal)?.id });
+      assert.ok(guest.startedBy && guest.startedBy !== told.startedBy);
+    } else assert.deepEqual([told, guest], [{ type: 'voting-changed' }, { type: 'visitor-voting' }]);
     // La même demande rejouée ne change rien : personne n’est prévenu.
     const replayed = [member.frames.length, ana.frames.length];
     await command('/voting', body);

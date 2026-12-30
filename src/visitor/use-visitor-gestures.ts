@@ -354,7 +354,7 @@ export function useVisitorGestures({ landing, editing, objects, covered, selecti
   });
 
   const layPaste = (mode: ExternalPasteMode, point: Point) => landing.land(point,
-    at => placeExternalBoardPaste(mode, at, defaultStickyColor, undefined, module.fittedTextHeight), laid => laid.objects);
+    at => placeExternalBoardPaste(mode, at, defaultStickyColor, undefined, module.fittedTextHeight, roomForText(view())), laid => laid.objects);
   function pastePlaced(mode: ExternalPasteMode, point: Point) {
     const { made, show } = layPaste(mode, point);
     if (create(made.objects, undefined, made.formats)) show();

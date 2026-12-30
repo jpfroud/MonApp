@@ -1,4 +1,5 @@
 import { canvasArea } from './canvas-area.mjs';
+import { rotatedShapeBounds } from './shape-rotation.mjs';
 
 /** Écart entre une sélection et sa copie, en unités du tableau. */
 export const copyGap = 24;
@@ -20,7 +21,11 @@ const isLine = ({ type }) => type === 'line' || type === 'arrow' || type === 'co
 const hides = (source, other) => !isLine(source) && !isLine(other) && (source.type === 'frame') === (other.type === 'frame');
 /** Un bord commun ne cache rien. */
 const touches = 2;
-const upright = ({ x, y, w, h }) => ({ x: Math.min(x, x + w), y: Math.min(y, y + h), w: Math.abs(w), h: Math.abs(h) });
+/** Place que prend un objet à l’écran, tourné compris. */
+const upright = object => {
+  const { x, y, w, h } = object.rotation ? rotatedShapeBounds(object) : object;
+  return { x: Math.min(x, x + w), y: Math.min(y, y + h), w: Math.abs(w), h: Math.abs(h) };
+};
 
 /**
  * Vrai quand la copie d’un de ces objets couvrirait un voisin, même en partie : le voisin, ou la copie, serait caché. Un objet qui contient
@@ -28,22 +33,20 @@ const upright = ({ x, y, w, h }) => ({ x: Math.min(x, x + w), y: Math.min(y, y +
  * taille, là où un léger décalage couvre forcément l’original. `others` n’est lu qu’au besoin.
  */
 export function placesTaken(sources, others) {
-  let exact, around;
+  let exact, around, from;
   const own = new Set(sources.flatMap(({ id }) => id ?? []));
   return (shift, exactly = false) => {
     if (!exact) {
       const all = others();
       exact = new Set(all.map(object => place(object)));
       const boxes = all.filter(object => object.opacity !== 0 && !own.has(object.id)).map(object => ({ ...upright(object), type: object.type }));
-      around = sources.map(source => {
-        const from = upright(source);
-        return boxes.filter(other => hides(source, other) && !holds(other, from, { x: 0, y: 0 }));
-      });
+      from = sources.map(upright);
+      around = sources.map((source, index) => boxes.filter(other => hides(source, other) && !holds(other, from[index], { x: 0, y: 0 })));
     }
     return sources.some((source, index) => {
       if (exact.has(place(source, shift))) return true;
       if (exactly) return false;
-      const { x, y, w, h } = upright(source);
+      const { x, y, w, h } = from[index];
       return around[index].some(other => Math.min(x + shift.x + w, other.x + other.w) - Math.max(x + shift.x, other.x) > touches
         && Math.min(y + shift.y + h, other.y + other.h) - Math.max(y + shift.y, other.y) > touches);
     });
@@ -77,7 +80,7 @@ export function copyShift(boxes, { bounds, zone, taken = () => false } = {}) {
     }
   };
   const inZone = shift => holds(zone, box, shift) && inCanvas(shift);
-  const within = zone && (first(across, inZone) ?? first(below, inZone));
+  const within = zone && (first(across, inZone, nearSteps) ?? first(below, inZone, nearSteps) ?? first(across, inZone, longestRow, true) ?? first(below, inZone, longestRow, true));
   if (within) return within;
   const onRight = shift => !canvas || right + shift.x <= canvas.x + canvas.w, onBottom = shift => !canvas || bottom + shift.y <= canvas.y + canvas.h;
   const beside = first(across, onRight, nearSteps) ?? first(below, onBottom, nearSteps) ?? first(across, onRight, longestRow, true)

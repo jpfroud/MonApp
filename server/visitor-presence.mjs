@@ -377,7 +377,7 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
       publishCursors(board);
       publish(board, 'timer', () => timerMessage(boardId));
       publish(board, 'presentation', () => JSON.stringify(presentationMessage(boardId, board)));
-      publish(board, 'voting', () => '{"type":"visitor-voting"}');
+      publish(board, 'voting', () => JSON.stringify({ type: 'visitor-voting', startedBy: board.byUser.get(board.votingBy) }));
       publishReactions(board);
     }
   }
@@ -574,10 +574,10 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
       const board = boards.get(boardId);
       if (board) board.timer = true;
     },
-    /** Un vote commence, finit ou s’efface : chaque visiteur relit ce que son lien lui montre. */
-    votingChanged(boardId) {
+    /** Un vote commence, finit ou s’efface : chaque visiteur relit ce que son lien lui montre. La personne qui le lance est désignée comme dans sa liste. */
+    votingChanged(boardId, startedBy) {
       const board = boards.get(boardId);
-      if (board) board.voting = true;
+      if (board) Object.assign(board, { voting: true, votingBy: startedBy });
     },
     presentationChanged(boardId) {
       const board = boards.get(boardId);

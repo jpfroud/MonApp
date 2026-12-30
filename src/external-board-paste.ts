@@ -268,10 +268,10 @@ type Laid = { bounds: { x: number; y: number; w: number; h: number }; objects: B
 /** Au-delà, le collage et sa mise en forme ne tiennent plus dans un seul envoi : le texte passe seul. */
 const styledBatchLimit = 440 * 1024;
 
-/** `fit` mesure la hauteur réelle d’un texte ; sans elle, une estimation large évite tout chevauchement. */
-export function placeExternalBoardPaste(mode: ExternalPasteMode, center: Point, color: string, frame?: Frame, fit?: Fit): Laid {
+/** `fit` mesure la hauteur réelle d’un texte ; sans elle, une estimation large évite tout chevauchement. `textWidth` : place laissée à un texte, bornée sur un petit écran. */
+export function placeExternalBoardPaste(mode: ExternalPasteMode, center: Point, color: string, frame?: Frame, fit?: Fit, textWidth = 500): Laid {
   const styles = 'styles' in mode ? mode.styles : undefined;
-  const laid = placeForms(mode, center, color, frame, fit);
+  const laid = placeForms(mode, center, color, frame, fit, textWidth);
   const formats = laid.objects.flatMap(({ id }, index) => styles?.[index]?.format ? [{ objectId: id, format: styles[index].format }] : []);
   if (!formats.length || new TextEncoder().encode(JSON.stringify([laid.objects, formats])).byteLength > styledBatchLimit) return laid;
   return { ...laid, formats };
@@ -282,7 +282,7 @@ export const losesStyle = (mode: ExternalPasteMode, laid: Laid) => 'styles' in m
   && Boolean(mode.styles?.some(style => style.lost) || !laid.formats && mode.styles?.some(style => style.format));
 
 /** `small` : un long document en plusieurs blocs, ou un texte qui ne tiendrait pas dans sa zone, garde des lettres deux fois plus petites. */
-function placeForms(mode: ExternalPasteMode, center: Point, color: string, frame?: Frame, fit?: Fit, small = 'grouped' in mode && Boolean(mode.grouped)): Laid {
+function placeForms(mode: ExternalPasteMode, center: Point, color: string, frame?: Frame, fit?: Fit, textWidth = 500, small = 'grouped' in mode && Boolean(mode.grouped)): Laid {
   if (mode.kind === 'cell-notes') return stickyCellBatchPlacement(mode.layout, center, color, frame);
   if (mode.kind === 'link-cards') return linkCardRows(mode.links, pageOrigin(), center, frame && { id: frame.id, left: frame.x + 8,
     top: frameContentTop(frame) + 8, right: frame.x + frame.w - 8, bottom: frame.y + frame.h - 8 });
@@ -292,7 +292,7 @@ function placeForms(mode: ExternalPasteMode, center: Point, color: string, frame
   const styles = table ? undefined : mode.styles;
   const items = mode.kind === 'paragraphs' ? mode.texts : [mode.text];
   const letters = items.map((_, index) => table ? undefined : small ? styles?.[index].fontSize && Math.round(styles[index].fontSize / 2) : styles?.[index].fontSize ?? pastedTextSize);
-  const plain = { w: table ? Math.max(280, mode.columns * 112) : small ? 320 : 500, h: table ? Math.max(185, mode.rows * 36) : 0 };
+  const plain = { w: table ? Math.max(280, mode.columns * 112) : small ? Math.min(320, textWidth) : textWidth, h: table ? Math.max(185, mode.rows * 36) : 0 };
   // Les cellules longues agrandissent leurs lignes, tant que la zone visée les accueille.
   const grown = table ? fittedTable({ id: '', type: 'table', text: mode.text, x: 0, y: 0, ...plain, ...(mode.dynamic && { points: pastedDynamicPoints(), w: Math.min(mode.columns * 200, Math.max(mode.columns * 112, frame ? frame.w - 16 : Infinity)), h: mode.rows * 48 }) },
     frame && { w: frame.w - 16, h: frame.y + frame.h - frameContentTop(frame) - 16 }) : undefined;
@@ -310,7 +310,7 @@ function placeForms(mode: ExternalPasteMode, center: Point, color: string, frame
   const right = frame ? Math.min(limit, frame.x + frame.w - gap / 2) : limit;
   const bottom = frame ? Math.min(limit, frame.y + frame.h - gap / 2) : limit;
   const scale = Math.min(1, (right - left) / width, (bottom - top) / height);
-  if (!table && !small && scale < 1) return placeForms(mode, center, color, frame, fit, true);
+  if (!table && !small && scale < 1) return placeForms(mode, center, color, frame, fit, textWidth, true);
   if (scale < (table ? 0.5 : 1)) throw new Error(t('La zone est trop petite pour ce collage. Choisissez un autre format ou répartissez les données.'));
   const w = width * scale, h = height * scale;
   const x = Math.max(left, Math.min(right - w, center.x - w / 2));

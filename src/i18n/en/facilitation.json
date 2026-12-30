@@ -679,6 +679,7 @@
   "L’ajout n’a pas pu être confirmé. Réessayez pour vérifier la même demande.": "We couldn’t confirm that the results were added. Try again to check the same request.",
   "L’animateur a retiré cet outil pendant l’atelier.": "The facilitator removed this tool during the workshop.",
   "L’animation commande ce minuteur.": "The facilitator controls this timer.",
+  "{name} lance un vote": "{name} is starting a voting session",
   "L’animation du tableau lance un vote": "The facilitator is starting a voting session",
   "L’animation n’a pas lancé de minuteur.": "The facilitator hasn’t started a timer.",
   "L’aperçu de cet écran est indisponible.": "This screen’s preview isn’t available.",

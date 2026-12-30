@@ -61,7 +61,7 @@ test('texts, shapes, lines and drawings stay with their author, then appear toge
     await expect(privateText(member)).toHaveAttribute('aria-label', 'Mon texte privé : Texte réservé');
 
     await armTool(member, 'r');
-    await drag(member, [700, 260], [900, 380]);
+    await drag(member, [980, 240], [1180, 360]);
     await expect(privateShape(member)).toHaveCount(1);
     await member.keyboard.type('Forme réservée');
     await member.keyboard.press('Escape');

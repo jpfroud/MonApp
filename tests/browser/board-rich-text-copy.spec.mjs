@@ -103,6 +103,9 @@ async function assertCopy(page, boardId, headers, label, expectedCount) {
 }
 
 test('contextual and keyboard duplication preserve native rich labels through undo, redo and a second session', async ({ page, browser, baseURL }) => {
+  // Une copie saute son voisin de droite : la fenêtre montre toute la rangée.
+  const viewport = { width: 1800, height: 800 };
+  await page.setViewportSize(viewport);
   const { boardId, headers, labels } = await fixture(page);
   expect(marksById((await archive(page, boardId, headers)).textFormats)).toEqual(marksById(labels.map(mark)));
   const [sticky, text] = labels;
@@ -126,7 +129,7 @@ test('contextual and keyboard duplication preserve native rich labels through un
   const allMarks = marksById(all.map(mark));
   expect(marksById((await archive(page, boardId, headers)).textFormats)).toEqual(allMarks);
 
-  const peerContext = await browser.newContext({ baseURL });
+  const peerContext = await browser.newContext({ baseURL, viewport });
   try {
     const peer = await peerContext.newPage();
     const email = await registerByApi(peer, 'Lou Copie enrichie');
