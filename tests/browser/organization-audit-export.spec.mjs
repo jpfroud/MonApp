@@ -57,12 +57,13 @@ test('the organization owner downloads the filtered audit without applying a new
   expect(lines).toHaveLength(2);
   const [header, row] = lines;
   expect(header).toBe('id,type,actor_id,subject_id,board_id,space_id,previous_role,role,created_at_utc,' +
-    'previous_classification_id,previous_classification_name,classification_id,classification_name,classification_reason');
+    'previous_classification_id,previous_classification_name,classification_id,classification_name,classification_reason,' +
+    'restrictions_lifted,restriction_lifted_at_utc,restriction_lifted_by,board_withheld');
   const fields = row.split(',').map(field => field.replace(/^"|"$/gu, ''));
-  expect(fields).toHaveLength(14);
+  expect(fields).toHaveLength(18);
   expect(fields.slice(1, 8)).toEqual(['board.created', user.id, '', board.id, space.id, '', 'owner']);
   expect(fields[8]).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u);
-  expect(fields.slice(9)).toEqual(['', '', '', '', '']);
+  expect(fields.slice(9)).toEqual(Array(9).fill(''));
   await expect(actions.getByText('Tableau créé', { exact: true })).toBeVisible();
   await expect(actionType).toHaveValue('board.renamed');
 });

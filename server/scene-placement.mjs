@@ -3,7 +3,10 @@ import { orderGridCutObjects } from './board-grid-cut-order.mjs';
 import { attachNativeGridAreas, gridAreaIds } from './board-native-grid-areas.mjs';
 import { drawingLookFields } from './drawing-looks.mjs';
 import { portableScene, portableSceneLimits } from './portable-scene.mjs';
-import { isPlainObject, leavesPlainly } from './scene-placement-sets.mjs';
+import { splitHighlights } from './board-text-highlights.mjs';
+import { isPlainObject, largeSceneLimits, objectsApart, withoutArea } from './large-scene.mjs';
+import { phrase } from './phrase.mjs';
+import { leavesPlainly } from './scene-placement-sets.mjs';
 import { shapeRotationDegrees } from './shape-rotation.mjs';
 import { identifier, invalid, RequestError, requireRecord, signature } from './validation.mjs';
 
@@ -20,6 +23,11 @@ const runBytes = 1024 * 1024;
  * se pose encore un peu au-delà de la limite des contenus lourds.
  */
 const lightScene = Object.freeze({ bytes: 512 * 1024, boardLimit: 7 * 1024 * 1024 });
+
+/** Objets retenus par un commentaire, un lien ou une note au-delà desquels une pose ne se retire plus en partie. */
+const mostKept = 20;
+
+const tooManyApart = () => new RequestError(413, 'scene_placement_too_many', phrase('Au-delà de {ordinary} objets, un contenu réunit jusqu’à {apart} zones, tableaux, cartes, images et autres objets particuliers.', largeSceneLimits));
 
 const hash = text => createHash('sha256').update(text).digest('hex');
 const digest = value => hash(signature(value));
@@ -67,7 +75,7 @@ function unchanged(source, current, declared) {
 const sidecars = ({ format, table, background }) => digest([format ?? null, table?.fields ?? null, table?.rowLayout ?? null, table?.format ?? null, background ?? null]);
 
 function restoredInput(value = []) {
-  if (!Array.isArray(value) || value.length > portableSceneLimits.objects || JSON.stringify(value).length > 256 * 1024) throw invalidRemoval();
+  if (!Array.isArray(value) || value.length > largeSceneLimits.objects || JSON.stringify(value).length > 256 * 1024) throw invalidRemoval();
   return new Map(value.map(entry => {
     const { objectId, fields, ...rest } = requireRecord(entry);
     if (Object.keys(rest).length) throw invalidRemoval();
@@ -76,10 +84,11 @@ function restoredInput(value = []) {
 }
 
 export function scenePlacementInput(value) {
-  const { action, id, draftScope, previousId, restored, scene, ...rest } = requireRecord(value);
+  const { action, id, draftScope, previousId, restored, keepChanged, scene, ...rest } = requireRecord(value);
   if (Object.keys(rest).length) throw invalid('La demande de pose est invalide.');
   const command = { action, id: identifier(id), draftScope: identifier(draftScope) };
-  if (action === 'undo' && scene === undefined) return { ...command, previousId: identifier(previousId), restored: restoredInput(restored) };
+  if (keepChanged !== undefined && (action !== 'undo' || keepChanged !== true)) throw invalidRemoval();
+  if (action === 'undo' && scene === undefined) return { ...command, previousId: identifier(previousId), restored: restoredInput(restored), keepChanged: keepChanged === true };
   if (action !== 'place' || previousId !== undefined || restored !== undefined) throw invalid('La demande de pose est invalide.');
 
   const { objects: received, ...extras } = requireRecord(scene);
@@ -92,7 +101,10 @@ export function scenePlacementInput(value) {
     const { frameParentId, ...free } = object;
     areas.set(object.id, identifier(frameParentId));
     return free;
-  }) });
+  }) }, largeSceneLimits.objects);
+  if (objects.length > largeSceneLimits.ordinary && objectsApart(received, textFormats) > largeSceneLimits.apart) {
+    throw tooManyApart();
+  }
   if (gridAreas.some(({ objectId }) => areas.has(objectId))) throw invalid('Une zone en grille ne se place pas dans une autre zone.');
   const tables = new Map(tableFields.map(({ objectId, fields, rowLayout }) => [objectId, { fields, ...(rowLayout && { rowLayout }) }]));
   for (const { objectId, format } of tableTextFormats) tables.get(objectId).format = format;
@@ -108,8 +120,8 @@ export function scenePlacementInput(value) {
 }
 
 export function createScenePlacements({
-  db, sceneLimit, boardBytes, transaction, requireBoard, requireWriteBoard, privateRound, statement, revisionTime, writeOperation, requireUnreferenced, inVote,
-  areaHolds, withGridPermits, textFormats, tables, boardTags, requireTool, coverGuard, indexTexts, sets, hasCurtain, limitsTools,
+  db, sceneLimit, boardBytes, transaction, requireBoard, requireWriteBoard, privateRound, statement, revisionTime, writeOperation, requireUnreferenced, referencedAmong, inVote,
+  areaHolds, withGridPermits, textFormats, tables, boardTags, requireTool, coverGuard, indexTexts, sets, hasCurtain, limitsTools, refusedWrite,
 }) {
   /**
    * Ajouts d’autres gestes qui disparaîtraient avec leur objet : personne chargée d’une carte, notes de présentation d’une zone,
@@ -179,11 +191,11 @@ export function createScenePlacements({
     const newTexts = [];
     const leftTexts = [];
     const together = sets.begin({ boardId: board.id, userId, time, ids: items.flatMap(({ plain }) => plain ? [plain.id] : []), newTexts, leftTexts });
-    const writeEach = () => items.map(({ op, proof, permit, plain, verifiedRecovery = false, before, after }, index) => {
+    const writeEach = () => items.map(({ op, proof, permit, plain, extras, verifiedRecovery = false, before, after }, index) => {
       const revision = board.revision + index + 1;
       if (plain) {
-        together.add(op, JSON.stringify({ ...op, scenePlacement: proof }), revision, plain);
-        return { op, revision, userId };
+        together.add(op, JSON.stringify({ ...op, scenePlacement: proof }), revision, plain, extras);
+        return { op, revision, userId, ...(extras?.format && { textFormat: extras.format }), ...(extras?.background && { textBackground: extras.background }) };
       }
       together.flush();
       const apply = () => {
@@ -199,9 +211,11 @@ export function createScenePlacements({
       return { op: published, revision, userId, ...extra };
     });
     const write = () => {
-      const written = writeEach();
-      together.flush();
-      return written;
+      try {
+        const written = writeEach();
+        together.flush();
+        return written;
+      } catch (error) { throw refusedWrite(error); }
     };
     const commits = gridIds.length ? withGridPermits(board.id, gridIds, write) : write();
     curtain?.check();
@@ -225,7 +239,26 @@ export function createScenePlacements({
     const tagged = boardTags.adopt(board.id, stickyTags);
     // Une étape masquée ou des outils retirés se vérifient objet par objet.
     const simple = !hasCurtain(board.id) && !limitsTools(board.id, userId);
-    const commits = writeAll(board, userId, gridIds, objects.map((source, index) => {
+    // Une pose annulée ne laisse rien derrière elle : ses objets reviennent ensemble, sauf ceux auxquels quelqu’un a touché depuis.
+    const isFormer = (id, index) => former !== undefined && formerRows.get(id)?.deleted === 1 && formerRows.get(id).created_revision === former + index;
+    const back = simple ? objects.flatMap(({ id }, index) => isFormer(id, index) ? [id] : []) : [];
+    const awaited = back.length ? sets.awaited(board.id, back) : new Set();
+    const returning = new Set(back.filter(id => !awaited.has(id)));
+    const ranks = new Map(objects.map(({ id }, index) => [id, index]));
+    /** Une zone qui entre dans une autre déjà là change la profondeur de tout ce qu’elle porte : cela se vérifie objet par objet. */
+    const entering = index => {
+      for (let at = index; at !== undefined; at = ranks.get(objects[at].frameParentId)) if (areas.has(objects[at].id)) return true;
+      return false;
+    };
+    /** Sans rapport avec le reste du tableau, ou dans une zone de cette pose, libre et déjà écrite. */
+    const isPlain = (object, index) => {
+      if (object.frameParentId == null) return isPlainObject(object);
+      const parent = ranks.get(object.frameParentId);
+      return parent < index && !objects[parent].locked && !entering(parent) && isPlainObject(withoutArea(object));
+    };
+    /** Un format sans surlignage, écrit pour ce texte : rien d’autre qu’une ligne à poser. */
+    const plainFormat = (format, { text = '' }) => !format || format.label?.basis === text.replace(/\r\n?/gu, '\n') && !splitHighlights(format).marks.length;
+    const items = objects.map((source, index) => {
       // La zone visée peut avoir bougé, disparu ou être verrouillée depuis : le contenu se pose alors à sa place, sans elle.
       const area = areas.get(source.id);
       const object = area && areaHolds(board.id, area, source) ? { ...source, frameParentId: area } : source;
@@ -240,7 +273,10 @@ export function createScenePlacements({
           ...(object.prototypeBranch?.andCheckboxId !== undefined && { prototypeBranchVersion: 2 }) },
         proof: { id, action: 'place', index, size: objects.length, sidecars: sidecars({ format, table, background }), ...(!index && { request: requestDigest, tags: tagged?.added }) },
         permit,
-        ...(simple && !permit && !table && !background && isPlainObject(object) && { plain: object }),
+        ...(simple && (!previous || returning.has(object.id)) && !table && plainFormat(format, object) && isPlain(object, index) && { plain: object, extras: {
+          returning: returning.has(object.id), format, background,
+          ...(background && { after: revision => statement.setTextBackground.run(board.id, object.id, revision, revision, background) }),
+        } }),
         // Ses cartes synchronisées peuvent revenir après elle si c’est bien cette carte, et non une autre arrivée depuis sous son identifiant.
         verifiedRecovery: object.type === 'card' && previous?.created_revision === former + index,
         // Supprimé entre-temps par quelqu’un, un tableau garde ses cellules le temps d’un retour : celles de la pose les remplacent.
@@ -252,16 +288,53 @@ export function createScenePlacements({
           return { ...(format && { textFormat: format }), ...(background && { textBackground: background }), ...(tableFields && { tableFields }), ...(table?.format && { tableTextFormat: table.format }) };
         },
       };
-    }));
+    });
+    // Compté sur ce qui va s’écrire : identifiants déjà pris, étape masquée et outils réservés compris. Un rétablissement ne se refuse pas.
+    if (former === undefined && objects.length > largeSceneLimits.ordinary && items.filter(({ plain }) => !plain).length > largeSceneLimits.apart) throw simple ? tooManyApart()
+      : new RequestError(413, 'scene_placement_too_many', phrase('Ce tableau a une étape masquée ou des outils réservés : posez-y jusqu’à {ordinary} objets à la fois.', largeSceneLimits));
+    const commits = writeAll(board, userId, gridIds, items);
     return { receipt: receipt(id, 'place', commits.at(-1).revision), commits, boardTags: tagged?.registry };
   }
 
-  function undo(board, userId, { id, draftScope, previousId, restored }) {
+  /**
+   * Laisser un objet laisse aussi ce sans quoi il se déferait : sa zone, son nœud parent, ce qu’il relie, son groupe, et toute la grille
+   * dont il est. `kept` reçoit leurs identifiants.
+   */
+  function withCompany(targets, kept) {
+    const byId = new Map(targets.map(({ object }) => [object.id, object]));
+    const grids = new Set(targets.flatMap(({ object }) => object.gridArea ? [object.id] : []));
+    const together = Map.groupBy(targets.flatMap(({ object }) => [...object.groupId ? [[`groupe ${object.groupId}`, object.id]] : [],
+      ...grids.has(object.frameParentId) ? [[`grille ${object.frameParentId}`, object.id]] : []]), ([name]) => name);
+    const waiting = [...kept];
+    const keep = id => { if (byId.has(id) && !kept.has(id)) { kept.add(id); waiting.push(id); } };
+    while (waiting.length) {
+      const object = byId.get(waiting.pop());
+      if (!object) continue;
+      const { prototypeBranch: branch } = object;
+      for (const id of [object.frameParentId, object.mindMapParentId, object.fromId, object.toId, object.cardMirrorOf, object.prototypeTargetId,
+        branch?.checkboxId, branch?.andCheckboxId, branch?.checkedTargetId, branch?.uncheckedTargetId]) keep(id);
+      for (const name of [`groupe ${object.groupId}`, `grille ${object.id}`, `grille ${object.frameParentId}`]) for (const [, id] of together.get(name) ?? []) keep(id);
+    }
+  }
+
+  /** Ceux de ces objets que `refuses` retient, trouvés par moitiés ; au-delà de vingt, la pose est trop reprise pour s’annuler en partie. */
+  function refusedAmong(targets, refuses, found = new Set()) {
+    if (!targets.length || !refuses(targets)) return found;
+    if (targets.length === 1) {
+      if (found.size === mostKept) throw referenced();
+      return found.add(targets[0].object.id);
+    }
+    const middle = targets.length >> 1;
+    refusedAmong(targets.slice(0, middle), refuses, found);
+    return refusedAmong(targets.slice(middle), refuses, found);
+  }
+
+  function undo(board, userId, { id, draftScope, previousId, restored, keepChanged }) {
     const repeated = statement.operationById.get(board.id, userId, id, draftScope, id);
     if (repeated) {
       const { proof } = written(repeated, id, 'undo');
       if (proof.placementId !== previousId) throw conflict();
-      return { receipt: receipt(id, 'undo', repeated.revision + proof.size - 1), commits: [] };
+      return { receipt: { ...receipt(id, 'undo', repeated.revision + proof.size - 1), ...(proof.kept && { kept: proof.kept }) }, commits: [] };
     }
     const first = statement.operationById.get(board.id, userId, previousId, draftScope, previousId);
     const { proof: { size, tags = [] } } = written(first, previousId, 'place');
@@ -274,19 +347,39 @@ export function createScenePlacements({
     const ids = placements.map(({ source }) => source.id);
     const present = new Map(presentObjects.all(board.id, JSON.stringify(ids)).map(row => [row.id, row]));
     const sidecarsOf = currentSidecars(board.id, ids);
-    const targets = [];
+    let targets = [];
+    const kept = new Set();
     for (const [index, { placed, source }] of placements.entries()) {
       const objectId = source.id;
       const current = present.get(objectId);
       // Déjà supprimé à la main : il ne reste rien à retirer.
       if (!current) continue;
       const object = JSON.parse(current.payload);
-      if (object.locked) throw new RequestError(409, 'object_locked', 'Un objet de ce contenu est verrouillé.');
+      if (object.locked && !keepChanged) throw new RequestError(409, 'object_locked', 'Un objet de ce contenu est verrouillé.');
       const generation = current.created_revision;
       // Supprimé puis rendu par quelqu’un d’autre, il n’appartient plus à cette pose.
       const returned = generation !== first.revision + index && statement.operationAtRevision.get(board.id, generation)?.user_id !== userId;
-      if (returned || !unchanged(source, object, restored.get(objectId)) || sidecarsOf(object, generation) !== placed.sidecars) throw changed();
+      if (object.locked || returned || !unchanged(source, object, restored.get(objectId)) || sidecarsOf(object, generation) !== placed.sidecars) {
+        if (!keepChanged) throw changed();
+        kept.add(objectId);
+      }
       targets.push({ object, generation });
+    }
+    const all = targets;
+    const complete = some => {
+      if (attached.get({ boardId: board.id, targets: JSON.stringify(some.map(({ object }) => object.id)) })) throw referenced();
+      requireUnreferenced(board.id, some, referenced, all);
+    };
+    if (keepChanged) {
+      const refuses = some => { try { complete(some); return false; } catch (error) { if (error.code !== 'scene_placement_referenced') throw error; return true; } };
+      const free = () => targets.filter(({ object }) => !kept.has(object.id));
+      const linked = referencedAmong(board.id, free(), all);
+      if (linked.size > mostKept) throw referenced();
+      for (const id of linked) kept.add(id);
+      for (const id of refusedAmong(free(), refuses)) kept.add(id);
+      withCompany(targets, kept);
+      targets = targets.filter(({ object }) => !kept.has(object.id));
+      if (!targets.length && kept.size) throw changed();
     }
     if (attached.get({ boardId: board.id, targets: JSON.stringify(targets.map(({ object }) => object.id)) })) throw referenced();
     requireUnreferenced(board.id, targets, referenced);
@@ -304,12 +397,12 @@ export function createScenePlacements({
       return {
         ...(simple && !commented.has(object.id) && leavesPlainly(object) && { plain: object }),
         op: { id: operationId(id, index), kind: 'delete', objectId: object.id, expectedCreatedRevision: generation },
-        proof: { id, action: 'undo', index, size: targets.length, placementId: previousId },
+        proof: { id, action: 'undo', index, size: targets.length, placementId: previousId, ...(!index && kept.size && { kept: kept.size }) },
       };
     }));
     // Une couleur arrivée avec ce contenu repart avec lui, sauf si un autre post-it la porte ou si quelqu’un l’a changée.
     const registry = boardTags.apply(board.id, { expected: tags, next: [] });
-    return { receipt: receipt(id, 'undo', commits.at(-1)?.revision ?? board.revision), commits, boardTags: registry };
+    return { receipt: { ...receipt(id, 'undo', commits.at(-1)?.revision ?? board.revision), ...(kept.size && { kept: kept.size }) }, commits, boardTags: registry };
   }
 
   return {

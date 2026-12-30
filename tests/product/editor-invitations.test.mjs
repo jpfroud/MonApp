@@ -153,7 +153,9 @@ test('the rule of the space reserves invitations and rooms; every member creates
   f.db.prepare("INSERT INTO organization_members VALUES (?, ?, 'member')").run(organization.id, f.outsider.id);
   assert.equal((await f.redeem(f.outsider, token)).status, 404);
   const { events } = (await f.call(f.owner, `${space}/audit`)).data;
-  assert.equal(events.filter(({ type }) => type === 'organization.member_rules.changed').length, 1);
+  assert.deepEqual(events.filter(({ type }) => /member_rules|editor_invites|member_rooms/u.test(type)).map(({ type }) => type).toSorted(), ['organization.editor_invites.closed', 'organization.member_rooms.closed']);
+  await f.call(f.owner, `${space}/member-rules`, 'PUT', { editorsInvite: false, membersCreateRooms: true, expectedRevision: 1 });
+  assert.equal((await f.call(f.owner, `${space}/audit`)).data.events[0].type, 'organization.member_rooms.opened');
 });
 
 test('one member does not fill the rooms of a space', { timeout: 20_000 }, async t => {

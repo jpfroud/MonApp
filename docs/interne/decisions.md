@@ -824,6 +824,13 @@ Reportées des fiches des lots 18 à 55, et du lot 12, le 23 décembre 2026. **A
 | A-79.6 | « Rejoindre la présentation » reste un clic | Déplacer tout le monde d’office |
 | A-79.7 | Visiteurs qui écrivent en mode privé : à décider par le propriétaire, rien de construit | — |
 
+### [Lot 139 · Serveur et journal](../../specs/018-experience-mural/lots/139-serveur-journal.md)
+
+| N° | Choix | Autre option |
+|---|---|---|
+| A-139.1 | Retenu par délégation (session de pilotage, 29 décembre 2026), **à revoir par le propriétaire** : quand quelqu’un lève un niveau posé par l’analyse automatique, l’administration apprend qu’il restreignait le tableau, sans savoir lequel. Si le tableau part ensuite de l’espace, la ligne de son départ le dit aussi, avec son identifiant | Nommer le niveau, qui dirait ce que l’analyse a trouvé (un seul niveau restreint au catalogue suffit déjà à le deviner) ; ou tout taire, et ne plus voir qu’une protection est tombée |
+| A-139.2 | Retenu par délégation (session de pilotage, 29 décembre 2026), **à revoir par le propriétaire** : le propriétaire du tableau choisit seul un niveau moins strict pour l’IA ou les visiteurs, comme pour la copie. Un éditeur peut toujours choisir plus strict | — |
+
 ### [Lot 128 · La fin du chantier des ateliers](../../specs/018-experience-mural/lots/128-ateliers-fin.md)
 
 Retenus par délégation le 28 décembre 2026 : choix recommandés, à revoir par le propriétaire.

@@ -8,7 +8,7 @@ import { losesLater, settleTable, tableWithWords } from '../../src/table-size.ts
 import { shownColumns, viewGroups } from '../../src/dynamic-table/table-views.ts';
 import { followCellWords } from '../../src/table-cells/cell-word-formats.ts';
 import { copiedCells, copiedCellsHtml, pasteInCell } from '../../src/table-cells/cell-clipboard.ts';
-import { writeStyledWords } from '../../src/table-cells/table-words.ts';
+import { shownWords, writeStyledWords } from '../../src/table-cells/table-words.ts';
 import { layoutTable, mergedTable, readTableStyle, writeTableStyle } from '../../src/table-style.ts';
 
 const text = rows => `canevif/table\n${JSON.stringify(rows)}`;
@@ -173,4 +173,10 @@ test('aux colonnes typées, coller une autre valeur retire aussi l’ancien lien
 test('« Sans valeur » écrit par quelqu’un et les cellules vides font deux groupes distincts', () => {
   const rows = [['A'], ['Sans valeur'], ['']], style = { ...readTableStyle([]), dynamic: { name: '', columns: [{ kind: 'choice' }] } };
   assert.deepEqual(viewGroups(rows, style, { id: 'v', type: 'table', name: '', filters: [], hidden: [] }, 0).map(({ value, rows: lines, rest }) => [value, lines, rest]), [['Sans valeur', [1], undefined], ['', [2], undefined]]);
+});
+
+test('une date dont un mot est mis en forme se montre comme les autres dates', () => {
+  const words = { version: 1, label: { basis: '2026-12-29', runs: [{ start: 0, end: 4, bold: true }] } };
+  assert.equal(shownWords(undefined, { row: 1, column: 0, text: '2026-12-29', shown: '29 déc. 2026', words }), undefined);
+  assert.equal(shownWords(undefined, { row: 1, column: 0, text: '2026-12-29', words }), words);
 });

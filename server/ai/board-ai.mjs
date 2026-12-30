@@ -55,7 +55,7 @@ function readableText(object) {
 }
 
 export function createBoardAi(db, { transaction, access, organizations, requireCurrentSession, requireWriteBoard, canEdit, privateRound, curtain, mayReveal, linkedCopy,
-  replicationRestricted, labelOf, labelsOf, closedVotes, keepsVotes, recordEvent, now = Date.now }) {
+  replicationRestricted, levelOf, labelsOf, closedVotes, keepsVotes, recordEvent, now = Date.now }) {
   const key = organizationId => `space-ai:${organizationId}`;
   const statement = {
     read: db.prepare("SELECT payload FROM board_objects WHERE board_id = ? AND id = 'settings'"),
@@ -85,8 +85,9 @@ export function createBoardAi(db, { transaction, access, organizations, requireC
     if (organizations.roleOf(organizationId, userId) === 'guest' || replicationRestricted(board)) return false;
     const { enabled, blockedLabels } = policy(organizationId);
     if (!enabled) return false;
-    const label = blockedLabels.length ? labelOf(board.id, organizationId)?.id : undefined;
-    return !label || !blockedLabels.includes(label);
+    // Le niveau affiché, et celui qui reste dessous après une analyse.
+    const { labelId, floorId } = blockedLabels.length ? levelOf(board.id, organizationId) : {};
+    return ![labelId, floorId].some(id => id && blockedLabels.includes(id));
   }
 
   function requireAllowed(boardId, userId, { draftScope, offer }, principal) {

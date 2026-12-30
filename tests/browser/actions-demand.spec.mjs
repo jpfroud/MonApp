@@ -235,3 +235,17 @@ test('à 390 px, tout tient et se touche', async ({ page }) => {
   await offered(page, 'Ajouter 3 post-it').click();
   await expect.poll(async () => (await kindsOf(page, id)).length).toBe(3);
 });
+
+test('« tableau dynamique » et « planificateur » se posent, « émoji » ouvre leur panneau', async ({ page }) => {
+  const { id } = await openBoard(page);
+  await ask(page, 'tableau dynamique', 'Tableau dynamique');
+  await expect.poll(async () => (await objectsOf(page, id)).filter(({ type, points }) => type === 'table' && points?.length).length).toBe(1);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await ask(page, 'planificateur', 'Planificateur');
+  await expect.poll(async () => (await kindsOf(page, id)).filter(kind => kind === 'frame').length).toBeGreaterThan(3);
+  await page.keyboard.press('Escape');
+  await page.getByTestId('board-canvas').focus();
+  await ask(page, 'émoji', 'Émojis');
+  await expect(page.getByRole('searchbox', { name: 'Rechercher une image ou un émoji' })).toBeVisible();
+});

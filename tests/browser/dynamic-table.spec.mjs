@@ -601,3 +601,17 @@ test('un clic sur le nom d’une colonne ouvre ses commandes, et taper le renomm
   await page.keyboard.press('Escape');
   await expect.poll(async () => (await rows(page, id))[0]).toEqual(['État', 'Action', 'Qui', 'Vu']);
 });
+
+test('un double-clic sur un tableau qui pose encore sa question ne change pas d’outil à la frappe', async ({ page }) => {
+  const id = await openBoard(page, []);
+  await button(page, 'Tableaux et zones').click();
+  await button(page, 'Tableau dynamique').click();
+  await expect(button(page, 'Passer')).toBeVisible();
+  const box = await layer(page).boundingBox();
+  await page.mouse.dblclick(box.x + 40, box.y + box.height - 60);
+  await expect(page.getByRole('group', { name: 'Commencer le tableau' }).getByRole('button').first()).toBeFocused();
+  await page.keyboard.type('Relire');
+  await expect(button(page, 'Terminer le dessin')).toHaveCount(0);
+  await expect(button(page, 'Passer')).toBeVisible();
+  expect((await objects(page, id)).length).toBe(1);
+});

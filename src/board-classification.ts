@@ -28,6 +28,8 @@ export type ClassificationAudit = {
   previous: Pick<ClassificationLabel, 'id' | 'name'> | null;
   label: Pick<ClassificationLabel, 'id' | 'name'> | null;
   reason: string | null;
+  /** Ce que l’ancien niveau interdisait. `automatic` : l’analyse l’avait posé. `at` et `actorId` : sur la ligne d’un départ. */
+  lifted?: { restrictions?: ('copy' | 'ai' | 'visitors')[]; automatic?: true; at?: string; actorId?: string };
 };
 export type ClassificationImpactChange = 'added' | 'removed' | 'name' | 'description' | 'color' | 'guide' | 'rank' | 'replication' | 'orphaned';
 type ImpactLevel = Pick<ClassificationLabel, 'id' | 'name' | 'color' | 'restrictReplication'> & { rank: number };

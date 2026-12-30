@@ -244,7 +244,7 @@ Le compte est reconnu par l’identité qu’un jeton SSO vérifié lui a liée,
 
 La suspension ferme les sessions et les liens visiteurs émis par le compte. Elle invalide les modifications mises en file. Les tableaux et leurs propriétaires restent conservés. La réactivation permet une nouvelle connexion et crée de nouveaux périmètres d’écriture. Le journal d’annuaire conserve les 10 000 derniers événements d’identité de service par annuaire. La base refuse une insertion de session pour un compte suspendu. Le paquet de secours doit comprendre la suspension et le cycle des brouillons. Retirer la configuration d’annuaire désactive son API tout en conservant les comptes gérés et leur état.
 
-**Ce que gardent les journaux.** Le journal d’un espace garde sept réserves de 10 000 actions : cessions de l’espace, retraits de membres, nominations et désactivations, autres gestes d’administration, partage des tableaux, classification des tableaux, contenus. Répéter une action ne chasse donc que celles de sa réserve. Le journal de l’annuaire garde 10 000 suspensions et réactivations d’un côté, 10 000 créations et changements de nom de l’autre ; celui des groupes sépare de même créations et suppressions des mises à jour. L’effacement va par paquets de 100. La lecture par programme (`/audit/changes`) répond 409 `audit_checkpoint_changed` dès qu’une réserve a perdu une action depuis le repère : reprendre alors un export CSV et une nouvelle fenêtre. **Retour arrière** : un paquet antérieur ramène chaque journal à 10 000 actions, toutes réserves confondues, à sa première écriture. Exporter le CSV avant.
+**Ce que gardent les journaux.** Le journal d’un espace garde une réserve de 10 000 actions pour chaque sorte de geste, dont : cessions de l’espace, retraits de membres, nominations et désactivations, autres gestes d’administration, partage des tableaux, classification des tableaux, contenus. Répéter une action ne chasse donc que celles de sa réserve. Depuis la 1.0.7, « Restriction levée sur un tableau » (`board.restriction.lifted`) a la sienne : une ligne chaque fois qu’un niveau qui réservait la copie, fermait l’IA ou refusait les visiteurs est remplacé par un niveau qui le permet. La ligne d’un départ (`board.moved_out`) rappelle la dernière. Une restriction levée dans le catalogue lui-même ne laisse que « Catalogue de classification publié » : aucune ligne par tableau. Une version 1.0.6 affiche ces types sans libellé et n’écrit aucune levée : pendant une mise à jour pod par pod, celles faites sur un pod resté en 1.0.6 manquent. Le journal de l’annuaire garde 10 000 suspensions et réactivations d’un côté, 10 000 créations et changements de nom de l’autre ; celui des groupes sépare de même créations et suppressions des mises à jour. L’effacement va par paquets de 100. La lecture par programme (`/audit/changes`) répond 409 `audit_checkpoint_changed` dès qu’une réserve a perdu une action depuis le repère : reprendre alors un export CSV et une nouvelle fenêtre. **Retour arrière** : un paquet antérieur ramène chaque journal à 10 000 actions, toutes réserves confondues, à sa première écriture. Exporter le CSV avant.
 
 La même configuration active les groupes directs. `/scim/v2/Groups` accepte jusqu’à 2 000 groupes et 2 000 membres par groupe, avec un corps de 512 Kio au plus. Une page de groupes qui contient leurs membres en rend dix au plus ; suivre `startIndex`. Un groupe « Tout le personnel » qui dépasse ce plafond est refusé : ne pas l’envoyer, les comptes n’en dépendent pas. La recherche d’égalité porte sur `displayName` ou `externalId`. Les réponses peuvent exclure `members`. Le propriétaire retrouve les noms, effectifs et dates depuis **Groupes d’annuaire** dans son espace de travail.
 
@@ -257,6 +257,21 @@ Le propriétaire de l’organisation peut attribuer jusqu’à 20 groupes à un 
 ## IA
 
 Absente sans réglage. Branchement, vérification, limites et coupure : [Brancher une IA](ia-installation.md). En cas de panne, lancer `node server/ai/check.mjs` dans le conteneur ; les tableaux ne dépendent pas de l’IA.
+
+## Tableaux de cellules à relire après la mise à jour
+
+Les choix de colonnes, les vues et les mots mis en forme sont arrivés avec la 1.0.6. Une installation qui recevait des visiteurs autorisés à modifier avant cette version peut vérifier que rien de tel ne vient de l’un d’eux. La commande lit seulement :
+
+```bash
+docker compose exec canevif node server/review-tables.mjs
+kubectl exec deploy/canevif -c canevif -- node server/review-tables.mjs
+```
+
+Une ligne par tableau de cellules : tableau, objet, date, « inchangé » ou « modifié depuis », et « avec un lien » s’il y en a un. Aucun nom ni contenu. Zéro ligne : rien à faire. Sinon, demander au propriétaire d’ouvrir le tableau à l’adresse `/?board=<tableau>` et de regarder ses tableaux de cellules : les mots en lien, les choix, les vues et leurs filtres. Un lien se retire dans la cellule ouverte : choisir le mot, « Ajouter un lien », puis « Retirer le lien » ; une vue se supprime depuis son menu. Ne pas ouvrir l’adresse d’un lien pour la vérifier : elle s’affiche avant de s’ouvrir.
+
+À plusieurs pods, la 1.0.5 a pu servir un moment après l’étape de la base : ajouter `--jusqu-a` et l’heure où le dernier pod ancien s’est arrêté, par exemple `--jusqu-a 2026-12-29T18:00:00Z`.
+
+Ne se trouvent pas ainsi : une copie du tableau, une version enregistrée, et ce qui a été écrit après un retour à la 1.0.5.
 
 ## Classification des tableaux
 

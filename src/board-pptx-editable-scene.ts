@@ -6,8 +6,9 @@ import {
   type EditableBoardPresentationParagraph,
   type EditableBoardPresentationShape,
   type EditableBoardPresentationSlide,
+  type EditableBoardPresentationTable,
 } from './board-pptx.ts';
-import { automaticPassageInk, hasAutomaticInk, objectBodyFill, orderObjects, overlaidColor, paintedAreas, paperUnder, textStyle } from './canvas-object-style.ts';
+import { automaticPassageInk, hasAutomaticInk, inkOnFill, objectBodyFill, orderObjects, overlaidColor, paintedAreas, paperUnder, textStyle } from './canvas-object-style.ts';
 import { preloadRichCanvasFonts, shapeLabelFontSize, stickyLabelFontSize } from './board-rich-text-canvas.ts';
 import { normalizeBoardRichTextLines, projectBoardRichTextLine, projectBoardRichTextList, type BoardRichTextLineBase } from './board-rich-text-layout.ts';
 import { centersShapeLabel, shapeLabelArea, shapeLabelInset } from './shape-geometry.ts';
@@ -19,6 +20,11 @@ import { normalizeObjectLink } from '../server/object-link.mjs';
 import type { TagColors } from './board-tags.ts';
 import { areaContentSelection } from './frame-layout.ts';
 import { isMindMapNode } from './mind-map.ts';
+import { frameTitleLine } from './frame-title-line.ts';
+import { dynamicStyleOf, shownTableName } from './dynamic-table/dynamic-table.ts';
+import { cellLinkInk, cellLinks } from './table-cells/table-cell-links.ts';
+import { shownWords, withWrittenLinks, type TableWords } from './table-cells/table-words.ts';
+import { layoutTable } from './table-style.ts';
 import type { BoardPaper } from './board-background';
 import type { BoardObject } from './model';
 import { orderedPresentationFrames, type PresentationSequence } from './presentation-sequence.ts';
@@ -185,6 +191,81 @@ function projectTags(object: BoardObject, slide: Slide, colors: TagColors | unde
     textAlign: 'center', textInset: 0, textAnchor: 'center' }));
 }
 
+/** Un tableau de cellules : chaque case montrée garde son texte, ses mots mis en forme, son fond et ses fusions. */
+function projectTable(object: BoardObject, slide: Slide, linkedCopyIds: ReadonlySet<string>, words: TableWords | undefined, refuse: Refuse): [EditableBoardPresentationTable] {
+  verifyObject(object, linkedCopyIds, refuse);
+  const [x, y] = [object.x - slide.x, object.y - slide.y];
+  const strokeWidth = object.strokeWidth ?? 1.8;
+  if (!Number.isFinite(strokeWidth) || strokeWidth < 0 || strokeWidth > 32) refuse(t('une épaisseur de contour est invalide.'));
+  if (x < 0 || y < 0 || x + object.w > slide.w || y + object.h > slide.h) refuse(t('un objet rattaché dépasse les limites de la zone.'));
+  const paper = slide.paperOf(object).surface;
+  const layout = layoutTable(object, { x: object.x, y: object.y, width: object.w, height: object.h }, paper);
+  /** Rangs montrés : une ligne ou une colonne masquée ne part pas. */
+  const ranks = (hidden: ReadonlySet<number>, sizes: readonly number[]) => sizes.flatMap((_, rank) => hidden.has(rank) ? [] : [rank]);
+  const [rows, columns] = [ranks(layout.hidden.rows, layout.heights), ranks(layout.hidden.columns, layout.widths)];
+  const within = (shown: readonly number[], start: number, count: number) => shown.filter(rank => rank >= start && rank < start + count);
+  const link = normalizeObjectLink(object.linkUrl);
+  return [{
+    kind: 'table', x, y, width: object.w, height: object.h, ...(link && { link }),
+    fill: normalizedColor(objectBodyFill(object), refuse), stroke: normalizedColor(object.stroke ?? '#d7d9e9', refuse), strokeWidth,
+    columnWidths: columns.map(rank => layout.widths[rank]), rowHeights: rows.map(rank => layout.heights[rank]),
+    cells: layout.cells.map(cell => {
+      const across = within(columns, cell.column, cell.columns), down = within(rows, cell.row, cell.rows);
+      const { look, text, shown } = cell;
+      if (text.length > limits.textUnits || forbiddenXmlText.test(text)) refuse(t('un texte est trop long ou contient un caractère incompatible.'));
+      const place = { row: rows.indexOf(down[0]), column: columns.indexOf(across[0]), rows: down.length, columns: across.length, textInset: cell.padding, fontSize: cell.font,
+        fill: cell.fill ? normalizedColor(cell.fill, refuse) : null };
+      if (blankText.test(shown)) return place;
+      const textColor = normalizedColor(look.color ?? '#242638', refuse);
+      if (!textColor || textColor.length !== 7) return refuse(t('le style rend le texte invisible ou illisible.'));
+      // Une valeur montrée autrement qu’écrite, une date par exemple, n’a ni mots mis en forme ni adresse.
+      const found = text === shown ? shownWords(words, cell) ?? (cellLinks(text).length ? withWrittenLinks(text, { version: 1, label: { basis: text } }) : undefined) : undefined;
+      const base = { fontSize: cell.font, fontWeight: look.weight, fontStyle: look.italic ? 'italic' as const : 'normal' as const, underline: look.underline, strikethrough: look.strikethrough, family: look.family };
+      return { ...place, text: shown, textColor, fontSize: cell.font, automaticSize: true as const, textAlign: look.align, ...(look.natural && { naturalAlign: true as const }),
+        paragraphs: () => projectCell(shown, found ?? null, base, textColor) };
+    }),
+  }];
+}
+
+type CellBase = { fontSize: number; fontWeight: number; fontStyle: 'normal' | 'italic'; underline: boolean; strikethrough: boolean; family?: 'sans' | 'serif' | 'mono' };
+function* projectCell(text: string, format: BoardLabelTextFormat | null, base: CellBase, textColor: string): Iterable<EditableBoardPresentationParagraph> {
+  let start = 0;
+  for (const line of normalizeBoardRichTextLines(text).split('\n')) {
+    const end = start + line.length;
+    const runs: Array<EditableBoardPresentationParagraph['runs'][number]> = [];
+    const add = (from: number, to: number, run?: Partial<NonNullable<BoardLabelTextFormat['label']['runs']>[number]>) => {
+      if (from >= to) return;
+      runs.push({ text: text.slice(from, to), fontSize: base.fontSize, fontWeight: run?.bold === undefined ? base.fontWeight : run.bold ? 700 : 400,
+        fontStyle: run?.italic === undefined ? base.fontStyle : run.italic ? 'italic' : 'normal', underline: run?.underline ?? (run?.link ? true : base.underline),
+        strikethrough: run?.strikethrough ?? base.strikethrough, color: run?.color ?? (run?.link ? cellLinkInk : textColor),
+        ...((run?.family ?? base.family) && { family: run?.family ?? base.family }), ...(run?.link && { link: run.link }) });
+    };
+    let at = start;
+    for (const run of format?.label.runs ?? []) {
+      const from = Math.max(run.start, start), to = Math.min(run.end, end);
+      if (from >= to) continue;
+      add(at, from);
+      add(from, to, run);
+      at = to;
+    }
+    add(at, end);
+    yield { runs };
+    start = end + 1;
+  }
+}
+
+/** Nom d’un tableau dynamique, au-dessus de lui comme à l’écran ; hors de la diapositive, il ne tient pas. */
+function projectTableName(object: BoardObject, slide: Slide): EditableBoardPresentationShape[] {
+  const dynamic = dynamicStyleOf(object);
+  const height = 24, y = object.y - slide.y - height - 6;
+  if (!dynamic?.name || y < 0) return [];
+  const { surface, ink } = slide.paperOf(object);
+  const text = frameTitleLine(shownTableName(dynamic), object.w, 16, value => value.length * 9);
+  if (!text || forbiddenXmlText.test(text)) return [];
+  return [{ kind: 'text', caption: true, x: object.x - slide.x, y, width: object.w, height, text, textColor: ink ?? inkOnFill(surface), fontSize: 16, automaticSize: true, textAlign: 'left', textInset: 0,
+    paragraphs: () => [{ runs: [{ text, fontSize: 16, fontWeight: 700, fontStyle: 'normal', underline: false, strikethrough: false, color: ink ?? inkOnFill(surface) }] }] }];
+}
+
 /** Une colonne de planificateur : son fond, puis son titre en texte modifiable. */
 function projectColumn(column: BoardObject, slide: Slide, linkedCopyIds: ReadonlySet<string>,
   formats: ReadonlyMap<string, BoardLabelTextFormat> | undefined, refuse: Refuse): EditableBoardPresentationShape[] {
@@ -202,6 +283,7 @@ export function buildEditablePowerPointScene(
   plannerColumnIds?: ReadonlySet<string>,
   gridIds?: ReadonlySet<string>,
   tagColors?: TagColors,
+  tableWords?: ReadonlyMap<string, TableWords>,
 ): EditableBoardPresentationSlide[] {
   const formats = textFormats && new Map(textFormats.map(({ objectId, format }) => [objectId, format]));
   if (formats && formats.size !== textFormats?.length) throw new Error(t('Un format de texte est présent plusieurs fois.'));
@@ -237,6 +319,7 @@ export function buildEditablePowerPointScene(
     // Un texte refermé vide ne se voit pas sur le tableau : il ne manque à personne.
     const shapes = orderObjects(branch.filter(object => object.id !== frame.id && !(object.type === 'text' && blankText.test(object.text ?? ''))))
       .flatMap(object => drawnColumn(object) ? projectColumn(object, slide, linkedCopyIds, formats, refuse)
+        : object.type === 'table' ? [...projectTable(object, slide, linkedCopyIds, tableWords?.get(object.id), refuse), ...projectTableName(object, slide)]
         : [projectShape(object, slide, linkedCopyIds, formats, refuse), ...projectTags(object, slide, tagColors)]);
     const heading = projectTitle(frame, slide, formats, refuse);
     return { title, width: slide.w, height: slide.h, ...(background !== '#ffffff' && { background }), ...(heading && { heading }), shapes };
@@ -251,7 +334,8 @@ export async function prepareEditablePowerPointScene(
   plannerColumnIds?: ReadonlySet<string>,
   gridIds?: ReadonlySet<string>,
   tagColors?: TagColors,
+  tableWords?: ReadonlyMap<string, TableWords>,
 ) {
   if (textFormats?.length) await preloadRichCanvasFonts(new Map(textFormats.map(({ objectId, format }) => [objectId, format])));
-  return buildEditablePowerPointScene(objects, sequence, linkedCopyIds, textFormats, plannerColumnIds, gridIds, tagColors);
+  return buildEditablePowerPointScene(objects, sequence, linkedCopyIds, textFormats, plannerColumnIds, gridIds, tagColors, tableWords);
 }

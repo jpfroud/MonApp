@@ -119,3 +119,12 @@ test('a restricted board, a stranger’s room, a guest or a reader never crosses
   assert.deepEqual([offered.destinations, offered.confined], [[], true]);
   assert.equal((await ok(owner, path)).board.organizationId, from.id);
 });
+
+test('a board its space retains is not offered elsewhere, and the preview says why', { timeout: 40_000 }, async t => {
+  const f = await fixture(t);
+  f.db.prepare('INSERT INTO board_retention_holds (board_id, organization_id, held_at, version) VALUES (?, ?, 1, 1)').run(f.board.id, f.from.id);
+  const { destinations, held } = await f.ok(f.owner, `${f.path}/space-move`);
+  assert.deepEqual([destinations, held], [[], true]);
+  const { status, data } = await f.preview(f.to.room);
+  assert.deepEqual([status, data.code], [409, 'board_retention_hold']);
+});

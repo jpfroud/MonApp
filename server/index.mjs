@@ -2844,6 +2844,8 @@ export function createCanevifServer({
           });
           return json(response, duplicate ? 200 : 201, { comment, ...(withheld && { withheld }) });
         }
+        // Un compte connecté entre-temps dans le même navigateur ne modifie rien à la place de celui que la page affiche.
+        if (itemId && (method === 'PATCH' || method === 'DELETE') && principal.accountPins) requireBoardAccount(principal, user.id);
         if (method === 'PATCH' && itemId) {
           const input = await readJson(request);
           requirePrincipalSession(request, principal);
@@ -3022,11 +3024,10 @@ export function createCanevifServer({
         const mode = { 'note-clusters': 'manual', 'note-color-clusters': 'color', 'note-tag-clusters': 'tags', 'note-author-clusters': 'authors',
           'note-keyword-clusters': 'keywords', 'note-theme-clusters': 'themes' }[section];
         const options = noteClusters(store, mode);
-        if (mode === 'themes') {
-          // Une annulation reste possible quand l’IA a été débranchée depuis.
-          if (!assistant.enabled && action !== 'history') return failNotFound();
-          await signedIn(heavyReads.take(user.id));
-        }
+        // Une annulation reste possible quand l’IA a été débranchée depuis.
+        if (mode === 'themes' && !assistant.enabled && action !== 'history') return failNotFound();
+        // Jusqu’à 200 post-it relus et rangés à chaque demande.
+        await signedIn(heavyReads.take(user.id));
         const input = noteClusterInput(await readJson(request, false, noteClusterBodyLimit), action, mode);
         requirePrincipalSession(request, principal);
         let prepared;
@@ -3045,15 +3046,20 @@ export function createCanevifServer({
           }
         }
         const context = () => mode === 'manual' ? live.nativeObjectEditContextBlocked(boardId) : prepared;
-        const { preview, receipt, commits } = await boardRequests.write(boardId, 'cluster', member, () => [mode, action, hash, input, principal, context()], result => {
-          if (action === 'preview') return { preview: result };
+        const clusterArgs = () => [mode, action, hash, input, principal, context()];
+        if (action === 'preview') {
+          reads([boardId], principal);
+          const preview = await boardRequests.read(boardId, 'cluster', member, clusterArgs);
+          requirePrincipalSession(request, principal);
+          return json(response, 200, { preview });
+        }
+        const { receipt, commits } = await boardRequests.write(boardId, 'cluster', member, clusterArgs, result => {
           if (result.commits.length) {
             live.publishOperations(boardId, result.commits);
             if (result.parentArea) live.publishPresentationOutline(boardId);
           }
           return result;
         });
-        if (action === 'preview') return json(response, 200, { preview });
         return json(response, action === 'apply' && commits.length ? 201 : 200, { receipt });
       }
       case 'ai': {
@@ -3452,8 +3458,12 @@ export function createCanevifServer({
           if (planners && (planners.length !== 1 || planners[0] !== '1' || !formats)) {
             throw invalid('La version des planificateurs du PowerPoint modifiable est invalide.');
           }
+          const tables = request.headersDistinct['x-canevif-pptx-tables'];
+          if (tables && (tables.length !== 1 || tables[0] !== '1' || !formats)) {
+            throw invalid('La version des tableaux du PowerPoint modifiable est invalide.');
+          }
           requirePrincipalSession(request, principal);
-          const readSlides = () => readBoard('editable', reader, { boardId, principal, options: { includeTextFormats: Boolean(formats), includePlanners: Boolean(planners),
+          const readSlides = () => readBoard('editable', reader, { boardId, principal, options: { includeTextFormats: Boolean(formats), includePlanners: Boolean(planners), includeTables: Boolean(tables),
             includeHighlights: readsHighlights(request) } });
           let editable = await readSlides();
           // L’inscription au journal a pu attendre : les droits et les étapes masquées se relisent avant l’envoi.

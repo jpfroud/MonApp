@@ -542,3 +542,61 @@ test('session finie, liaison coupée sans motif : le commentaire commencé atten
   await expect(page.getByText('Votre session est terminée. Reconnectez-vous pour continuer.')).toBeVisible({ timeout: 40_000 });
   await expect(returnedText(page)).toHaveValue('Commentaire commencé');
 });
+
+for (const left of [false, true]) test(`session finie pendant la saisie d’une cellule${left ? ', quittée pendant le renouvellement' : ''} : le texte attend sur l’écran de connexion`, async ({ page }) => {
+  await registerByApi(page, 'Anne Cellule');
+  const { board: { id } } = await (await page.request.post('/api/boards/import', { data: { name: 'Cellule', objects: [
+    { id: 'grille', type: 'table', x: -300, y: -100, w: 600, h: 200, text: `canevif/table\n${JSON.stringify([['Qui', 'Quoi'], ['Léa', 'relire']])}` }] } })).json();
+  let current, away = false;
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
+    current = route;
+    if (away) return;
+    const upstream = route.connectToServer();
+    route.onMessage(message => upstream.send(message));
+    upstream.onMessage(message => route.send(message));
+  });
+  await openAtStartView(page, id);
+  const box = await page.getByTestId('board-canvas').boundingBox();
+  await page.mouse.dblclick(box.x + box.width / 2 + 150, box.y + box.height / 2 + 50);
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' le plan');
+  let ended = false;
+  await page.route('**/api/auth/me', async route => {
+    while (left && !ended) await new Promise(resolve => { setTimeout(resolve, 50); });
+    await route.continue();
+  });
+  away = true;
+  expect((await page.request.post('/api/auth/logout')).ok()).toBe(true);
+  await current.close({ code: 1008, reason: 'Session renewed' });
+  if (left) await page.keyboard.press('Tab');
+  ended = true;
+  await expect(page.getByText('Votre session est terminée. Reconnectez-vous pour continuer.')).toBeVisible({ timeout: 40_000 });
+  await expect(returnedText(page)).toHaveValue('relire le plan');
+});
+
+test('cellule refusée puis corrigée, et session finie : seul le dernier texte revient', async ({ page, context }) => {
+  await registerByApi(page, 'Anne Corrige');
+  const text = value => `canevif/table\n${JSON.stringify([['Qui', 'Quoi'], ['Léa', value]])}`;
+  const { board: { id } } = await (await page.request.post('/api/boards/import', { data: { name: 'Cellule', objects: [{ id: 'grille', type: 'table', x: -300, y: -100, w: 600, h: 200, text: text('relire') }] } })).json();
+  await openAtStartView(page, id);
+  const other = await context.newPage();
+  await other.goto('/');
+  const box = await page.getByTestId('board-canvas').boundingBox();
+  await page.bringToFront();
+  await page.mouse.dblclick(box.x + box.width / 2 + 150, box.y + box.height / 2 + 50);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('corriger');
+  await writeAs(other, id, { kind: 'update', objectId: 'grille', expectedText: text('relire'), patch: { text: text('signer') } });
+  await other.close();
+  await page.waitForTimeout(300);
+  await page.keyboard.press('Tab');
+  await expect(page.getByText(/vient d’être modifiée par quelqu’un d’autre/u).first()).toBeVisible();
+  const field = page.locator('textarea:focus');
+  await expect(field).toHaveValue('corriger');
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' vite');
+  expect((await page.request.post('/api/auth/logout')).ok()).toBe(true);
+  await expect(page.getByText('Votre session est terminée. Reconnectez-vous pour continuer.')).toBeVisible({ timeout: 40_000 });
+  await expect(returned(page).getByRole('textbox')).toHaveCount(1);
+  await expect(returnedText(page)).toHaveValue('corriger vite');
+});

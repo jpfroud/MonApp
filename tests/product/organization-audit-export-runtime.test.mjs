@@ -53,8 +53,8 @@ test('the organization audit download pins the account and exports only filtered
 
   const bytes = await download();
   const [header, row, end] = bytes.toString('utf8').slice(1).split('\r\n');
-  assert.equal(header, 'id,type,actor_id,subject_id,board_id,space_id,previous_role,role,created_at_utc');
-  assert.equal(row, [event.id, 'board.created', owner.id, '', board.id, space.id, '', 'owner', event.createdAt].map(value => `"${value}"`).join(','));
+  assert.equal(header, 'id,type,actor_id,subject_id,board_id,space_id,previous_role,role,created_at_utc,board_withheld');
+  assert.equal(row, [event.id, 'board.created', owner.id, '', board.id, space.id, '', 'owner', event.createdAt, ''].map(value => `"${value}"`).join(','));
   assert.equal(end, '');
   for (const privateValue of [privateTitle, owner.name, owner.email, invitation.data.token]) assert.ok(!bytes.includes(privateValue));
 

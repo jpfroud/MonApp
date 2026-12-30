@@ -303,3 +303,18 @@ test('editable PowerPoint drops an in-flight export after board access is revoke
   }
 });
 
+
+test('a table in a zone downloads as a native PowerPoint table', async ({ page }) => {
+  await registerByApi(page, 'Tom Tableau');
+  const zone = { id: randomUUID(), type: 'frame', text: 'Suivi', x: 0, y: 0, w: 800, h: 450 };
+  const table = { id: randomUUID(), type: 'table', x: 40, y: 60, w: 600, h: 200, frameParentId: zone.id, text: `canevif/table\n${JSON.stringify([['Qui', 'Quoi'], ['Léa', 'relire & signer'], ['', '']])}` };
+  const { board } = await json(await page.request.post('/api/boards/import', { data: { name: 'Suivi', objects: [zone, table] } }), 201);
+  await openBoard(page, board.id);
+  const action = await exportAction(page);
+  const [file] = await Promise.all([page.waitForEvent('download'), action.click()]);
+  const parts = unzipSync(await readFile(await file.path()));
+  const slide = strFromU8(parts['ppt/slides/slide1.xml']);
+  expect(slide.match(/<a:tr /gu)).toHaveLength(3);
+  expect(slide.match(/<a:tc>/gu)).toHaveLength(6);
+  expect(slide).toContain('relire &amp; signer');
+});

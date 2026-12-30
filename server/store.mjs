@@ -3971,8 +3971,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   const connectorStepReceipts = createConnectorStepReceipts(db);
   /** `lines` : les liaisons comptent aussi ; un objet relié qui change de type les garde. */
-  const objectLinks = lines => db.prepare(`WITH targets AS (SELECT value FROM json_each(@targets))
-    SELECT 1 FROM board_objects WHERE board_id = @boardId AND deleted = 0
+  const objectLinks = (lines, chosen = '1', limit = ' LIMIT 1') => db.prepare(`WITH targets AS (SELECT value FROM json_each(@targets))
+    SELECT ${chosen} FROM board_objects WHERE board_id = @boardId AND deleted = 0
       AND id NOT IN (SELECT value FROM json_each(@excluded)) AND (
       ${lines ? `json_extract(payload, '$.fromId') IN (SELECT value FROM targets) OR
       json_extract(payload, '$.toId') IN (SELECT value FROM targets) OR` : ''}
@@ -3986,12 +3986,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         json_extract(payload, '$.frameParentId') IN (SELECT value FROM targets) OR
         json_extract(payload, '$.cardMirrorOf') IN (SELECT value FROM targets)
       ))
-    ) LIMIT 1`);
+    )${limit}`);
   const externalObjectLinks = objectLinks(true);
+  const linkFields = ['fromId', 'toId', 'mindMapParentId', 'prototypeTargetId', 'prototypeBranch.checkboxId', 'prototypeBranch.andCheckboxId', 'prototypeBranch.checkedTargetId', 'prototypeBranch.uncheckedTargetId', 'frameParentId', 'cardMirrorOf'];
+  /** Les mêmes liens, tous, lus en une fois : `field0`, `field1`… */
+  const allExternalLinks = objectLinks(true, linkFields.map((field, index) => `json_extract(payload, '$.${field}') AS field${index}`).join(', '), '');
+  const commentedAmong = db.prepare(`SELECT DISTINCT c.object_id AS id FROM comments c LEFT JOIN comment_revisions r ON r.comment_id = c.id
+    WHERE c.board_id = ? AND c.object_id IN (SELECT value FROM json_each(?)) AND r.deleted_at IS NULL`);
   const conversionLinks = objectLinks(false);
   const externalGroupMember = db.prepare(`SELECT 1 FROM board_objects WHERE board_id = ? AND deleted = 0
     AND id NOT IN (SELECT value FROM json_each(?))
     AND json_extract(payload, '$.groupId') IN (SELECT value FROM json_each(?)) LIMIT 1`);
+  const externalGroups = db.prepare(`SELECT DISTINCT json_extract(payload, '$.groupId') AS groupId FROM board_objects WHERE board_id = ? AND deleted = 0
+    AND id NOT IN (SELECT value FROM json_each(?)) AND json_extract(payload, '$.groupId') IN (SELECT value FROM json_each(?))`);
   const rankedParentArea = db.prepare(`SELECT 1 FROM board_presentation_sequences manifest JOIN json_each(manifest.frames) rank
     WHERE manifest.board_id = ? AND json_extract(rank.value, '$.id') = ? AND json_extract(rank.value, '$.generation') = ? LIMIT 1`);
   const pinnedClusterFrame = db.prepare(`SELECT 1 FROM board_presentation_outlines outline
@@ -5430,6 +5437,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return board;
   }
 
+  /** Naissance de la copie à retirer : la sienne, ou celle que cette même personne lui a rendue après l’avoir supprimée. */
+  function returnedTableCopy(board, userId, { op: { object }, receipt: { generation } }, seen) {
+    const row = seen === undefined ? undefined : statement.objectById.get(board.id, object.id);
+    if (!row || row.deleted || row.created_revision <= generation) return generation;
+    const removed = () => new Set(statement.deletedAmong.all(board.id, JSON.stringify([object.id])).map(({ id }) => id));
+    return returnedCopy(board.id, userId, row.created_revision, object.id, removed) ? row.created_revision : generation;
+  }
+
   function applyIndependentTableCopy(board, userId, command, group) {
     const boardId = board.id;
     const { id, action, draftScope, previousId } = command;
@@ -5461,7 +5476,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       generation = revision;
     } else {
       object = origin.op.object;
-      const oldGeneration = origin.receipt.generation;
+      // Supprimée puis remise, une copie a une autre naissance : l’annulation la note, et le rétablissement repart d’elle.
+      const oldGeneration = action === 'undo' ? returnedTableCopy(board, userId, origin, command.observedRevision) : previous.receipt.generation;
       if (action === 'undo') {
         // `observedRevision` : la page répond de tout ce qui a changé la copie jusque-là. Elle doit être revenue à son état d’origine.
         const seen = command.observedRevision;
@@ -5760,7 +5776,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     transaction, access, organizations, requireCurrentSession, requireWriteBoard: requireWriteBoardWithSso, canEdit, replicationRestricted,
     privateRound: privateWorkshop.isActive, curtain: presentationOutline.curtain, linkedCopy: (boardId, id, generation) => boardSyncedCopies.isLinked(boardId, id, generation),
     mayReveal: mayRevealSteps,
-    labelOf: boardClassification.label, recordEvent: organizationAudit.record, closedVotes: (...place) => voting.closedTotals(...place), keepsVotes: (...place) => voting.keepsClosed(...place),
+    levelOf: boardClassification.delegation, recordEvent: organizationAudit.record, closedVotes: (...place) => voting.closedTotals(...place), keepsVotes: (...place) => voting.keepsClosed(...place),
     labelsOf: organizationId => Array.from(boardClassification.publishedLabels([organizationId]).get(organizationId)?.values() ?? [], ({ id, name }) => ({ id, name })),
   });
   const liveTargets = { privateRoundActive: privateWorkshop.isActive, linkedCopies: boardId => boardSyncedCopies.has(boardId), curtain: createCurtainReader(db, presentationOutline.curtain),
@@ -7167,10 +7183,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (left.length) librarySearch.removeObjects(boardId, left);
     },
     requireTool: (boardId, userId) => workshopTools.requireTool(boardId, userId, 'library'),
-    hasCurtain: boardId => presentationOutline.curtain(boardId) !== null, limitsTools: workshopTools.limits,
+    hasCurtain: boardId => presentationOutline.curtain(boardId) !== null, limitsTools: workshopTools.limits, refusedWrite: refusedGridGeometry,
     sets: createScenePlacementSets(db, {
       requireAllMutable: facilitatorLocks.requireAllMutable, watchPlanner: (...change) => plannerWrites.watch(...change),
-      leaveThreads: (...departure) => objectThreads.leave(...departure),
+      leaveThreads: (...departure) => objectThreads.leave(...departure), threadsAwaiting: (...objects) => objectThreads.awaiting(...objects),
     }),
     withGridPermits(boardId, ids, write) {
       if (ids.some(id => gridAreas.heldByUndo(boardId, id))) throw gridAreaManaged();
@@ -7181,13 +7197,26 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       requireCurrentSession(userId, principal.sessionHash, Date.now());
       return requireWriteBoardWithSso(boardId, userId, scope, principal);
     },
-    requireUnreferenced(boardId, targets, referenced) {
+    /** `among` : ce qui part ensemble, dont les liens entre eux ne retiennent rien. */
+    /** Ceux de ces objets que le reste du tableau relie ou groupe, ou qu’un fil commente, en trois lectures. */
+    referencedAmong(boardId, targets, among) {
+      const [ids, excluded] = [targets, among].map(list => JSON.stringify(list.map(({ object }) => object.id)));
+      const wanted = new Set(targets.map(({ object }) => object.id));
+      const links = allExternalLinks.all({ targets: ids, boardId, excluded, structures: 1 }).flatMap(row => Object.values(row)).filter(id => wanted.has(id));
+      // Quelqu’un a ajouté un objet à l’un de ces groupes : le groupe reste.
+      const groups = [...new Set(targets.flatMap(({ object }) => object.groupId ? [object.groupId] : []))];
+      const joined = new Set(groups.length ? externalGroups.all(boardId, excluded, JSON.stringify(groups)).map(row => row.groupId) : []);
+      return new Set([...links, ...commentedAmong.all(boardId, ids).map(({ id }) => id), ...targets.flatMap(({ object }) => joined.has(object.groupId) ? [object.id] : [])]);
+    },
+    requireUnreferenced(boardId, targets, referenced, among = targets) {
       const objects = targets.map(({ object }) => object);
       const objectIds = objects.map(({ id }) => id);
       const ids = JSON.stringify(objectIds);
-      requireIndependentCopyGroups(boardId, objects, referenced);
+      // `among` : une partie de la pose, dont `referencedAmong` a déjà lu les liens et les fils.
+      const whole = among === targets;
+      if (whole) requireIndependentCopyGroups(boardId, objects, referenced);
       if (gridCutProtectedMetadata.get({ boardId, targets: ids, protectReactions: 1 }) || clusterComment.get(boardId, ids)
-        || externalObjectLinks.get({ targets: ids, boardId, excluded: ids, structures: 1 })
+        || whole && externalObjectLinks.get({ targets: ids, boardId, excluded: ids, structures: 1 })
         || outlinedObject.get(boardId, ids)
         || copiedAmong.get(boardId, ids) && targets.some(({ object, generation }) => isLinkedStep(boardId, object.id, generation))
         || visitorComments.among(boardId, ids) && targets.some(({ object, generation }) => visitorComments.has(boardId, object.id, generation))) throw referenced();
@@ -7365,7 +7394,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     presentationQuizzes,
     /** Ce dont dépend le contenu qu’un export livre à cette personne, en plus des objets : mode privé, étapes masquées et droit de les révéler. */
     exportVeil: (boardId, userId) => JSON.stringify([privateWorkshop.isActive(boardId), mayRevealSteps(boardId, userId), presentationOutline.covers(boardId)]),
-    editablePresentationScene(boardId, userId, principal, { includeTextFormats = false, includeHighlights = false, includePlanners = false } = {}) {
+    editablePresentationScene(boardId, userId, principal, { includeTextFormats = false, includeHighlights = false, includePlanners = false, includeTables = false } = {}) {
       return transaction(() => {
         const board = requireBoardWithSso(boardId, userId, undefined, principal);
         requireReplication(board);
@@ -7395,6 +7424,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const fields = ['id', 'type', 'shape', 'x', 'y', 'w', 'h', 'frameParentId', 'groupId', 'mindMapParentId',
           'rotation', 'opacity', 'layer', 'text', 'fill', 'stroke', 'strokeWidth', 'color', 'textColor',
           'fontSize', 'fontWeight', 'fontStyle', 'textAlign', 'frameTitleHidden', 'figure'];
+        // Couleurs, fusions, tailles et colonnes d’un tableau de cellules.
+        const tableFields = [...fields, 'points'];
         let bytes = includeTextFormats ? Buffer.byteLength(',"textFormats":[]') : 0;
         for (const { id } of sequence.frames) {
           if (view?.hidden.has(id)) {
@@ -7431,7 +7462,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             }
             // Only native candidate objects can contribute content to this projection.
             const supported = member.type === 'rect' || member.type === 'ellipse' || member.type === 'text'
-              || (includeTextFormats && member.type === 'sticky');
+              || (includeTextFormats && member.type === 'sticky') || includeTables && member.type === 'table';
             if (!supported) {
               const name = frame.text?.trim().slice(0, 160) || phrase('sans titre');
               throw new RequestError(409, 'editable_presentation_object', member.type === 'image'
@@ -7470,7 +7501,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const linked = boardSyncedCopies.isLinked(boardId, source.id, row.created_revision);
           if (linked) linkedCopyIds.push(source.id);
           const shown = shownFrame(source);
-          objects.push(Object.fromEntries(fields.filter(field => Object.hasOwn(shown, field)).map(field => [field, shown[field]])));
+          objects.push(Object.fromEntries((source.type === 'table' ? tableFields : fields).filter(field => Object.hasOwn(shown, field)).map(field => [field, shown[field]])));
           const shapeLabel = richTextShapeLabelTypes.includes(source.type);
           if (linked || (!shapeLabel && (!includeTextFormats || !isEditableRichTextLabelType(source.type)))) return;
           const format = projectBoardTextFormat(source, boardRichText.read(boardId, source.id, row.created_revision), { shapeLabels: true, highlights: includeHighlights });
@@ -8776,12 +8807,18 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (board.role !== 'owner' && result.previous?.restrictReplication && !result.label?.restrictReplication) {
             throw new RequestError(403, 'classification_replication_protected', 'Le propriétaire du tableau doit confirmer un niveau qui lève la restriction de réplication.');
           }
+          if (board.role !== 'owner' && result.lifted) {
+            throw new RequestError(403, 'classification_rules_protected', 'Ce niveau rouvrirait l’IA ou les liens visiteurs : seul le propriétaire du tableau peut le choisir.');
+          }
           if (result.changed) {
             const basis = currentAutomaticBasis.get(boardId, board.organization_id);
             if (basis?.enabled === 1) rememberManual.run(boardId, board.organization_id, basisKey(basis));
-            recordBoardEvent(boardId, 'board.classification.changed', userId, {
-              classification: { previous: classificationIdentity(result.previous), label: classificationIdentity(result.label), reason: result.reason },
-            });
+            const classification = { previous: classificationIdentity(result.previous), label: classificationIdentity(result.label), reason: result.reason };
+            recordBoardEvent(boardId, 'board.classification.changed', userId, { classification });
+            if (result.lifted) {
+              organizationAudit.admitLift(board.organization_id, userId);
+              recordBoardEvent(boardId, 'board.restriction.lifted', userId, { classification: { ...classification, lifted: result.lifted } });
+            }
           }
           return result;
         });
@@ -8837,7 +8874,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             throw new RequestError(429, 'board_departure_limited', 'Vous avez sorti 20 tableaux de cet espace en une journée. Réessayez demain.');
           }
           // Dit à l’espace quitté avant que le tableau n’en sorte ; il n’y apprend ni l’espace ni le salon d’arrivée.
-          recordBoardEvent(boardId, 'board.moved_out', userId, { createdAt: new Date(time).toISOString() });
+          recordBoardEvent(boardId, 'board.moved_out', userId, { classification: organizationAudit.lastLift(board.organization_id, boardId), createdAt: new Date(time).toISOString() });
         }
         const changes = organizations.placeBoard(board, destination, plan);
         expireBoardInvites.run(boardId);

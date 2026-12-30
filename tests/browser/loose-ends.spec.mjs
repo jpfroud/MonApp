@@ -114,7 +114,11 @@ test('la miniature de l’accueil suit une étape masquée', async ({ page }) =>
   const plan = await planBoard(page, id, [zone]);
   const thumbnail = page.locator('.board-thumbnail').first();
   const picture = () => thumbnail.locator('img').evaluate(async image => {
-    await image.decode();
+    // La miniature neuve peut prendre la place de l’ancienne pendant le décodage, que Firefox refuse alors : celle-là se décode à son tour.
+    for (let source; source !== image.src;) {
+      source = image.src;
+      try { await image.decode(); } catch (error) { if (source === image.src) throw error; }
+    }
     const canvas = Object.assign(document.createElement('canvas'), { width: 120, height: 75 });
     canvas.getContext('2d').drawImage(image, 0, 0, 120, 75);
     return canvas.toDataURL();

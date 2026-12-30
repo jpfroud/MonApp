@@ -332,3 +332,22 @@ test('coller puis couper aussitôt met dans le presse-papiers ce qui vient d’�
   const gone = ['premier', 'premier', 'second'].filter((text, index, all) => left.filter(one => one === text).length < all.filter(one => one === text).length)[0];
   await expect.poll(f.texts).toEqual([...left, gone].sort());
 });
+
+test('la copie d’un tableau de cellules, supprimée puis remise, s’annule et se rétablit encore', async ({ page }) => {
+  const f = await alone(page, [item('table', -300, -200, 300, 120, { text: 'a\tb\nc\td' })]);
+  const count = expected => expect.poll(async () => (await f.read()).length).toBe(expected);
+  await page.getByTestId('board-canvas').press('Control+a');
+  await page.keyboard.press('Control+d');
+  await count(2);
+  await page.keyboard.press('Delete');
+  await count(1);
+  await f.undo();
+  await count(2);
+  await f.undo();
+  await count(1);
+  expect((await f.read())[0].x).toBe(-300);
+  await f.redo();
+  await count(2);
+  await f.undo();
+  await count(1);
+});

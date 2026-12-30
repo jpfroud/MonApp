@@ -38,7 +38,7 @@ Elle télécharge la dernière version dans le dossier `Canevif` de votre compte
 
 | Vous avez | Ce qui se passe |
 |---|---|
-| La 1.0.4 ou la 1.0.5 | **Tout est gardé**, et PostgreSQL ne change pas. Personne ne se reconnecte. Mêmes arrêts que ci-dessous |
+| La 1.0.4, la 1.0.5 ou la 1.0.6 | **Tout est gardé**, et PostgreSQL ne change pas. Personne ne se reconnecte. Mêmes arrêts que ci-dessous |
 | La 1.0.0, la 1.0.1, la 1.0.2 ou la 1.0.3 | **Tout est gardé**, et PostgreSQL ne change pas. Court arrêt : 15 à 25 secondes avec Docker, 7 à 30 à un pod. À plusieurs pods, le service continue. **En HTTPS, chacun se reconnecte une fois**, deux au plus à plusieurs pods |
 | `17b1daa`, du 26 décembre 2026 | **Tout est gardé.** Court arrêt, le temps de changer PostgreSQL : environ 15 secondes avec Docker, 25 à un pod, 7 à 8 à plusieurs pods |
 | `4b48470` ou `aa058e7`, du 25 décembre 2026 | **Tout est gardé.** Les volumes changent aussi de nom : une à deux minutes d’arrêt, davantage si votre base est grosse, et chacun se reconnecte une fois. [Le détail](passage-ancien-nom.md) |
@@ -93,7 +93,7 @@ Il faut Docker Compose 2.24.4 ou plus récent, sur x86-64. Canevif s’ouvre sur
 |---|---|
 | Installer | `git clone https://github.com/jpfroud/canevif.git canevif && cd canevif && docker compose up --build --detach` |
 | Mettre à jour, dans ce dossier, Canevif en marche | `git fetch --tags origin && git checkout "$(git tag --sort=-version:refname \| grep -Em1 '^v[0-9.]+$')" && bash scripts/mettre-a-jour.sh` |
-| Revenir, par exemple à la 1.0.5 | `bash scripts/mettre-a-jour.sh v1.0.5` |
+| Revenir, par exemple à la 1.0.6 | `bash scripts/mettre-a-jour.sh v1.0.6` |
 | Arrêter, sans perdre les données | `docker compose stop`, puis `docker compose start` pour repartir ; **jamais `down -v`** |
 
 **La mise à jour garde vos réglages** : connexion d’entreprise, HTTPS, IA, inscription fermée. Le script les lit sur le Canevif en marche, sauvegarde la base, construit la nouvelle version, puis remplace l’ancienne. S’il ne retrouve pas un réglage, il s’arrête sans rien changer. **Ne pas employer `docker compose up` seul** si Canevif a été démarré avec des `-f` ou des variables : il ne les reprendrait pas.
@@ -406,7 +406,6 @@ Il n’est pas utile de les signaler.
 - **Sécurité, mineur** : si la base se remet à répondre juste après une sauvegarde ratée, le retour peut se faire sans sauvegarde neuve. Rien n’est effacé.
 - **Effacer les anciens volumes, Windows** : si un retour vers `4b48470` a été coupé avant de passer à la 1.0.0, `-EffacerAncienNom` refuse, pour ne rien perdre. Laisser ces volumes : ils ne gênent pas Canevif.
 - **Tableau classifié** : son propriétaire peut changer sa classification, puis le déplacer vers un autre de ses espaces. *En attendant* : pour garder un tableau dans l’espace, régler sa conservation.
-- **Journal de l’espace, export CSV** : il ne signale pas les lignes qu’il garde pour qui ouvre le tableau. *En attendant* : ouvrir la page du journal, qui le dit.
 
 **Un contenu se perd**
 
@@ -422,8 +421,8 @@ Il n’est pas utile de les signaler.
 **Une commande surprend**
 
 - **110 visiteurs qui écrivent tous en même temps** : le serveur peut s’arrêter jusqu’à 0,4 seconde. Rien ne se perd.
-- **Firefox, X tenu sur un objet choisi** : l’agrandissement peut disparaître aussitôt. *En attendant* : bouger un peu la souris sans lâcher X.
 - **Mise à jour à un seul pod** : Canevif répond « 503 » jusqu’à une demi-minute, puis les pages reprennent seules. À plusieurs pods, le service continue.
+- **Kubernetes à un seul pod, redémarrage ou mise à jour** : il arrive qu’une demande partie à cet instant reste sans réponse une à deux minutes. *En attendant* : recharger la page.
 - **Animateur qui ne revient pas** : la présentation reste affichée, sans personne aux commandes, 30 secondes au plus. Pareil si on lui retire son droit pendant sa coupure.
 - **Session fermée depuis un autre appareil** : le tableau reste affiché 7 à 10 secondes. Il ne reçoit plus rien et n’accepte plus d’écriture.
 - **Page figée au moment d’enregistrer un tableau de cellules, avec le moteur de Safari** : vue une seule fois, dans un essai automatique, pendant une vingtaine de secondes. Jamais reproduite en 120 essais, cause inconnue. *En attendant* : recharger la page si elle ne répond plus ; ce qui n’était pas encore enregistré est à refaire.
@@ -434,15 +433,13 @@ Il n’est pas utile de les signaler.
 - **Personne dont la liaison tombe pendant qu’elle déplace un objet** : chez les autres, il revient à sa dernière place enregistrée, puis va à la nouvelle au retour. Rien ne se perd.
 - **Zone étirée pendant une coupure** : sa nouvelle taille est gardée, mais elle ne prend ni ne rend les objets. *En attendant* : l’étirer de nouveau après le retour de « En direct ».
 - **Verrou changé juste avant une coupure de plus de dix secondes** : l’objet peut rester déverrouillé, avec un message. *En attendant* : vérifier le cadenas au retour.
-- **Copie d’un tableau de cellules, supprimée puis remise** : la duplication ne s’annule plus. *En attendant* : supprimer la copie.
 - **Archive JSON avec un texte à fond de couleur** : une version de Canevif plus ancienne la refuse, sans rien créer. *En attendant* : l’importer dans la 1.0.5 ou une suivante.
 - **Archive JSON faite sans connexion** : elle ne garde pas les masques du plan. *En attendant* : l’exporter une fois « En direct ».
 - **Archive JSON avec des étapes masquées** : une version de Canevif plus ancienne la refuse, sans rien créer. *En attendant* : l’importer dans la 1.0.6 ou une suivante.
 - **Version rouverte** : une zone masquée ajoutée depuis n’y est pas, et ce qu’elle cache aujourd’hui s’y voit. *En attendant* : regarder la copie avant de la partager.
-- **« Grouper » au clic droit** : absent de 201 à 600 objets. *En attendant* : `Ctrl/⌘` + `G`.
 - **5 000 objets ou plus** : l’ouverture peut prendre environ cinq secondes sur un ordinateur sans carte graphique.
 - **Nombre de votants** : il se met à jour chez les autres en une à deux secondes. Le début et la fin du vote, eux, arrivent presque aussitôt.
-- **PowerPoint modifiable** : une zone qui contient un tableau, une icône, une image ou un connecteur est refusée, avec un message. *En attendant* : exporter en PDF, ou en PowerPoint ordinaire.
+- **PowerPoint modifiable** : une zone qui contient une icône, une image ou un connecteur est refusée, avec un message. *En attendant* : exporter en PDF, ou en PowerPoint ordinaire.
 - **Verrou des animateurs** : une grille verrouillée ne se supprime pas sans être déverrouillée ; un document ou un tableau au texte mis en forme non plus.
 - **Même compte sur deux appareils, hors ligne** : si chacun écrit dans le même tableau privé, le dernier envoi l’emporte.
 - **Images privées** : au-delà de 8 Mo par personne ou de 32 Mo pour toute la manche, elles sont refusées avec un message.

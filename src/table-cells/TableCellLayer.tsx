@@ -85,7 +85,7 @@ export default function TableCellLayer({ server, layer, object, control, fontFam
   const [, repaint] = useState(0);
   const [chosenWords, setChosenWords] = useState<{ start: number; end: number } | null>(null);
   const wordsHere = () => {
-    const text = field.current?.value ?? '', format = cell && shownWords(server, { ...cell, text });
+    const text = field.current?.value ?? '', format = cell && shownWords(server, { ...cell, text, shown: text });
     return format?.label.basis === text ? format : undefined;
   };
   /** Adresse que porte déjà le passage choisi. */

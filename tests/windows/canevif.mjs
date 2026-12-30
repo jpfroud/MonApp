@@ -289,6 +289,13 @@ test('après le passage, seuls deux petits volumes gardent l’ancien nom ; -Eff
 
 const copies = () => readdirSync(join(home(), 'copies')).sort();
 
+test('fenêtre fermée pendant une copie de la clé : le lancement suivant retire le conteneur resté là', async () => {
+  change({ restes: ['reste1', 'reste2'] });
+  await succeeds('1.0.1');
+  assert.deepEqual(fake().restes, []);
+  assert.ok(calls().some(call => /ps -aq --filter name=\S*canevif-cle-\S* --filter status=created$/u.test(call)), 'jamais un conteneur qui sert');
+});
+
 test('port pris : refusé avant tout, sauf s’il est tenu par ce Canevif', async () => {
   const holder = createServer().listen(0, '127.0.0.1');
   await once(holder, 'listening');

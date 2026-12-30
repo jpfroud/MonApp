@@ -289,7 +289,7 @@ test('a Shift-selected pair receives one family, undo restores exact rich runs, 
     await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
     await expect.poll(readFormats).toEqual(expected);
     await expect.poll(board.read).toEqual({ revision: original.revision + 6, objects: original.objects });
-    expect(view.writes.map(packet => packet.type)).toEqual(Array(3).fill('op-batch-mind-map-rich-font'));
+    await expect.poll(() => view.writes.map(packet => packet.type)).toEqual(Array(3).fill('op-batch-mind-map-rich-font'));
     await view.canvas.press('Escape');
     await view.edit(board.first);
     const editor = page.getByTestId('canvas-text-editor');
@@ -346,7 +346,7 @@ test('a Shift-selected pair of sticky notes receives one family while preserving
     await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
     await expect.poll(readFormats).toEqual(expected);
     await expect.poll(board.read).toEqual({ revision: original.revision + 6, objects: original.objects });
-    expect(view.writes.map(packet => packet.type)).toEqual(Array(3).fill('op-batch-sticky-rich-font'));
+    await expect.poll(() => view.writes.map(packet => packet.type)).toEqual(Array(3).fill('op-batch-sticky-rich-font'));
     await view.canvas.press('Escape');
     await view.edit(board.first);
     const editor = page.getByTestId('canvas-text-editor');
@@ -424,9 +424,10 @@ test('a Shift-selected text and rotated shape receive one font family while pres
     await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
     await expect.poll(readFormats).toEqual(expected);
     await expect.poll(board.read).toEqual({ revision: original.revision + 9, objects: fitted });
-    expect(view.writes.filter(packet => packet.type !== 'op').map(packet => packet.type)).toEqual(Array(3).fill('op-batch-object-rich-font'));
-    const heights = view.writes.filter(packet => packet.type === 'op').map(({ op }) => [op.objectId, op.patch]);
-    expect(heights).toEqual([69, original.objects.find(({ id }) => id === board.first.id).h, 69].map(h => [board.first.id, { h }]));
+    // Le serveur a parfois enregistré un envoi avant que le navigateur le signale ici.
+    await expect.poll(() => view.writes.filter(packet => packet.type !== 'op').map(packet => packet.type)).toEqual(Array(3).fill('op-batch-object-rich-font'));
+    const heights = () => view.writes.filter(packet => packet.type === 'op').map(({ op }) => [op.objectId, op.patch]);
+    await expect.poll(heights).toEqual([69, original.objects.find(({ id }) => id === board.first.id).h, 69].map(h => [board.first.id, { h }]));
     await view.canvas.press('Escape');
     await view.edit(board.second);
     const editor = page.getByTestId('canvas-text-editor');

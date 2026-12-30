@@ -832,6 +832,7 @@
   "La version demandée de l’archive native est inconnue.": "The requested native archive version is unknown.",
   "La version des formats du PowerPoint modifiable est invalide.": "The format version for the editable PowerPoint isn’t valid.",
   "La version des planificateurs du PowerPoint modifiable est invalide.": "The planner version for the editable PowerPoint isn’t valid.",
+  "La version des tableaux du PowerPoint modifiable est invalide.": "The table version for the editable PowerPoint isn’t valid.",
   "La version des règles de détection est invalide.": "The detection rules version isn’t valid.",
   "La version du catalogue publié est requise.": "The published catalog version is required.",
   "La version du classement automatique est invalide.": "The automatic classification version isn’t valid.",
@@ -2114,5 +2115,9 @@
   "Les jetons de lecture demandent une adresse en https://. Qui gère Canevif la règle avec CANEVIF_PUBLIC_ORIGIN et CANEVIF_SECURE_COOKIES=1, comme le décrit le guide d’installation.": "Read tokens need an https:// address. Whoever runs Canevif sets it with CANEVIF_PUBLIC_ORIGIN and CANEVIF_SECURE_COOKIES=1, as the installation guide describes.",
   "Ce téléchargement n’a pas pu être noté dans le journal de l’espace : rien n’est parti. Réessayez dans un instant.": "This download couldn’t be recorded in the space’s log, so nothing was sent. Try again in a moment.",
   "Le serveur n’a plus de place : rien ne s’enregistre pour l’instant. Prévenez la personne qui gère Canevif.": "The server is out of space: nothing can be saved right now. Tell the person who runs Canevif.",
-  "Cette demande a déjà été traitée. Rechargez la page.": "This request has already been handled. Reload the page."
+  "Cette demande a déjà été traitée. Rechargez la page.": "This request has already been handled. Reload the page.",
+  "Vous avez levé beaucoup de restrictions aujourd’hui dans cet espace. Réessayez demain.": "You’ve lifted many restrictions today in this workspace. Try again tomorrow.",
+  "Au-delà de {ordinary} objets, un contenu réunit jusqu’à {apart} zones, tableaux, cartes, images et autres objets particuliers.": "Beyond {ordinary} objects, content can include up to {apart} areas, tables, cards, images and other special objects.",
+  "Ce tableau a une étape masquée ou des outils réservés : posez-y jusqu’à {ordinary} objets à la fois.": "This board has a hidden step or restricted tools: place up to {ordinary} objects at a time.",
+  "Ce niveau rouvrirait l’IA ou les liens visiteurs : seul le propriétaire du tableau peut le choisir.": "This level would reopen AI or visitor links: only the board owner can choose it."
 }

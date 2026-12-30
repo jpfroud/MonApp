@@ -150,12 +150,14 @@ else if (verb === 'run') {
   else { to.push(...from.filter(piece => !to.includes(piece))); finish(); }
   }
 }
+else if (verb === 'rm' && all.restes?.includes(args.at(-1))) { all.restes = all.restes.filter(id => !args.includes(id)); finish(); }
 else if (verb === 'rm' && (args.at(-1) === 'abc123' || args.at(-1).startsWith('canevif-cle-'))) finish();
 else if (verb === 'rm') { if (args.at(-1) === `canevif-app-${all.arrete}-1`) { all.arrete = ''; finish(); } else finish('conteneur inconnu ou en marche', 1); }
 else if (verb === 'ps') {
   // cmd.exe retire « ^ » d’un argument sans guillemets.
   const volume = /volume=canevif-app_(\S+)/u.exec(line)?.[1];
-  if (line.includes('publish=')) finish(all.tientPort ?? '');
+  if (line.includes('canevif-cle-')) finish((all.restes ?? []).join('\n'));
+  else if (line.includes('publish=')) finish(all.tientPort ?? '');
   else if (volume === 'postgres-data') finish(all.postgres ? 'abc123' : '');
   else if (volume) finish(all.tient === volume || (all.arrete && volume.startsWith(all.arrete)) ? 'abc123' : '');
   else {

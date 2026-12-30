@@ -39,6 +39,28 @@ export interface EditableBoardPresentationShape {
   link?: string;
 }
 
+type EditableText = Pick<EditableBoardPresentationShape, 'text' | 'textColor' | 'fontSize' | 'automaticSize' | 'textAlign' | 'naturalAlign' | 'paragraphs'>;
+
+/** Une cellule, à son rang ; fusionnée, elle couvre `rows` lignes et `columns` colonnes. */
+export interface EditableBoardPresentationCell extends EditableText {
+  row: number;
+  column: number;
+  rows: number;
+  columns: number;
+  textInset: number;
+  fill: string | null;
+}
+
+/** Tableau de cellules : un vrai tableau PowerPoint. */
+export interface EditableBoardPresentationTable extends Pick<EditableBoardPresentationShape, 'x' | 'y' | 'width' | 'height' | 'fill' | 'stroke' | 'strokeWidth' | 'link'> {
+  kind: 'table';
+  caption?: undefined;
+  /** Largeur de chaque colonne et hauteur de chaque ligne montrées. */
+  columnWidths: readonly number[];
+  rowHeights: readonly number[];
+  cells: readonly EditableBoardPresentationCell[];
+}
+
 export interface EditableBoardPresentationSlide {
   title: string;
   width: number;
@@ -47,7 +69,7 @@ export interface EditableBoardPresentationSlide {
   background?: string;
   /** Titre à l’intérieur de la zone : il appartient à la zone et ne compte pas comme un objet de plus. */
   heading?: EditableBoardPresentationShape;
-  shapes: readonly EditableBoardPresentationShape[];
+  shapes: readonly (EditableBoardPresentationShape | EditableBoardPresentationTable)[];
 }
 
 export const boardPresentationPptxLimits = Object.freeze({
@@ -70,6 +92,7 @@ const xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 const office = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const packageNamespace = 'http://schemas.openxmlformats.org/package/2006';
 const drawing = 'http://schemas.openxmlformats.org/drawingml/2006/main';
+const tableNamespace = 'http://schemas.openxmlformats.org/drawingml/2006/table';
 const presentation = 'http://schemas.openxmlformats.org/presentationml/2006/main';
 const namespaces = `xmlns:a="${drawing}" xmlns:r="${office}" xmlns:p="${presentation}"`;
 const contentType = 'application/vnd.openxmlformats-officedocument';
@@ -312,7 +335,7 @@ function editableParagraphProperties(list: BoardRichTextListParagraph | undefine
   return `<a:pPr ${properties}>${bullet}</a:pPr>`;
 }
 
-function editableTextBody(shape: EditableBoardPresentationShape, scale: number, links: Map<string, string>) {
+function editableParagraphs(shape: EditableText & { kind: string }, scale: number, links: Map<string, string>) {
   const text = shape.text ?? '';
   if (text.length > editableBoardPresentationPptxLimits.textUnits || invalidXmlText.test(text)) {
     throw new Error(t('Un texte dépasse la longueur permise ou contient un caractère interdit en XML.'));
@@ -327,8 +350,6 @@ function editableTextBody(shape: EditableBoardPresentationShape, scale: number, 
   const align = shape.textAlign ?? 'left';
   if (!Object.hasOwn(paragraphAlignment, align)) throw new Error(t('Un alignement de texte est invalide.'));
   const ink = solidFill(shape.textColor ?? '#29263d', false);
-  const inset = Math.round((shape.textInset ?? (shape.kind === 'text' ? 2 : 15)) * scale);
-  if (!Number.isSafeInteger(inset) || inset < 0 || inset > 2_147_483_647) throw new Error(t('Une marge de texte sort de la plage PowerPoint.'));
   let paragraphs: string;
   if (shape.paragraphs) {
     const source = text.replace(/\r\n?/gu, '\n');
@@ -356,14 +377,63 @@ function editableTextBody(shape: EditableBoardPresentationShape, scale: number, 
     paragraphs = text.split('\n').map(line => `<a:p><a:pPr ${paragraphDirection(line, align, !shape.naturalAlign)}/><a:r>`
       + `<a:rPr sz="${fontSize}">${ink}</a:rPr><a:t>${escapeXml(withFixedSigns(line)).replaceAll('\r', '&#13;')}</a:t></a:r></a:p>`).join('');
   }
+  return paragraphs;
+}
+
+function textInset(value: number, scale: number) {
+  const inset = Math.round(value * scale);
+  if (!Number.isSafeInteger(inset) || inset < 0 || inset > 2_147_483_647) throw new Error(t('Une marge de texte sort de la plage PowerPoint.'));
+  return inset;
+}
+
+function editableTextBody(shape: EditableBoardPresentationShape, scale: number, links: Map<string, string>) {
+  const paragraphs = editableParagraphs(shape, scale, links);
+  if (!paragraphs) return '';
+  const inset = textInset(shape.textInset ?? (shape.kind === 'text' ? 2 : 15), scale);
   const anchor = shape.textAnchor === 'center' ? ' anchor="ctr"' : '';
   return `<p:txBody><a:bodyPr lIns="${inset}" tIns="${inset}" rIns="${inset}" bIns="${inset}"${anchor} vertOverflow="clip" horzOverflow="clip"><a:noAutofit/></a:bodyPr><a:lstStyle/>${paragraphs}</p:txBody>`;
 }
 
-function editableShapePart(shape: EditableBoardPresentationShape, slide: EditableBoardPresentationSlide,
+/** Un vrai tableau : ses cases s’écrivent, ses lignes et ses colonnes s’ajoutent dans PowerPoint. */
+function editableTableMarkup(table: EditableBoardPresentationTable, line: string, paint: string, scale: number, links: Map<string, string>) {
+  // Arrondir chaque bord, et non chaque largeur : la somme reste celle du tableau.
+  const sides = (sizes: readonly number[], start: number) => {
+    let end = start;
+    return sizes.map(size => {
+      const from = Math.round(end * scale);
+      end += size;
+      return Math.max(1, Math.round(end * scale) - from);
+    });
+  };
+  const borders = ['L', 'R', 'T', 'B'].map(side => line.replace('<a:ln', `<a:ln${side}`).replace('</a:ln>', `</a:ln${side}>`)).join('');
+  const covered = new Map<string, string>();
+  const placed = new Map<string, EditableBoardPresentationCell>();
+  for (const cell of table.cells) {
+    placed.set(`${cell.row}:${cell.column}`, cell);
+    for (let row = 0; row < cell.rows; row++) for (let column = 0; column < cell.columns; column++) {
+      // Une case couverte répète l’étendue de son axe, comme PowerPoint l’écrit.
+      if (row || column) covered.set(`${cell.row + row}:${cell.column + column}`, `${!row && cell.rows > 1 ? ` rowSpan="${cell.rows}"` : ''}${!column && cell.columns > 1 ? ` gridSpan="${cell.columns}"` : ''}${column ? ' hMerge="1"' : ''}${row ? ' vMerge="1"' : ''}`);
+    }
+  }
+  // Sans taille, PowerPoint prend la sienne et agrandit une ligne basse.
+  const empty = (size = 1) => `<a:p><a:endParaRPr sz="${Math.min(400_000, Math.max(100, Math.round(size * scale / 127)))}"/></a:p>`;
+  const box = (attributes: string, paragraphs: string, properties: string) =>
+    `<a:tc${attributes}><a:txBody><a:bodyPr/><a:lstStyle/>${paragraphs}</a:txBody><a:tcPr${properties}</a:tcPr></a:tc>`;
+  const rows = sides(table.rowHeights, table.y).map((height, row) => `<a:tr h="${height}">${table.columnWidths.map((_, column) => {
+    const cell = placed.get(`${row}:${column}`);
+    if (!cell) return box(covered.get(`${row}:${column}`) ?? '', empty(), `>${borders}${paint}`);
+    const inset = textInset(cell.textInset, scale);
+    const span = `${cell.rows > 1 ? ` rowSpan="${cell.rows}"` : ''}${cell.columns > 1 ? ` gridSpan="${cell.columns}"` : ''}`;
+    return box(span, editableParagraphs({ ...cell, kind: 'table' }, scale, links) || empty(cell.fontSize),
+      ` marL="${inset}" marR="${inset}" marT="${inset}" marB="${inset}">${borders}${solidFill(cell.fill) || paint}`);
+  }).join('')}</a:tr>`).join('');
+  return `<a:tbl><a:tblPr/><a:tblGrid>${sides(table.columnWidths, table.x).map(width => `<a:gridCol w="${width}"/>`).join('')}</a:tblGrid>${rows}</a:tbl>`;
+}
+
+function editableShapePart(shape: EditableBoardPresentationShape | EditableBoardPresentationTable, slide: EditableBoardPresentationSlide,
   geometry: ReturnType<typeof slideGeometry>, id: number, links: Map<string, string>) {
   const { kind, x, y, width, height, fill, stroke } = shape;
-  if (!Object.hasOwn(editablePresets, kind) || ![x, y, width, height].every(Number.isFinite)
+  if (kind !== 'table' && !Object.hasOwn(editablePresets, kind) || ![x, y, width, height].every(Number.isFinite)
     || x < 0 || y < 0 || width <= 0 || height <= 0 || x + width > slide.width || y + height > slide.height) {
     throw new Error(t('Une forme est incompatible ou dépasse les limites de la zone.'));
   }
@@ -382,9 +452,13 @@ function editableShapePart(shape: EditableBoardPresentationShape, slide: Editabl
   }
   const line = strokeColor && strokeWidth ? `<a:ln w="${lineWidth}">${strokeColor}</a:ln>` : '<a:ln><a:noFill/></a:ln>';
   const paint = solidFill(fill) || '<a:noFill/>';
+  const named = `<p:cNvPr id="${id}" name="${escapeXml(t('Objet {number}', { number: id - 1 }))}"${shape.link === undefined ? '/>' : `>${linkMarkup(shape.link, links)}</p:cNvPr>`}`;
+  const frame = `<a:off x="${geometry.x + left}" y="${geometry.y + top}"/><a:ext cx="${w}" cy="${h}"/>`;
+  if (kind === 'table') return `<p:graphicFrame><p:nvGraphicFramePr>${named}<p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>`
+    + `<p:xfrm>${frame}</p:xfrm><a:graphic><a:graphicData uri="${tableNamespace}">${editableTableMarkup(shape, line, paint, scale, links)}</a:graphicData></a:graphic></p:graphicFrame>`;
   const textbox = kind === 'text' ? ' txBox="1"' : '';
-  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${escapeXml(t('Objet {number}', { number: id - 1 }))}"${shape.link === undefined ? '/>' : `>${linkMarkup(shape.link, links)}</p:cNvPr>`}<p:cNvSpPr${textbox}/><p:nvPr/></p:nvSpPr>`
-    + `<p:spPr><a:xfrm><a:off x="${geometry.x + left}" y="${geometry.y + top}"/><a:ext cx="${w}" cy="${h}"/></a:xfrm>`
+  return `<p:sp><p:nvSpPr>${named}<p:cNvSpPr${textbox}/><p:nvPr/></p:nvSpPr>`
+    + `<p:spPr><a:xfrm>${frame}</a:xfrm>`
     + `<a:prstGeom prst="${editablePresets[kind]}"><a:avLst/></a:prstGeom>${paint}${line}</p:spPr>${editableTextBody(shape, scale, links)}</p:sp>`;
 }
 

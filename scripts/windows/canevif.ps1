@@ -478,6 +478,11 @@ function Avec-Volume([string]$cote, [scriptblock]$geste) {
   Docker-Lancer @('create', '--name', $nom, '--network', 'none', '--volume', "${projet}_$service-data:/cle", (Outil-De $cote), 'true') | Out-Null
   try { & $geste $nom } finally { Docker-Lancer @('rm', $nom) -Tolerer | Out-Null }
 }
+# Fenêtre fermée pendant une copie de la clé : ce conteneur reste, jamais lancé. Le verrou tenu, aucun autre lancement ne s'en sert.
+function Ranger-Restes {
+  $restes = Docker-Lancer @('ps', '-aq', '--filter', 'name=^/?canevif-cle-[0-9]+$', '--filter', 'status=created') -Tolerer
+  if ($LASTEXITCODE -eq 0 -and $restes) { Docker-Lancer (@('rm') + ($restes -split "`n")) -Tolerer | Out-Null }
+}
 # Vrai si la clé a été copiée, faux si elle n'existe pas. Un échec n'est pas une absence.
 function Sortir-Cle([string]$cote, [string]$lieu) {
   if (-not (Volume-Existe "${projet}_$(Service-De $cote)-data")) { return $false }
@@ -886,6 +891,7 @@ try {
   if (-not $tenu) { throw 'Une autre commande canevif.ps1 est en cours sur ce PC. La terminer d''abord.' }
   Fixer-Docker
   Verifier-Docker
+  Ranger-Restes
   if ($Administrer -or $Sauvegarder -or $Restaurer) {
     $etat = Lire-Etat
     if (-not $etat.actuelle) { throw 'Canevif n''est pas installé sur ce PC. L''installer d''abord.' }

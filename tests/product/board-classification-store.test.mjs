@@ -348,6 +348,45 @@ test('on every installation, neither a detection change nor a new order of level
   assert.equal(f.assign('new', 1, catalogVersion, internal.id, 'Relu').changed, true);
 });
 
+test('a first level on an unclassified board lifts nothing', t => {
+  const f = fixture(t, ':memory:', { ownerRules: () => ({ aiBlocks: () => false, visitorsAdmit: id => id === internal.id }) });
+  f.save(0, { labels: [publicLabel, internal, secret], defaultId: null });
+  f.publish(1);
+  f.init('new');
+  assert.equal(f.assign('new', 0, 1, internal.id).lifted, undefined);
+  assert.equal(f.assign('new', 1, 1, secret.id).lifted, undefined);
+  assert.deepEqual(f.assign('new', 2, 1, null, 'Relu').lifted, { restrictions: ['visitors'] });
+  // Une analyse n’y revient pas non plus d’elle-même.
+  const auto = (classificationVersion, suggestedId) => f.transaction(() => f.service.applyAutomatic('new', 'org-a', { catalogVersion: 1, classificationVersion, suggestedId }));
+  assert.equal(auto(3, secret.id).changed, true);
+  assert.deepEqual(auto(4, null), { changed: false });
+});
+
+test('owner rules hold through an automatic change of level', t => {
+  for (const rules of [{ aiBlocks: id => id === secret.id, visitorsAdmit: () => true }, { aiBlocks: () => false, visitorsAdmit: id => id !== secret.id }]) {
+    const f = fixture(t, ':memory:', { ownerRules: () => rules });
+    f.save(0, { labels: [publicLabel, internal, secret], defaultId: internal.id });
+    f.publish(1);
+    f.init('new');
+    const auto = (classificationVersion, suggestedId) => f.transaction(() => f.service.applyAutomatic('new', 'org-a', { catalogVersion: 1, classificationVersion, suggestedId }));
+    assert.equal(auto(0, secret.id).changed, true);
+    assert.deepEqual(auto(1, null), { changed: false });
+    assert.equal(f.service.label('new', 'org-a').id, secret.id);
+  }
+  // Un niveau plus haut s’affiche ; celui d’avant reste dessous.
+  const f = fixture(t, ':memory:', { ownerRules: () => ({ aiBlocks: id => id === internal.id, visitorsAdmit: id => id !== internal.id }) });
+  f.save(0, { labels: [publicLabel, internal, secret], defaultId: publicLabel.id });
+  f.publish(1);
+  f.init('new');
+  const auto = (classificationVersion, suggestedId) => f.transaction(() => f.service.applyAutomatic('new', 'org-a', { catalogVersion: 1, classificationVersion, suggestedId }));
+  assert.equal(auto(0, internal.id).changed, true);
+  assert.equal(auto(1, secret.id).changed, true);
+  const { labelId, floorId } = f.service.delegation('new', 'org-a');
+  assert.deepEqual([labelId, floorId], [secret.id, internal.id]);
+  const lifted = f.assign('new', 2, 1, secret.id, 'Relu').lifted;
+  assert.deepEqual(lifted, { restrictions: ['ai', 'visitors'], automatic: true });
+});
+
 test('a higher level that allows copies is shown, and the restriction below it still holds', t => {
   const f = fixture(t, ':memory:');
   const guarded = { ...secret, restrictReplication: true };

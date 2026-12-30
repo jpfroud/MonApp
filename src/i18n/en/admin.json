@@ -1187,7 +1187,6 @@
   "État": "Status",
   "État de la connexion et de l’annuaire": "Sign-in and directory status",
   "État de l’analyse": "Scan status",
-  "Post-it ⟦plusieurs⟧": "Sticky notes",
   "Droits des membres modifiés": "Member permissions changed",
   "Ce que les membres peuvent faire": "What members can do",
   "Créer des salons": "Create rooms",
@@ -1209,5 +1208,18 @@
   "Autoriser son association": "Allow identity link",
   "{name} peut associer son identité pendant un jour, depuis « Mon compte ».": "{name} can link their identity for one day, from “My account”.",
   "Tableau parti vers un autre espace": "Board moved to another workspace",
-  "Tableau venu d’un autre espace": "Board moved in from another workspace"
+  "Tableau venu d’un autre espace": "Board moved in from another workspace",
+  "Copie et sortie du contenu réservées": "Copying and taking content out restricted",
+  "IA fermée": "AI turned off",
+  "Liens visiteurs refusés": "Visitor links not allowed",
+  "Dernière restriction levée avant ce départ": "Last restriction lifted before it left",
+  "Avant": "Before",
+  "Niveau restreint posé par l’analyse automatique": "Restricted level set by automatic analysis",
+  "Après": "After",
+  "Restriction levée": "Restriction lifted",
+  "Restriction levée sur un tableau": "Restriction lifted on a board",
+  "Invitations par les éditeurs : permises": "Invitations by editors: allowed",
+  "Invitations par les éditeurs : réservées": "Invitations by editors: restricted",
+  "Création de salons par les membres : permise": "Room creation by members: allowed",
+  "Création de salons par les membres : réservée": "Room creation by members: restricted"
 }

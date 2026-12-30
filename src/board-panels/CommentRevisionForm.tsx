@@ -6,7 +6,7 @@ import { t } from '../i18n/text.ts';
 import { rich } from '../i18n/rich';
 
 /** Modification ou suppression de son propre message, à la place de son texte. */
-export default function CommentRevisionForm({ comment, mode, comments: { drafts, request, accept, notify }, close }: {
+export default function CommentRevisionForm({ comment, mode, comments: { drafts, request, accept, notify, user }, close }: {
   comment: Comment;
   mode: 'edit' | 'delete';
   comments: BoardComments;
@@ -70,8 +70,8 @@ export default function CommentRevisionForm({ comment, mode, comments: { drafts,
     try {
       const signal = AbortSignal.timeout(8_000);
       const data = mode === 'edit'
-        ? await request<{ comment: Comment }>(path, 'PATCH', { text: text.trim(), expectedVersion: version }, signal)
-        : await request<{ comment: Comment }>(`${path}?expectedVersion=${version}`, 'DELETE', undefined, signal);
+        ? await request<{ comment: Comment }>(path, 'PATCH', { text: text.trim(), expectedVersion: version }, signal, { 'X-Canevif-Account': user.id })
+        : await request<{ comment: Comment }>(`${path}?expectedVersion=${version}`, 'DELETE', undefined, signal, { 'X-Canevif-Account': user.id });
       accept(data.comment);
       if (form.current) leave();
       // Rouvert entre-temps, un autre formulaire a pu continuer ce texte.

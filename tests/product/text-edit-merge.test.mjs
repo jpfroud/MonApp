@@ -8,6 +8,7 @@ const merges = [
   ['ajouts aux deux bouts', 'milieu', 'début milieu', 'milieu fin', 'début milieu fin'],
   ['lignes différentes', 'un\ndeux\ntrois', 'un\ndeux\ntrente', 'une\ndeux\ntrois', 'une\ndeux\ntrente'],
   ['même texte tapé deux fois', 'a', 'a b', 'a b', 'a b'],
+  ['mon début déjà enregistré, puis ma suite', 'Idées', 'Idées de juin 2025', 'Idées de juin', 'Idées de juin 2025'],
   ['rien d’écrit ici', 'a', 'a', 'z', 'z'],
   ['rien d’écrit ailleurs', 'a', 'z', 'a', 'z'],
   ['texte réécrit, l’autre ajoute à la fin', 'un deux', 'quatre cinq', 'un deux trois', 'quatre cinq trois'],
@@ -24,6 +25,8 @@ const refusals = [
   ['l’autre a tout effacé', 'texte', 'texte et suite', ''],
   ['cette personne a tout effacé', 'texte', '', 'texte et suite'],
   ['texte réécrit en entier par les deux', 'un deux trois', 'quatre cinq six', 'sept huit neuf'],
+  ['son ajout est déjà enregistré, suivi de celui d’un autre', 'Idées du jour', 'Idées du jour de juin', 'Nos Idées du jour de juin'],
+  ['son ajout suit déjà un mot changé par l’autre', 'a b', 'a b X', 'a c X'],
   ['résultat trop long', '', 'a'.repeat(objectTextLimit), 'b'],
 ];
 for (const [name, base, local, confirmed] of refusals) {
@@ -58,4 +61,10 @@ test('un ajout déjà enregistré par un autre onglet de la même personne ne se
   assert.equal(mergeTextEdits('', 'Hors ligne', 'En ligne\nHors ligne'), null);
   assert.equal(mergeTextEdits('Idées', 'Idées neuves', 'Idées belles neuves'), null);
   assert.equal(mergeTextEdits('', 'an', 'Jean'), 'Jean\nan');
+});
+
+test('la fin d’une ligne se complète avant la ligne que l’autre ajoute dessous', () => {
+  assert.equal(mergeTextEdits('Courses', 'Courses samedi', 'Courses\nlait'), 'Courses samedi\nlait');
+  assert.equal(mergeTextEdits('Courses', 'Courses\nlait', 'Courses samedi'), 'Courses samedi\nlait');
+  assert.equal(mergeTextEdits('Courses', 'Courses\npain', 'Courses\nlait'), 'Courses\nlait\npain');
 });

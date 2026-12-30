@@ -145,7 +145,7 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
       const guest = userId === null;
       // Un lecteur sans compte ne lit l’étiquette d’une branche que si les deux bouts sont visibles : changer de parent peut la découvrir ou la cacher.
       const attaches = patch && Object.hasOwn(patch, 'mindMapParentId');
-      if (!guest && patch && !attaches && ![...placeFields, ...titleFields].some(field => Object.hasOwn(patch, field)) || !facesCurtain(boardId, userId)) return null;
+      if (!guest && patch && !attaches && ![...placeFields, ...titleFields, 'groupId'].some(field => Object.hasOwn(patch, field)) || !facesCurtain(boardId, userId)) return null;
       const read = reader(boardId);
       // Objets touchés, tels qu’ils étaient avant toute l’écriture : une étape intermédiaire ne compte jamais. Rien pour un objet né depuis.
       const former = new Map();
@@ -160,7 +160,8 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
             if (then !== now) throw stepHidden(then ? 'Ce geste découvrirait un contenu que le plan masque. Une personne qui anime le tableau doit d’abord révéler l’étape.' : 'Ce geste cacherait un contenu sous une étape masquée. Une personne qui anime le tableau doit d’abord révéler l’étape.');
           }
           const stays = object && next && placeFields.every(field => same(object, next, field));
-          if (stays && !guest && gridTitleBand(object) === gridTitleBand(next)) return;
+          const regroups = object && next && !same(object, next, 'groupId');
+          if (stays && !guest && !regroups && gridTitleBand(object) === gridTitleBand(next)) return;
           const { id } = object ?? next;
           if (!former.has(id)) former.set(id, object);
           if (!object) return;
@@ -169,6 +170,7 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
             steps = readSteps(boardId);
             before = formerly(read);
           }
+          if (regroups && before.hides(former.get(id) ?? object)) throw covered();
           if (guest && next && before.hides(former.get(id) ?? object)
             && (stays || formatted || Object.keys({ ...object, ...next }).some(field => !placeFields.includes(field) && !same(object, next, field)))) {
             throw covered();

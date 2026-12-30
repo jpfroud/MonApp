@@ -327,6 +327,11 @@ export class PostgresDatabase {
       default: throw new Error(`Propre à SQLite : PRAGMA ${name}`);
     }
   }
+  /** Date où une étape de la base a été posée, en ISO ; undefined si elle ne l’est pas. */
+  installedAt(name) {
+    const [{ rows: [row] }] = this._run([{ text: `SELECT to_char(installed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') FROM cv_steps WHERE name = $1`, values: [name] }]);
+    return row?.[0];
+  }
   /** Écritures d’une autre connexion, comme data_version. */
   _others() {
     const [{ rows: [[writes]] }] = this._run([{ name: 'cv_writes', text: 'SELECT sum(writes)::bigint FROM cv_meta' }]);
