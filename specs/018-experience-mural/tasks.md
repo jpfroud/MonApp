@@ -266,6 +266,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T164 [Lot 141](lots/141-version-1-0-7.md) : préparer la 1.0.7, relue, éprouvée, puis gelée
 - [x] T165 [Lot 142](lots/142-comme-mural.md) : 1.0.8 : ce qui surprendrait une personne habituée à Mural
 - [x] T166 [Lot 143](lots/143-securite-en-clair.md) : 1.0.8 : sécurité en clair et petits défauts
+- [ ] T167 [Lot 144](lots/144-apres-1-0-8.md) : après la 1.0.8 : hauteur d’un texte, parties de la CI, image PostgreSQL, charge
 
 ## Clôture
 
