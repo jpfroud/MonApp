@@ -6,7 +6,7 @@ Ce qu’une version publiée laissait faire, et ce que la suivante ferme. Écrit
 
 ## Corrigées par la 1.0.8
 
-Présentes dans la 1.0.7 et la 1.0.6.
+Présentes dans la 1.0.7 et la 1.0.6. La 1.0.5 n’avait encore aucune de ces deux protections.
 
 | Faiblesse | Qui, et à quelle condition | Gravité | Conseil |
 |---|---|---|---|
