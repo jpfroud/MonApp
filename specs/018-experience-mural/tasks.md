@@ -263,7 +263,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T161 [Lot 138](lots/138-version-1-0-6.md) : préparer la 1.0.6, relue, éprouvée, puis gelée
 - [x] T162 [Lot 139](lots/139-serveur-journal.md) : 1.0.7 : serveur, journal et grands gestes
 - [x] T163 [Lot 140](lots/140-page-fin.md) : 1.0.7 : fin de la page et écriture à deux
-- [ ] T164 [Lot 141](lots/141-version-1-0-7.md) : préparer la 1.0.7, relue, éprouvée, puis gelée
+- [x] T164 [Lot 141](lots/141-version-1-0-7.md) : préparer la 1.0.7, relue, éprouvée, puis gelée
 
 ## Clôture
 

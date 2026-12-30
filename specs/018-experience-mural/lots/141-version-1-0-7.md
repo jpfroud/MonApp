@@ -2,6 +2,8 @@
 
 **But.** Relire ensemble les lots 139 et 140, corriger, éprouver, puis geler avec la rigueur de la [1.0.6](138-version-1-0-6.md). La fusion et le bouton restent au pilotage et au propriétaire.
 
+**État.** Gelée sur `2e5e78da`. Passe verte, image et essais réels réussis. Détail : [contrôles](../../../docs/operations/publication/controles.md).
+
 **Règle d’arrêt.** Bloque un défaut nouveau par rapport à la 1.0.6, ou une perte par un geste ordinaire. Le reste va dans les limites connues.
 
 ## Relecture de l’ensemble
@@ -70,3 +72,15 @@ Le parcours « au réseau lent » du premier banc a été rouge une fois pendant
 **Rejoué ensuite.** Sur `589fd3a2` : tout ce qui précède, plus la 1.0.6 à un pod par le script, 10,6 s de coupure au plus, et PowerShell tué à chacune des 21 commandes de la mise à jour, relancée avec succès. **Charge, 120 personnes et 5 000 objets**, trois passages alternés, `13806888` face à la vraie 1.0.6 : 95 % des écritures confirmées en 161 à 193 ms, contre 168 à 186.
 
 Sur `f902a82b` : image, installation neuve, Docker depuis la 1.0.6 par les deux voies, plusieurs pods depuis la 1.0.6, 229 tables à un pod. Tout réussit.
+
+## Gel sur `2e5e78da`
+
+- **Passe `52645416488`** : 42 contrôles verts, Chromium 3 852, Firefox 3 809, WebKit 3 813. Deux jobs relancés une fois, `narrow-and-dark:58` et `board-canvas-bounds:124`, causes ci-dessus.
+- **Image de la CI**, passe `52662875080`, `sha256:a0b6021e…` : même contenu que celle bâtie ici, sauf quatre fichiers de suivi et des droits de lecture. Contrôle de l’image et mise à jour Docker depuis la 1.0.6 rejoués avec elle.
+- **Sur le ZIP de ce commit** : installation neuve, Docker depuis la 1.0.6 par les deux voies, plusieurs pods depuis la 1.0.6, 229 tables à un pod.
+- **Failles, 30 décembre** : EXC-06 pour l’image de Canevif ; 19 pour celle de PostgreSQL, toutes sous EXC-07 à EXC-09 ; aucune pour Node ni pour les dépendances.
+
+## Reste
+
+- Une relecture humaine de la sécurité reste à faire.
+- Pour la version suivante : l’accueil qui s’ouvre sur « Salons » après un changement de compte ; la description demandée juste après un déplacement, que l’annonce du déplacement remplace.
