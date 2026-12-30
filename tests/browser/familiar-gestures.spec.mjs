@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
-import { createBoardByApi, openAtStartView, openExport, registerByApi, withoutGuides } from './support.mjs';
+import { createBoardByApi, grantByApi, openAtStartView, openExport, registerByApi, withoutGuides } from './support.mjs';
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', actionTimeout: 10_000 });
 test.beforeEach(({ page }) => withoutGuides(page));
@@ -180,6 +180,26 @@ test('un texte collé a la taille d’un paragraphe', async ({ page }) => {
   await canvas(page).focus();
   await page.evaluate(() => { const data = new DataTransfer(); data.setData('text/plain', 'Une phrase copiée ailleurs'); document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })); });
   await expect.poll(async () => (await read(page, id)).map(({ type, fontSize, w }) => [type, fontSize, w])).toEqual([['text', 46, 500]]);
+});
+
+test('le premier post-it d’une autre personne ne déplace pas la vue', async ({ page, browser, baseURL }) => {
+  await open(page, []);
+  const id = new URL(page.url()).searchParams.get('board');
+  const other = await (await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' })).newPage();
+  try {
+    await withoutGuides(other);
+    await grantByApi(page, id, await registerByApi(other, 'Bruno Spectateur'), 'editor');
+    await other.goto(`/?board=${id}`);
+    await expect(other.locator('#connection-status')).toContainText('En direct');
+    await page.mouse.dblclick(...await at(page, -350, -150));
+    await page.keyboard.type('Premier');
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => (await read(page, id)).map(({ text }) => text)).toEqual(['Premier']);
+    await other.waitForTimeout(800);
+    // Il est au même endroit chez l’autre personne : un clic là le choisit.
+    await other.mouse.click(...await at(other, -350, -150));
+    await expect(button(other, 'Couleur du post-it')).toBeVisible();
+  } finally { await other.context().close(); }
 });
 
 test('un connecteur posé au clavier ne se colle pas à la ligne d’avant', async ({ page }) => {

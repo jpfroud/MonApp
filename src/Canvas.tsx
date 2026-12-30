@@ -5148,7 +5148,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const hasCameraTarget = command?.action === 'follow' || command?.action === 'start'
         ? command.view : command?.bounds && (command.action === 'center' || command.action === 'focus');
       const editingNewSticky = props.nodeToEdit && objectsById.current.get(props.nodeToEdit)?.type === 'sticky';
-      if (!hasCameraTarget && !editingNewSticky) fit();
+      // Le premier objet d’une autre personne, déjà en vue, ne bouge pas la vue sous la souris.
+      const first = enclosingObjectBounds(orderedObjects.current, objectsById.current);
+      const seen = first && inside(shownArea(), { x: first.x, y: first.y, w: first.width, h: first.height });
+      if (!hasCameraTarget && !editingNewSticky && !seen) fit();
     }
     const alreadyPartial = sceneDirty.current !== null && sceneDirty.current !== 'full';
     if (captureDamage && tileDamage && (needsDraw || alreadyPartial)) requestOverviewDraw(tileDamage);

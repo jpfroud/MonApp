@@ -2,7 +2,7 @@
 
 **But.** Jouer chaque geste sur la 1.0.7, le comparer à la [documentation publique de Mural](../reference-mural.md), classer les écarts par fréquence et par surprise, corriger les petits et les moyens.
 
-**État.** Première tranche faite. Reste ce que dit « Laissé ».
+**État.** Les deux listes sont traitées. CI et seconde relecture : voir la fin.
 
 ## Comment
 
@@ -29,7 +29,7 @@ Une centaine de gestes joués dans Chromium, à 1440 et 390 px. Seize pages de l
 
 - Le serveur dit quels objets sortent et où ils sont, si la page l’annonce (`X-Canevif-Pptx-Media`). Il n’envoie jamais les octets d’une image : la page les a déjà. Une page plus ancienne garde son refus.
 - Trait droit et coude à trois segments : connecteurs de PowerPoint, attachés à leurs objets quand le bout est au milieu d’un côté. Courbe et autres tracés : dessin fidèle, non attaché.
-- PNG et JPEG tels quels ; GIF, WebP et AVIF en PNG. Une image posée deux fois n’est enregistrée qu’une fois ; 24 Mio au plus.
+- PNG et JPEG tels quels ; GIF, WebP et AVIF en JPEG, ou en PNG s’ils ont de la transparence. Une image posée deux fois n’est enregistrée qu’une fois ; 24 Mio au plus.
 - Écarts : une barre au bout d’un trait disparaît, une pointe creuse devient pleine, un coude n’est plus arrondi. Une icône est une image, pas un tracé.
 - Fichier d’essai ouvert par LibreOffice et relu par `python-pptx` : même dessin que le tableau. **Jamais ouvert dans PowerPoint.**
 
@@ -39,15 +39,31 @@ Une centaine de gestes joués dans Chromium, à 1440 et 390 px. Seize pages de l
 - `Ctrl+Maj+clic` sur un objet verrouillé le choisit ; qui anime peut alors le déplacer, et la page le dit.
 - Le nom du dernier éditeur grossit avec le zoom comme l’objet qui le porte.
 
-## Laissé, à décider
+## Décidé par le pilotage, 30 décembre 2026
 
-| Écart | Pourquoi |
-|---|---|
-| `Ctrl+D` pose la copie sur le voisin de droite et le cache | Règle choisie (« à droite, libre ou non ») ; sauter la place occupée changerait une habitude |
-| Texte collé en taille 23, et non 46 | Un long texte collé deviendrait deux fois plus grand |
-| Zone posée d’un clic à cheval sur des post-it | A-55.5 |
-| Nouveau tableau : fenêtre avant l’ouverture | A-36.2 |
-| Fin de vote confirmée à un ou deux votants | Le résultat montre alors le choix de chacun |
+| Écart proposé | Décision | Essai |
+|---|---|---|
+| `Ctrl+D` cachait le voisin de droite | La copie saute la place occupée : trois pas à droite, sinon dessous. Un trait, une zone ou un fond ne l’écarte pas. Une zone ne s’écarte que d’une autre zone, car elle se dessine sous les objets | `table-style.test`, `duplicate-beside`, `familiar-gestures` |
+| Texte collé en 23 | 46, titres à 64, 57 et 51. Plusieurs lignes ou cellules restent des post-it par défaut. S’il ne tient pas dans sa zone, ou pour un long document en blocs, la moitié. Les textes déjà posés ne changent pas | `external-board-paste.test`, `styled-paste`, `visitor-tools` |
+| Clic sur un point de connexion | Le nouvel objet s’ouvre, curseur visible ; à la souris seulement, le clavier d’un téléphone couvrirait la suite | `familiar-gestures` |
+| Zone posée d’un clic à cheval (A-55.5) | Tient : l’aide de Mural ne dit pas où elle tombe | |
+| Nouveau tableau (A-36.2) | Tient : l’aide de Mural demande aussi le nom et l’emplacement d’abord | |
+| Fin de vote confirmée à un ou deux votants | Tient, choix du propriétaire | |
+
+## À plusieurs et au toucher
+
+Trois personnes, dont un téléphone émulé (Chromium) : suivre, être suivi, rassembler, commenter avec mention, minuteur, vote, pastille cliquée pour reprendre sa voix, mode privé, révélation ; glisser, pincer, appui long, post-it au téléphone. Conformes à l’aide de Mural, sauf :
+
+| Écart | Suite | Essai |
+|---|---|---|
+| Tableau vide ouvert à plusieurs : le premier post-it de quelqu’un déplaçait la vue des autres | Elle ne bouge plus s’il est déjà en vue ; sinon elle le cadre, comme avant (A-25.6) | `familiar-gestures` |
+| Au téléphone, « Participer » collé au texte de la bande | À droite, comme sur grand écran | Regardé, sans essai |
+| L’invitation à voter dit « L’animation du tableau », pas le nom de la personne | Laissé, à décider | |
+| Au téléphone, l’avis « Le suivi s’arrête » couvre un instant le minuteur | Laissé : il part seul | |
+
+## Relecture
+
+`enterprise-reviewer`, lecture seule : **aucun bloquant**, quatre importants, quatre mineurs, tous corrigés avec leurs essais : libellé de connecteur au bord de la zone, photos trop lourdes en PNG (JPEG si opaques), vue qui sautait devant une très grande sélection, suivi interrompu par le volet, objet inconnu de la page, image au bord, texte au téléphone, essais trop proches du code.
 
 ## Décisions prises en autonomie
 

@@ -69,7 +69,7 @@
 }
 @media (max-width: 640px) {
   .voting-bar { width: calc(100% - 24px); padding: 8px 8px 8px 12px; }
-  .voting-bar > div { margin-left: 0; }
+  .voting-bar > div { margin-left: auto; }
   .voting-bar[data-wide] > div { flex: 1 0 100%; justify-content: flex-end; }
   .voting-bar[data-joined] .voting-bar__main { margin-left: auto; }
   .voting-bar button:is(.voting-bar__main, .voting-bar__quiet) { min-height: 44px; }
