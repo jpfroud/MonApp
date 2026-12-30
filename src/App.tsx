@@ -8663,6 +8663,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             setMilestoneRevision(value => value + 1);
             const returned = !receivedSnapshot;
             receivedSnapshot = true;
+            openedTexts.current ??= new Map(data.objects.filter(({ type }) => type === 'text').map(object => [object.id, object]));
             state.sent.clear();
             if (data.revision !== state.revision || data.objects.length !== state.objects.size) {
               setBoardContext(current => current?.objectId ? { ...current, invalidated: true } : current);
@@ -9472,14 +9473,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const paragraphLook = ({ w, fontSize, fontWeight, fontStyle }: Pick<BoardObject, 'w' | 'fontSize' | 'fontWeight' | 'fontStyle'>) => JSON.stringify([w, fontSize ?? null, fontWeight ?? null, fontStyle ?? null]);
   /** Hauteur qu’avait chaque paragraphe avec un texte et une allure donnés : un fichier importé peut en porter une autre que la mesure, et l’annuler la rend. */
   const textHeights = useRef(new Map<string, Map<string, number>>());
-  const openedTexts = useRef<ReadonlyMap<string, BoardObject>>(undefined as never);
-  openedTexts.current ??= new Map(initialSnapshot.objects.filter(({ type }) => type === 'text').map(object => [object.id, object]));
+  /** Lus au premier état complet : la page s’ouvre souvent avant d’avoir le contenu. */
+  const openedTexts = useRef<ReadonlyMap<string, BoardObject>>(undefined);
   const heightKey = (object: BoardObject) => JSON.stringify([object.text ?? '', sync.richTextFormats.get(object.id) ?? null, paragraphLook(object)]);
   /** Avant un changement qui remesure ce paragraphe. Une hauteur qui attend encore sa mesure n’est pas celle de ce texte. */
   const observeTextHeight = useCallback((object: BoardObject | undefined) => {
     if (object?.type !== 'text' || !object.text || textFits.current.has(object.id)) return;
     // Trop basse, elle peut attendre la mesure d’une autre personne ou d’une coupure : seul l’état lu à l’ouverture la justifie.
-    const opened = openedTexts.current.get(object.id);
+    const opened = openedTexts.current?.get(object.id);
     if (object.h < canvasModule.fittedTextHeight(object, sync.richTextFormats.get(object.id)) - 1
       && !(opened && opened.h === object.h && opened.text === object.text && paragraphLook(opened) === paragraphLook(object))) return;
     const heights = textHeights.current.get(object.id) ?? new Map<string, number>();

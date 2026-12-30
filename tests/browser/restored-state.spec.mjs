@@ -44,10 +44,10 @@ for (const [name, turn] of [['droit', {}], ['tourné', { rotation: 30, rotationA
   });
 }
 
-test('un texte importé trop haut, supprimé puis rendu, garde sa hauteur', async ({ page }) => {
-  const { all, click } = await openBoard(page, [{ id: randomUUID(), type: 'text', text: 'texte', x: -100, y: -80, w: 139.25, h: 166.25, rotation: -27.25, rotationActive: true }]);
+for (const [size, text, h] of [['haut', 'texte', 166.25], ['bas', 'Un paragraphe assez long pour tenir sur plusieurs lignes dans ce cadre étroit, et encore un peu.', 49.25]]) test(`un texte importé trop ${size}, supprimé puis rendu, garde sa hauteur`, async ({ page }) => {
+  const { all, click } = await openBoard(page, [{ id: randomUUID(), type: 'text', text, x: -100, y: -80, w: 139.25, h, rotation: -27.25, rotationActive: true }]);
   const start = await all();
-  await click(-30, 0);
+  await click(-30, -80 + h / 2);
   await page.keyboard.press('Delete');
   await expect.poll(async () => (await all()).length).toBe(0);
   await undoReady(page);
