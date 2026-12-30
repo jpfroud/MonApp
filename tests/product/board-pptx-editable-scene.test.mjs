@@ -294,3 +294,48 @@ test('un tableau de cellules devient un vrai tableau : textes, fonds, fusions, l
   assert.match(xml, /Relire<\/a:t>.*?&amp; signer/su);
   assert.match(strFromU8(files['ppt/slides/_rels/slide1.xml.rels']), /https:\/\/example\.test\/plan/u);
 });
+
+test('images et connecteurs suivent dans PowerPoint : attaches, coudes, courbes, libellés et légendes', async () => {
+  const root = frame('A', { x: 0, y: 0, w: 900, h: 500 });
+  const [left, right, below, round] = [child('L', root.id, { x: 40, y: 100, w: 100, h: 60 }), child('R', root.id, { x: 400, y: 200, w: 100, h: 60 }), child('B', root.id, { x: 60, y: 380, w: 100, h: 60 }),
+    child('O', root.id, { x: 700, y: 200, w: 100, h: 60, type: 'ellipse', shape: undefined })];
+  const line = (id, from, to, sides, fields = {}) => child(id, root.id, { type: 'connector', shape: undefined, x: 0, y: 0, w: 10, h: 10, fromId: from?.id, toId: to?.id,
+    points: [{ x: 0, y: 0 }, { x: 10, y: 10 }, ...sides], ...fields });
+  const [e, w, n, s] = [{ x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: -1 }, { x: 0, y: 1 }];
+  const lines = [
+    line('coude', left, right, [e, w], { lineRoute: 'elbow', text: 'puis <fin>', endTip: 'circle' }),
+    line('bas', left, below, [s, n], { lineRoute: 'elbow', linePattern: 'dotted' }),
+    line('droit', right, round, [e, w], { linePattern: 'dashed', dashGap: 'wide', lineEndArrow: 'none', startTip: 'bar' }),
+    line('courbe', below, right, [e, s], { lineRoute: 'curve', stroke: '#d9413b' }),
+  ];
+  const image = child('image-du-tableau', root.id, { type: 'image', shape: undefined, x: 300, y: 300, w: 200, h: 100, text: 'Légende', imageAlt: 'Un « plan »', fill: undefined });
+  const twin = { ...image, id: 'jumelle', x: 600, text: undefined, imageAlt: '' };
+  const objects = [root, left, right, below, round, ...lines, image, twin];
+  assert.throws(() => project(objects), /n’est pas une forme compatible/u);
+  const bytes = new Uint8Array([137, 80, 78, 71]);
+  const picture = { bytes, extension: 'png', width: 50, height: 50 };
+  const build = media => buildEditablePowerPointScene(objects, undefined, new Set(), [], undefined, undefined, undefined, undefined, media);
+  assert.throws(() => build({ pictures: new Map(), objects: new Map(objects.map(object => [object.id, object])) }), /image n’a pas pu être lue/u);
+  const [slide] = build({ pictures: new Map([[image.id, picture], [twin.id, picture]]), objects: new Map(objects.map(object => [object.id, object])) });
+  const pictures = slide.shapes.filter(({ kind }) => kind === 'picture');
+  assert.deepEqual(pictures.map(({ x, y, width, height }) => [x, y, width, height]), [[350, 300, 100, 100], [650, 300, 100, 100]], 'une image garde ses proportions');
+  const files = unzipSync(new Uint8Array(await (await renderEditableBoardPresentationPptx([slide])).arrayBuffer()));
+  const xml = strFromU8(files['ppt/slides/slide1.xml']);
+  assert.deepEqual(Object.keys(files).filter(name => name.includes('media/')), ['ppt/media/image1.png'], 'une image posée deux fois n’est enregistrée qu’une fois');
+  assert.match(strFromU8(files['[Content_Types].xml']), /Extension="png" ContentType="image\/png"/u);
+  assert.deepEqual([...xml.matchAll(/prst="((?:straight|bent)Connector\d)"/gu)].map(match => match[1]).sort(), ['bentConnector3', 'bentConnector3', 'straightConnector1']);
+  assert.match(xml, /<a:cubicBezTo>/u);
+  assert.match(xml, /<a:tailEnd type="oval"\/>/u);
+  assert.match(xml, /<a:custDash><a:ds d="400000" sp="800000"\/>/u);
+  assert.match(xml, /rot="5400000"/u, 'un coude vertical est le même, tourné');
+  // Une ellipse a huit points d’attache, un rectangle quatre.
+  assert.match(xml, /<a:stCxn id="\d+" idx="3"\/><a:endCxn id="\d+" idx="2"\/>/u);
+  assert.match(xml, /puis &lt;fin&gt;/u);
+  assert.match(xml, /descr="Un « plan »"/u);
+  const ids = [...xml.matchAll(/<p:cNvPr id="(\d+)"/gu)].map(match => match[1]);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const match of xml.matchAll(/(?:st|end)Cxn id="(\d+)"/gu)) assert.ok(ids.includes(match[1]));
+  assert.doesNotMatch(xml, /image-du-tableau|jumelle|coude|courbe/u);
+  const relations = strFromU8(files['ppt/slides/_rels/slide1.xml.rels']);
+  for (const match of xml.matchAll(/r:(?:embed|id)="(rId\d+)"/gu)) assert.ok(relations.includes(`Id="${match[1]}"`));
+});

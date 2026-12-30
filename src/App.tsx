@@ -11046,6 +11046,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return;
     }
     if (viewIsHeld) { setNotice(followBlocked!); return; }
+    // Un message d’avant couvrirait la première étape.
+    setNotice('');
     try {
       let planned = false;
       if (activeOutlineScope && !remoteOutline) {

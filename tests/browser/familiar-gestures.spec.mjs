@@ -126,6 +126,30 @@ test('une infobulle reste entière contre la barre du haut, et ne couvre pas ses
   await expect.poll(async () => { const { shown, bottom, button: { top } } = await tip(draw); return !shown || bottom <= top; }).toBe(true);
 });
 
+test('un message d’avant ne reste pas sur la présentation', async ({ page }) => {
+  await open(page, [{ id: randomUUID(), type: 'frame', text: 'Une zone', x: -300, y: -200, w: 600, h: 400 }]);
+  await canvas(page).focus();
+  await page.keyboard.press('Shift+F');
+  await page.keyboard.press('Escape');
+  const message = page.locator('.toast', { hasText: 'Mode concentration terminé' });
+  await expect(message).toBeVisible();
+  await button(page, 'Présenter').click();
+  await expect(button(page, 'Présenter')).toHaveCount(0);
+  await expect(message).toHaveCount(0, { timeout: 500 });
+});
+
+test('un connecteur posé au clavier ne se colle pas à la ligne d’avant', async ({ page }) => {
+  const id = await open(page, []);
+  await canvas(page).focus();
+  for (const [count, key] of ['l', 'c'].entries()) {
+    await page.keyboard.press(`Control+Alt+${key}`);
+    await expect.poll(async () => (await read(page, id)).length).toBe(count + 1);
+    await page.keyboard.press('Escape');
+  }
+  const [line, connector] = await read(page, id);
+  expect(Math.abs(line.y - connector.y) + Math.abs(line.x - connector.x)).toBeGreaterThanOrEqual(20);
+});
+
 test('« PowerPoint modifiable » garde images et connecteurs', async ({ page }, testInfo) => {
   const png = await page.evaluate(() => { const area = document.createElement('canvas'); [area.width, area.height] = [60, 30]; const pen = area.getContext('2d'); pen.fillStyle = '#c33'; pen.fillRect(0, 0, 60, 30); return area.toDataURL('image/png'); });
   const webp = await page.evaluate(() => { const area = document.createElement('canvas'); [area.width, area.height] = [20, 20]; area.getContext('2d').fillRect(0, 0, 20, 20); const url = area.toDataURL('image/webp'); return url.startsWith('data:image/webp') ? url : undefined; });

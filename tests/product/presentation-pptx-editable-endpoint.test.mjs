@@ -464,3 +464,20 @@ test('un tableau de cellules n’est donné, avec ses couleurs, qu’à une page
   const [slide] = buildEditablePowerPointScene(data.objects, data.sequence, new Set(data.linkedCopyIds), data.textFormats);
   assert.equal(slide.shapes[0].kind, 'table');
 });
+
+test('images et liaisons ne sont données qu’à une page qui sait les dessiner, sans les octets de l’image', async t => {
+  const f = await fixture(t);
+  const zone = frame('Suivi');
+  const url = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const image = { id: randomUUID(), type: 'image', url, x: 20, y: 40, w: 90, h: 60, frameParentId: zone.id, text: 'Légende', imageAlt: 'Un point' };
+  const line = { id: randomUUID(), type: 'connector', x: 20, y: 120, w: 90, h: 30, points: [{ x: 0, y: 0 }, { x: 90, y: 30 }], frameParentId: zone.id, text: 'puis' };
+  const board = await f.importBoard([zone, image, line]);
+  const former = await f.exportScene(f.owner, board.id, f.owner.id, { ...richExport, 'X-Canevif-Pptx-Tables': '1' });
+  assert.deepEqual([former.status, former.data.code], [409, 'editable_presentation_object']);
+  const media = { ...richExport, 'X-Canevif-Pptx-Media': '1' };
+  const { status, data } = await f.exportScene(f.owner, board.id, f.owner.id, media);
+  assert.equal(status, 200, data.message);
+  assert.ok(!JSON.stringify(data).includes('data:image'));
+  assert.deepEqual(data.objects.filter(({ id }) => id !== zone.id).map(({ type, text, imageAlt }) => [type, text, imageAlt]).sort(), [['connector', 'puis', undefined], ['image', 'Légende', 'Un point']]);
+  for (const value of ['2', '1, 1']) assert.equal((await f.exportScene(f.owner, board.id, f.owner.id, { ...richExport, 'X-Canevif-Pptx-Media': value })).status, 400);
+});
