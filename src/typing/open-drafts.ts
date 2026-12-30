@@ -22,16 +22,17 @@ export function textsOf(value: unknown): string[] {
 export function writtenTexts(operation: unknown): string[] {
   if (typeof operation === 'string') return [operation];
   if (Array.isArray(operation)) return operation.flatMap(writtenTexts);
-  const { patch, object } = operation as { patch?: object; object?: object } ?? {};
-  return Object.entries({ ...object, ...patch }).flatMap(([field, value]) => writtenFields.has(field) ? textsOf(value) : []);
+  // Une cellule mise en forme porte son texte sans `patch`.
+  const { patch, object, text } = operation as { patch?: object; object?: object; text?: unknown } ?? {};
+  return Object.entries({ text, ...object, ...patch }).flatMap(([field, value]) => writtenFields.has(field) ? textsOf(value) : []);
 }
 const clean = (text: string) => text.replaceAll('\r\n', '\n').normalize().trim();
 /** Lignes d’une liste, ou cellules collées d’un tableur, parfois entre guillemets. */
 const parts = (value: string) => value.split(/[\n\t]/u).map(part => part.trim().replace(/^"(.*)"$/u, '$1').replaceAll('""', '"').trim());
 
 /** Ce texte écrit reprend-il cette saisie ? Une fenêtre l’enregistre telle quelle, par ligne, par cellule, ou rangée dans un tableau. */
-export function carriesDraft(written: string, draft: string) {
-  const text = clean(written), value = clean(draft);
+export const carriesDraft = (written: string, draft: string) => repeats(clean(written), clean(draft));
+function repeats(text: string, value: string) {
   if (!text || !value) return false;
   return text === value || /[\n\t]/u.test(value) && parts(value).includes(text)
     || text.startsWith('canevif/') && text.includes(JSON.stringify(value)) || value.length > 3 && text.includes(value);
@@ -62,8 +63,8 @@ export function createOpenDrafts() {
   const carried = (operation: unknown, which: (draft: Draft) => boolean) => {
     const wanted = [...drafts].filter(which);
     if (!wanted.length) return [];
-    const texts = writtenTexts(operation);
-    return texts.length ? wanted.filter(({ value }) => texts.some(text => carriesDraft(text, value))) : [];
+    const texts = writtenTexts(operation).map(clean).filter(Boolean);
+    return texts.length ? wanted.filter(draft => { const value = clean(draft.value); return texts.some(text => repeats(text, value)); }) : [];
   };
   const missedIn = (operation: unknown) => carried(operation, ({ missed }) => missed);
   const book = {

@@ -3374,7 +3374,7 @@ interface SyncState {
   missedField: (objectId: string) => boolean;
   /** Écriture qui reprend un texte tapé avant une manche anonyme manquée, dans n’importe quel champ. */
   missedDraft: (operation: BoardOperation) => boolean;
-  savedDraft: (operation: BoardOperation) => void;
+  savedDraft: (operation: BoardOperation | BoardRichCellOperation) => void;
   writtenRounds: Map<string, number>;
   privateWrites: Set<string>;
   privateWritesKnown: boolean;
@@ -3465,6 +3465,7 @@ function finishRichTextWrite(state: SyncState, result?: RichTextReceipt | RichTe
   const write = state.richTextWrite;
   if (!write) return;
   state.richTextWrite = undefined;
+  if (typeof result === 'object') state.savedDraft(write.attempt.op);
   if (!retainAttempt && state.richTextAttempt === write.attempt) state.richTextAttempt = undefined;
   window.clearTimeout(write.timer);
   write.finish(result);
@@ -3475,6 +3476,7 @@ function finishRichCellWrite(state: SyncState, result: RichCellResult) {
   const write = state.richCellWrite;
   if (!write) return;
   state.richCellWrite = undefined;
+  if (typeof result === 'object') state.savedDraft(write.op);
   window.clearTimeout(write.timer);
   write.finish(result);
   noticeSettled(state);
@@ -9218,7 +9220,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               finishPending(state, data.opId, undefined, message, data.code);
               returnBranch.current(data.opId);
               // Verrouillée ou changée entre-temps, l’étiquette tapée revient aussi.
-              if (label?.trim() && written && getProjectedObject(state, operationObjectId(written))?.mindMapBranchLabel?.text !== label) returnTypedText(label, message);
+              if (label?.trim() && written?.kind === 'update' && label !== written.expectedMindMapLink?.label?.text) returnTypedText(label, message);
               else setNotice(message);
               break;
             }
