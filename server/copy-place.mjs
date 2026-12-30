@@ -60,7 +60,7 @@ const nearSteps = 3;
  * prend chaque original, `bounds` les bords du tableau blanc, `zone` la zone libre qui tient la sélection. Quand la droite sort de
  * la zone ou du tableau blanc, la copie passe dessous ; si le dessous sort de la zone, elle la quitte par la droite. Dans le coin
  * du tableau blanc, elle recouvre l’original avec un léger décalage vers l’intérieur : répété, il ne retombe jamais sur une copie.
- * `taken` écarte une place où la copie cacherait un objet. Entourée de partout, elle va au bout de la rangée.
+ * `taken` écarte une place où la copie cacherait un objet. Entourée de partout, elle se pose à droite, sans tomber exactement sur un autre.
  */
 export function copyShift(boxes, { bounds, zone, taken = () => false } = {}) {
   const box = boxAround(boxes);
@@ -80,7 +80,7 @@ export function copyShift(boxes, { bounds, zone, taken = () => false } = {}) {
   const within = zone && (first(across, inZone) ?? first(below, inZone));
   if (within) return within;
   const onRight = shift => !canvas || right + shift.x <= canvas.x + canvas.w, onBottom = shift => !canvas || bottom + shift.y <= canvas.y + canvas.h;
-  const beside = first(across, onRight, nearSteps) ?? first(below, onBottom, nearSteps) ?? first(across, onRight)
+  const beside = first(across, onRight, nearSteps) ?? first(below, onBottom, nearSteps) ?? first(across, onRight, longestRow, true)
     ?? (canvas && first(below, shift => bottom + shift.y <= canvas.y + canvas.h));
   if (beside) return beside;
   if (!canvas) return across;
