@@ -9277,6 +9277,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               && !['object_not_found', 'object_locked', 'frame_layout_changed', 'card_assignee_unavailable', 'object_replaced', 'text_changed', 'tags_changed', 'board_tags_changed', 'board_tags_full', 'board_tags_private_workshop', 'card_dates_changed', 'card_details_changed', 'card_has_dependencies', 'workshop_tool_restricted', 'text_private_workshop', 'presentation_outline_step_hidden', 'presentation_outline_hidden_limit'].includes(data.code) ? t('Une modification n’a pas pu être enregistrée.') : data.message);
             break;
           case 'batch-error': {
+            if (data.code === 'text_private_workshop') for (const op of state.pendingBatches.get(data.id)?.operations ?? []) if (op.kind === 'update' && op.patch.text !== undefined) typing.accept(op.objectId);
             if (data.code === 'write_scope_changed') {
               state.writeAllowed = false;
               setEditingReady(false);
