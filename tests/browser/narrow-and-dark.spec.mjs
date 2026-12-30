@@ -61,23 +61,19 @@ test('un document posé sur le tableau revient à la ligne (H76)', async ({ page
   const document = { id: randomUUID(), type: 'document', x: -200, y: -150, w: 405, h: 300, text };
   const { id } = await board(page, [document]);
   await expect(canvas(page)).toBeVisible();
-  const lines = await page.evaluate(async () => {
-    const seen = [];
+  // L’écoute d’abord, la touche ensuite : peinte avant l’écoute, la carte ne se repeint plus.
+  await page.evaluate(() => {
+    window.paintedTexts = [];
     const { fillText } = CanvasRenderingContext2D.prototype;
-    CanvasRenderingContext2D.prototype.fillText = function (value, x, ...rest) { seen.push([value, this.measureText(value).width]); return fillText.call(this, value, x, ...rest); };
-    window.dispatchEvent(new Event('resize'));
+    CanvasRenderingContext2D.prototype.fillText = function (value, ...rest) { window.paintedTexts.push([value, this.measureText(value).width]); return fillText.call(this, value, ...rest); };
     document.querySelector('[data-testid="board-canvas"]').focus();
-    return seen;
   });
-  const painted = page.evaluate(() => new Promise(done => {
-    const seen = [];
-    const { fillText } = CanvasRenderingContext2D.prototype;
-    CanvasRenderingContext2D.prototype.fillText = function (value, ...rest) { seen.push([value, this.measureText(value).width]); return fillText.call(this, value, ...rest); };
-    setTimeout(() => done(seen), 900);
-  }));
   await page.keyboard.press('+');
-  const words = [...lines, ...await painted].filter(([value]) => long.includes(value) && value.length > 12);
-  expect(words.length).toBeGreaterThan(1);
+  let words;
+  await expect.poll(async () => {
+    words = (await page.evaluate(() => window.paintedTexts)).filter(([value]) => long.includes(value) && value.length > 12);
+    return words.length;
+  }).toBeGreaterThan(1);
   for (const [value, width] of words) expect(width, value).toBeLessThanOrEqual(405 - 44 + 2);
   expect(id).toBeTruthy();
 });
