@@ -161,6 +161,8 @@ test('un canevas se borne autour du contenu, et un objet sorti du cadre se chois
   const place = async () => (await objects()).get(stray.id)?.x;
   await drag([2740, 1140], [3240, 1140]);
   await expect.poll(place).toBeGreaterThan(3150);
+  // Le déplacement se dit après 0,4 s de calme : plus tôt, il remplacerait la description demandée plus bas.
+  await expect(page.getByTestId('canvas-object-announcement')).toHaveText(/^Objet déplacé\./u);
   await page.keyboard.press('Escape');
   await expect(bar).toHaveCount(0);
   // Hors du cadre : un clic choisit le post-it, un clic à côté le lâche sans rien créer.
