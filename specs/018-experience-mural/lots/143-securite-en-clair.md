@@ -31,3 +31,18 @@
 **Relecture.** Deux agents neufs, code et sécurité. Leurs constats sur ces corrections sont repris avec leurs essais ; une seconde relecture a suivi.
 
 **Demande muette à un seul pod** : rien à corriger. Vue une fois, 73 s, quand la 1.0.5 s’arrêtait, cause fermée par la 1.0.6. Aucune des bascules suivantes entre la 1.0.6 et la 1.0.7, une quinzaine, n’a dépassé 11,5 s. Le guide le dit maintenant ainsi.
+
+## Gel de la 1.0.8 sur `fd791c9b`
+
+- **Passe `52706483774`** : 42 contrôles verts, Chromium 3 893, Firefox 3 850, WebKit 3 854. WebKit 4 sur 8 arrêté par la limite d’une heure, sans rouge, puis relancé une fois : machine plus lente de 23 %, de façon égale sur 476 essais. À la relance, 49 minutes.
+- **Un rouge avant elle**, `canvas-context-menu:1072`, trois moteurs, `1eebf3d0` : l’essai attendait l’ancienne place d’un second trait, que le lot 142 écarte davantage. Place mise à jour.
+- **Suite serveur** : 4 579 essais, cinq écarts attendus. `pod-relay` et `pod-trials` rouges une fois ensemble : même port pris par les deux, avec la 1.0.7 aussi ; verts seuls, chacun au moins deux fois.
+- **Essais réels sur le ZIP de ce commit** : installation neuve ; Docker depuis la 1.0.7, 1.0.6, 1.0.5 et 1.0.0, et par la ligne à coller ; script Linux ; HTTPS ; un et plusieurs pods depuis la 1.0.7 ; 229 tables identiques ; PowerShell tué à chacune des 21 commandes. Tout réussit.
+- **Image de la CI**, passe `52718751254` : même contenu que celle d’ici, sauf quatre fichiers de suivi. Contrôle de l’image et mise à jour Docker depuis la 1.0.7 rejoués avec elle.
+- **Failles, 30 décembre** : EXC-06 pour Canevif ; 19 pour PostgreSQL, sous EXC-07 à EXC-09 ; aucune pour Node ni pour les dépendances.
+
+## Pour la version suivante
+
+- Une neuvième partie pour WebKit : la quatrième dure 49 minutes sur 60.
+- Une image PostgreSQL plus récente existe, `9eb97b135de0` : à étudier avec les accords EXC-07 à EXC-09.
+- Un port à chacun pour `pod-relay` et `pod-trials`.
