@@ -2,7 +2,12 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
-## 1.0.9 · en préparation
+## 1.0.9 · 30 décembre 2026
+
+**En bref**
+
+- **« PowerPoint modifiable »** garde les cartes mentales, les groupes, les dessins et les objets tournés.
+- **Hors connexion** : une zone étirée prend ses objets au retour, et une archive garde les masques du plan.
 
 **À savoir avant de mettre à jour** : la base ne change pas.
 
