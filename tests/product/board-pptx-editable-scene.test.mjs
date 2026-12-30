@@ -72,7 +72,7 @@ test('native branches reject a linked marker, incompatible attachment or nested 
   for (const id of [opening.id, native.id]) {
     assert.throws(() => project([opening, native], undefined, [id]), /Zone repère.*copie liée/u);
   }
-  for (const patch of [{ shape: undefined }, { shape: 'star' }, { type: 'card' }, { type: 'connector' }]) {
+  for (const patch of [{ shape: 'star' }, { type: 'card' }, { type: 'connector' }]) {
     assert.throws(() => project([opening, { ...native, ...patch }]), /Zone repère.*objet rattaché/u);
   }
   const nested = frame('B', { frameParentId: opening.id });
@@ -80,14 +80,70 @@ test('native branches reject a linked marker, incompatible attachment or nested 
   assert.throws(() => project([frame('bad', { frameParentId: 'bad' })]), /Aucune zone principale/u);
 });
 
-test('editable slides reject both root and child mind-map nodes even when they use a supported shape', () => {
-  const opening = frame('A');
-  const root = child('root', opening.id, { mindMapParentId: null });
-  const branch = child('branch', opening.id, { mindMapParentId: root.id, shape: 'ellipse' });
-  for (const attached of [root, branch]) {
-    assert.throws(() => project([opening, attached]), /Zone repère.*nœud de carte mentale/u);
-  }
-  assert.deepEqual(project([opening, { ...root, frameParentId: undefined }])[0].shapes, []);
+const written = async slides => strFromU8(unzipSync(new Uint8Array(await (await renderEditableBoardPresentationPptx(slides)).arrayBuffer()))['ppt/slides/slide1.xml']);
+const ids = xml => { const found = [...xml.matchAll(/<p:cNvPr id="(\d+)"/gu)].map(match => match[1]); assert.equal(new Set(found).size, found.length); return found; };
+
+test('une carte mentale garde ses nœuds modifiables, et ses liaisons sous eux', async () => {
+  const zone = frame('A', { x: 0, y: 0, w: 800, h: 450 });
+  const node = (id, parent, x, y, more) => child(id, zone.id, { mindMapParentId: parent, x, y, w: 176, h: 56, shape: 'rounded-rectangle', text: id, fill: '#ffffff', stroke: '#22a699', ...more });
+  const root = node('Idée', null, 40, 180), one = node('Une', root.id, 400, 80, { mindMapBranchLabel: { text: 'parce que' } }), two = node('Deux', root.id, 400, 280);
+  const next = frame('B', { x: 850, y: 0, w: 800, h: 450 }), away = node('Ailleurs', two.id, 900, 280, { frameParentId: next.id });
+  const [slide, after] = project([zone, root, one, two, next, away]);
+  assert.deepEqual(after.shapes.map(({ kind }) => kind), ['line', 'rounded'], 'une liaison va avec le nœud où elle mène');
+  assert.deepEqual(slide.shapes.map(({ kind, caption, text }) => [kind, caption, text]), [['line', true, undefined], ['rect', true, 'parce que'], ['line', true, undefined],
+    ['rounded', undefined, 'Idée'], ['rounded', undefined, 'Une'], ['rounded', undefined, 'Deux']]);
+  const xml = await written([slide]);
+  assert.equal(xml.match(/<a:cubicBezTo>/gu).length, 2);
+  assert.equal(xml.match(/prst="roundRect"><a:avLst><a:gd name="adj" fmla="val 17857"\/>/gu).length, 3);
+  ids(xml);
+  assert.deepEqual(project([zone, { ...root, frameParentId: undefined }])[0].shapes, []);
+});
+
+test('un objet tourné part avec son angle, sa place comptée une fois tourné', async () => {
+  const zone = frame('A', { x: 0, y: 0, w: 800, h: 450 });
+  const turned = child('T', zone.id, { x: 100, y: 100, w: 200, h: 100, rotation: -30, turned: true, text: 'Penché' });
+  const [{ shapes: [shape] }] = project([zone, turned]);
+  assert.deepEqual([shape.x, shape.y, shape.rotation], [100, 100, -30]);
+  assert.match(await written(project([zone, turned])), /<a:xfrm rot="19800000">/u);
+  // Couché le long du bord, il tient dans la zone, alors que son cadre droit en sort.
+  const upright = { ...turned, x: -40, y: 175, w: 200, h: 80, rotation: 90 };
+  assert.match(await written(project([zone, upright])), /<a:xfrm rot="5400000"><a:off x="-/u);
+  assert.throws(() => project([zone, { ...upright, rotation: 0 }]), /dépasse/u);
+  assert.throws(() => project([zone, { ...turned, x: 0, y: 0 }]), /dépasse/u);
+  // Une image couchée au bord reste au centre de son cadre.
+  const image = { ...upright, type: 'image', shape: undefined, text: undefined, fill: undefined };
+  const media = { pictures: new Map([[image.id, { bytes: new Uint8Array([1]), extension: 'png', width: 200, height: 80 }]]), objects: new Map([[image.id, image]]) };
+  const [{ shapes: [laid] }] = buildEditablePowerPointScene([zone, image], undefined, new Set(), [], undefined, undefined, undefined, undefined, media);
+  assert.deepEqual([laid.x, laid.y, laid.rotation], [-40, 175, 90]);
+  // Un angle que le tableau ne montre pas ne compte pas.
+  assert.equal(project([zone, { ...turned, turned: undefined }])[0].shapes[0].rotation, undefined);
+});
+
+test('un groupe devient un groupe PowerPoint, sauf si un autre objet le traverse', async () => {
+  const zone = frame('A', { x: 0, y: 0, w: 800, h: 450 });
+  const part = (id, layer, more) => child(id, zone.id, { x: 40 + layer * 60, y: 100, layer, ...more });
+  const xml = await written(project([zone, part('a', 1, { groupId: 'secret-a' }), part('b', 2, { groupId: 'secret-a', rotation: 45, turned: true }), part('c', 3)]));
+  assert.match(xml, /<p:grpSp><p:nvGrpSpPr>.*?<\/p:grpSpPr>(?:<p:sp>.*?<\/p:sp>){2}<\/p:grpSp><p:sp>/u);
+  assert.doesNotMatch(xml, /secret/u);
+  assert.equal(ids(xml).length, 5);
+  assert.doesNotMatch(await written(project([zone, part('a', 1, { groupId: 'g' }), part('c', 2), part('b', 3, { groupId: 'g' })])), /<p:grpSp>/u);
+});
+
+test('un dessin et un post-it dessiné gardent leurs traits', async () => {
+  const zone = frame('A', { x: 0, y: 0, w: 800, h: 450 });
+  const pen = child('P', zone.id, { type: 'pen', shape: undefined, x: 300, y: 100, w: 80, h: 40, color: '#ff0000', opacity: 0.38, strokeWidth: 12, points: [{ x: 0, y: 0 }, { x: 80, y: 0 }, { x: 80, y: 40 }, { x: 0, y: 40 }] });
+  const note = child('N', zone.id, { type: 'sticky', shape: undefined, color: '#fff1a5', x: 40, y: 100, w: 160, h: 160, text: 'Croquis', stickySketch: [[[100, 100], [900, 900]], [[500, 500]]], rotation: 90, turned: true });
+  const objects = [zone, note, pen];
+  const build = seen => buildEditablePowerPointScene(objects, undefined, new Set(), [], undefined, undefined, undefined, undefined, { pictures: new Map(), objects: new Map(seen.map(object => [object.id, object])) });
+  const [slide] = build(objects);
+  assert.deepEqual(slide.shapes.map(({ kind, caption }) => [kind, caption]), [['rect', undefined], ['line', true], ['line', true], ['line', undefined]]);
+  const [first] = slide.shapes[1].points;
+  assert.ok(first.x > 120 && first.y < 180, 'le croquis tourne avec son post-it');
+  const xml = await written([slide]);
+  assert.equal(xml.match(/<a:custGeom>/gu).length, 3, 'un dessin droit ou à angles droits ne devient pas un connecteur');
+  assert.match(xml, /<a:srgbClr val="FF0000"><a:alpha val="38\d*"\/>/u);
+  assert.throws(() => build([zone, note]), /vient de changer/u);
+  assert.throws(() => project(objects), /n’est pas une forme compatible/u);
 });
 
 test('bounds include the visible contour and reject invalid or partially outside geometry', () => {
@@ -105,10 +161,8 @@ test('unsupported rendering and invisible content produce explicit refusals', ()
   const opening = frame('A');
   const native = child('B', opening.id);
   for (const [patch, match] of [
-    [{ groupId: 'cohort' }, /groupé/u],
-    [{ rotation: 30 }, /rotation/u],
-    [{ opacity: 0 }, /opacité/u],
-    [{ opacity: 0.4 }, /opacité/u],
+    [{ opacity: 0 }, /transparent/u],
+    [{ opacity: 0.4 }, /transparent/u],
     [{ fontWeight: 'bold', text: 'Texte' }, /style de texte/u],
     [{ fontStyle: 'italic', text: 'Texte' }, /style de texte/u],
     [{ text: 'Littéral', textColor: '#0008' }, /invisible ou illisible/u],
@@ -368,4 +422,12 @@ test('chaque coude PowerPoint repasse par les points du tableau, dans les huit s
   const label = slide.shapes.find(({ text }) => text);
   assert.ok(label.x >= 0 && label.x + label.width <= 800 && label.y + label.height <= 450);
   await renderEditableBoardPresentationPptx([slide]);
+});
+
+test('le contour tireté ou pointillé d’une colonne de planificateur le reste', async () => {
+  const zone = frame('A', { x: 0, y: 0, w: 800, h: 450 });
+  const column = (id, x, linePattern) => frame(id, { frameParentId: zone.id, x, y: 40, w: 200, h: 300, fill: '#ffffff', stroke: '#112233', strokeWidth: 2, ...(linePattern && { linePattern }) });
+  const columns = [column('C1', 20, 'dashed'), column('C2', 240, 'dotted'), column('C3', 460)];
+  const slides = buildEditablePowerPointScene([zone, ...columns], undefined, new Set(), [], new Set(columns.map(({ id }) => id)));
+  assert.deepEqual([...(await written(slides)).matchAll(/<a:prstDash val="(\w+)"\/>/gu)].map(match => match[1]), ['dash', 'dot']);
 });

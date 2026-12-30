@@ -253,6 +253,7 @@ test.describe(() => {
     await open(page, await boardWith(page, 'Place prise', [note('Un')]));
     await choosePaletteCommand(page, 'Modèles');
     await expect(card(page, 'Modèle indisponible')).toContainText('sans voir ce qu’il contient');
+    await expect(card(page, 'Modèle indisponible')).not.toContainText(/suspendu/iu);
     await expect(card(page, 'Modèle indisponible').getByRole('button', { name: 'Garder « Modèle indisponible » en favori' })).toHaveCount(0);
     await button(templates(page), 'Actions de « Modèle indisponible »').click();
     await expect(page.getByRole('menuitem')).toHaveText(['Retirer']);

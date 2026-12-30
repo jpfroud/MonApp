@@ -4,6 +4,17 @@ Ce qu’une version publiée laissait faire, et ce que la suivante ferme. Écrit
 
 **Que faire : installer la dernière version**, puis suivre les conseils qui vous concernent.
 
+## Corrigées par la 1.0.8
+
+Présentes dans la 1.0.7 et la 1.0.6. La 1.0.5 est touchée aussi, plus largement : elle n’avait encore aucune de ces deux protections.
+
+| Faiblesse | Qui, et à quelle condition | Gravité | Conseil |
+|---|---|---|---|
+| Un modèle restait utilisable alors que le tableau d’où il vient ne permettait plus la copie : quand ce tableau était personnel au moment de la publication, puis rangé dans un espace, ou quand il passait d’un espace à un autre | L’auteur du modèle, et les membres de l’espace où il l’avait publié. Il faut un niveau de classification qui interdit la copie | Moyenne | Ces modèles sont suspendus dès la mise à jour. Les tableaux déjà tirés d’eux restent, parfois hors de l’espace : demander à l’auteur et aux membres. Le journal n’en garde pas toujours la trace |
+| Un texte écrit avant une manche privée sans auteurs pouvait s’enregistrer après elle sous le nom de la personne | Page coupée du réseau pendant toute la manche, avec un texte resté dans un champ ou une fenêtre, ou mis en forme et en attente. Les textes simples déjà validés, eux, revenaient à leur auteur | Faible à moyenne | — |
+
+Essais : `board-templates`, `late-private-writing`, `late-window-writing`, `open-drafts`, `missed-typing`.
+
 ## Corrigées par la 1.0.7
 
 Présentes dans la 1.0.5 et la 1.0.6.

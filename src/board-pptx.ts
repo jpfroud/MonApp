@@ -3,6 +3,7 @@ import { boardImageSides } from './board-export/largest-image.ts';
 import { lineAlign, readsRightToLeft } from './bidi.ts';
 import { normalizeObjectLink } from '../server/object-link.mjs';
 import { editablePresentationLimits } from '../server/presentation-limits.mjs';
+import { rotatedShapeBounds } from '../server/shape-rotation.mjs';
 import type { BoardRichTextListParagraph, BoardRichTextSegmentStyle } from './board-rich-text-layout.ts';
 import { t } from './i18n/text.ts';
 
@@ -14,7 +15,7 @@ export interface EditableBoardPresentationParagraph {
 }
 
 export interface EditableBoardPresentationShape {
-  kind: 'text' | 'rect' | 'ellipse' | 'diamond' | 'triangle';
+  kind: 'text' | 'rect' | 'rounded' | 'ellipse' | 'diamond' | 'triangle';
   x: number;
   y: number;
   width: number;
@@ -39,6 +40,11 @@ export interface EditableBoardPresentationShape {
   objectId?: string;
   /** Lien associé à l’objet : toute sa forme y mène. */
   link?: string;
+  /** Contour tireté ou pointillé d’une colonne. */
+  dash?: 'dashed' | 'dotted';
+  /** Angle en degrés, autour du centre. */
+  rotation?: number;
+  groupId?: string;
 }
 
 type EditableText = Pick<EditableBoardPresentationShape, 'text' | 'textColor' | 'fontSize' | 'automaticSize' | 'textAlign' | 'naturalAlign' | 'paragraphs'>;
@@ -54,9 +60,9 @@ export interface EditableBoardPresentationCell extends EditableText {
 }
 
 /** Tableau de cellules : un vrai tableau PowerPoint. */
-export interface EditableBoardPresentationTable extends Pick<EditableBoardPresentationShape, 'x' | 'y' | 'width' | 'height' | 'fill' | 'stroke' | 'strokeWidth' | 'link'> {
+export interface EditableBoardPresentationTable extends Pick<EditableBoardPresentationShape, 'x' | 'y' | 'width' | 'height' | 'fill' | 'stroke' | 'strokeWidth' | 'link' | 'rotation' | 'groupId'> {
   kind: 'table';
-  caption?: undefined;
+  caption?: true;
   /** Largeur de chaque colonne et hauteur de chaque ligne montrées. */
   columnWidths: readonly number[];
   rowHeights: readonly number[];
@@ -66,9 +72,9 @@ export interface EditableBoardPresentationTable extends Pick<EditableBoardPresen
 /** Octets d’une image, dans un format que PowerPoint lit partout, et ses dimensions en pixels. */
 export type PptxPicture = { bytes: Uint8Array<ArrayBuffer>; extension: 'png' | 'jpg'; width: number; height: number };
 
-export interface EditableBoardPresentationPicture extends Pick<EditableBoardPresentationShape, 'x' | 'y' | 'width' | 'height'> {
+export interface EditableBoardPresentationPicture extends Pick<EditableBoardPresentationShape, 'x' | 'y' | 'width' | 'height' | 'rotation' | 'groupId'> {
   kind: 'picture';
-  caption?: undefined;
+  caption?: true;
   objectId?: string;
   image: PptxPicture;
   /** Texte de remplacement ; vide, l’image est décorative. */
@@ -81,7 +87,11 @@ type LineAttachment = { objectId: string; side: 'top' | 'left' | 'bottom' | 'rig
 /** Une ligne ou un connecteur, dans le repère de la diapositive. Il peut en sortir, comme à l’écran. */
 export interface EditableBoardPresentationLine {
   kind: 'line';
-  caption?: undefined;
+  /** Liaison d’une carte mentale ou trait d’un croquis : il ne compte pas comme un objet de plus. */
+  caption?: true;
+  /** Dessin à main levée : jamais un connecteur, même droit. */
+  drawn?: true;
+  groupId?: string;
   /** Sommets d’une ligne brisée, ou les quatre points d’une courbe. */
   points: readonly { x: number; y: number }[];
   curved: boolean;
@@ -303,7 +313,9 @@ export async function renderBoardPresentationPptx(slides: readonly BoardPresenta
   return new Blob([output], { type: mime });
 }
 
-const editablePresets = { text: 'rect', rect: 'rect', ellipse: 'ellipse', diamond: 'diamond', triangle: 'triangle' } as const;
+/** Rayon des coins d’un rectangle arrondi, à l’échelle du tableau. */
+const roundedCorner = 10;
+const editablePresets = { text: 'rect', rect: 'rect', rounded: 'roundRect', ellipse: 'ellipse', diamond: 'diamond', triangle: 'triangle' } as const;
 const paragraphAlignment = { left: 'l', center: 'ctr', right: 'r' } as const;
 const invalidXmlText = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/u;
 const drawingMlTextMarginLimit = 51_206_400;
@@ -482,7 +494,7 @@ function editableLinePart(line: EditableBoardPresentationLine, geometry: ReturnT
   const width = Math.min(20_116_800, Math.max(1, Math.round(line.strokeWidth * scale)));
   const dash = line.dash === 'dashed' ? '<a:prstDash val="dash"/>' : line.dash === 'dotted' ? '<a:prstDash val="dot"/>' : line.dash === 'wide' ? '<a:custDash><a:ds d="400000" sp="800000"/></a:custDash>' : '';
   const tip = (place: 'head' | 'tail') => line[place] ? `<a:${place}End type="${line[place]}"/>` : '';
-  const ink = `<a:ln w="${width}"${line.dash === 'dotted' ? ' cap="rnd"' : ''}>${solidFill(line.stroke)}${dash}<a:round/>${tip('head')}${tip('tail')}</a:ln>`;
+  const ink = `<a:ln w="${width}"${line.dash === 'dotted' || line.drawn ? ' cap="rnd"' : ''}>${solidFill(line.stroke)}${dash}<a:round/>${tip('head')}${tip('tail')}</a:ln>`;
   const named = `<p:cNvPr id="${id}" name="${escapeXml(t('Connecteur {number}', { number: id - 1 }))}"/>`;
   const attached = (place: 'st' | 'end', target: LineAttachment | undefined) => {
     const node = target && placed.get(target.objectId);
@@ -492,10 +504,10 @@ function editableLinePart(line: EditableBoardPresentationLine, geometry: ReturnT
   const connector = (preset: string, frame: string, adjust = '') => `<p:cxnSp><p:nvCxnSpPr>${named}<p:cNvCxnSpPr>${attached('st', line.from)}${attached('end', line.to)}</p:cNvCxnSpPr><p:nvPr/></p:nvCxnSpPr>`
     + `<p:spPr>${frame}<a:prstGeom prst="${preset}"><a:avLst>${adjust}</a:avLst></a:prstGeom>${ink}</p:spPr></p:cxnSp>`;
   const [dx, dy] = [end.x - start.x, end.y - start.y];
-  if (!line.curved && points.length === 2) {
+  if (!line.drawn && !line.curved && points.length === 2) {
     return connector('straightConnector1', `<a:xfrm${dx < 0 ? ' flipH="1"' : ''}${dy < 0 ? ' flipV="1"' : ''}><a:off x="${Math.min(start.x, end.x)}" y="${Math.min(start.y, end.y)}"/><a:ext cx="${Math.abs(dx)}" cy="${Math.abs(dy)}"/></a:xfrm>`);
   }
-  if (!line.curved && points.length === 4) {
+  if (!line.drawn && !line.curved && points.length === 4) {
     const [, first, second] = points;
     const across = Math.abs(first.y - start.y) <= 1 && Math.abs(second.x - first.x) <= 1 && Math.abs(end.y - second.y) <= 1;
     const down = Math.abs(first.x - start.x) <= 1 && Math.abs(second.y - first.y) <= 1 && Math.abs(end.x - second.x) <= 1;
@@ -522,7 +534,7 @@ function editableShapePart(shape: EditableBoardPresentationItem, slide: Editable
   if (shape.kind === 'line') return editableLinePart(shape, geometry, id, placed);
   const { kind, x, y, width, height } = shape;
   if (kind !== 'table' && kind !== 'picture' && !Object.hasOwn(editablePresets, kind) || ![x, y, width, height].every(Number.isFinite)
-    || x < 0 || y < 0 || width <= 0 || height <= 0 || x + width > slide.width || y + height > slide.height) {
+    || width <= 0 || height <= 0 || !shape.rotation && (x < 0 || y < 0 || x + width > slide.width || y + height > slide.height)) {
     throw new Error(t('Une forme est incompatible ou dépasse les limites de la zone.'));
   }
   const { scale } = geometry;
@@ -532,11 +544,12 @@ function editableShapePart(shape: EditableBoardPresentationItem, slide: Editable
   const h = Math.round((y + height) * scale) - top;
   if (w < 1 || h < 1) throw new Error(t('Une forme est trop petite à l’échelle de la diapositive.'));
   const frame = `<a:off x="${geometry.x + left}" y="${geometry.y + top}"/><a:ext cx="${w}" cy="${h}"/>`;
+  const turn = shape.rotation ? ` rot="${Math.round((shape.rotation % 360 + 360) % 360 * 60_000) % 21_600_000}"` : '';
   if (shape.kind === 'picture') {
     const described = shape.description ?? '';
     if (invalidXmlText.test(described)) throw new Error(t('Une forme est incompatible ou dépasse les limites de la zone.'));
     return `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="${escapeXml(t('Image {number}', { number: id - 1 }))}"${described ? ` descr="${escapeXml(described)}"` : ''}/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>`
-      + `<p:blipFill><a:blip r:embed="${picture(shape.image)}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm>${frame}</a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`;
+      + `<p:blipFill><a:blip r:embed="${picture(shape.image)}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm${turn}>${frame}</a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`;
   }
   const { fill, stroke } = shape;
   const strokeWidth = shape.strokeWidth ?? 1.8;
@@ -546,15 +559,53 @@ function editableShapePart(shape: EditableBoardPresentationItem, slide: Editable
   if (strokeColor && strokeWidth && (lineWidth < 1 || lineWidth > 20_116_800)) {
     throw new Error(t('Un trait sort de la plage PowerPoint.'));
   }
-  const line = strokeColor && strokeWidth ? `<a:ln w="${lineWidth}">${strokeColor}</a:ln>` : '<a:ln><a:noFill/></a:ln>';
+  const line = strokeColor && strokeWidth ? `<a:ln w="${lineWidth}">${strokeColor}${shape.kind !== 'table' && shape.dash ? `<a:prstDash val="${shape.dash === 'dotted' ? 'dot' : 'dash'}"/>` : ''}</a:ln>` : '<a:ln><a:noFill/></a:ln>';
   const paint = solidFill(fill) || '<a:noFill/>';
   const named = `<p:cNvPr id="${id}" name="${escapeXml(t('Objet {number}', { number: id - 1 }))}"${shape.link === undefined ? '/>' : `>${linkMarkup(shape.link, links)}</p:cNvPr>`}`;
   if (shape.kind === 'table') return `<p:graphicFrame><p:nvGraphicFramePr>${named}<p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>`
     + `<p:xfrm>${frame}</p:xfrm><a:graphic><a:graphicData uri="${tableNamespace}">${editableTableMarkup(shape, line, paint, scale, links)}</a:graphicData></a:graphic></p:graphicFrame>`;
   const textbox = shape.kind === 'text' ? ' txBox="1"' : '';
   return `<p:sp><p:nvSpPr>${named}<p:cNvSpPr${textbox}/><p:nvPr/></p:nvSpPr>`
-    + `<p:spPr><a:xfrm>${frame}</a:xfrm>`
-    + `<a:prstGeom prst="${editablePresets[shape.kind]}"><a:avLst/></a:prstGeom>${paint}${line}</p:spPr>${editableTextBody(shape, scale, links)}</p:sp>`;
+    + `<p:spPr><a:xfrm${turn}>${frame}</a:xfrm>`
+    + `<a:prstGeom prst="${editablePresets[shape.kind]}">${kind === 'rounded' ? `<a:avLst><a:gd name="adj" fmla="val ${Math.min(50_000, Math.round(roundedCorner / Math.min(width, height) * 100_000))}"/></a:avLst>` : '<a:avLst/>'}</a:prstGeom>${paint}${line}</p:spPr>${editableTextBody(shape, scale, links)}</p:sp>`;
+}
+
+/** Place d’un élément, une fois tourné. */
+function itemBounds(item: EditableBoardPresentationItem) {
+  if (item.kind === 'line') {
+    const [xs, ys] = [item.points.map(({ x }) => x), item.points.map(({ y }) => y)];
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  }
+  const { x, y, w, h } = rotatedShapeBounds({ type: 'rect', x: item.x, y: item.y, w: item.width, h: item.height, rotation: item.rotation, turned: true });
+  return [x, y, x + w, y + h];
+}
+
+/**
+ * Suites d’éléments à réunir en un groupe PowerPoint. Un groupe y est d’un seul tenant : traversé par un autre objet du tableau, il reste
+ * en morceaux plutôt que de changer ce qui passe devant. PowerPoint ne groupe pas un tableau de cellules.
+ */
+function groupedRuns(items: readonly EditableBoardPresentationItem[]) {
+  const runs = new Map<string, { start: number; end: number; whole: boolean }>();
+  items.forEach(({ groupId, kind }, index) => {
+    if (groupId === undefined) return;
+    const run = runs.get(groupId);
+    if (!run) runs.set(groupId, { start: index, end: index, whole: kind !== 'table' });
+    else {
+      run.whole &&= run.end === index - 1 && kind !== 'table';
+      run.end = index;
+    }
+  });
+  return [...runs.values()].filter(({ start, end, whole }) => whole && end > start);
+}
+
+function groupMarkup(items: readonly EditableBoardPresentationItem[], geometry: ReturnType<typeof slideGeometry>, id: number, name: string) {
+  const bounds = items.map(itemBounds);
+  const side = (rank: number, pick: (...values: number[]) => number) => bounds.reduce((value, box) => pick(value, box[rank]), bounds[0][rank]);
+  const place = (value: number, origin: number) => origin + Math.round(value * geometry.scale);
+  const [left, top] = [place(side(0, Math.min), geometry.x), place(side(1, Math.min), geometry.y)];
+  const [w, h] = [Math.max(1, place(side(2, Math.max), geometry.x) - left), Math.max(1, place(side(3, Math.max), geometry.y) - top)];
+  return `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="${id}" name="${escapeXml(name)}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>`
+    + `<p:grpSpPr><a:xfrm><a:off x="${left}" y="${top}"/><a:ext cx="${w}" cy="${h}"/><a:chOff x="${left}" y="${top}"/><a:chExt cx="${w}" cy="${h}"/></a:xfrm></p:grpSpPr>`;
 }
 
 export async function renderEditableBoardPresentationPptx(
@@ -623,6 +674,10 @@ export async function renderEditableBoardPresentationPptx(
       };
       const shapes = items.map((shape, index) => countXml(editableShapePart(shape, slide, geometry, index + 2, links, placed, picture)))
         .map(markup => markup.replace(/ r:embed="image(\d+)"/gu, (_, rank) => ` r:embed="rId${links.size + 2 + Number(rank)}"`));
+      for (const [index, { start, end }] of groupedRuns(items).entries()) {
+        shapes[start] = countXml(groupMarkup(items.slice(start, end + 1), geometry, items.length + 2 + index, t('Groupe {number}', { number: index + 1 }))) + shapes[start];
+        shapes[end] += countXml('</p:grpSp>');
+      }
       const close = countXml(`</p:spTree></p:cSld>${colorMapOverride}</p:sld>`);
       const relationshipBytes = addSlideParts(files, number, open + shapes.join('') + close, strToU8, undefined, links, pictures);
       if (links.size || pictures.length) addXmlBytes(relationshipBytes);

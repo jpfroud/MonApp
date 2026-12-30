@@ -27,7 +27,8 @@ const keys = mkdtempSync(join(tmpdir(), 'canevif-cles-'));
 writeFileSync(join(keys, 'current'), randomBytes(32).toString('hex'), { mode: 0o600 });
 process.once('exit', () => rmSync(keys, { recursive: true, force: true }));
 process.env.CANEVIF_KEYS = keys; // Pour le serveur joué dans ce processus.
-let doors = 5200 + process.pid % 1000;
+// Au-dessous des ports de `pod-servers`.
+let doors = 3200 + process.pid % 1000;
 
 async function serve(t, address, name, env) {
   const child = spawn(process.execPath, ['server/index.mjs'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'],

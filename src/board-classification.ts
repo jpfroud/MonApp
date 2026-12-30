@@ -60,3 +60,10 @@ export const initialClassificationCatalog: ClassificationCatalog = {
     { id: 'restricted', name: t('Restreint'), description: t('Information réservée aux personnes habilitées.'), color: 'red', guidelineUrl: null },
   ],
 };
+
+/** Du moins au plus sensible : un niveau restreint, puis un plus sensible qui ne l’est pas. */
+export function contradictedOrder<Level>(levels: readonly Level[], restricted: (level: Level) => boolean): { strict: Level; open: Level } | undefined {
+  const strict = levels.findIndex(restricted);
+  const open = strict < 0 ? undefined : levels.slice(strict + 1).find(level => !restricted(level));
+  return open && { strict: levels[strict], open };
+}

@@ -44,10 +44,10 @@ for (const [name, turn] of [['droit', {}], ['tourné', { rotation: 30, rotationA
   });
 }
 
-test('un texte importé trop haut, supprimé puis rendu, garde sa hauteur', async ({ page }) => {
-  const { all, click } = await openBoard(page, [{ id: randomUUID(), type: 'text', text: 'texte', x: -100, y: -80, w: 139.25, h: 166.25, rotation: -27.25, rotationActive: true }]);
+for (const [size, text, h] of [['haut', 'texte', 166.25], ['bas', 'Un paragraphe assez long pour tenir sur plusieurs lignes dans ce cadre étroit, et encore un peu.', 49.25]]) test(`un texte importé trop ${size}, supprimé puis rendu, garde sa hauteur`, async ({ page }) => {
+  const { all, click } = await openBoard(page, [{ id: randomUUID(), type: 'text', text, x: -100, y: -80, w: 139.25, h, rotation: -27.25, rotationActive: true }]);
   const start = await all();
-  await click(-30, 0);
+  await click(-30, -80 + h / 2);
   await page.keyboard.press('Delete');
   await expect.poll(async () => (await all()).length).toBe(0);
   await undoReady(page);
@@ -104,4 +104,24 @@ test('« Tout sélectionner » ouvre les branches repliées et choisit autant d�
   await expect(panel.locator('.outline-row .is-selected')).toHaveCount(4);
   await page.getByTestId('board-canvas').press('ArrowDown');
   await expect.poll(async () => (await all()).filter(({ id, y }) => y !== [root, middle, ...leaves].find(former => former.id === id).y).length).toBe(4);
+});
+
+test('un texte mis en forme par une autre personne, sans sa mesure, ne revient pas dans une boîte trop basse', async ({ page, request, baseURL }) => {
+  const words = 'iiii iiii iiii iiii iiii';
+  const text = { id: randomUUID(), type: 'text', text: words, x: -100, y: -80, w: 110, h: 24 };
+  const { all, click } = await openBoard(page, [text]);
+  const other = await joinBoard(page, new URL(page.url()).searchParams.get('board'), request, baseURL, 'editor', true);
+  const answer = await other.operate({ kind: 'update', objectId: text.id, observedRevision: other.revision, expectedText: words, expectedTextFormat: null, patch: {},
+    textFormat: { version: 1, label: { basis: words, runs: [{ start: 0, end: words.length, family: 'mono' }] } } }, 'op-rich-text');
+  expect(answer.type, JSON.stringify(answer)).toBe('op');
+  await other.close();
+  await page.waitForTimeout(500);
+  await click(-60, -68);
+  await button(page, 'Augmenter la taille du texte').click();
+  await expect.poll(async () => (await all())[0].h).toBeGreaterThan(40);
+  await undoReady(page);
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => { const [{ h, fontSize = 17 }] = await all(); return fontSize === 17 && h; }).toBeGreaterThan(40);
+  await page.waitForTimeout(600);
+  expect((await all())[0].h).toBeGreaterThan(40);
 });

@@ -58,12 +58,54 @@ test('une zone avec son contenu', async ({ page }) => {
 
 test('une zone étirée jusqu’à une note', async ({ page }) => {
   const zone = { id: randomUUID(), type: 'frame', x: -420, y: -220, w: 320, h: 300, text: 'Zone' };
-  const { id, at, through, quiet } = await board(page, [zone, sticky('Voisine', -60, -120)]);
+  const [near, far] = [sticky('Voisine', -60, -120), sticky('Loin', 300, -120)];
+  const { id, at, through, quiet } = await board(page, [zone, near, far]);
   await page.mouse.click(...at(-400, 60));
   await through([-100, 80], [100, 120]);
   await quiet();
   await expect(page.getByText('Revenez à l’édition du tableau connecté pour modifier cette zone.')).toHaveCount(0);
   await expect.poll(async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects.find(object => object.id === zone.id)).toMatchObject({ x: -420, y: -220, w: 520, h: 340 });
+  // Au retour, elle prend la note qu’elle couvre maintenant, comme en direct.
+  const parents = async () => { const { objects } = await (await page.request.get(`/api/boards/${id}`)).json(); return [near, far].map(note => objects.find(object => object.id === note.id).frameParentId ?? null); };
+  await expect.poll(parents).toEqual([zone.id, null]);
+  // Un seul « Annuler » défait l’étirement et ce qu’il a pris ; « Rétablir » rend les deux.
+  const width = async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects.find(object => object.id === zone.id).w;
+  await page.getByTestId('board-canvas').press('ControlOrMeta+z');
+  await expect.poll(async () => [await width(), ...await parents()]).toEqual([320, null, null]);
+  await page.getByTestId('board-canvas').press('ControlOrMeta+Shift+z');
+  await expect.poll(async () => [await width(), ...await parents()]).toEqual([520, zone.id, null]);
+  // Rétrécie sans liaison, elle la rend.
+  await through([100, 120], [-150, 80]);
+  await quiet();
+  await expect.poll(parents).toEqual([null, null]);
+});
+
+test('une zone étirée puis une note amenée dedans, le tout sans liaison', async ({ page }) => {
+  const zone = { id: randomUUID(), type: 'frame', x: -420, y: -220, w: 320, h: 300, text: 'Zone' };
+  const [near, far] = [sticky('Voisine', -60, -120), sticky('Loin', 300, -120)], inner = sticky('Dedans', -400, -200, { frameParentId: zone.id });
+  const receipts = await slowReceipts(page);
+  await registerByApi(page, 'Anne Coupure');
+  const { board: { id } } = await (await page.request.post('/api/boards/import', { data: { name: 'Geste coupé', objects: [zone, inner, near, far] } })).json();
+  await openAtStartView(page, id);
+  const box = await page.getByTestId('board-canvas').boundingBox();
+  const drag = async (from, to) => {
+    const at = ([x, y]) => [box.x + box.width / 2 + x, box.y + box.height / 2 + y];
+    await page.mouse.move(...at(from)); await page.mouse.down(); await page.mouse.move(...at(to), { steps: 6 }); await page.mouse.up();
+  };
+  await page.mouse.click(box.x + box.width / 2 - 400, box.y + box.height / 2 + 60);
+  await receipts.down();
+  await expect(page.locator('#connection-status')).not.toContainText('En direct');
+  await drag([-100, 80], [120, 120]);
+  await drag([360, -60], [40, 60]);
+  await drag([0, -60], [-20, -110]);
+  // L’autre bord suit : la même largeur, plus à droite, reste un étirement.
+  await page.mouse.click(box.x + box.width / 2 - 200, box.y + box.height / 2 + 60);
+  await drag([-420, -60], [-200, -60]);
+  receipts.up();
+  await expect(page.locator('#connection-status')).toContainText('En direct', { timeout: 20_000 });
+  await expect.poll(async () => { const { objects } = await (await page.request.get(`/api/boards/${id}`)).json(); return [near, far].map(note => objects.find(object => object.id === note.id).frameParentId ?? null); }).toEqual([zone.id, zone.id]);
+  await expect.poll(async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects.find(object => object.id === inner.id).frameParentId ?? null).toBeNull();
+  await expect(page.getByText('Attendez la fin de la synchronisation')).toHaveCount(0);
 });
 
 test('un tableau avec la note posée dessus', async ({ page }) => {

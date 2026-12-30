@@ -2,6 +2,33 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
+## 1.0.9 · 30 décembre 2026
+
+**En bref**
+
+- **« PowerPoint modifiable »** garde les cartes mentales, les groupes, les dessins et les objets tournés.
+- **Hors connexion** : une zone étirée prend ses objets au retour, et une archive garde les masques du plan.
+
+**À savoir avant de mettre à jour** : la base ne change pas.
+
+### Nouveau
+
+- **« PowerPoint modifiable »** accepte les cartes mentales avec leurs liaisons, les groupes, les dessins, les post-it dessinés, les rectangles arrondis et les objets tournés. Le contour tireté d’une colonne le reste.
+- **Classification** : quand un niveau plus sensible permet ce qu’un niveau moins sensible interdit, la page du catalogue le signale. Le réglage de l’IA aussi.
+
+### Corrigé
+
+- **Zone étirée pendant une coupure** : au retour de « En direct », elle prend les objets qu’elle couvre et rend les autres.
+- **Archive JSON faite sans connexion** : elle garde les masques du plan.
+- **Assistant IA au téléphone** : une correction faite après avoir rouvert une proposition se garde, même si l’on ferme par la croix.
+- **Stockage du navigateur bloqué** : un message dit pourquoi le tableau reste en lecture.
+- **Mode privé** : contrôles renforcés.
+- **Texte supprimé puis rendu** : importé trop bas pour son contenu, il garde sa hauteur au lieu de revenir agrandi.
+
+### Documentation
+
+- **[Faiblesses corrigées, en clair](docs/security/corrigees.md)** : ce que la 1.0.7 laissait faire.
+
 ## 1.0.8 · 30 décembre 2026
 
 **En bref**
@@ -39,11 +66,11 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Présenter** : un message affiché juste avant ne reste plus sur la première étape.
 - **Ligne ou connecteur ajouté au clavier** : il ne se colle plus au trait d’avant.
 - **« Vider le contenu » d’un post-it** : vider, changer un style, puis annuler les deux rend bien le texte. Avant, la seconde annulation était refusée.
-- **Mode privé** : contrôles renforcés.
+- **Mode privé** : contrôles renforcés ([ce que la 1.0.7 laissait faire](docs/security/corrigees.md#corrigées-par-la-108)).
 - **Associer votre identité d’organisation** : refusée, la page dit enfin pourquoi, et à qui demander l’autorisation ou la réactivation.
 - **Changer de compte pendant l’administration** : l’accueil s’ouvre toujours sur « Accueil ».
 - **Lecteur d’écran** : la description demandée juste après un déplacement n’est plus remplacée par lui.
-- **Modèles** : contrôles renforcés ; l’administration d’un espace peut retirer un modèle suspendu, sans voir ce qu’il contient.
+- **Modèles** : contrôles renforcés ([ce que la 1.0.7 laissait faire](docs/security/corrigees.md#corrigées-par-la-108)) ; l’administration d’un espace peut retirer un modèle suspendu, sans voir ce qu’il contient.
 - **Étiquette d’une liaison de carte mentale** : tapée quand la liaison réseau tombe, elle revient à son auteur au lieu de se perdre.
 
 ### Documentation

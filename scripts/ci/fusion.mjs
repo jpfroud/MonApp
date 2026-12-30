@@ -18,7 +18,7 @@ const sameBot = user => user?.login === bot.login && user.id === bot.id && user.
 /** Les travaux exigés par « CI Success », lus dans la branche de référence et non dans la PR. */
 export const requiredJobs = text => text.match(/name: CI Success\r?\n[^]*?needs: \[([^\]]+)\]/u)?.[1].split(',').map(name => name.trim()) ?? [];
 
-/** Les parties de bout en bout que ce fichier annonce : trois navigateurs, six parties. */
+/** Les parties de bout en bout que ce fichier annonce : trois navigateurs, chacun en plusieurs parties. */
 export const browserJobs = text => {
   const [, browsers] = text.match(/^ +browser: \[(.+)\]$/mu) ?? [], [, shards] = text.match(/^ +browser: .+\r?\n +shard: \[(.+)\]$/mu) ?? [];
   return browsers && shards ? browsers.split(', ').flatMap(browser => shards.split(', ').map(shard => `e2e (${browser}, ${shard})`)) : [];

@@ -67,6 +67,10 @@ export default function AiPanel({ memory, ask, label, boardId, accountId, headin
     if (state.kind === 'ready') memory.proposal = { ask, answer: state.answer, options, text, groups, rewrites };
     showOnBoard(id);
   }
+  // Une proposition déjà gardée suit les corrections faites après sa réouverture, même si l’on ferme par la croix.
+  useEffect(() => {
+    if (state.kind === 'ready' && memory.proposal?.ask === ask) memory.proposal = { ...memory.proposal, answer: state.answer, options, text, groups };
+  }, [ask, groups, memory, options, state, text]);
   function close() {
     delete memory.proposal;
     closePanel();
@@ -192,7 +196,7 @@ export default function AiPanel({ memory, ask, label, boardId, accountId, headin
   if (answer.rewrites) return <div className="ai-panel">
     <p className="sr-only" role="status">{plural(answer.rewrites.length, '{count} texte proposé.', '{count} textes proposés.', { count: answer.rewrites.length })}</p>
     {origin}
-    <AiRewrites rewrites={answer.rewrites} draft={answer === kept?.answer ? kept.rewrites : undefined} unchanged={answer.unchanged ?? 0} blocked={blocked} current={current} show={show} apply={rewrite} close={close}>
+    <AiRewrites rewrites={answer.rewrites} draft={answer === kept?.answer ? kept.rewrites : undefined} unchanged={answer.unchanged ?? 0} blocked={blocked} current={current} show={show} keep={draft => { if (memory.proposal?.ask === ask) memory.proposal.rewrites = draft; }} apply={rewrite} close={close}>
       <div className="ai-panel__refine" role="group" aria-label={t('Refaire la demande')}>
         {feature === 'translate' ? <>{languageChoice}<button type="button" className="ai-panel__quiet" disabled={Boolean(blocked)} onClick={translate}><RefreshCw size={14} aria-hidden="true"/>{t('Traduire de nouveau')}</button></> : again}
       </div>

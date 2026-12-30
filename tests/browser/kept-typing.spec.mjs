@@ -311,3 +311,15 @@ test('recharger pendant une saisie garde la mise en forme : celle d’avant, et 
   await expect.poll(format).toContain('"basis":"Oui. Une idee claire ici"');
   expect(await format()).toContain('"runs":[{"start":9,"end":13,"bold":true},{"start":20,"end":24,"italic":true}]');
 });
+
+test('un stockage qui ne répond pas laisse le tableau en lecture, et le dit', async ({ page }) => {
+  await registerByApi(page, 'Anne Bloquée');
+  const { board } = await (await page.request.post('/api/boards', { data: { name: 'Bloqué' } })).json();
+  // Un autre onglet qui garde la base : la demande d’ouverture reste sans réponse.
+  await page.addInitScript(() => {
+    const open = IDBFactory.prototype.open;
+    IDBFactory.prototype.open = function (name, ...rest) { return name === 'canevif-drafts' ? new EventTarget() : open.call(this, name, ...rest); };
+  });
+  await page.goto('/?board=' + board.id);
+  await expect(page.getByText('Le stockage de ce navigateur ne répond pas', { exact: false })).toBeVisible({ timeout: 15_000 });
+});

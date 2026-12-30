@@ -1,11 +1,11 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { LocateFixed } from 'lucide-react';
 import type { AiRewriteDraft } from './ai-kept';
 import type { AiRewrite } from './ai-request';
 import { plural, t } from '../i18n/text.ts';
 
 /** Avant et après, objet par objet. On corrige, on écarte, puis tout ce qui reste coché change en une fois. */
-export default function AiRewrites({ rewrites, draft, unchanged, blocked, current, show, apply, close, children }: {
+export default function AiRewrites({ rewrites, draft, unchanged, blocked, current, show, keep, apply, close, children }: {
   rewrites: readonly AiRewrite[];
   /** Corrections et refus déjà faits, quand la proposition se rouvre. */
   draft?: AiRewriteDraft;
@@ -15,6 +15,8 @@ export default function AiRewrites({ rewrites, draft, unchanged, blocked, curren
   /** Texte actuel d’un objet, ou rien s’il a quitté le tableau. */
   current: (id: string) => string | undefined;
   show: (id: string, draft: AiRewriteDraft) => void;
+  /** Suit chaque correction, pour une proposition qui peut se rouvrir. */
+  keep: (draft: AiRewriteDraft) => void;
   /** Dit pourquoi rien n’a changé, ou rien si les textes ont été remplacés. */
   apply: (rewrites: readonly AiRewrite[]) => string | undefined;
   close: () => void;
@@ -23,6 +25,7 @@ export default function AiRewrites({ rewrites, draft, unchanged, blocked, curren
   const [texts, setTexts] = useState<ReadonlyMap<string, string>>(() => draft?.texts ?? new Map(rewrites.map(({ id, text }) => [id, text])));
   const [refused, setRefused] = useState<ReadonlySet<string>>(draft?.refused ?? new Set());
   const [problem, setProblem] = useState('');
+  useEffect(() => { keep({ texts, refused }); }, [texts, refused]);
   const stale = (rewrite: AiRewrite) => current(rewrite.id) !== rewrite.before;
   const kept = rewrites.filter(rewrite => !refused.has(rewrite.id) && !stale(rewrite) && texts.get(rewrite.id)?.trim())
     .map(rewrite => ({ ...rewrite, text: texts.get(rewrite.id)!.trim() })).filter(({ before, text }) => text !== before);

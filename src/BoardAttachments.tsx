@@ -9,9 +9,10 @@ import type { AttachmentTranscript, PublishedTranscript, TranscriptAccess, Trans
 import './board-attachments.css';
 import { locale, t } from './i18n/text.ts';
 import { rich } from './i18n/rich';
+import { sendWriting } from './typing/open-drafts.ts';
 import { downloadWaitMs, uploadWaitMs } from '../server/transfer-pace.mjs';
 
-type Props = { boardId: string; accountId: string; draftScope?: string; canEdit: boolean; canRetrieveFiles: boolean; connected: boolean; revision: number;
+type Props = { boardId: string; accountId: string; privateRound: () => boolean; draftScope?: string; canEdit: boolean; canRetrieveFiles: boolean; connected: boolean; revision: number;
   initialVideoId?: string; initialPdf?: BoardPdfPages;
   /** Fichiers dont une tuile est sur le tableau. */
   placedIds: ReadonlySet<string>; onPlaceFile: (id: string, name: string) => void;
@@ -64,7 +65,7 @@ export default function BoardAttachments(props: Props) {
   return <AttachmentSession key={scope} {...props}/>;
 }
 
-function AttachmentSession({ boardId, accountId, draftScope, canEdit, canRetrieveFiles, connected, revision, initialVideoId, initialPdf, placedIds, onPlaceFile,
+function AttachmentSession({ boardId, accountId, privateRound, draftScope, canEdit, canRetrieveFiles, connected, revision, initialVideoId, initialPdf, placedIds, onPlaceFile,
   getViewCenter, onPlacePdfPages }: Props) {
   const boardPath = `/api/boards/${encodeURIComponent(boardId)}`;
   const path = `${boardPath}/attachments`;
@@ -130,21 +131,27 @@ function AttachmentSession({ boardId, accountId, draftScope, canEdit, canRetriev
         throw failure;
       }
     }
+    // Répliques déjà publiées : les renvoyer avec les autres n’écrit rien de neuf.
+    let published = new Set<string>();
+    const known = (transcript: PublishedTranscript | null) => { published = new Set(transcript?.cues.map(({ text }) => text)); return transcript; };
     async function read(signal: AbortSignal) {
       const response = await withCurrentAccess(signal, { headers: account }, t('Les sous-titres sont indisponibles.'));
-      return ((await response.json()) as { transcript: PublishedTranscript | null }).transcript;
+      return known(((await response.json()) as { transcript: PublishedTranscript | null }).transcript);
     }
     if (!writable || !draftScope) return { read };
     const headers = { ...account, 'Content-Type': 'application/json', 'X-Canevif-Draft-Scope': draftScope, 'If-Match': `"${file.version}"` };
     async function save(expectedVersion: string | null, cues: TranscriptCue[], signal: AbortSignal) {
-      const response = await withCurrentAccess(signal, { method: 'PUT', headers, body: JSON.stringify({ expectedVersion, cues }) }, t('La publication a échoué.'));
-      return ((await response.json()) as { transcript: PublishedTranscript }).transcript;
+      const response = await sendWriting(cues.flatMap(({ text }) => published.has(text) ? [] : [text]), () => withCurrentAccess(signal, { method: 'PUT',
+        headers: { ...headers, ...(privateRound() && { 'X-Canevif-Private-Round': '1' }) }, body: JSON.stringify({ expectedVersion, cues }) }, t('La publication a échoué.')));
+      const { transcript } = await response.json() as { transcript: PublishedTranscript };
+      known(transcript);
+      return transcript;
     }
     async function remove(expectedVersion: string, signal: AbortSignal) {
       await withCurrentAccess(signal, { method: 'DELETE', headers, body: JSON.stringify({ expectedVersion }) }, t('Le retrait a échoué.'));
     }
     return { read, save, remove };
-  }, [accountId, boardPath, draftScope, preview, writable]);
+  }, [accountId, boardPath, draftScope, preview, privateRound, writable]);
 
   const clearSelection = useCallback(() => {
     if (fileInput.current) fileInput.current.value = '';

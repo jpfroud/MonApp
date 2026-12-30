@@ -59,6 +59,7 @@ import { boardNoteGrantInput, delegatedNoteBearer, delegatedNoteChange, delegate
 import { boardCoverBodyLimit, decodeBoardCoverBase64 } from './board-covers.mjs';
 import { boardSpaceMoveInput } from './board-space-move.mjs';
 import { sharedTableViewGeneration, sharedTableViewUpdate } from './board-table-shared-view.mjs';
+import { latePrivateWriting } from './private-writing.mjs';
 import { syncedTablePresentationInput } from './board-synced-table-presentations.mjs';
 import { syncedCellLinkInput, syncedCopyInput, syncedCopyNavigationCursor, syncedTableEditBodyLimit, syncedTableEditInput } from './board-synced-copies.mjs';
 import { createBoardVersionCaptureExecutor } from './board-version-capture.mjs';
@@ -804,6 +805,15 @@ export function createCanevifServer({
     if (pins?.length !== 1 || pins[0] !== userId) {
       throw new RequestError(403, 'attachment_account_changed', 'Le compte actif a changé. Rouvrez les fichiers du tableau.');
     }
+  }
+
+  /** Une écriture latérale dit dans quel mode elle a été saisie : `run`, sans attente, suit alors les mêmes règles que le direct. */
+  function writtenDuring(request, boardId, run) {
+    const mark = request.headersDistinct['x-canevif-private-round'];
+    if (!mark) return run();
+    if (mark.length !== 1 || mark[0] !== '1') throw invalid('Le mode de cette écriture est invalide.');
+    try { return store.writtenInPrivate(run); }
+    catch (error) { throw store.privateWorkshop.isActive(boardId) ? error : latePrivateWriting(error); }
   }
 
   function requirePrincipalSession(request, principal) {
@@ -2496,8 +2506,8 @@ export function createCanevifServer({
             return json(response, 200, { table });
           }
           const input = syncedTableEditInput(await readJson(request, false, syncedTableEditBodyLimit));
-          const { table, revision, commit, sourceBoardId, ssoLease } =
-            store.syncedCopies.editTable(boardId, user.id, hash, copyId, input, principal);
+          const { table, revision, commit, sourceBoardId, ssoLease } = writtenDuring(request, boardId,
+            () => store.syncedCopies.editTable(boardId, user.id, hash, copyId, input, principal));
           if (commit) live.publishOperation(sourceBoardId, commit);
           setSyncedCopyLease(response, ssoLease);
           return json(response, 200, { table, revision });
@@ -3887,7 +3897,7 @@ export function createCanevifServer({
         const input = await readJson(request, false, method === 'PUT' ? transcriptBodyLimit : 256);
         requirePrincipalSession(request, principal);
         const result = method === 'PUT'
-          ? store.attachmentTranscripts.set(boardId, user.id, scope, id, fileVersion, attachmentTranscriptInput(input), principal)
+          ? writtenDuring(request, boardId, () => store.attachmentTranscripts.set(boardId, user.id, scope, id, fileVersion, attachmentTranscriptInput(input), principal))
           : store.attachmentTranscripts.remove(boardId, user.id, scope, id, fileVersion, attachmentTranscriptRemoval(input), principal);
         if (result.changed) live.broadcast(boardId, { type: 'attachments-changed' });
         return json(response, 200, result);
@@ -3922,7 +3932,8 @@ export function createCanevifServer({
           store.documentSuggestions.read(boardId, user.id, objectId, request.headers['x-canevif-draft-scope'], principal));
         const input = documentSuggestionInput(await readJson(request, false, documentSuggestionBodyLimit));
         requirePrincipalSession(request, principal);
-        const { receipt, changed, commits, conflict } = store.documentSuggestions.change(boardId, user.id, objectId, input, principal);
+        const { receipt, changed, commits, conflict } = writtenDuring(request, boardId,
+          () => store.documentSuggestions.change(boardId, user.id, objectId, input, principal));
         if (commits.length) live.publishContributionOperations(boardId, commits);
         if (changed) live.publishDocumentSuggestionChange(boardId, objectId);
         if (conflict) throw conflict;

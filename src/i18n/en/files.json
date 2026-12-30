@@ -1023,8 +1023,6 @@
   "sauvegardes-canevif.zip": "canevif-backups.zip",
   "son titre est trop long ou contient un caractère incompatible.": "its title is too long or has an unsupported character.",
   "un format de texte est incompatible.": "a text format isn’t supported.",
-  "un nœud de carte mentale ne peut pas conserver ses relations.": "a mind map node can’t keep its links.",
-  "un objet est groupé.": "an object is grouped.",
   "un objet présente une géométrie invalide.": "an object’s geometry isn’t valid.",
   "un objet rattaché dépasse les limites de la zone.": "an attached object goes beyond the area.",
   "un objet rattaché est invisible.": "an attached object is invisible.",
@@ -1033,11 +1031,11 @@
     "one": "1 object stays out of the file.",
     "other": "{count} objects stay out of the file."
   },
-  "un post-it dessiné exige un export de présentation en image.": "a sticky note with a drawing has to be exported as a picture presentation.",
   "un style de texte n’est pas pris en charge.": "a text style isn’t supported.",
   "un texte est trop long ou contient un caractère incompatible.": "a text is too long or has an unsupported character.",
   "une couleur ou une transparence n’est pas prise en charge.": "a color or a transparency isn’t supported.",
-  "une rotation ou une opacité n’est pas prise en charge.": "a rotation or an opacity isn’t supported.",
+  "Groupe {number}": "Group {number}",
+  "un objet est à demi transparent.": "an object is partly transparent.",
   "une sous-zone est rattachée à cette zone.": "a sub-area is attached to this area.",
   "une épaisseur de contour est invalide.": "an outline thickness isn’t valid.",
   "{boards}, dont {count} que personne n’a encore modifié | {boards}, dont {count} que personne n’a encore modifiés": {

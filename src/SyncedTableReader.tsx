@@ -20,6 +20,8 @@ type Props = {
   projectionDeadline: number;
   projectionWallDeadline: number;
   canAdjustHere: boolean;
+  /** Une manche privée est en cours sur ce tableau, au moment où l’on enregistre. */
+  privateRound: () => boolean;
   draftScope?: string;
   request: ApiRequest;
   refreshProjection: () => void;
@@ -69,7 +71,7 @@ function observeResponseLease() {
   };
 }
 
-function SyncedTableContents({ boardId, accountId, objectId, projectionDeadline, projectionWallDeadline, canAdjustHere,
+function SyncedTableContents({ boardId, accountId, objectId, projectionDeadline, projectionWallDeadline, canAdjustHere, privateRound,
   draftScope, request, refreshProjection }: Props) {
   const [snapshot, setTable] = useState<TableSnapshot>();
   const [unavailable, setUnavailable] = useState(false);
@@ -186,7 +188,7 @@ function SyncedTableContents({ boardId, accountId, objectId, projectionDeadline,
     const input = { id: crypto.randomUUID(), draftScope, expectedText, expectedTableFields, text };
     const responseLease = observeResponseLease();
     void request<{ table: TableView; revision: number }>(path, 'PATCH', input, signal,
-      { 'X-Canevif-Account': accountId }, responseLease.inspect).then(value => {
+      { 'X-Canevif-Account': accountId, ...(privateRound() && { 'X-Canevif-Private-Round': '1' }) }, responseLease.inspect).then(value => {
       if (controller.signal.aborted) return;
       signal.throwIfAborted();
       if (!freshProjection(lease.current) || (responseLease.expires && !freshProjection(responseLease.expires))) {
