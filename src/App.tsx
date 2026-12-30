@@ -282,7 +282,7 @@ import { forgetReplayIntent, rememberReplayIntent, replayFromUrl, replayLink, ta
 import type { ActivityResultAttemptCache } from './ActivityResultActions';
 import { replaceObjectText } from './board-find';
 import { noteEditorName, useNoteLastEditors, type NoteEditor, type NoteEditorSnapshot } from './use-note-last-editors';
-import { losesStyle, placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, type ExternalBoardPaste, type ExternalPasteMode } from './external-board-paste';
+import { losesStyle, pastedTextSize, placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, type ExternalBoardPaste, type ExternalPasteMode } from './external-board-paste';
 import { htmlHoldsText, readStyledPaste, styledHtmlLimit, styledParagraph } from './styled-paste';
 import { pasteUntouched, placePastedForm, type PasteChangeStep, type PastedForm } from './paste-change';
 import { followCopies } from './history-copies';
@@ -11065,6 +11065,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return;
     }
     if (viewIsHeld) { setNotice(followBlocked!); return; }
+    // Un message d’avant couvrirait la première étape.
+    setNotice('');
     try {
       let planned = false;
       if (activeOutlineScope && !remoteOutline) {
@@ -11777,6 +11779,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   viewHeld.current = viewIsHeld;
   const showBoardPanel = Boolean(panel && !canvasOnlyActive && !(sharedMode && presenting && panel === 'comments')
     && (panel !== 'presentation-outline' || desktopOutlineOpen));
+  // Un volet ouvert pour l’objet choisi ne le couvre pas : la vue glisse juste ce qu’il faut. Sur un petit écran, le volet prend toute la place.
+  const objectPanelOpen = showBoardPanel && (panel === 'properties' || panel === 'object-history');
+  useEffect(() => {
+    // Suivre quelqu’un passe avant : la vue est la sienne.
+    if (!objectPanelOpen || isCompactBoard() || followingRef.current) return;
+    const chosen = getSelection().filter(object => !mindMapView.hidden.has(object.id));
+    if (chosen.length && canvasPlacement.current?.reveal(selectionBounds(shownPlaces(chosen)), 'aside')) resumeNavigation();
+  }, [objectPanelOpen]);
   const leaveCanvasOnly = useCallback(() => {
     restoreCanvasControlsFocus.current = true;
     setCanvasOnly(false);
@@ -17251,10 +17261,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (createObjects(laid.objects, laid.formats)) { reportMasked(); show(); }
         return true;
       }
-      const width = 320;
+      const width = roomForText(isCompactBoard() ? { width: canvasArea.current?.clientWidth ?? 0, zoom: viewCenter.current.zoom } : undefined);
       const linkedText = address ? undefined : linkedSentence(text.replace(/\r\n?/gu, '\n'), window.location.origin);
       const withLinks = linkedText && sync.richCopyBatches && sync.richTextLinks && selectionReplicationAccess();
-      const pastedText: BoardObject = { id: crypto.randomUUID(), type: 'text', text: linkedText?.text ?? safeText, x: 0, y: 0, w: width, h: 64 };
+      const pastedText: BoardObject = { id: crypto.randomUUID(), type: 'text', text: linkedText?.text ?? safeText, x: 0, y: 0, w: width, h: 64, fontSize: pastedTextSize };
       // Mesurée d’emblée : une hauteur estimée serait corrigée plus tard, et l’annulation du collage refusée.
       const height = pastedText.h = canvasModule.fittedTextHeight(pastedText, withLinks ? linkedText.format : undefined);
       const { made: at, show } = landing.room(point, width, height, 'text');
@@ -18425,14 +18435,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         };
         assertEditableAccess();
         const signal = AbortSignal.any([AbortSignal.timeout(5000), controller.signal]);
-        const [module, selector, steps, snapshot] = await Promise.all([
+        const [module, selector, mediaReader, steps, snapshot] = await Promise.all([
           import('./board-pptx'),
           import('./board-pptx-editable-scene'),
+          import('./pptx-media'),
           readPlanSteps(signal),
           request<{ sequence: PresentationSequence; objects: BoardObject[]; linkedCopyIds: string[];
             textFormats?: EditablePowerPointTextFormat[]; plannerColumnIds?: string[] }>(
             sequencePath + '/editable-export', 'GET', undefined, signal,
-            { 'X-Canevif-Account': user.id, 'X-Canevif-Pptx-Text-Formats': '1', 'X-Canevif-Pptx-Planners': '1', 'X-Canevif-Pptx-Tables': '1', 'X-Canevif-Text-Highlights': '1' }),
+            { 'X-Canevif-Account': user.id, 'X-Canevif-Pptx-Text-Formats': '1', 'X-Canevif-Pptx-Planners': '1', 'X-Canevif-Pptx-Tables': '1', 'X-Canevif-Pptx-Media': '1', 'X-Canevif-Text-Highlights': '1' }),
         ]);
         assertEditableAccess();
         const requireConfirmedFormats = () => {
@@ -18447,10 +18458,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           }
         };
         requireConfirmedFormats();
+        // La page montre déjà ces images et ces tracés : le serveur dit lesquels peuvent sortir, et où ils sont.
+        const drawn = new Map(view.objects.map(object => [object.id, object]));
+        // Un objet que la page n’a pas encore reçu n’y entre pas : l’export le dit au lieu de le dessiner de travers.
+        for (const object of snapshot.objects) if (drawn.has(object.id)) drawn.set(object.id, { ...drawn.get(object.id), ...object });
+        const pictures = await mediaReader.readPptxPictures(snapshot.objects.flatMap(({ id, type }) => type === 'image' ? [{ id, url: drawn.get(id)?.url }] : []));
+        assertEditableAccess();
         const slides = await selector.prepareEditablePowerPointScene(shownObjects(readHiddenSteps(snapshot.objects)), { ...snapshot.sequence, frames: inPlanOrder(
           projectPresentationFrames(snapshot.objects.filter(object => object.frameParentId == null), snapshot.sequence).map(({ frame, omitted }) => ({ id: frame.id, omitted })), view.steps(steps)) },
           new Set(snapshot.linkedCopyIds), snapshot.textFormats, new Set(snapshot.plannerColumnIds),
-          new Set(snapshot.objects.flatMap(({ id }) => isGridArea(sync.objects.get(id)) ? [id] : [])), tagColors, tableWords);
+          new Set(snapshot.objects.flatMap(({ id }) => isGridArea(sync.objects.get(id)) ? [id] : [])), tagColors, tableWords, { pictures, objects: drawn });
         assertEditableAccess();
         const file = await module.renderEditableBoardPresentationPptx(slides, controller.signal);
         assertEditableAccess();
@@ -21134,8 +21151,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (started) {
           setToolPanel(null);
           focusBoardSurface();
-          // Son titre et ses colonnes se règlent à côté. Sur un petit écran, le volet couvrirait le planificateur.
-          if (!isCompactBoard()) setPanel('properties');
+          // Aucun volet ne s’ouvre de lui-même : le titre et les colonnes se règlent depuis la barre.
         }
         return started;
       } }, position, commit);
@@ -23462,7 +23478,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       : formattingTarget?.type === 'text' ? textControls(formattingTarget)
         : formattingTarget && isShape(formattingTarget) ? shapeControls(formattingTarget)
           : connectionFormatting ? connectorControls(connectionFormatting)
-            : toolbarFrame ? <>{plannerCommands(toolbarFrame) && <PlannerControls {...plannerCommands(toolbarFrame)} busy={sync.pendingByObject.has(toolbarFrame.id) || gridAreaSettling}/>}
+            : toolbarFrame ? <>{plannerCommands(toolbarFrame) && <PlannerControls {...plannerCommands(toolbarFrame)} settings={() => panel === 'properties' ? closeBoardPanel() : setPanel('properties')} open={panel === 'properties'} busy={sync.pendingByObject.has(toolbarFrame.id) || gridAreaSettling}/>}
               <AreaControls frame={toolbarFrame} busy={sync.pendingByObject.has(toolbarFrame.id) || gridAreaBusy}
               layout={gridAreaAvailable && sync.areaLayouts && !isPlanner(toolbarFrame) && !isPlannerColumn(toolbarFrame) ? grid => layoutArea(toolbarFrame.id, grid) : undefined}
               change={patch => changeFrameAppearance(toolbarFrame, patch, zoneStyleRevision, zoneStyleScope)}/></>
@@ -24597,7 +24613,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           return object && objectRowLabel(object);
         }}/>}
         {boardContext && availableContextActions.length > 0 && <BoardContextMenu
-          {...(boardContext.anchor ? { anchor: boardContext.anchor } : { x: boardContext.clientX, y: boardContext.clientY })}
+          {...(boardContext.anchor ? { anchor: boardContext.anchor } : { x: boardContext.clientX, y: boardContext.clientY })} byPointer={boardContext.byPointer}
           label={boardContext.objectId ? t('Actions de la sélection') : t('Actions du tableau')}
           actions={availableContextActions} close={closeBoardContext}/>}
         {projectionVeiled && <div className="presentation__veil" aria-hidden="true">{activeShared?.interrupted ? t('Présentation interrompue. Quittez-la pour revoir le tableau.') : t('Projection en pause.')}</div>}

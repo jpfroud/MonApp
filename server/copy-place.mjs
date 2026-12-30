@@ -15,24 +15,52 @@ const holds = (area, box, shift) => box.x + shift.x >= area.x && box.x + box.w +
 
 const place = ({ x, y, w, h }, shift = { x: 0, y: 0 }) => [x + shift.x, y + shift.y, w, h].map(value => Math.round(value * 10)).join(' ');
 
-/** Vrai quand la copie d’un de ces objets tomberait exactement sur un objet de même taille : on la croirait perdue. `others` n’est lu qu’au besoin. */
+const isLine = ({ type }) => type === 'line' || type === 'arrow' || type === 'connector';
+/** Un trait ne couvre rien ; une zone se dessine sous les objets et ne cache qu’une autre zone. */
+const hides = (source, other) => !isLine(source) && !isLine(other) && (source.type === 'frame') === (other.type === 'frame');
+/** Un bord commun ne cache rien. */
+const touches = 2;
+const upright = ({ x, y, w, h }) => ({ x: Math.min(x, x + w), y: Math.min(y, y + h), w: Math.abs(w), h: Math.abs(h) });
+
+/**
+ * Vrai quand la copie d’un de ces objets couvrirait un voisin, même en partie : le voisin, ou la copie, serait caché. Un objet qui contient
+ * déjà l’original, une grande image de fond par exemple, reçoit aussi la copie. `exactly` : seule compte la place exacte d’un objet de même
+ * taille, là où un léger décalage couvre forcément l’original. `others` n’est lu qu’au besoin.
+ */
 export function placesTaken(sources, others) {
-  let known;
-  return shift => {
-    known ??= new Set(others().map(object => place(object)));
-    return sources.some(source => known.has(place(source, shift)));
+  let exact, around;
+  const own = new Set(sources.flatMap(({ id }) => id ?? []));
+  return (shift, exactly = false) => {
+    if (!exact) {
+      const all = others();
+      exact = new Set(all.map(object => place(object)));
+      const boxes = all.filter(object => object.opacity !== 0 && !own.has(object.id)).map(object => ({ ...upright(object), type: object.type }));
+      around = sources.map(source => {
+        const from = upright(source);
+        return boxes.filter(other => hides(source, other) && !holds(other, from, { x: 0, y: 0 }));
+      });
+    }
+    return sources.some((source, index) => {
+      if (exact.has(place(source, shift))) return true;
+      if (exactly) return false;
+      const { x, y, w, h } = upright(source);
+      return around[index].some(other => Math.min(x + shift.x + w, other.x + other.w) - Math.max(x + shift.x, other.x) > touches
+        && Math.min(y + shift.y + h, other.y + other.h) - Math.max(y + shift.y, other.y) > touches);
+    });
   };
 }
 
 /** Au-delà, la copie recouvre plutôt que de partir trop loin. */
 const longestRow = 1000;
+/** Pas essayés de chaque côté avant de renoncer à rester près de l’original. */
+const nearSteps = 3;
 
 /**
- * Trajet d’une copie : à droite de toute la sélection, à la même hauteur, que la place soit libre ou non. `boxes` est la place que
+ * Trajet d’une copie : à droite de toute la sélection, à la même hauteur, au premier des trois pas qui ne couvre personne ; sinon dessous. `boxes` est la place que
  * prend chaque original, `bounds` les bords du tableau blanc, `zone` la zone libre qui tient la sélection. Quand la droite sort de
  * la zone ou du tableau blanc, la copie passe dessous ; si le dessous sort de la zone, elle la quitte par la droite. Dans le coin
  * du tableau blanc, elle recouvre l’original avec un léger décalage vers l’intérieur : répété, il ne retombe jamais sur une copie.
- * `taken` écarte une place où la copie cacherait exactement un objet : elle va alors un pas plus loin, au bout de la rangée.
+ * `taken` écarte une place où la copie cacherait un objet. Entourée de partout, elle se pose à droite, sans tomber exactement sur un autre.
  */
 export function copyShift(boxes, { bounds, zone, taken = () => false } = {}) {
   const box = boxAround(boxes);
@@ -41,22 +69,23 @@ export function copyShift(boxes, { bounds, zone, taken = () => false } = {}) {
   const across = { x: box.w + copyGap, y: 0 }, below = { x: 0, y: box.h + copyGap };
   const inCanvas = shift => !canvas || right + shift.x <= canvas.x + canvas.w && bottom + shift.y <= canvas.y + canvas.h;
   /** Première place libre dans cette direction, tant que `fits` l’accepte. */
-  const first = (step, fits) => {
-    for (let count = 1; count <= longestRow; count++) {
+  const first = (step, fits, steps = longestRow, exactly = false) => {
+    for (let count = 1; count <= steps; count++) {
       const shift = { x: step.x * count, y: step.y * count };
       if (!fits(shift)) return;
-      if (!taken(shift)) return shift;
+      if (!taken(shift, exactly)) return shift;
     }
   };
   const inZone = shift => holds(zone, box, shift) && inCanvas(shift);
   const within = zone && (first(across, inZone) ?? first(below, inZone));
   if (within) return within;
-  const beside = first(across, shift => !canvas || right + shift.x <= canvas.x + canvas.w)
+  const onRight = shift => !canvas || right + shift.x <= canvas.x + canvas.w, onBottom = shift => !canvas || bottom + shift.y <= canvas.y + canvas.h;
+  const beside = first(across, onRight, nearSteps) ?? first(below, onBottom, nearSteps) ?? first(across, onRight, longestRow, true)
     ?? (canvas && first(below, shift => bottom + shift.y <= canvas.y + canvas.h));
   if (beside) return beside;
   if (!canvas) return across;
   // Presque aussi grande que le tableau blanc, elle se décale d’autant qu’il reste de place.
   const step = (before, after) => before >= copyGap || before >= after ? -Math.max(0, Math.min(copyGap, before)) : Math.min(copyGap, after);
   const corner = { x: step(box.x - canvas.x, canvas.x + canvas.w - right), y: step(box.y - canvas.y, canvas.y + canvas.h - bottom) };
-  return (corner.x || corner.y) && first(corner, shift => holds(canvas, box, shift)) || corner;
+  return (corner.x || corner.y) && first(corner, shift => holds(canvas, box, shift), longestRow, true) || corner;
 }

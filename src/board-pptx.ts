@@ -35,6 +35,8 @@ export interface EditableBoardPresentationShape {
   paragraphs?: () => Iterable<EditableBoardPresentationParagraph>;
   /** Titre d’une colonne de planificateur : il appartient à la colonne et ne compte pas comme un objet de plus. */
   caption?: true;
+  /** Objet du tableau, pour que ses connecteurs s’y attachent. */
+  objectId?: string;
   /** Lien associé à l’objet : toute sa forme y mène. */
   link?: string;
 }
@@ -61,6 +63,39 @@ export interface EditableBoardPresentationTable extends Pick<EditableBoardPresen
   cells: readonly EditableBoardPresentationCell[];
 }
 
+/** Octets d’une image, dans un format que PowerPoint lit partout, et ses dimensions en pixels. */
+export type PptxPicture = { bytes: Uint8Array<ArrayBuffer>; extension: 'png' | 'jpg'; width: number; height: number };
+
+export interface EditableBoardPresentationPicture extends Pick<EditableBoardPresentationShape, 'x' | 'y' | 'width' | 'height'> {
+  kind: 'picture';
+  caption?: undefined;
+  objectId?: string;
+  image: PptxPicture;
+  /** Texte de remplacement ; vide, l’image est décorative. */
+  description?: string;
+}
+
+type LineHead = 'arrow' | 'triangle' | 'oval' | 'diamond';
+type LineAttachment = { objectId: string; side: 'top' | 'left' | 'bottom' | 'right' };
+
+/** Une ligne ou un connecteur, dans le repère de la diapositive. Il peut en sortir, comme à l’écran. */
+export interface EditableBoardPresentationLine {
+  kind: 'line';
+  caption?: undefined;
+  /** Sommets d’une ligne brisée, ou les quatre points d’une courbe. */
+  points: readonly { x: number; y: number }[];
+  curved: boolean;
+  stroke: string;
+  strokeWidth: number;
+  dash?: 'dashed' | 'wide' | 'dotted';
+  head?: LineHead;
+  tail?: LineHead;
+  from?: LineAttachment;
+  to?: LineAttachment;
+}
+
+export type EditableBoardPresentationItem = EditableBoardPresentationShape | EditableBoardPresentationTable | EditableBoardPresentationPicture | EditableBoardPresentationLine;
+
 export interface EditableBoardPresentationSlide {
   title: string;
   width: number;
@@ -69,7 +104,7 @@ export interface EditableBoardPresentationSlide {
   background?: string;
   /** Titre à l’intérieur de la zone : il appartient à la zone et ne compte pas comme un objet de plus. */
   heading?: EditableBoardPresentationShape;
-  shapes: readonly (EditableBoardPresentationShape | EditableBoardPresentationTable)[];
+  shapes: readonly EditableBoardPresentationItem[];
 }
 
 export const boardPresentationPptxLimits = Object.freeze({
@@ -84,6 +119,7 @@ export const editableBoardPresentationPptxLimits = Object.freeze({
   objects: editablePresentationLimits.objects,
   textUnits: 8192,
   xmlBytes: 4 * 1024 ** 2,
+  imageBytes: boardPresentationPptxLimits.imageBytes,
   maxFrameSide: 1e8,
 });
 
@@ -110,7 +146,7 @@ function relationships(entries: Array<readonly [kind: string, target: string, ex
     `<Relationship Id="rId${i + 1}" Type="${office}/${kind}" Target="${escapeXml(target)}"${external ? ' TargetMode="External"' : ''}/>`).join('')}</Relationships>`;
 }
 
-function contentTypes(slideIds: number[], includesImages: boolean) {
+function contentTypes(slideIds: number[], images: readonly PptxPicture['extension'][]) {
   const overrides = [
     ['presentation.xml', `${mime}.main+xml`],
     ['slideMasters/slideMaster1.xml', `${contentType}.presentationml.slideMaster+xml`],
@@ -119,7 +155,7 @@ function contentTypes(slideIds: number[], includesImages: boolean) {
     ...slideIds.map(number => [`slides/slide${number}.xml`, `${contentType}.presentationml.slide+xml`]),
   ];
   return `${xml}<Types xmlns="${packageNamespace}/content-types">
-  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>${includesImages ? '\n  <Default Extension="jpg" ContentType="image/jpeg"/>' : ''}
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>${[...new Set(images)].map(extension => `\n  <Default Extension="${extension}" ContentType="image/${extension === 'jpg' ? 'jpeg' : extension}"/>`).join('')}
   ${overrides.map(([part, type]) => `<Override PartName="/ppt/${part}" ContentType="${type}"/>`).join('')}
 </Types>`;
 }
@@ -203,9 +239,9 @@ function slidePart(slide: BoardPresentationSlide, number: number) {
 type PresentationParts = Record<string, Uint8Array>;
 type EncodeXml = (value: string) => Uint8Array;
 
-function presentationParts(slideIds: number[], encode: EncodeXml, includesImages: boolean): PresentationParts {
+function presentationParts(slideIds: number[], encode: EncodeXml, images: readonly PptxPicture['extension'][]): PresentationParts {
   return {
-    '[Content_Types].xml': encode(contentTypes(slideIds, includesImages)),
+    '[Content_Types].xml': encode(contentTypes(slideIds, images)),
     '_rels/.rels': encode(relationships([['officeDocument', 'ppt/presentation.xml']])),
     'ppt/presentation.xml': encode(presentationPart(slideIds)),
     'ppt/_rels/presentation.xml.rels': encode(relationships([['slideMaster', 'slideMasters/slideMaster1.xml'], ...slideIds.map(number =>
@@ -219,13 +255,14 @@ function presentationParts(slideIds: number[], encode: EncodeXml, includesImages
 }
 
 function addSlideParts(files: PresentationParts, number: number, markup: string, encode: EncodeXml, jpeg?: Uint8Array,
-  links?: ReadonlyMap<string, string>) {
+  links?: ReadonlyMap<string, string>, pictures?: Iterable<string>) {
   const references: Array<readonly [string, string, true?]> = [['slideLayout', '../slideLayouts/slideLayout1.xml']];
   if (jpeg) {
     files[`ppt/media/slide${number}.jpg`] = jpeg;
     references.push(['image', `../media/slide${number}.jpg`]);
   }
   if (links) for (const target of links.keys()) references.push(['hyperlink', target, true]);
+  if (pictures) for (const name of pictures) references.push(['image', `../media/${name}`]);
   files[`ppt/slides/slide${number}.xml`] = encode(markup);
   const related = encode(relationships(references));
   files[`ppt/slides/_rels/slide${number}.xml.rels`] = related;
@@ -248,7 +285,7 @@ export async function renderBoardPresentationPptx(slides: readonly BoardPresenta
 
   const { strToU8, zipSync } = await import('fflate');
   const slideIds = slides.map((_, index) => index + 1);
-  const files = presentationParts(slideIds, strToU8, true);
+  const files = presentationParts(slideIds, strToU8, ['jpg']);
 
   for (const number of slideIds) {
     signal?.throwIfAborted();
@@ -295,7 +332,7 @@ function linkMarkup(link: string, links: Map<string, string>) {
   if (!target) throw new Error(t('Un lien de texte est incompatible avec PowerPoint.'));
   let id = links.get(target);
   if (id === undefined) {
-    id = `rId${links.size + 2}`; // rId1 is always the slide layout.
+    id = `rId${links.size + 2}`; // rId1 is always the slide layout, and pictures come after the links.
     links.set(target, id);
   }
   return `<a:hlinkClick r:id="${id}"/>`;
@@ -430,10 +467,61 @@ function editableTableMarkup(table: EditableBoardPresentationTable, line: string
   return `<a:tbl><a:tblPr/><a:tblGrid>${sides(table.columnWidths, table.x).map(width => `<a:gridCol w="${width}"/>`).join('')}</a:tblGrid>${rows}</a:tbl>`;
 }
 
-function editableShapePart(shape: EditableBoardPresentationShape | EditableBoardPresentationTable, slide: EditableBoardPresentationSlide,
-  geometry: ReturnType<typeof slideGeometry>, id: number, links: Map<string, string>) {
-  const { kind, x, y, width, height, fill, stroke } = shape;
-  if (kind !== 'table' && !Object.hasOwn(editablePresets, kind) || ![x, y, width, height].every(Number.isFinite)
+type PlacedIds = ReadonlyMap<string, { id: number; kind: EditableBoardPresentationItem['kind'] }>;
+
+/** Rang des points d’attache que PowerPoint numérote sur chaque forme, dans le sens inverse des aiguilles d’une montre depuis le haut. */
+const attachmentSites = { four: { top: 0, left: 1, bottom: 2, right: 3 }, eight: { top: 0, left: 2, bottom: 4, right: 6 } } as const;
+
+/** Un trait droit ou coudé devient un connecteur de PowerPoint, attaché à ses formes ; tout autre tracé garde son dessin. */
+function editableLinePart(line: EditableBoardPresentationLine, geometry: ReturnType<typeof slideGeometry>, id: number, placed: PlacedIds) {
+  const { scale } = geometry;
+  if (line.points.length < 2 || !line.points.every(({ x, y }) => [x, y].every(Number.isFinite)) || !Number.isFinite(line.strokeWidth) || line.strokeWidth <= 0) throw new Error(t('Une ligne est incompatible avec PowerPoint.'));
+  const points = line.points.map(({ x, y }) => ({ x: geometry.x + Math.round(x * scale), y: geometry.y + Math.round(y * scale) }));
+  if (points.some(({ x, y }) => Math.abs(x) > 2_000_000_000 || Math.abs(y) > 2_000_000_000)) throw new Error(t('Une ligne est incompatible avec PowerPoint.'));
+  const [start, end] = [points[0], points[points.length - 1]];
+  const width = Math.min(20_116_800, Math.max(1, Math.round(line.strokeWidth * scale)));
+  const dash = line.dash === 'dashed' ? '<a:prstDash val="dash"/>' : line.dash === 'dotted' ? '<a:prstDash val="dot"/>' : line.dash === 'wide' ? '<a:custDash><a:ds d="400000" sp="800000"/></a:custDash>' : '';
+  const tip = (place: 'head' | 'tail') => line[place] ? `<a:${place}End type="${line[place]}"/>` : '';
+  const ink = `<a:ln w="${width}"${line.dash === 'dotted' ? ' cap="rnd"' : ''}>${solidFill(line.stroke)}${dash}<a:round/>${tip('head')}${tip('tail')}</a:ln>`;
+  const named = `<p:cNvPr id="${id}" name="${escapeXml(t('Connecteur {number}', { number: id - 1 }))}"/>`;
+  const attached = (place: 'st' | 'end', target: LineAttachment | undefined) => {
+    const node = target && placed.get(target.objectId);
+    if (!node || node.kind === 'triangle' || node.kind === 'table') return '';
+    return `<a:${place}Cxn id="${node.id}" idx="${attachmentSites[node.kind === 'ellipse' ? 'eight' : 'four'][target.side]}"/>`;
+  };
+  const connector = (preset: string, frame: string, adjust = '') => `<p:cxnSp><p:nvCxnSpPr>${named}<p:cNvCxnSpPr>${attached('st', line.from)}${attached('end', line.to)}</p:cNvCxnSpPr><p:nvPr/></p:nvCxnSpPr>`
+    + `<p:spPr>${frame}<a:prstGeom prst="${preset}"><a:avLst>${adjust}</a:avLst></a:prstGeom>${ink}</p:spPr></p:cxnSp>`;
+  const [dx, dy] = [end.x - start.x, end.y - start.y];
+  if (!line.curved && points.length === 2) {
+    return connector('straightConnector1', `<a:xfrm${dx < 0 ? ' flipH="1"' : ''}${dy < 0 ? ' flipV="1"' : ''}><a:off x="${Math.min(start.x, end.x)}" y="${Math.min(start.y, end.y)}"/><a:ext cx="${Math.abs(dx)}" cy="${Math.abs(dy)}"/></a:xfrm>`);
+  }
+  if (!line.curved && points.length === 4) {
+    const [, first, second] = points;
+    const across = Math.abs(first.y - start.y) <= 1 && Math.abs(second.x - first.x) <= 1 && Math.abs(end.y - second.y) <= 1;
+    const down = Math.abs(first.x - start.x) <= 1 && Math.abs(second.y - first.y) <= 1 && Math.abs(end.x - second.x) <= 1;
+    const [run, reach] = across ? [dx, first.x - start.x] : [dy, first.y - start.y];
+    const bend = Math.round(reach / run * 100_000);
+    if ((across || down) && Math.abs(run) > 1 && Math.abs(bend) < 1_000_000) {
+      const adjust = `<a:gd name="adj1" fmla="val ${bend}"/>`;
+      if (across) return connector('bentConnector3', `<a:xfrm${dx < 0 ? ' flipH="1"' : ''}${dy < 0 ? ' flipV="1"' : ''}><a:off x="${Math.min(start.x, end.x)}" y="${Math.min(start.y, end.y)}"/><a:ext cx="${Math.abs(dx)}" cy="${Math.abs(dy)}"/></a:xfrm>`, adjust);
+      // Le même coude, tourné d’un quart de tour : son cadre s’écrit avant la rotation, autour du même centre.
+      const [w, h] = [Math.abs(dy), Math.abs(dx)];
+      return connector('bentConnector3', `<a:xfrm rot="${dy > 0 ? 5_400_000 : 16_200_000}"${dy > 0 === dx > 0 ? ' flipV="1"' : ''}><a:off x="${Math.round((start.x + end.x - w) / 2)}" y="${Math.round((start.y + end.y - h) / 2)}"/><a:ext cx="${w}" cy="${h}"/></a:xfrm>`, adjust);
+    }
+  }
+  const [left, top] = [Math.min(...points.map(({ x }) => x)), Math.min(...points.map(({ y }) => y))];
+  const [w, h] = [Math.max(...points.map(({ x }) => x)) - left, Math.max(...points.map(({ y }) => y)) - top];
+  const place = ({ x, y }: { x: number; y: number }) => `<a:pt x="${x - left}" y="${y - top}"/>`;
+  const drawn = line.curved ? `<a:cubicBezTo>${points.slice(1).map(place).join('')}</a:cubicBezTo>` : points.slice(1).map(point => `<a:lnTo>${place(point)}</a:lnTo>`).join('');
+  return `<p:sp><p:nvSpPr>${named}<p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${left}" y="${top}"/><a:ext cx="${w}" cy="${h}"/></a:xfrm>`
+    + `<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="r" b="b"/><a:pathLst><a:path w="${w}" h="${h}" fill="none"><a:moveTo>${place(start)}</a:moveTo>${drawn}</a:path></a:pathLst></a:custGeom><a:noFill/>${ink}</p:spPr></p:sp>`;
+}
+
+function editableShapePart(shape: EditableBoardPresentationItem, slide: EditableBoardPresentationSlide,
+  geometry: ReturnType<typeof slideGeometry>, id: number, links: Map<string, string>, placed: PlacedIds, picture: (image: PptxPicture) => string) {
+  if (shape.kind === 'line') return editableLinePart(shape, geometry, id, placed);
+  const { kind, x, y, width, height } = shape;
+  if (kind !== 'table' && kind !== 'picture' && !Object.hasOwn(editablePresets, kind) || ![x, y, width, height].every(Number.isFinite)
     || x < 0 || y < 0 || width <= 0 || height <= 0 || x + width > slide.width || y + height > slide.height) {
     throw new Error(t('Une forme est incompatible ou dépasse les limites de la zone.'));
   }
@@ -443,6 +531,14 @@ function editableShapePart(shape: EditableBoardPresentationShape | EditableBoard
   const w = Math.round((x + width) * scale) - left;
   const h = Math.round((y + height) * scale) - top;
   if (w < 1 || h < 1) throw new Error(t('Une forme est trop petite à l’échelle de la diapositive.'));
+  const frame = `<a:off x="${geometry.x + left}" y="${geometry.y + top}"/><a:ext cx="${w}" cy="${h}"/>`;
+  if (shape.kind === 'picture') {
+    const described = shape.description ?? '';
+    if (invalidXmlText.test(described)) throw new Error(t('Une forme est incompatible ou dépasse les limites de la zone.'));
+    return `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="${escapeXml(t('Image {number}', { number: id - 1 }))}"${described ? ` descr="${escapeXml(described)}"` : ''}/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>`
+      + `<p:blipFill><a:blip r:embed="${picture(shape.image)}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm>${frame}</a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`;
+  }
+  const { fill, stroke } = shape;
   const strokeWidth = shape.strokeWidth ?? 1.8;
   if (!Number.isFinite(strokeWidth) || strokeWidth < 0) throw new Error(t('Une épaisseur de trait est invalide.'));
   const strokeColor = solidFill(stroke);
@@ -453,13 +549,12 @@ function editableShapePart(shape: EditableBoardPresentationShape | EditableBoard
   const line = strokeColor && strokeWidth ? `<a:ln w="${lineWidth}">${strokeColor}</a:ln>` : '<a:ln><a:noFill/></a:ln>';
   const paint = solidFill(fill) || '<a:noFill/>';
   const named = `<p:cNvPr id="${id}" name="${escapeXml(t('Objet {number}', { number: id - 1 }))}"${shape.link === undefined ? '/>' : `>${linkMarkup(shape.link, links)}</p:cNvPr>`}`;
-  const frame = `<a:off x="${geometry.x + left}" y="${geometry.y + top}"/><a:ext cx="${w}" cy="${h}"/>`;
-  if (kind === 'table') return `<p:graphicFrame><p:nvGraphicFramePr>${named}<p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>`
+  if (shape.kind === 'table') return `<p:graphicFrame><p:nvGraphicFramePr>${named}<p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>`
     + `<p:xfrm>${frame}</p:xfrm><a:graphic><a:graphicData uri="${tableNamespace}">${editableTableMarkup(shape, line, paint, scale, links)}</a:graphicData></a:graphic></p:graphicFrame>`;
-  const textbox = kind === 'text' ? ' txBox="1"' : '';
+  const textbox = shape.kind === 'text' ? ' txBox="1"' : '';
   return `<p:sp><p:nvSpPr>${named}<p:cNvSpPr${textbox}/><p:nvPr/></p:nvSpPr>`
     + `<p:spPr><a:xfrm>${frame}</a:xfrm>`
-    + `<a:prstGeom prst="${editablePresets[kind]}"><a:avLst/></a:prstGeom>${paint}${line}</p:spPr>${editableTextBody(shape, scale, links)}</p:sp>`;
+    + `<a:prstGeom prst="${editablePresets[shape.kind]}"><a:avLst/></a:prstGeom>${paint}${line}</p:spPr>${editableTextBody(shape, scale, links)}</p:sp>`;
 }
 
 export async function renderEditableBoardPresentationPptx(
@@ -477,7 +572,20 @@ export async function renderEditableBoardPresentationPptx(
 
   const { strToU8, zipSync } = await import('fflate');
   const slideIds = slides.map((_, index) => index + 1);
-  const files = presentationParts(slideIds, strToU8, false);
+  const files = presentationParts(slideIds, strToU8, slides.flatMap(slide => slide.shapes.flatMap(shape => shape.kind === 'picture' ? [shape.image.extension] : [])));
+  const pictureNames = new Map<PptxPicture, string>();
+  let imageBytes = 0;
+  /** Une image posée plusieurs fois n’est enregistrée qu’une fois. */
+  function pictureName(image: PptxPicture) {
+    let name = pictureNames.get(image);
+    if (name) return name;
+    imageBytes += image.bytes.byteLength;
+    if (imageBytes > limits.imageBytes) throw new Error(t('Les images de l’export PowerPoint dépassent {mebibytes} Mio.', { mebibytes: limits.imageBytes / 1024 ** 2 }));
+    name = `image${pictureNames.size + 1}.${image.extension}`;
+    pictureNames.set(image, name);
+    files[`ppt/media/${name}`] = image.bytes;
+    return name;
+  }
   const encoder = new TextEncoder();
   let xmlBytes = 0;
   function addXmlBytes(size: number) {
@@ -504,11 +612,20 @@ export async function renderEditableBoardPresentationPptx(
       if (!Number.isFinite(geometry.scale) || geometry.w < 1 || geometry.h < 1) throw new Error(t('La zone est trop étroite à l’échelle de la diapositive.'));
       const open = countXml(`${xml}<p:sld ${namespaces}><p:cSld name="${escapeXml(name)}">${slideBackground(slide.background)}<p:spTree>${group}`);
       const links = new Map<string, string>();
-      const shapes = (slide.heading ? [slide.heading, ...slide.shapes] : slide.shapes)
-        .map((shape, index) => countXml(editableShapePart(shape, slide, geometry, index + 2, links)));
+      const items = slide.heading ? [slide.heading, ...slide.shapes] : slide.shapes;
+      const placed: PlacedIds = new Map(items.flatMap((item, index) => 'objectId' in item && item.objectId ? [[item.objectId, { id: index + 2, kind: item.kind }]] : []));
+      // Le nombre de liens se connaît à la fin : les images s’écrivent d’abord avec un repère, remplacé ensuite.
+      const pictures: string[] = [];
+      const picture = (image: PptxPicture) => {
+        const name = pictureName(image);
+        if (!pictures.includes(name)) pictures.push(name);
+        return `image${pictures.indexOf(name)}`;
+      };
+      const shapes = items.map((shape, index) => countXml(editableShapePart(shape, slide, geometry, index + 2, links, placed, picture)))
+        .map(markup => markup.replace(/ r:embed="image(\d+)"/gu, (_, rank) => ` r:embed="rId${links.size + 2 + Number(rank)}"`));
       const close = countXml(`</p:spTree></p:cSld>${colorMapOverride}</p:sld>`);
-      const relationshipBytes = addSlideParts(files, number, open + shapes.join('') + close, strToU8, undefined, links);
-      if (links.size) addXmlBytes(relationshipBytes);
+      const relationshipBytes = addSlideParts(files, number, open + shapes.join('') + close, strToU8, undefined, links, pictures);
+      if (links.size || pictures.length) addXmlBytes(relationshipBytes);
     } catch (error) {
       throw new Error(t('Zone « {name} ». {reason}', { name, reason: error instanceof Error ? error.message : t('Le rendu PowerPoint est indisponible.') }));
     }

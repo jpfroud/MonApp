@@ -861,7 +861,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         close={votes.closePage} picture={id => votedPicture(module, objects, id)}
         show={results => { votes.choose(results); votes.closePage(); command('fit'); }}
         locate={id => { votes.closePage(); chooseTool('select'); setSelectedIds([id]); command('selection', { selectionIds: [id] }); }}/>}
-      {context && <BoardContextMenu {...(context.anchor ? { anchor: context.anchor } : { x: context.clientX, y: context.clientY })}
+      {context && <BoardContextMenu {...(context.anchor ? { anchor: context.anchor } : { x: context.clientX, y: context.clientY })} byPointer={context.byPointer}
         label={context.objectId ? t('Actions de la sélection') : t('Actions du tableau')} actions={context.objectId ? context.anchor ? objectActions() : tableCellActions(selected, canEdit ? gestures.tableCells : undefined, { whole: objectActions() }) : boardActions(context.point)} close={closeContext}/>}
       {commentTarget && <VisitorNoteComments target={commentTarget} epoch={commentEpoch} readyEpoch={readyEpoch} watch={watchComments}
         draft={commentDraft} changeDraft={draft => changeCommentDraft(commentTarget, draft)}

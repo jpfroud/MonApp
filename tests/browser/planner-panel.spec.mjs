@@ -1,4 +1,4 @@
-// Volet d’un planificateur : il s’ouvre à la pose, et y règle le titre et les colonnes.
+// Volet d’un planificateur : ouvert depuis sa barre, il règle le titre et les colonnes sans couvrir le planificateur.
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { plannersOf } from '../../server/planner.mjs';
@@ -15,10 +15,15 @@ async function placed(page) {
   await page.getByRole('button', { name: 'Planificateur', exact: true }).click();
   const planner = async () => plannersOf((await (await page.request.get(`/api/boards/${id}`)).json()).objects)[0];
   await expect.poll(async () => Boolean(await planner())).toBe(true);
+  const settings = page.getByRole('button', { name: 'Titre et colonnes', exact: true });
+  await expect(settings).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByRole('button', { name: 'Fermer le volet', exact: true })).toHaveCount(0);
+  await settings.click();
+  await expect(settings).toHaveAttribute('aria-pressed', 'true');
   return { id, planner, titles: async () => (await planner()).columns.map(({ text }) => text) };
 }
 
-test('à la pose, le volet nomme le planificateur, range ses colonnes et en ajoute', async ({ page }) => {
+test('depuis la barre, le volet nomme le planificateur, range ses colonnes et en ajoute', async ({ page }) => {
   const { planner, titles } = await placed(page);
   const panel = page.getByRole('region', { name: 'Planificateur', exact: true });
   await expect(panel).toBeVisible();

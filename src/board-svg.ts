@@ -25,7 +25,7 @@ import { deriveMindMapBranches } from './mind-map';
 import { hasImageCaption, imageCaptionBand, imageCaptionHidden, imageCaptionLayout } from './image-caption.ts';
 import { bareFigure, figureDetails, isFigure, shownShape } from './figure-shapes.ts';
 import { centersShapeLabel, outsideLabelBounds, shapeLabelArea, shapeLabelInset, shapeVertices } from './shape-geometry';
-import { stickyTagBadge, stickyTagBadgeStyle, stickyTagChips, tagChipOutline } from './sticky-tag-badge';
+import { stickyTagBadgeStyle, stickyTagChips, tagChipOutline } from './sticky-tag-badge';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout.ts';
 import { roundedSticky, stickyBorderInk } from './sticky-appearance.ts';
 import { projectStickySketch, sketchInk, stickySketchStrokeWidth } from './sticky-sketch.ts';
@@ -472,7 +472,6 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
       + `<text x="${n(center.x)}" y="${n(labelBaseline)}" clip-path="${labelClip}" text-anchor="middle" font-family="${fontFamily}" font-size="${n(fontSize)}" font-weight="600" fill="${ink}">${xml(label)}</text>`;
   } else {
     const source = type === 'image' ? rasterSource(object.url) : undefined;
-    const tag = sticky ? stickyTagBadge(object) : null;
     if (type === 'text' && textBackground) {
       content = `<rect ${rect(object)} fill="${textBackground}"/>`;
     } else if (type !== 'text' && (!source || object.fill || object.stroke)) {
@@ -502,18 +501,12 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
     }
     content += type === 'table' ? table(scene, object, stroke, width)
       : source ? imageCaption(scene, object) : objectLabel(scene, object, type === 'image' ? t('Image non intégrée') : object.text ?? '', bpmn?.label, rich, textBackground);
-    const chips = tag && stickyTagChips(object, scene.tagColors);
+    const chips = sticky && stickyTagChips(object, scene.tagColors);
     if (chips) for (const chip of chips) {
       content += `<rect ${rect(chip, 5 * chip.scale)} fill="${chip.fill}"/>`
         + `<rect ${rect({ x: chip.x + 0.5, y: chip.y + 0.5, w: chip.w - 1, h: chip.h - 1 }, 5 * chip.scale - 0.5)} fill="none" stroke="${chip.ink}" stroke-opacity="${tagChipOutline}"/>`
         + `<text x="${n(chip.x + 7 * chip.scale)}" y="${n(chip.y + chip.h / 2)}" dominant-baseline="central" font-family="${fontFamily}" font-size="${n(stickyTagBadgeStyle.size * chip.scale)}" font-weight="650" fill="${chip.ink}"`
         + `${singleLine(chip.label)} clip-path="${scene.clip({ x: chip.x + 6 * chip.scale, y: chip.y, w: chip.w - 12 * chip.scale, h: chip.h })}">${xml(chip.label)}</text>`;
-    } else if (tag) {
-      const style = stickyTagBadgeStyle;
-      const styleAttrs = `y="${n(tag.y + tag.h / 2)}" dominant-baseline="central" font-family="${fontFamily}" font-size="${n(style.size * tag.scale)}" font-weight="650" fill="${style.ink}"`;
-      content += `<rect ${rect(tag, 5 * tag.scale)} fill="${style.fill}"/>`;
-      content += `<text x="${n(tag.x + 7 * tag.scale)}" ${styleAttrs}${singleLine(tag.label)} clip-path="${scene.clip({ x: tag.x + 6 * tag.scale, y: tag.y, w: tag.labelWidth + 1, h: tag.h })}">${xml(tag.label)}</text>`;
-      if (tag.count) content += `<text x="${n(tag.x + tag.w - 7 * tag.scale)}" text-anchor="end" ${styleAttrs}>${tag.count}</text>`;
     }
   }
   const opacity = n(Math.min(1, Math.max(0, object.opacity ?? 1)));

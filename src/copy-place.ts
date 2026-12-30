@@ -35,8 +35,8 @@ function heldPlace(note: BoardObject, read: (id: string) => BoardObject | undefi
 export const roomOf = ({ x, y, w, h }: BoardObject): BoardCanvasBounds => ({ width: w, height: h, x: x + w / 2, y: y + h / 2 });
 
 /**
- * Trajet de « Dupliquer » : la copie se pose à droite de la sélection. `scene` est tout le tableau : la copie n’y cache exactement aucun
- * objet, par exemple une première copie du même original.
+ * Trajet de « Dupliquer » : la copie se pose à droite de la sélection. `scene` est tout le tableau : la copie n’y cache aucun objet,
+ * une première copie du même original comprise.
  */
 export function besideSelection(selection: readonly BoardObject[], read: (id: string) => BoardObject | undefined = () => undefined,
   bounds?: BoardCanvasBounds | null, scene?: () => readonly BoardObject[]): Point {

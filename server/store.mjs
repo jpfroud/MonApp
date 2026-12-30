@@ -7401,7 +7401,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     presentationQuizzes,
     /** Ce dont dépend le contenu qu’un export livre à cette personne, en plus des objets : mode privé, étapes masquées et droit de les révéler. */
     exportVeil: (boardId, userId) => JSON.stringify([privateWorkshop.isActive(boardId), mayRevealSteps(boardId, userId), presentationOutline.covers(boardId)]),
-    editablePresentationScene(boardId, userId, principal, { includeTextFormats = false, includeHighlights = false, includePlanners = false, includeTables = false } = {}) {
+    editablePresentationScene(boardId, userId, principal, { includeTextFormats = false, includeHighlights = false, includePlanners = false, includeTables = false, includeMedia = false } = {}) {
       return transaction(() => {
         const board = requireBoardWithSso(boardId, userId, undefined, principal);
         requireReplication(board);
@@ -7433,6 +7433,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           'fontSize', 'fontWeight', 'fontStyle', 'textAlign', 'frameTitleHidden', 'figure'];
         // Couleurs, fusions, tailles et colonnes d’un tableau de cellules.
         const tableFields = [...fields, 'points'];
+        // Une image ou une liaison ne donne que sa place et son texte : la page, qui les montre déjà, a l’image et le tracé.
+        const mediaTypes = new Set(['image', 'line', 'arrow', 'connector']);
+        const mediaFields = [...fields, 'imageAlt'];
         let bytes = includeTextFormats ? Buffer.byteLength(',"textFormats":[]') : 0;
         for (const { id } of sequence.frames) {
           if (view?.hidden.has(id)) {
@@ -7469,7 +7472,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             }
             // Only native candidate objects can contribute content to this projection.
             const supported = member.type === 'rect' || member.type === 'ellipse' || member.type === 'text'
-              || (includeTextFormats && member.type === 'sticky') || includeTables && member.type === 'table';
+              || (includeTextFormats && member.type === 'sticky') || includeTables && member.type === 'table'
+              || includeMedia && mediaTypes.has(member.type);
             if (!supported) {
               const name = frame.text?.trim().slice(0, 160) || phrase('sans titre');
               throw new RequestError(409, 'editable_presentation_object', member.type === 'image'
@@ -7500,15 +7504,17 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         }
 
         function add(row, object) {
-          charge(Buffer.byteLength(row.payload));
           const source = object ?? JSON.parse(row.payload);
+          const media = mediaTypes.has(source.type);
+          // Les octets d’une image ne partent pas : ils ne comptent pas.
+          charge(media ? Buffer.byteLength(JSON.stringify({ ...source, url: undefined })) : Buffer.byteLength(row.payload));
           if (source.stickySketch?.length) {
             throw new RequestError(409, 'editable_presentation_object', 'Un post-it dessiné exige un export de présentation en image.');
           }
           const linked = boardSyncedCopies.isLinked(boardId, source.id, row.created_revision);
           if (linked) linkedCopyIds.push(source.id);
           const shown = shownFrame(source);
-          objects.push(Object.fromEntries((source.type === 'table' ? tableFields : fields).filter(field => Object.hasOwn(shown, field)).map(field => [field, shown[field]])));
+          objects.push(Object.fromEntries((source.type === 'table' ? tableFields : media ? mediaFields : fields).filter(field => Object.hasOwn(shown, field)).map(field => [field, shown[field]])));
           const shapeLabel = richTextShapeLabelTypes.includes(source.type);
           if (linked || (!shapeLabel && (!includeTextFormats || !isEditableRichTextLabelType(source.type)))) return;
           const format = projectBoardTextFormat(source, boardRichText.read(boardId, source.id, row.created_revision), { shapeLabels: true, highlights: includeHighlights });

@@ -85,6 +85,9 @@ test('object actions put editing first and group or ungroup in one reversible st
     await rightAt(canvas, view(), notePoint);
     await expect(items).toHaveText(['Informations', 'Copier le lien', 'Ajouter du contenu', 'Organiser', 'Verrouiller', 'Modifier le texte',
       'Passer au croquis', 'Dupliquer', 'Copier', 'Télécharger', 'Ajouter à', 'Vider le contenu', 'Supprimer']);
+    // Au clic droit, aucune ligne n’est encadrée ; la première flèche choisit la première.
+    await expect(menu).toBeFocused();
+    await editor.keyboard.press('ArrowDown');
     await expect(items.first()).toBeFocused();
     await editor.keyboard.press('ArrowDown');
     await expect(action(menu, 'Copier le lien')).toBeFocused();
@@ -460,6 +463,8 @@ test('a letter finds and cycles matching context actions without invoking them',
   const matches = labels.map(label => label.trim()).filter(label => label.startsWith('C'));
   expect(matches.length).toBeGreaterThan(1);
   const focused = selection.locator('[role="menuitem"]:focus');
+  await expect(focused).toHaveCount(0);
+  await page.keyboard.press('ArrowDown');
   const previous = (await focused.textContent()).trim();
   const ordered = [...matches.slice(matches.indexOf(previous) + 1), ...matches.slice(0, matches.indexOf(previous) + 1)];
   for (const [index, label] of [...ordered, ordered[0]].entries()) {
@@ -1062,9 +1067,9 @@ test('line connector and image shortcuts reuse the native canvas tools', async (
 
   await canvas.press('Escape');
   await canvas.press('Control+Alt+KeyC');
-  // Sans sélection, la liaison naît au centre de la vue, choisie.
+  // Sans sélection, la liaison naît au centre de la vue, choisie, à côté de la ligne déjà là.
   await expect.poll(async () => (await snapshot(page, boardId)).objects.filter(object => object.type === 'connector'))
-    .toEqual([expect.objectContaining({ x: -81, y: 0, w: 162, h: 0, lineEndArrow: 'arrow' })]);
+    .toEqual([expect.objectContaining({ x: -81, y: -34.5, w: 162, h: 0, lineEndArrow: 'arrow' })]);
   await expect(button('Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
   await canvas.press('Delete');
   await expect.poll(async () => (await snapshot(page, boardId)).objects).toHaveLength(3);

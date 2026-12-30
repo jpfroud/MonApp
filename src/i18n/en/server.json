@@ -832,6 +832,7 @@
   "La version demandée de l’archive native est inconnue.": "The requested native archive version is unknown.",
   "La version des formats du PowerPoint modifiable est invalide.": "The format version for the editable PowerPoint isn’t valid.",
   "La version des planificateurs du PowerPoint modifiable est invalide.": "The planner version for the editable PowerPoint isn’t valid.",
+  "La version des images du PowerPoint modifiable est invalide.": "The image version for the editable PowerPoint isn’t valid.",
   "La version des tableaux du PowerPoint modifiable est invalide.": "The table version for the editable PowerPoint isn’t valid.",
   "La version des règles de détection est invalide.": "The detection rules version isn’t valid.",
   "La version du catalogue publié est requise.": "The published catalog version is required.",

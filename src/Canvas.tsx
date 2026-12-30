@@ -80,7 +80,7 @@ import { mindMapBranchIds, mindMapNeighbour, resizedMindMapBox, type MindMapSide
 import { branchDrag, branchTarget, type BranchDrag } from './mind-map-tools/attach-branch';
 import MindMapTools, { type MindMapToolsHandle } from './mind-map-tools/MindMapTools';
 import { alignedLeft, drawLineMark, drawLineMarks, drawTextLine, forgetLineWidths, lineWidth, remember, writesText } from './distant-text';
-import { stickyTagBadge, stickyTagBadgeStyle, stickyTagChips, stickyTagsAt, stickyTagTop, tagChipOutline } from './sticky-tag-badge';
+import { stickyTagBadgeStyle, stickyTagChips, stickyTagsAt, stickyTagTop, tagChipOutline } from './sticky-tag-badge';
 import { stickyTagKey } from './sticky-tags';
 import CanvasHint, { type CanvasHintHandle, type Hint } from './CanvasHint';
 import CaptionPencil, { type CaptionPencilHandle, type CaptionTarget } from './images/CaptionPencil';
@@ -1598,10 +1598,9 @@ function drawObject(
     }
     const imageLabel = object.type === 'image' && (!object.url || !EMBEDDED_IMAGE.test(object.url)) ? t('Image non intégrée') : '';
     const text = object.type === 'table' || isFrame && object.frameTitleHidden ? '' : object.type === 'image' ? imageLabel : fieldText(object) || imageLabel;
-    const tag = !editing && isSticky ? stickyTagBadge(object) : null;
     if (!editing) drawObjectLabel(context, object, text, zoom, { bpmn, paper, background: explicitBackground, format: richTextFormat });
     const chips = !editing && isSticky ? stickyTagChips(object, tagColors) : undefined;
-    const tagSize = stickyTagBadgeStyle.size * (tag?.scale ?? 1);
+    const tagSize = stickyTagBadgeStyle.size * (chips?.[0].scale ?? 1);
     const writeTag = (label: string, x: number, middle: number, limit: number) => {
       const size = tagSize;
       if (writesText(size, zoom)) withDirection(context, writesRightToLeft(label) ? readsRightToLeft(label) : undefined, () => context.fillText(label, x, middle, limit));
@@ -1624,20 +1623,6 @@ function drawObject(
         context.globalAlpha = opacity;
         context.fillStyle = chip.ink;
         writeTag(chip.label, chip.x + 7 * chip.scale, chip.y + chip.h / 2, chip.labelWidth);
-      }
-    } else if (tag) {
-      const style = stickyTagBadgeStyle;
-      roundedRect(context, { x: tag.x, y: tag.y, width: tag.w, height: tag.h }, 5 * tag.scale);
-      context.fillStyle = style.fill;
-      context.fill();
-      context.font = `650 ${tagSize}px ${BOARD_FONT}`;
-      context.textAlign = 'left';
-      context.textBaseline = 'middle';
-      context.fillStyle = style.ink;
-      writeTag(tag.label, tag.x + 7 * tag.scale, tag.y + tag.h / 2, tag.labelWidth);
-      if (tag.count && writesText(tagSize, zoom)) {
-        context.textAlign = 'right';
-        context.fillText(tag.count, tag.x + tag.w - 7 * tag.scale, tag.y + tag.h / 2);
       }
     }
     if (!editing && isSticky && noteEditor) {
@@ -1928,7 +1913,11 @@ function makeObject(tool: DrawableObjectType | 'highlight', id: string, start: V
     };
   }
   if (type === 'sticky') return { ...object, color: defaultStickyColor, text: '' };
-  if (type === 'text') return { ...object, h: textBoxHeight(object, 1), text: '' };
+  if (type === 'text') {
+    // Un texte posé avec l’outil naît comme celui du panneau : même taille, même largeur.
+    const text = { ...object, ...(click && { w: roomForText() }), fontSize: newTexts.paragraph.fontSize };
+    return { ...text, h: textBoxHeight(text, 1), text: '' };
+  }
   if (type === 'code') return { ...object, text: '' };
   if (type === 'document') return { ...object, text: encodeBoardDocument(blankBoardDocument()) };
   if (type === 'chart') return { ...object, text: encodeBoardChart(blankBoardChart()) };
@@ -2846,6 +2835,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const selectionToolbarBounds = useRef<Box | undefined>(undefined);
   const hasCommentPins = Boolean(props.commentPins);
   // Les barres flottent sur le canevas : leurs marges guident la barre de l’objet et le cadrage.
+  const linkedToWrite = useRef<string | undefined>(undefined);
   const selectionToolbarSize = useRef({ width: 0, height: 0, topInset: 0, bottomInset: 0, leftInset: 0, rightInset: 0 });
   /** Le contenu de la barre a changé depuis sa dernière mesure. */
   const selectionToolbarChanged = useRef(false);
@@ -4676,6 +4666,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (toolbar.style.getPropertyValue(name) !== edgeValue) toolbar.style.setProperty(name, edgeValue);
     }
     if (toolbar.style.transform !== transform) toolbar.style.transform = transform;
+    // Contre la barre du haut, qui passe devant, une infobulle s’afficherait coupée : elle va dessous.
+    toolbar.toggleAttribute('data-tips-below', y < size.topInset + 40);
     if (!toolbar.hasAttribute('data-positioned')) toolbar.setAttribute('data-positioned', '');
     const { current: gesture } = interaction;
     const dimmed = gesture?.kind === 'move' && distance(gesture.start, gesture.end) * viewport.current.zoom > 3
@@ -4860,13 +4852,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   /**
    * Une copie posée hors de la vue : la vue glisse du strict nécessaire, sans changer d’échelle. Tant qu’on en voit une bonne part, rien ne bouge.
    * `whole` : ce que l’on va écrire se montre en entier ; au doigt ou sur un petit écran, il revient au milieu, au-dessus du clavier.
+   * `aside` : un volet vient de s’ouvrir ; l’échelle ne change jamais, et ce qui est plus grand que la vue reste où il est.
    */
-  function revealBox(box: FrameBounds, whole = false) {
+  function revealBox(box: FrameBounds, whole: boolean | 'aside' = false) {
     if (current.current.viewLocked) return false;
     // Plusieurs copies rapides : chacune part de la vue où mène la précédente.
     const view = cameraTarget('command');
     const shown = shownArea(view);
-    if (whole && (isCompactBoard() || isTouchScreen())) {
+    if (whole === true && (isCompactBoard() || isTouchScreen())) {
       const hidden = box.x < shown.x || box.y < shown.y || box.x + box.w > shown.x + shown.w || box.y + box.h > shown.y + shown.h;
       const camera = hidden ? centeredView(box, Math.max(1, view.zoom)) : undefined;
       if (!camera) return false;
@@ -4877,7 +4870,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const seen = (start: number, size: number, from: number, span: number) => whole ? start >= from && start + size <= from + span :
       Math.min(start + size, from + span) - Math.max(start, from) >= Math.min(size / 2, 96 / view.zoom);
     const slide = (start: number, size: number, from: number, span: number) => seen(start, size, from, span) ? 0
-      : start < from || size > span ? start - from : Math.max(0, start + size - from - span);
+      : whole === 'aside' && size > span ? 0 : start < from || size > span ? start - from : Math.max(0, start + size - from - span);
     const [dx, dy] = [slide(box.x, box.w, shown.x, shown.w), slide(box.y, box.h, shown.y, shown.h)];
     if (!dx && !dy) return false;
     setCamera({ ...view, x: view.x - dx * view.zoom, y: view.y - dy * view.zoom }, 'command');
@@ -5155,7 +5148,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const hasCameraTarget = command?.action === 'follow' || command?.action === 'start'
         ? command.view : command?.bounds && (command.action === 'center' || command.action === 'focus');
       const editingNewSticky = props.nodeToEdit && objectsById.current.get(props.nodeToEdit)?.type === 'sticky';
-      if (!hasCameraTarget && !editingNewSticky) fit();
+      // Le premier objet d’une autre personne, déjà en vue, ne bouge pas la vue sous la souris.
+      const first = enclosingObjectBounds(orderedObjects.current, objectsById.current);
+      const seen = first && inside(shownArea(), { x: first.x, y: first.y, w: first.width, h: first.height });
+      if (!hasCameraTarget && !editingNewSticky && !seen) fit();
     }
     const alreadyPartial = sceneDirty.current !== null && sceneDirty.current !== 'full';
     if (captureDamage && tileDamage && (needsDraw || alreadyPartial)) requestOverviewDraw(tileDamage);
@@ -5906,6 +5902,17 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }, [props.nodeToEdit, props.objects, props.canEdit, edit?.rich?.session]);
 
   useEffect(() => {
+    const id = linkedToWrite.current;
+    if (!id) return;
+    // La personne a choisi autre chose entre-temps : rien ne s’ouvre dans son dos.
+    if (!props.canEdit || props.selectedIds.length !== 1 || props.selectedIds[0] !== id) { if (!props.selectedIds.includes(id)) linkedToWrite.current = undefined; return; }
+    const object = objectsById.current.get(id);
+    if (!object) return;
+    linkedToWrite.current = undefined;
+    if (['sticky', 'text', 'rect', 'ellipse'].includes(object.type)) openAtOnce(() => beginEditing(object));
+  }, [props.objects, props.selectedIds, props.canEdit]);
+
+  useEffect(() => {
     const request = stickyToOpen.current;
     if (!request || props.selectedIds.length !== 1 || props.selectedIds[0] !== request.id) return;
     const { id, receipt } = request;
@@ -6224,16 +6231,16 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         .some(range => rangesMeet(range, { ...cell, rows: 1, columns: 1 }));
       if (!inside) openTableCell(target!, cell, 'choose');
     }
-    showContextMenu(canvas, screen, point, (target ?? areaAt(point))?.id);
+    showContextMenu(canvas, screen, point, (target ?? areaAt(point))?.id, undefined, true);
   }
 
-  function showContextMenu(canvas: HTMLCanvasElement, screen: Vector, point: Vector, objectId?: string, announceSelection?: () => void) {
+  function showContextMenu(canvas: HTMLCanvasElement, screen: Vector, point: Vector, objectId?: string, announceSelection?: () => void, byPointer = false) {
     if (!(objectId ? pointReachable(point) : pointInCanvas(point))) return;
     const box = canvas.getBoundingClientRect();
     current.current.onContextMenu?.({
       clientX: box.left + screen.x, clientY: box.top + screen.y, point,
       ...(objectId && { objectId }),
-      ...(announceSelection && { announceSelection }),
+      ...(announceSelection && { announceSelection }), ...(byPointer && { byPointer }),
       ...containerMenuActions(objectId),
     });
   }
@@ -6878,7 +6885,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const spacing = snapToGrid ? visibleGridSpacing(camera.zoom) : 0;
     const aligned = spacing ? snapGridPoint(origin, spacing) : origin;
     const limit = navigationFrame ?? activeBoardBounds();
-    const corner = position ? aligned : beside(aligned, size, spacing, limit);
+    // Un paragraphe s’allonge en s’écrivant : il cherche une place de trois lignes, pour ne pas grandir sur son voisin.
+    const corner = position ? aligned : beside(aligned, { w: size.w, h: size.h * (choice === 'paragraph' ? 3 : 1) }, spacing, limit);
     if (limit && (position && !canvasBoundsContainPoint(limit, point) || !canvasBoundsContainPoint(limit, corner))) {
       if (commit) onInteractionError?.(t('Déposez le texte à l’intérieur du canevas.'));
       return;
@@ -9461,12 +9469,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return Object.assign(line, connectorAnchors({ ...from, sourceId: source.id, targetId: target.id }, line));
   }
 
-  function createLinked(source: BoardObject, side: ConnectionSide) {
+  /** `write` : le nouvel objet s’ouvre aussitôt, son curseur visible. Au doigt, le clavier de l’écran couvrirait la suite. */
+  function createLinked(source: BoardObject, side: ConnectionSide, write = false) {
     const pair = linkedPair(source, side);
     linkAhead.current = undefined;
     if (typeof pair === 'string') return current.current.onInteractionError?.(pair);
     if (!pair || !current.current.linkedObjects!.create(pair)) return;
     current.current.onSelection([pair[0].id]);
+    if (write) linkedToWrite.current = pair[0].id;
     if (revealBox(shownPlaces([pair[0]])[0])) current.current.onManualNavigate?.();
     return true;
   }
@@ -11133,7 +11143,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const extended = action.sourceId ? objectsById.current.get(action.sourceId) : undefined;
       // Un clic sur un point, sans tirer : le même objet, relié, de ce côté.
       if (action.begunPrivate && click && action.fromPoint) return;
-      if (click && !onOwnText && extended && action.fromPoint && action.sourceSide) return createLinked(extended, action.sourceSide);
+      if (click && !onOwnText && extended && action.fromPoint && action.sourceSide) return createLinked(extended, action.sourceSide, event.pointerType === 'mouse');
       if ((temporaryConnector || action.fromPoint) && click) return;
       if (action.type === 'sticky') {
         // Tiré pendant la manche, lâché après elle : la personne croit encore écrire pour elle seule, et cette note est vide.
@@ -11171,6 +11181,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         else Object.assign(object, { stroke: ink, fill: '#00000000' });
       } else {
         object = makeObject(action.type, action.id, action.start, action.end, action.path, click, shape, action.strokeStyle);
+        // Sur un petit écran, un texte tient dans la vue, comme depuis le panneau.
+        if (object.type === 'text' && click && isCompactBoard()) object.w = roomForText({ width: dimensions.current.width, zoom: viewport.current.zoom });
         if (action.type === 'connector') Object.assign(object, current.current.connectorStyle);
         else if (action.type === 'frame' && click) Object.assign(object, fitToView(object, undefined, current.current.navigationFrame ?? current.current.canvasBounds));
         else if (basicShape(object.type) && !permissions) Object.assign(object, memberShapeStyle);
@@ -11792,7 +11804,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   useImperativeHandle(props.placement, () => ({ place: placeFromPanel, write: typing.write, selectAll, pointAt: (clientX, clientY) => {
     const bounds = surface.current?.getBoundingClientRect();
     return toWorld({ x: clientX - (bounds?.x ?? 0), y: clientY - (bounds?.y ?? 0) }, viewport.current);
-  }, resumeText, writeSticky, shownArea, reveal: revealBox, shownLanes: () => lanesOf.current, laneAt: (id, point) => laneAt(id, point)?.dataset.lane, holdView: () => { initialViewEstablished.current = true; },
+  }, resumeText, writeSticky, shownArea, reveal: (box, whole) => { measureControls.current?.(); return revealBox(box, whole); }, shownLanes: () => lanesOf.current, laneAt: (id, point) => laneAt(id, point)?.dataset.lane, holdView: () => { initialViewEstablished.current = true; },
     noteInCell, placeSticky: (choice, position, commit) => placePaletteSticky(choice, position, commit, true),
     placeText: (choice, position, commit) => placePaletteText(choice, position, commit, true), moving: () => movedObjects(waiting.current.held), writing: () => editing.current !== null,
     unsaved: () => Boolean(editing.current && !editing.current.rich && editing.current.value !== (editing.current.object.text ?? '')), takeText: id => {
@@ -11842,7 +11854,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (hitTest(toWorld(screen, viewport.current))?.id === id) openContextMenuAt(canvas, screen);
     else {
       props.tableCells?.change(null);
-      props.onContextMenu!({ clientX, clientY, point: { x: table.x, y: table.y }, objectId: id });
+      props.onContextMenu!({ clientX, clientY, point: { x: table.x, y: table.y }, objectId: id, byPointer: true });
     }
   });
   const focusedCell = props.tableCells?.selection;

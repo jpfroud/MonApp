@@ -752,6 +752,8 @@ export type CanvasContextRequest = {
   clientX: number; clientY: number; objectId?: string; point: Point; announceSelection?: () => void;
   enterContainer?: { kind: 'frame' | 'group'; run: () => void };
   leaveContainer?: () => void;
+  /** Demandé à la souris ou au doigt : aucune ligne n’est choisie d’avance. */
+  byPointer?: boolean;
 };
 export type CanvasRichTextResult = boolean | 'conflict';
 export type CanvasNoteGeneration = number | { readonly operationId: string };
@@ -839,7 +841,7 @@ export type CanvasPlacementSurface = {
   /** Garde la vue telle quelle à l’arrivée du premier objet, que l’on vient de poser soi-même. */
   holdView: () => void;
   /** Fait glisser la vue, à la même échelle, si ce cadre n’y paraît presque pas, ou pas en entier avec `whole`. Rend vrai si elle bouge. */
-  reveal: (box: NonNullable<CameraCommand['bounds']>, whole?: boolean) => boolean;
+  reveal: (box: NonNullable<CameraCommand['bounds']>, whole?: boolean | 'aside') => boolean;
   /** Point du tableau à cet endroit de la page. */
   pointAt: (clientX: number, clientY: number) => Point;
   /** « Tout sélectionner », demandé quand un bouton garde le clavier. */
