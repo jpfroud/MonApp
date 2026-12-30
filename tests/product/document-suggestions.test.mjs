@@ -72,14 +72,14 @@ async function fixture(t) {
   const write = { actor: author, scope: authorScope };
   const review = { actor: reviewer, scope: reviewerScope };
 
-  function send({ actor, scope, pin = actor?.id }, body, endpoint = suggestions()) {
+  function send({ actor, scope, pin = actor?.id, more }, body, endpoint = suggestions()) {
     return fetch(`${url}${endpoint}`, {
       method: body === undefined ? 'GET' : 'POST',
       headers: {
         ...(actor && { Cookie: actor.cookie }),
         ...(pin && { 'X-Canevif-Account': pin }),
         ...(body === undefined && scope !== undefined && { 'X-Canevif-Draft-Scope': scope }),
-        ...(body !== undefined && { 'Content-Type': 'application/json' }),
+        ...(body !== undefined && { 'Content-Type': 'application/json' }), ...more,
       },
       ...(body !== undefined && { body: JSON.stringify({ ...body, draftScope: scope }) }),
       signal: AbortSignal.timeout(5_000),
@@ -250,6 +250,7 @@ test('a suggestion waits for the end of a private round, while a pending one can
   assert.deepEqual((await expectJson(f.send(f.review), 200)).suggestions.map(({ id }) => id), [known.id]);
   await expectJson(f.send(f.write, decide('withdraw', known)), 200);
   assert.equal((await round({ action: 'close', roundId: started.data.round.id })).status, 200);
+  await expectJson(f.send({ ...f.write, more: { 'X-Canevif-Private-Round': '1' } }, hidden), 409, 'text_private_workshop');
   await expectJson(f.send(f.write, hidden), 201);
 });
 

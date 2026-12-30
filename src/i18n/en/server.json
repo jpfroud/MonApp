@@ -1,4 +1,5 @@
 {
+  "Le mode de cette écriture est invalide.": "The mode of this change isn’t valid.",
   "1 jour": "1 day",
   "Abonnement aux commentaires invalide.": "Invalid comments subscription.",
   "Abonnement aux réactions invalide.": "Invalid reactions subscription.",
@@ -1398,6 +1399,7 @@
   "Ouvrez une manche liée à cette invitation avant de la rattacher.": "Open a round linked to this invitation before attaching it.",
   "Ouvrez une version de Canevif qui exporte les formats enrichis des cellules.": "Open a version of Canevif that exports formatted cells.",
   "Ouvrez une version de Canevif qui exporte les libellés enrichis des formes en PowerPoint modifiable.": "Open a version of Canevif that exports formatted shape labels as editable PowerPoint.",
+  "Ouvrez une version de Canevif qui exporte les post-it dessinés en PowerPoint modifiable.": "Open a version of Canevif that exports sticky notes with drawings to editable PowerPoint.",
   "Ouvrez une version de Canevif qui exporte les libellés enrichis des formes.": "Open a version of Canevif that exports formatted shape labels.",
   "Ouvrez une version de Canevif qui exporte les liens de sélection.": "Open a version of Canevif that exports links on selected text.",
   "Ouvrez une version de Canevif qui prend en charge les liens de sélection pour modifier ce texte.": "To edit this text, open a version of Canevif that supports links on selected text.",

@@ -862,7 +862,7 @@ Take the board with you in the format you need.
 - In “Board options”, open “Export”, or press `Ctrl/⌘` + `E`. Choose the format: PNG for an image, PDF to print, PowerPoint to present, CSV for a spreadsheet, SVG for an image that’s sharp at any size.
 - A PNG comes in normal or high size, and its dimensions are shown. The background is white, the board’s own, or transparent.
 - For PDF and PowerPoint, you can ask for one page per area, in the order of the outline. An area inside another one doesn’t get its own.
-- The “Editable PowerPoint” format makes one slide per area, with text, shapes, images and connectors you can edit. A mind map, a group or a drawing needs the ordinary PowerPoint.
+- The “Editable PowerPoint” format makes one slide per area, with text, shapes, images and connectors you can edit. Mind maps, groups, drawings and rotated objects included. An area inside another one, a card or a document needs the ordinary PowerPoint.
 
 **A part of it**
 

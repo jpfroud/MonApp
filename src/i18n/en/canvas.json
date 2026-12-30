@@ -1,4 +1,5 @@
 {
+  "Le stockage de ce navigateur ne répond pas : le tableau reste en lecture. Fermez les autres onglets de Canevif ou redémarrez le navigateur, puis rouvrez le tableau.": "This browser’s storage isn’t responding: the board stays read-only. Close the other Canevif tabs or restart the browser, then reopen the board.",
   "01  À explorer": "01  To explore",
   "02  À décider": "02  To decide",
   "03  À lancer": "03  To launch",
@@ -963,7 +964,6 @@
   },
   "Un objet verrouillé retient ce groupe.": "A locked object is holding this group in place.",
   "Un post-it de la zone est indisponible ou verrouillé.": "A sticky note in the area isn’t available or is locked.",
-  "Un post-it dessiné exige un export de présentation en image.": "A sticky note with a drawing can only be exported in a presentation made of images.",
   "Un post-it transparent ou placé hors du canevas porte cette étiquette. Rendez-le visible, puis réessayez.": "A transparent sticky note, or one outside the canvas, has this tag. Make it visible, then try again.",
   "Un post-it verrouillé ou lié porte cette étiquette. Déverrouillez-le ou détachez-le, puis réessayez.": "A locked or linked sticky note has this tag. Unlock or detach it, then try again.",
   "Un post-it verrouillé, relié, dessiné, mis en forme, avec une étiquette, un lien ou des réactions reste posé sur le tableau, sans devenir une ligne.": "A sticky note that is locked, connected, drawn on or formatted, or has a tag, a link or reactions, stays on top of the table instead of becoming a row.",

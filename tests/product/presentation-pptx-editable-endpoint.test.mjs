@@ -34,7 +34,7 @@ async function fixture(t) {
   });
   async function importBoard(objects, presentationSequence) {
     const result = await call(owner, '/api/boards/import', 'POST', { name: 'Présentation de recette', objects, presentationSequence });
-    assert.equal(result.status, 201, result.data?.code);
+    assert.equal(result.status, 201, result.data?.message);
     return result.data.board;
   }
   async function open(id, user = owner) {
@@ -480,4 +480,23 @@ test('images et liaisons ne sont données qu’à une page qui sait les dessiner
   assert.ok(!JSON.stringify(data).includes('data:image'));
   assert.deepEqual(data.objects.filter(({ id }) => id !== zone.id).map(({ type, text, imageAlt }) => [type, text, imageAlt]).sort(), [['connector', 'puis', undefined], ['image', 'Légende', 'Un point']]);
   for (const value of ['2', '1, 1']) assert.equal((await f.exportScene(f.owner, board.id, f.owner.id, { ...richExport, 'X-Canevif-Pptx-Media': value })).status, 400);
+});
+
+test('dessin, croquis, angle et carte mentale : la page reçoit ce qu’il faut pour les dessiner', async t => {
+  const f = await fixture(t);
+  const zone = frame('Atelier');
+  const root = { ...shape('Idée', zone), mindMapParentId: null };
+  const note = { ...shape('Croquis', zone), type: 'sticky', stickySketch: [[[100, 100], [900, 900]]] };
+  const pen = { id: randomUUID(), type: 'pen', x: 20, y: 120, w: 90, h: 30, points: [{ x: 0, y: 0 }, { x: 90, y: 30 }], frameParentId: zone.id };
+  const turned = { ...shape('Penché', zone), rotation: 30, turned: true };
+  const board = await f.importBoard([zone, root, note, pen, turned]);
+  const former = await f.exportScene(f.owner, board.id, f.owner.id, richExport);
+  assert.deepEqual([former.status, former.data.code], [409, 'editable_presentation_object']);
+  const { status, data } = await f.exportScene(f.owner, board.id, f.owner.id, { ...richExport, 'X-Canevif-Pptx-Media': '1' });
+  assert.equal(status, 200, data.message);
+  const sent = new Map(data.objects.map(object => [object.id, object]));
+  assert.deepEqual([sent.get(turned.id).rotation, sent.get(turned.id).turned], [30, true]);
+  assert.deepEqual(sent.get(note.id).stickySketch, note.stickySketch);
+  assert.equal(sent.get(root.id).mindMapParentId, null);
+  assert.equal(sent.get(pen.id).points, undefined, 'la page a déjà le tracé');
 });

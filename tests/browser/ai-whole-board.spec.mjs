@@ -144,6 +144,12 @@ test('au téléphone, la proposition sur une sélection se retrouve après avoir
     await reopen();
     await expect(first).toHaveValue('Prix élevé');
     await expect(panel(page).getByRole('checkbox', { name: 'Remplacer le texte 2' })).not.toBeChecked();
+    // Une correction faite après la réouverture se garde aussi, même fermée par la croix.
+    await first.fill('Prix trop élevé');
+    await panel(page).getByRole('button', { name: /^Fermer/u }).first().click();
+    await reopen();
+    await expect(first).toHaveValue('Prix trop élevé');
+    await first.fill('Prix élevé');
     expect(llm.calls.length).toBe(calls + 1);
     await button(panel(page), 'Remplacer 4 textes').click();
     await expect.poll(async () => (await board.objects()).map(({ text }) => text)).toEqual(expect.arrayContaining(['Prix élevé', 'Prix flou', 'Livraison en retard !']));

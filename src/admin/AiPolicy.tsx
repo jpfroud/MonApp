@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import SettingsBlock, { accountRequest, Feedback, useAction, useRead } from './shared';
+import { contradictedOrder } from '../board-classification';
 import { t } from '../i18n/text.ts';
 
 type Policy = { enabled: boolean; blockedLabels: string[]; revision: number; mayChange: boolean; labels: { id: string; name: string }[] };
@@ -19,6 +20,7 @@ export default function AiPolicy({ path, accountId, open }: { path: string; acco
   const outdated = Boolean(draft && policy && draft.revision !== policy.revision);
   const shown = draft && !outdated ? draft : policy;
   const dirty = Boolean(shown && policy && !same(shown, policy));
+  const doubt = shown && policy && contradictedOrder(policy.labels, ({ id }) => shown.blockedLabels.includes(id));
 
   function edit(change: Partial<Draft>) {
     if (!shown || !policy) return;
@@ -43,6 +45,7 @@ export default function AiPolicy({ path, accountId, open }: { path: string; acco
         {policy.labels.map(({ id, name }) => <label key={id}><input type="checkbox" checked={shown.blockedLabels.includes(id)}
           onChange={event => edit({ blockedLabels: event.currentTarget.checked ? [...shown.blockedLabels, id] : shown.blockedLabels.filter(item => item !== id) })}/>{name}</label>)}
       </fieldset>}
+      {shown.enabled && doubt && <p className="workspace-error" role="note">{t('« {open} » est plus sensible que « {strict} », mais garde l’IA que « {strict} » refuse. Vérifiez ce choix.', { open: doubt.open.name, strict: doubt.strict.name })}</p>}
       {shown.enabled && policy.labels.length > 0 && <p className="workspace-help">{t('Un tableau sans niveau garde l’IA, et une copie hors de l’espace échappe à ce réglage : pour un niveau sensible, réservez aussi la copie. Un niveau qui réserve la copie au propriétaire du tableau lui réserve aussi l’IA.')}</p>}
       {!policy.mayChange && <p className="workspace-help">{t('Seul le propriétaire de l’espace change ce réglage.')}</p>}
       {outdated && <p className="workspace-help" role="status">{t('Le réglage a changé. Vérifiez-le avant de le modifier de nouveau.')}</p>}

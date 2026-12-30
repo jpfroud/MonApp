@@ -775,7 +775,7 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
           t('Dans « Options du tableau », ouvrez « Exporter », ou faites `Mod` + `E`. Choisissez le format : PNG pour une image, PDF pour imprimer, PowerPoint pour présenter, CSV pour un tableur, SVG pour une image nette à toute taille.'),
           t('Un PNG se fait en taille normale ou haute : ses dimensions sont annoncées. Le fond est blanc, celui du tableau, ou transparent.'),
           t('En PDF et en PowerPoint, vous pouvez demander une page par zone, dans l’ordre du plan. Une zone placée dans une autre n’a pas la sienne.'),
-          t('Le format « PowerPoint modifiable » fait une diapositive par zone, avec des textes, des formes, des images et des connecteurs que l’on peut retoucher. Une carte mentale, un groupe ou un dessin demande le PowerPoint ordinaire.'),
+          t('Le format « PowerPoint modifiable » fait une diapositive par zone, avec des textes, des formes, des images et des connecteurs que l’on peut retoucher. Cartes mentales, groupes, dessins et objets tournés compris. Une zone placée dans une autre, une carte ou un document demande le PowerPoint ordinaire.'),
         ] },
         { title: t('Une partie'), lines: [
           t('Au clic droit sur une sélection, « Télécharger » en fait une image PNG ou SVG. « Autres formats » y ouvre « Exporter » : PDF, PowerPoint, CSV, Mermaid ou Visio.'),

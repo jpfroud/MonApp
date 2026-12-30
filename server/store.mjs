@@ -7436,11 +7436,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         };
         const fields = ['id', 'type', 'shape', 'x', 'y', 'w', 'h', 'frameParentId', 'groupId', 'mindMapParentId',
           'rotation', 'opacity', 'layer', 'text', 'fill', 'stroke', 'strokeWidth', 'color', 'textColor',
-          'fontSize', 'fontWeight', 'fontStyle', 'textAlign', 'frameTitleHidden', 'figure'];
+          'fontSize', 'fontWeight', 'fontStyle', 'textAlign', 'frameTitleHidden', 'figure', 'linePattern', 'rotationActive', 'turned', ...(includeMedia ? ['stickySketch'] : [])];
         // Couleurs, fusions, tailles et colonnes d’un tableau de cellules.
         const tableFields = [...fields, 'points'];
-        // Une image ou une liaison ne donne que sa place et son texte : la page, qui les montre déjà, a l’image et le tracé.
-        const mediaTypes = new Set(['image', 'line', 'arrow', 'connector']);
+        // Une image, une liaison ou un dessin ne donne que sa place et son texte : la page, qui les montre déjà, a l’image et le tracé.
+        const mediaTypes = new Set(['image', 'line', 'arrow', 'connector', 'pen']);
         const mediaFields = [...fields, 'imageAlt'];
         let bytes = includeTextFormats ? Buffer.byteLength(',"textFormats":[]') : 0;
         for (const { id } of sequence.frames) {
@@ -7514,8 +7514,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const media = mediaTypes.has(source.type);
           // Les octets d’une image ne partent pas : ils ne comptent pas.
           charge(media ? Buffer.byteLength(JSON.stringify({ ...source, url: undefined })) : Buffer.byteLength(row.payload));
-          if (source.stickySketch?.length) {
-            throw new RequestError(409, 'editable_presentation_object', 'Un post-it dessiné exige un export de présentation en image.');
+          if (source.stickySketch?.length && !includeMedia) {
+            throw new RequestError(409, 'editable_presentation_object', 'Ouvrez une version de Canevif qui exporte les post-it dessinés en PowerPoint modifiable.');
           }
           const linked = boardSyncedCopies.isLinked(boardId, source.id, row.created_revision);
           if (linked) linkedCopyIds.push(source.id);

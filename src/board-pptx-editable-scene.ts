@@ -20,7 +20,7 @@ import { stickyTagBadgeStyle, stickyTagChips } from './sticky-tag-badge.ts';
 import { normalizeObjectLink } from '../server/object-link.mjs';
 import type { TagColors } from './board-tags.ts';
 import { areaContentSelection } from './frame-layout.ts';
-import { isMindMapNode } from './mind-map.ts';
+import { deriveMindMapBranches, isMindMapNode } from './mind-map.ts';
 import { frameTitleLine } from './frame-title-line.ts';
 import { dynamicStyleOf, shownTableName } from './dynamic-table/dynamic-table.ts';
 import { cellLinkInk, cellLinks } from './table-cells/table-cell-links.ts';
@@ -30,7 +30,8 @@ import type { BoardPaper } from './board-background';
 import type { BoardObject } from './model';
 import { orderedPresentationFrames, type PresentationSequence } from './presentation-sequence.ts';
 import { isConnectionLine } from './connection-line.ts';
-import { projectLine, projectPicture, type PptxMedia } from './pptx-media.ts';
+import { projectDrawing, projectLine, projectPicture, projectSketch, turnItems, type PptxMedia } from './pptx-media.ts';
+import { canHoldTurn, rotatedShapeBounds, shapeRotationDegrees } from '../server/shape-rotation.mjs';
 import { t } from './i18n/text.ts';
 
 const forbiddenXmlText = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/u;
@@ -64,6 +65,7 @@ function shapeKind(object: BoardObject, richLabels: boolean, refuse: Refuse): Ed
   if (object.type === 'rect' || object.type === 'ellipse') {
     const shape = shownFigure(object) ?? object.shape ?? (object.type === 'ellipse' ? 'ellipse' : 'rounded-rectangle');
     if (shape === 'rectangle') return 'rect';
+    if (shape === 'rounded-rectangle') return 'rounded';
     if (shape === 'ellipse' || shape === 'diamond' || shape === 'triangle') return shape;
   }
   return refuse(object.type === 'frame' ? t('une sous-zone est rattachée à cette zone.')
@@ -71,12 +73,17 @@ function shapeKind(object: BoardObject, richLabels: boolean, refuse: Refuse): Ed
 }
 
 function verifyObject(object: BoardObject, linkedCopyIds: ReadonlySet<string>, refuse: Refuse) {
-  if (object.stickySketch?.length) refuse(t('un post-it dessiné exige un export de présentation en image.'));
   if (linkedCopyIds.has(object.id)) refuse(t('la zone contient une copie liée ou est elle-même une copie liée.'));
-  if (isMindMapNode(object)) refuse(t('un nœud de carte mentale ne peut pas conserver ses relations.'));
-  if (object.groupId != null) refuse(t('un objet est groupé.'));
-  if ((object.rotation ?? 0) !== 0 || (object.opacity ?? 1) !== 1) refuse(t('une rotation ou une opacité n’est pas prise en charge.'));
+  if ((object.opacity ?? 1) !== 1) refuse(t('un objet est à demi transparent.'));
+  if (shapeRotationDegrees(object) && !canHoldTurn(object)) refuse(t('un objet présente une géométrie invalide.'));
   if (!validBounds(object) || !Number.isFinite(object.layer ?? 0)) refuse(t('un objet présente une géométrie invalide.'));
+}
+
+/** Un objet tourné compte pour la place qu’il prend une fois tourné. */
+function verifyPlace(object: BoardObject, slide: Slide, border: number, refuse: Refuse) {
+  const { x, y, w, h } = rotatedShapeBounds(object);
+  const [left, top] = [x - slide.x, y - slide.y];
+  if (left < border || top < border || left + w + border > slide.w || top + h + border > slide.h) refuse(t('un objet rattaché dépasse les limites de la zone.'));
 }
 
 function* projectLabel(text: string, format: BoardLabelTextFormat | null, base: BoardRichTextLineBase,
@@ -140,9 +147,7 @@ function projectShape(object: BoardObject, frame: Slide, linkedCopyIds: Readonly
   if (!Number.isFinite(strokeWidth) || strokeWidth < 0 || strokeWidth > 32) refuse(t('une épaisseur de contour est invalide.'));
   const stroke = strokeWidth === 0 ? null : normalizedColor(sticky ? stickyBorderInk(object) : object.stroke ?? object.color ?? '#8065e9', refuse);
   const border = stroke === null ? 0 : strokeWidth / 2;
-  if (x < border || y < border || x + width + border > frame.w || y + height + border > frame.h) {
-    refuse(t('un objet rattaché dépasse les limites de la zone.'));
-  }
+  verifyPlace(object, frame, border, refuse);
   if (fill === null && stroke === null && blankText.test(text)) refuse(t('un objet rattaché est invisible.'));
 
   const link = normalizeObjectLink(object.linkUrl);
@@ -269,8 +274,9 @@ function projectTableName(object: BoardObject, slide: Slide): EditableBoardPrese
 /** Une colonne de planificateur : son fond, puis son titre en texte modifiable. */
 function projectColumn(column: BoardObject, slide: Slide, linkedCopyIds: ReadonlySet<string>,
   formats: ReadonlyMap<string, BoardLabelTextFormat> | undefined, refuse: Refuse): EditableBoardPresentationShape[] {
-  const { fill, stroke, strokeWidth } = frameAppearance(column);
-  const ground = projectShape({ ...column, type: 'rect', shape: 'rectangle', text: '', fill, stroke, strokeWidth }, slide, linkedCopyIds, formats, refuse);
+  const { fill, stroke, strokeWidth, linePattern } = frameAppearance(column);
+  const shape = projectShape({ ...column, type: 'rect', shape: 'rectangle', text: '', fill, stroke, strokeWidth }, slide, linkedCopyIds, formats, refuse);
+  const ground = linePattern === 'solid' ? shape : { ...shape, dash: linePattern };
   const title = projectTitle(column, slide, formats, refuse);
   return title ? [ground, { ...title, caption: true }] : [ground];
 }
@@ -282,15 +288,19 @@ function projectMedia(object: BoardObject, slide: Slide, linkedCopyIds: Readonly
   const color = (value: string) => normalizedColor(value, refuse);
   if (isConnectionLine(object)) {
     if (linkedCopyIds.has(object.id)) refuse(t('la zone contient une copie liée ou est elle-même une copie liée.'));
-    if (object.groupId != null) refuse(t('un objet est groupé.'));
-    if ((object.opacity ?? 1) !== 1) refuse(t('une rotation ou une opacité n’est pas prise en charge.'));
+    if ((object.opacity ?? 1) !== 1) refuse(t('un objet est à demi transparent.'));
     const drawn = media.objects.get(object.id);
     if (!drawn) return refuse(t('un objet vient de changer. Relancez l’export.'));
     return projectLine(drawn, slide, media.objects, color);
   }
+  if (object.type === 'pen') {
+    if (linkedCopyIds.has(object.id)) refuse(t('la zone contient une copie liée ou est elle-même une copie liée.'));
+    const drawn = media.objects.get(object.id);
+    if (!drawn) return refuse(t('un objet vient de changer. Relancez l’export.'));
+    return projectDrawing(drawn, slide, color);
+  }
   verifyObject(object, linkedCopyIds, refuse);
-  const [x, y] = [object.x - slide.x, object.y - slide.y];
-  if (x < 0 || y < 0 || x + object.w > slide.w || y + object.h > slide.h) refuse(t('un objet rattaché dépasse les limites de la zone.'));
+  verifyPlace(object, slide, 0, refuse);
   const picture = media.pictures.get(object.id);
   return picture ? projectPicture(object, slide, picture, color) : refuse(t('une image n’a pas pu être lue.'));
 }
@@ -318,6 +328,15 @@ export function buildEditablePowerPointScene(
   const laid = objects.map(object => gridIds?.has(object.id) && object.frameParentId == null ? { ...object, gridArea: { version: 1 as const, noteIds: [] } } : object);
   const drawnColumn = ({ id }: BoardObject) => Boolean(plannerColumnIds?.has(id) || gridIds?.has(id));
 
+  // Les liaisons d’une carte mentale ne sont pas des objets : elles se déduisent des nœuds, et passent sous tout le reste.
+  const known = media?.objects ?? byId;
+  const mindMapBranches = objects.some(isMindMapNode) ? deriveMindMapBranches([...known.values()]) : [];
+  /** La page connaît l’angle et le croquis, même si le serveur qui répond ne les donne pas encore. */
+  const complete = (object: BoardObject): BoardObject => {
+    const { rotation, rotationActive, turned, stickySketch } = known.get(object.id) ?? object;
+    return { ...object, rotation, rotationActive, turned, stickySketch };
+  };
+
   let count = 0;
   return frames.map((frame, index) => {
     const fallbackTitle = t('Zone {number}', { number: index + 1 });
@@ -337,15 +356,28 @@ export function buildEditablePowerPointScene(
     if (new Set(branch.map(object => object.id)).size !== branch.length) refuse(t('la hiérarchie de la zone est invalide.'));
     const areas = paintedAreas(branch.filter(object => object.id === frame.id || drawnColumn(object)));
     const slide = { ...frameBox(frame), paperOf: (object: BoardObject) => paperUnder(object, areas, { surface: '#ffffff' }) };
-    const joined = new Set(branch.flatMap(object => isConnectionLine(object) ? [media?.objects.get(object.id)].flatMap(line => [line?.fromId, line?.toId]) : []));
+    const inside = new Set(branch.map(({ id }) => id));
+    const boughs = mindMapBranches.filter(({ toId }) => toId && inside.has(toId));
+    const joined = new Set([...boughs, ...branch.flatMap(object => isConnectionLine(object) ? media?.objects.get(object.id) ?? [] : [])].flatMap(line => [line.fromId, line.toId]));
+    const paintBranch = (value: string) => normalizedColor(value, refuse);
+    const under = boughs.flatMap(line => projectLine(line, slide, known, paintBranch).map((item): EditableBoardPresentationItem => ({ ...item, caption: true })));
     // Un texte refermé vide ne se voit pas sur le tableau : il ne manque à personne.
     const shapes: EditableBoardPresentationItem[] = orderObjects(branch.filter(object => object.id !== frame.id && !(object.type === 'text' && blankText.test(object.text ?? ''))))
-      .flatMap((object): EditableBoardPresentationItem[] => drawnColumn(object) ? projectColumn(object, slide, linkedCopyIds, formats, refuse)
-        : object.type === 'image' || isConnectionLine(object) ? projectMedia(object, slide, linkedCopyIds, media, refuse)
+      .flatMap(source => {
+        const object = complete(source);
+        const items = turnItems(projectItems(object), object, slide);
+        return object.groupId == null ? items : items.map(item => ({ ...item, groupId: object.groupId! }));
+      });
+    /** Ce qui dessine un objet, encore droit. */
+    function projectItems(object: BoardObject): EditableBoardPresentationItem[] {
+      return drawnColumn(object) ? projectColumn(object, slide, linkedCopyIds, formats, refuse)
+        : object.type === 'image' || object.type === 'pen' || isConnectionLine(object) ? projectMedia(object, slide, linkedCopyIds, media, refuse)
         : object.type === 'table' ? [...projectTable(object, slide, linkedCopyIds, tableWords?.get(object.id), refuse), ...projectTableName(object, slide)]
-        : [{ ...projectShape(object, slide, linkedCopyIds, formats, refuse), ...(joined.has(object.id) && { objectId: object.id }) }, ...projectTags(object, slide, tagColors)]);
+        : [{ ...projectShape(object, slide, linkedCopyIds, formats, refuse), ...(joined.has(object.id) && { objectId: object.id }) },
+          ...(object.type === 'sticky' ? projectSketch(object, slide, slide.paperOf(object).surface) : []), ...projectTags(object, slide, tagColors)];
+    }
     const heading = projectTitle(frame, slide, formats, refuse);
-    return { title, width: slide.w, height: slide.h, ...(background !== '#ffffff' && { background }), ...(heading && { heading }), shapes };
+    return { title, width: slide.w, height: slide.h, ...(background !== '#ffffff' && { background }), ...(heading && { heading }), shapes: [...under, ...shapes] };
   });
 }
 

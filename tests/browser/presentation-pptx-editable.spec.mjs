@@ -238,7 +238,7 @@ test('editable PowerPoint refuses a frame with incompatible attached objects and
   const model = scene();
   const unsupported = model.objects.find(object => object.text === outsideText);
   unsupported.frameParentId = model.first.id;
-  unsupported.rotation = 15;
+  unsupported.opacity = 0.5;
   const name = 'Revue à rendre sous forme d’images';
   const board = await importScene(page, name, model);
   await openBoard(page, board.id);
@@ -317,4 +317,29 @@ test('a table in a zone downloads as a native PowerPoint table', async ({ page }
   expect(slide.match(/<a:tr /gu)).toHaveLength(3);
   expect(slide.match(/<a:tc>/gu)).toHaveLength(6);
   expect(slide).toContain('relire &amp; signer');
+});
+
+test('carte mentale, groupe, dessin, croquis et objet tourné partent en PowerPoint modifiable', async ({ page }, testInfo) => {
+  await registerByApi(page, 'Tom Atelier');
+  const zone = { id: randomUUID(), type: 'frame', text: 'Atelier', x: 0, y: 0, w: 800, h: 450 };
+  const put = (x, y, w, h, more) => ({ id: randomUUID(), type: 'rect', shape: 'rounded-rectangle', x, y, w, h, frameParentId: zone.id, fill: '#ffffff', stroke: '#22a699', ...more });
+  const root = put(30, 180, 150, 56, { text: 'Idée', mindMapParentId: null });
+  const groupId = randomUUID();
+  const objects = [zone, root, put(260, 110, 150, 56, { text: 'Une', mindMapParentId: root.id }), put(260, 250, 150, 56, { text: 'Deux', mindMapParentId: root.id }),
+    put(470, 40, 90, 60, { groupId, layer: 5, text: 'A', shape: 'rectangle' }), put(570, 40, 90, 60, { groupId, layer: 6, text: 'B', shape: 'rectangle' }),
+    put(480, 160, 130, 130, { type: 'sticky', shape: undefined, stroke: undefined, fill: '#fff1a5', text: 'Croquis', rotation: 20, turned: true, stickySketch: [[[100, 200], [500, 100], [900, 200]], [[100, 800], [500, 900], [900, 800]]] }),
+    put(640, 180, 140, 50, { shape: 'rectangle', text: 'Penché', rotation: -35, turned: true }),
+    { id: randomUUID(), type: 'pen', x: 480, y: 330, w: 240, h: 80, frameParentId: zone.id, color: '#d9413b', strokeWidth: 5, points: Array.from({ length: 41 }, (_, i) => ({ x: i * 6, y: 40 + 40 * Math.sin(i / 3) })) }];
+  const { board } = await json(await page.request.post('/api/boards/import', { data: { name: 'Atelier', objects } }), 201);
+  await openBoard(page, board.id);
+  const action = await exportAction(page);
+  const [file] = await Promise.all([page.waitForEvent('download'), action.click()]);
+  await file.saveAs(testInfo.outputPath('atelier.pptx'));
+  const slide = strFromU8(unzipSync(await readFile(await file.path()))['ppt/slides/slide1.xml']);
+  expect(slide.match(/<p:grpSp>/gu)).toHaveLength(1);
+  expect(slide.match(/<a:cubicBezTo>/gu)).toHaveLength(2);
+  expect(slide.match(/<a:custGeom>/gu)).toHaveLength(5);
+  expect(slide).toContain('rot="1200000"');
+  expect(slide).toContain('rot="19500000"');
+  if (process.env.PPTX_OUT) await file.saveAs(process.env.PPTX_OUT);
 });

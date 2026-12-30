@@ -42,7 +42,7 @@ test('during a private round, a linked grid, subtitles and a prepared area publi
   assert.equal(upload.status, 201);
   const { file } = await upload.json();
   const captions = `${path}/attachment-transcripts/${file.id}`;
-  const say = (text, expectedVersion) => call(captions, 'PUT', { expectedVersion, cues: [{ startMs: 0, endMs: 900, text }] }, owner, { ...scoped, 'If-Match': `"${file.version}"` });
+  const say = (text, expectedVersion, more) => call(captions, 'PUT', { expectedVersion, cues: [{ startMs: 0, endMs: 900, text }] }, owner, { ...scoped, 'If-Match': `"${file.version}"`, ...more });
 
   const stage = `${path}/frame-stages/${zone.id}`;
   const prepared = await ok(call(stage));
@@ -70,6 +70,13 @@ test('during a private round, a linked grid, subtitles and a prepared area publi
   assert.equal((await call(linked, 'PATCH', accepted)).status, 200, 'une réponse perdue avant la manche se redemande');
 
   await ok(call(`${path}/private-workshop`, 'POST', { action: 'close', roundId: round.id }));
+  // La marque du mode compte aussi une fois la manche close.
+  const late = await call(linked, 'PATCH', edit, owner, { 'X-Canevif-Private-Round': '1' });
+  assert.deepEqual([late.status, late.data.code], [409, 'text_private_workshop']);
+  assert.match(late.data.message, /Le mode privé est terminé/u);
+  assert.equal(await readLinked(), table('Avant'));
+  for (const mark of ['2', '1, 1']) assert.equal((await call(linked, 'PATCH', edit, owner, { 'X-Canevif-Private-Round': mark })).status, 400);
+  await refused(say(secret, transcript.version, { 'X-Canevif-Private-Round': '1' }), 'sous-titres');
   await ok(call(linked, 'PATCH', edit));
   await ok(say(secret, transcript.version));
   assert.equal((await ok(call(stage, 'POST', reveal))).receipt.publishedCount, 1, 'rien n’était perdu');

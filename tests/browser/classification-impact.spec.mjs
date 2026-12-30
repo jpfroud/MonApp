@@ -103,3 +103,19 @@ test('publication review keeps the same draft until board and space references a
     version: draft.version + 1, publishedVersion: published.publishedVersion + 1, published: nextCatalog, draft: null,
   });
 });
+
+test('un ordre qui contredit les restrictions s’annonce avant la publication', async ({ page }) => {
+  await registerByApi(page, 'Nora Ordre');
+  const { user } = await json(await page.request.get('/api/auth/me'));
+  const { organization } = await json(await page.request.post('/api/organizations', { data: { name: 'Ordre' } }), 201);
+  await json(await page.request.put(`/api/organizations/${organization.id}/classification`, { headers: { 'X-Canevif-Account': user.id },
+    data: { expectedVersion: 0, catalog: { labels: [{ ...level('a', 'Interne', 'blue'), restrictReplication: true }, level('b', 'Secret', 'red')], defaultId: 'a' } } }));
+  await page.goto('/');
+  await manageOrganization(page, organization.id, 'Données et classification');
+  const admin = page.getByRole('region', { name: adminTitle, exact: true });
+  const doubt = admin.getByText('« Secret » est plus sensible que « Interne », mais permet la copie', { exact: false });
+  await expect(doubt).toBeVisible();
+  await admin.getByRole('list', { name: 'Ordre des niveaux', exact: true }).getByRole('button', { name: /Secret/u }).first().click();
+  await admin.getByRole('checkbox', { name: 'Restreindre la réplication', exact: true }).check();
+  await expect(doubt).toHaveCount(0);
+});

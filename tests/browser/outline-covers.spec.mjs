@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { openPlan, plannedBoard } from './planned-board.mjs';
 import { certificates, secureApp } from './secure-app.mjs';
 import {
-  armTool, chooseOutlineAction, contextCommand, facilitateByApi, grantByApi, openBoardSearch, openExport, openOutlineActions, presentationOutlinePanel, registerByApi,
+  armTool, chooseOutlineAction, contextCommand, facilitateByApi, grantByApi, openBoardSearch, openExport, openOutlineActions, presentationOutlinePanel, registerByApi, slowReceipts,
 } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
@@ -146,6 +147,29 @@ test('the backup window says whether hidden steps leave with the file, to whoeve
       await expect(dialog.getByText('Vous pouvez révéler les étapes masquées : ce fichier contiendra leur contenu.', { exact: true })).toHaveCount(kept ? 1 : 0);
     }
   } finally { await context.close(); }
+});
+
+test('une archive faite sans connexion garde les masques du plan', async ({ page }) => {
+  const receipts = await slowReceipts(page);
+  await registerByApi(page, 'Lou Animation');
+  const { area, inside, answer } = scene();
+  const board = await plannedBoard(page, [area, inside, answer], [area, answer]);
+  await board.cover('hide', answer);
+  await page.goto(`/?board=${board.id}`);
+  await expect(curtains(page)).toHaveCount(1);
+  // La fenêtre et ses programmes se chargent en ligne.
+  const dialog = await openExport(page, 'Exporter le tableau (JSON)');
+  await receipts.down();
+  await expect(page.locator('#connection-status')).not.toContainText('En direct');
+  const [file] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Exporter le tableau (JSON)', exact: true }).click()]);
+  const archive = JSON.parse(await readFile(await file.path(), 'utf8'));
+  expect(archive.scene.hiddenSteps).toEqual([answer.id]);
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const imported = await page.request.post('/api/boards/import', { headers: { 'X-Canevif-Account': user.id }, data: archive });
+  expect(imported.status()).toBe(201);
+  receipts.up();
+  await page.goto(`/?board=${(await imported.json()).board.id}`);
+  await expect(curtains(page)).toHaveCount(1);
 });
 
 test('copies leave out what the plan hides, and an area that hides something cannot be cut', async ({ page }) => {

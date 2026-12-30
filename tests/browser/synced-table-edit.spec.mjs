@@ -530,3 +530,28 @@ test('replacing a linked grid marker discards its pending date draft', async ({ 
     await context.close();
   }
 });
+
+test('une cellule de copie liée suit le mode dans lequel elle a été écrite', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, serviceWorkers: 'block' });
+  try {
+    const participant = await context.newPage();
+    const f = await fixture(page, participant, 'editor');
+    await f.edit.click();
+    const { round } = await (await page.request.post(`${f.destinationPath}/private-workshop`, { data: { action: 'start', anonymous: false, allowOthersToClose: false } })).json();
+    await expect(participant.getByRole('region', { name: 'Mode privé en cours', exact: true })).toBeVisible();
+    const gate = Promise.withResolvers();
+    let left = false;
+    await participant.route(url => url.pathname + url.search === f.endpoint, async route => {
+      if (route.request().method() === 'PATCH') { left = true; await gate.promise; }
+      await route.continue();
+    });
+    await f.points.fill('42');
+    await f.save.click();
+    await expect.poll(() => left).toBe(true);
+    expect((await page.request.post(`${f.destinationPath}/private-workshop`, { data: { action: 'close', roundId: round.id } })).status()).toBe(200);
+    gate.resolve();
+    await expect(participant.getByText('Le mode privé est terminé', { exact: false }).first()).toBeVisible();
+    await expect(f.points).toHaveValue('42');
+    expect((await f.snapshot(f.sourcePath)).objects[0].text).toBe(gridText());
+  } finally { await context.close(); }
+});

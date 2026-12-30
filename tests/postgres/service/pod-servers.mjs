@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -12,7 +13,17 @@ import { createProcessKeys, processSecret } from '../../../server/process-keys.m
 import { account, connectBoard, request } from '../../product/support.mjs';
 import { query, relay, root, serviceBase, until } from './support.mjs';
 
-let doors = 4200 + process.pid % 1000 * 20;
+/** Cent ports par fichier d’essai : lancés ensemble, deux fichiers ont des numéros de processus voisins. Un port déjà pris se saute. */
+let doors = 4200 + process.pid % 280 * 100;
+async function freeDoor() {
+  for (;;) {
+    const probe = createServer(), port = ++doors;
+    if (await new Promise(resolve => probe.once('error', () => resolve(false)).listen(port, '127.0.0.1', () => resolve(true)))) {
+      await new Promise(resolve => probe.close(resolve));
+      return port;
+    }
+  }
+}
 /** Un dossier de clés, effacé à la fin. */
 export function keyFolder(current, accepted) {
   const folder = mkdtempSync(join(tmpdir(), 'canevif-cles-'));
@@ -27,7 +38,7 @@ const keyName = createHash('sha256').update('canevif:relais:v1\0').update(key).d
 
 /** `code` : le dossier d’une autre version de Canevif. */
 export async function serve(t, address, name, { limits, code = root, ...env } = {}) {
-  const door = name && ++doors;
+  const door = name && await freeDoor();
   const child = spawn(process.execPath, [limits ? 'tests/postgres/service/pod-server.mjs' : 'server/index.mjs'], { cwd: code, stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, CANEVIF_DB: address, PORT: '0', NODE_NO_WARNINGS: '1', NODE_ENV: 'test', CANEVIF_BOARD_DESKS: '2',
       ...name && { CANEVIF_POD_PORT: String(door), CANEVIF_KEYS: keys, CANEVIF_POD_NAME: name, CANEVIF_POD_IP: '127.0.0.1' }, ...limits && { POD_LIMITS: JSON.stringify(limits) }, ...env } });

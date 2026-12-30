@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import SettingsBlock from './admin/shared';
-import { classificationColors, initialClassificationCatalog, type ClassificationCatalog, type ClassificationImpact,
+import { classificationColors, contradictedOrder, initialClassificationCatalog, type ClassificationCatalog, type ClassificationImpact,
   type ClassificationImpactChange, type ClassificationLabel, type ClassificationState } from './board-classification';
 import './organization-classification.css';
 import { plural, t, tc } from './i18n/text.ts';
@@ -289,6 +289,9 @@ function ClassificationContents({ path, request, onPublished }: Props) {
     } else void perform(confirmation, state.version);
   }
 
+  const contradicted = catalog && contradictedOrder(catalog.labels, label => label.restrictReplication === true);
+  const orderDoubt = catalog && contradicted && { open: displayName(contradicted.open, catalog.labels.indexOf(contradicted.open)), strict: displayName(contradicted.strict, catalog.labels.indexOf(contradicted.strict)) };
+
   return <div className="workspace-details-content classification-content" aria-busy={busy}>
     {feedback && <p className={feedback.kind === 'error' ? 'workspace-error' : 'workspace-help'} role={feedback.kind === 'error' ? 'alert' : 'status'}>{feedback.message}</p>}
     {conflict && <p className="workspace-help">{t('Vos modifications restent dans cet onglet. Actualisez le catalogue avant de reprendre.')}</p>}
@@ -301,6 +304,7 @@ function ClassificationContents({ path, request, onPublished }: Props) {
         <div className="classification-workbench">
           <div className="classification-levels">
             <p className="workspace-help" id={orderHint}>{t('Classez les niveaux du moins au plus sensible.')}</p>
+            {orderDoubt && <p className="workspace-error" role="note">{t('« {open} » est plus sensible que « {strict} », mais permet la copie que « {strict} » interdit. Vérifiez l’ordre ou la restriction.', orderDoubt)}</p>}
             <ol className="classification-level-list" aria-label={t('Ordre des niveaux')} aria-describedby={orderHint}>
               {catalog.labels.map((label, index) => {
                 const name = displayName(label, index);

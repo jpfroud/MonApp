@@ -1,7 +1,9 @@
 import { t } from './i18n/text.ts';
 import { connectionGeometry, connectionLabelArea, connectionLabelBackground, connectionLabelStyle, connectionStyle, layoutConnectionLabel } from './connection-line.ts';
 import { hasImageCaption, imageCaptionBand, imageCaptionHidden, imageCaptionLayout } from './image-caption.ts';
-import type { EditableBoardPresentationLine, EditableBoardPresentationPicture, EditableBoardPresentationShape, PptxPicture } from './board-pptx.ts';
+import { rotateShapePoint, shapeRotationDegrees } from '../server/shape-rotation.mjs';
+import { projectStickySketch, sketchInk, stickySketchStrokeWidth } from './sticky-sketch.ts';
+import type { EditableBoardPresentationItem, EditableBoardPresentationLine, EditableBoardPresentationPicture, EditableBoardPresentationShape, PptxPicture } from './board-pptx.ts';
 import type { BoardObject, LineTip, Point } from './model';
 
 /** Ce que la page ajoute à la réponse du serveur : les images lues, et tous ses objets pour tracer une liaison comme à l’écran. */
@@ -31,7 +33,7 @@ export function projectLine(object: BoardObject, slide: Origin, objects: Readonl
       const target = id ? objects.get(id) : undefined;
       if (!target) return undefined;
       const { x, y, w, h } = target;
-      const near = ([left, top]: readonly [number, number]) => Math.hypot(at.x - left, at.y - top) <= 2;
+      const near = ([left, top]: readonly [number, number]) => { const place = rotateShapePoint(target, { x: left, y: top }); return Math.hypot(at.x - place.x, at.y - place.y) <= 2; };
       const side = ([['top', [x + w / 2, y]], ['left', [x, y + h / 2]], ['bottom', [x + w / 2, y + h]], ['right', [x + w, y + h / 2]]] as const).find(([, place]) => near(place));
       return side && { objectId: target.id, side: side[0] };
     };
@@ -55,6 +57,41 @@ export function projectLine(object: BoardObject, slide: Origin, objects: Readonl
   return shapes;
 }
 
+/** Un trait à main levée. Un simple point garde deux extrémités, à peine écartées, comme à l’écran. */
+function freehand(points: readonly Point[], stroke: string, strokeWidth: number): EditableBoardPresentationLine {
+  const [first] = points;
+  return { kind: 'line', drawn: true, points: points.length === 1 ? [first, { x: first.x + 0.1, y: first.y }] : points, curved: false, stroke, strokeWidth };
+}
+
+/** Un dessin garde son tracé, sa couleur et sa transparence de surligneur. Il peut sortir de la diapositive, comme à l’écran. */
+export function projectDrawing(object: BoardObject, slide: Origin, color: Color): EditableBoardPresentationLine[] {
+  const strokeWidth = object.strokeWidth ?? 2.5;
+  const ink = strokeWidth > 0 ? color(object.stroke ?? object.color ?? '#8065e9') : null;
+  const alpha = Math.round((ink?.length === 9 ? parseInt(ink.slice(7), 16) : 255) * Math.min(1, Math.max(0, object.opacity ?? 1)));
+  if (!ink || !alpha || !object.points?.length) return [];
+  const points = object.points.map(({ x, y }) => ({ x: object.x + x - slide.x, y: object.y + y - slide.y }));
+  return [freehand(points, ink.slice(0, 7) + (alpha < 255 ? alpha.toString(16).padStart(2, '0') : ''), strokeWidth)];
+}
+
+/** Croquis d’un post-it, à part et par-dessus : ses traits ne comptent pas comme des objets de plus. */
+export function projectSketch(note: BoardObject, slide: Origin, surface: string): EditableBoardPresentationLine[] {
+  const width = stickySketchStrokeWidth(note.w, note.h);
+  return projectStickySketch(note).filter(stroke => stroke.length)
+    .map(stroke => ({ ...freehand(stroke.map(({ x, y }) => ({ x: x - slide.x, y: y - slide.y })), sketchInk(note, surface), width), caption: true as const }));
+}
+
+/** Tourne avec l’objet tout ce qui le dessine : sa forme, sa légende, ses étiquettes et ses traits. */
+export function turnItems<Item extends EditableBoardPresentationItem>(items: Item[], object: BoardObject, slide: Origin): Item[] {
+  const rotation = shapeRotationDegrees(object);
+  if (!rotation) return items;
+  const around = { ...object, x: object.x - slide.x, y: object.y - slide.y };
+  return items.map(item => {
+    if (item.kind === 'line') return { ...item, points: item.points.map(point => rotateShapePoint(around, point)) };
+    const { x, y } = rotateShapePoint(around, { x: item.x + item.width / 2, y: item.y + item.height / 2 });
+    return { ...item, x: x - item.width / 2, y: y - item.height / 2, rotation };
+  });
+}
+
 /** Une image garde ses proportions dans son cadre, comme à l’écran ; sa légende devient un texte modifiable. */
 export function projectPicture(object: BoardObject, slide: Origin, image: PptxPicture, color: Color): Array<EditableBoardPresentationPicture | EditableBoardPresentationShape> {
   const [x, y] = [object.x - slide.x, object.y - slide.y];
@@ -62,9 +99,11 @@ export function projectPicture(object: BoardObject, slide: Origin, image: PptxPi
   const [width, height] = [Math.min(object.w, image.width * scale), Math.min(object.h, image.height * scale)];
   const fill = object.fill ? color(object.fill) : null;
   const stroke = object.stroke && object.strokeWidth !== 0 ? color(object.stroke) : null;
+  // Tournée, elle peut avoir un cadre droit qui déborde : la ramener décalerait l’image.
+  const inside = shapeRotationDegrees(object) ? (start: number) => start : within;
   const shapes: Array<EditableBoardPresentationPicture | EditableBoardPresentationShape> = [];
   if (fill || stroke) shapes.push({ kind: 'rect', caption: true, x, y, width: object.w, height: object.h, fill, stroke, strokeWidth: stroke ? object.strokeWidth ?? 1.8 : 0 });
-  shapes.push({ kind: 'picture', objectId: object.id, x: within(x + (object.w - width) / 2, width, slide.w), y: within(y + (object.h - height) / 2, height, slide.h), width, height, image, ...(typeof object.imageAlt === 'string' && { description: object.imageAlt }) });
+  shapes.push({ kind: 'picture', objectId: object.id, x: inside(x + (object.w - width) / 2, width, slide.w), y: inside(y + (object.h - height) / 2, height, slide.h), width, height, image, ...(typeof object.imageAlt === 'string' && { description: object.imageAlt }) });
   if (!hasImageCaption(object) || imageCaptionHidden(object)) return shapes;
   const text = object.text!.trim();
   const { band, size } = imageCaptionLayout(object, room => text.split('\n').reduce((lines, line) => lines + Math.max(1, Math.ceil(roughWidth(line, object.fontSize ?? 14) / Math.max(1, room))), 0));

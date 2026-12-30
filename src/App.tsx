@@ -225,7 +225,7 @@ import { useObjectMotions } from './motions/use-object-motions';
 import { useTyping } from './typing/use-typing';
 import { forgetKeptTyping, watchDepartures } from './typing/kept-typing';
 import { useResumedTyping } from './typing/use-resumed-typing';
-import { createOpenDrafts, sendWriting, textsOf } from './typing/open-drafts';
+import { createOpenDrafts, sendWriting } from './typing/open-drafts';
 import type { DropReason } from './command-queue';
 import type { HeldAgain } from './typing/use-resumed-typing';
 import type { KeptText } from './typing/kept-typing';
@@ -3112,6 +3112,8 @@ interface PendingCompletion {
   waitForCommit?: boolean;
   /** Suite automatique du geste précédent : annulés et rétablis ensemble. */
   follows?: number;
+  /** Suite arrivée longtemps après son geste : ce qui se rétablit reste. */
+  keepsRedo?: true;
   ranks?: RankChange;
 }
 type StickyFollower = { scope: string; sourceText: string; operationId: string; noteId: string };
@@ -3496,13 +3498,23 @@ function noticeSettled(state: SyncState) {
   for (const check of [...state.settled]) check();
 }
 
-/** Attend que l’objet n’ait plus de modification à confirmer ; « false » si la confirmation tarde. */
 /** Rang d’une étape. Une suite automatique, écrite après un autre geste, reste derrière celui qu’elle complète. */
 const historyRank = (a: HistoryEntry, b: HistoryEntry) => (a.follows ?? a.order) - (b.follows ?? b.order) || a.order - b.order;
 /** Range une étape rejouée. « Rétablir » relit les étapes dans l’ordre où elles ont été annulées : seul « Annuler » les classe par numéro. */
 const withReplayed = (history: HistoryEntry[], entry: HistoryEntry, direction: 'undo' | 'redo') =>
   (direction === 'undo' ? [...history, entry] : [...history, entry].sort(historyRank)).slice(-50);
 
+type AreaPlace = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
+/** Zone étirée sans liaison : sa place avant le premier geste et après le dernier, et le numéro de celui-ci. */
+type StretchedArea = { before: AreaPlace; after: AreaPlace; order?: number };
+const placeOfArea = ({ x, y, w, h }: AreaPlace): AreaPlace => ({ x, y, w, h });
+/** Place d’avant l’étirement. Déplacée depuis, à la même taille, la zone l’a emmenée avec son contenu. */
+const beforeStretch = ({ before, after }: StretchedArea, area: AreaPlace): AreaPlace => area.w !== after.w || area.h !== after.h ? before
+  : { ...before, x: before.x + area.x - after.x, y: before.y + area.y - after.y };
+const unmoved = (a: AreaPlace, b: AreaPlace) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+const awaitsConfirmation = (state: SyncState, id: string) => Boolean(state.pendingByObject.get(id)?.size || state.richTextWrite || state.richCellWrite);
+
+/** Attend que l’objet n’ait plus de modification à confirmer ; « false » si la confirmation tarde. */
 /** `apart` : écritures refusées qui attendent, elles aussi, que les autres aient leur réponse. */
 function objectSettled(state: SyncState, objectId: string, apart?: { has(id: string): boolean }) {
   const busy = () => [...state.pendingByObject.get(objectId)?.keys() ?? []].some(id => !apart?.has(id)) || Boolean(state.richTextWrite || state.richCellWrite);
@@ -5243,6 +5255,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [breakoutSession, setBreakoutSession] = useState<BreakoutSession | null>(null);
   const liveBreakoutSession = useRef<BreakoutSession | null>(null);
   const areaGestures = useRef(false);
+  /** Zones étirées sans liaison, avec leur place d’avant : au retour, elles prennent et rendent leurs objets. */
+  const stretchedAreas = useRef(new Map<string, StretchedArea>());
   const [breakoutError, setBreakoutError] = useState('');
   const breakoutOrigin = useRef<HTMLButtonElement | null>(null);
   const focusedBreakout = useRef<string | null>(null);
@@ -6559,7 +6573,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const saveMilestones = useCallback((expectedVersion: number, milestones: TimelineMilestone[], signal: AbortSignal) => {
     if (!editMilestones || !sync.draftScope || !sync.writeAllowed) return Promise.reject(new Error(t('Reconnectez le tableau avant de modifier ses jalons.')));
     const { draftScope } = sync;
-    return sendWriting(textsOf(milestones), () => request<TimelineMilestoneState>(milestonePath, 'PUT', { expectedVersion, milestones, draftScope },
+    const kept = new Set(knownMilestones.current?.milestones.map(({ title }) => title));
+    return sendWriting(milestones.flatMap(({ title }) => kept.has(title) ? [] : [title]), () => request<TimelineMilestoneState>(milestonePath, 'PUT', { expectedVersion, milestones, draftScope },
       AbortSignal.any([signal, AbortSignal.timeout(12_000)]), { 'X-Canevif-Account': user.id }));
   }, [editMilestones, milestonePath, sync, user.id]);
   const milestoneAccess = useMemo<TimelineMilestoneAccess>(() => ({ revision: milestoneRevision, canEdit: editMilestones,
@@ -7722,6 +7737,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         async function recover() {
           if (!stillCurrent()) return;
           let key: ProtectedBoardLocalDataKey | undefined;
+          let unanswered: number | undefined;
           try {
             if (liveOrganizationId || protectedOutbox) {
               outboxRequest?.abort();
@@ -7737,9 +7753,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               if (response.mode === 'sso') key = response;
               else releaseOutboxKey();
             }
+            // Un stockage bloqué par un autre onglet ne répond ni oui ni non : sans message, le tableau resterait en lecture sans dire pourquoi.
+            unanswered = window.setTimeout(() => {
+              if (!stillCurrent() || state.writeAllowed) return;
+              setRecoveringDrafts(true);
+              activate();
+              setNotice(t('Le stockage de ce navigateur ne répond pas : le tableau reste en lecture. Fermez les autres onglets de Canevif ou redémarrez le navigateur, puis rouvrez le tableau.'));
+            }, 6000);
             const outbox = await BoardOutbox.open(user.id, initialBoard.id, nextScope!, key, draftTab);
             if (!stillCurrent()) return;
             const recovered = await outbox.read();
+            window.clearTimeout(unanswered);
             if (!stillCurrent()) return;
             if (key) {
               const interrupted = interruptedDrafts(state, recovered.entries);
@@ -7773,7 +7797,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             activate();
             recoveryTimer = window.setTimeout(recover, recoveryDelay);
             recoveryDelay = Math.min(recoveryDelay * 2, 8000);
-          }
+          } finally { window.clearTimeout(unanswered); }
         }
         void recover();
       }
@@ -10022,6 +10046,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       else if (operation.patch.text !== undefined || operations.length === 1 && rewritesNode(operation)) observeMindMapSize(previous);
       // Supprimé puis rendu, un paragraphe se remesure aussi.
       if (operation.kind === 'delete' || selectionRichFont || reflowsText(operation)) observeTextHeight(previous);
+      if (operation.kind === 'update' && previous?.type === 'frame' && !previous.gridArea
+        && ((operation.patch.w ?? previous.w) !== previous.w || (operation.patch.h ?? previous.h) !== previous.h)) {
+        const known = stretchedAreas.current.get(id);
+        // En direct, le geste prend et rend les objets lui-même : il n’ouvre pas de note, mais prolonge celle qui attend. Une annulation aussi.
+        if (known || track && !canSendNow()) stretchedAreas.current.set(id, { before: known ? beforeStretch(known, previous) : placeOfArea(previous), after: placeOfArea({ ...previous, ...operation.patch }), ...(track && { order: sync.historyOrder + 1 }) });
+      }
       if (operations.length === 1) confirmed ||= confirmsSingleOperation(operation, previous);
       if (track) {
         // Historical servers accept an explicit ink in the inverse, but do not accept resetting an implicit paragraph ink to null.
@@ -10064,7 +10094,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         : stickyStyleCopy && revision !== undefined ? stickyStyleHistory(entry, revision)
         : (richSelection || stickySelectionFormat || mindMapSelectionFormat) && revision !== undefined ? { ...entry, afterRevision: revision } : entry;
       setUndoHistory(history => withNudge(history, filedSequel(history, accepted)).sort(historyRank).slice(-50));
-      setRedoHistory([]);
+      if (!(atomic ?? single)?.keepsRedo) setRedoHistory([]);
     };
     if (batchId && atomic) {
       sync.pendingBatches.set(batchId, {
@@ -10347,19 +10377,19 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     enqueue(newOperation({ kind: 'update', objectId: id, patch }), false);
   };
   const enqueueSeparately = useCallback((operations: BoardOperation[]) => { enqueueOperations(operations); }, [enqueueOperations]);
-  const enqueueAtomic = useCallback((operations: BoardOperation[], area?: boolean) => {
+  const enqueueAtomic = useCallback((operations: BoardOperation[], area?: boolean, suite?: Pick<PendingCompletion, 'follows' | 'keepsRedo'>) => {
     if (!area) return enqueueOperations(operations, true, {});
     // Une zone agrandie prend les objets verrouillés qu’elle recouvre, sauf ceux que l’animation retient : le geste repart alors sans eux.
     const others = operations.filter(operation => operation.kind !== 'update' || !getProjectedObject(sync, operation.objectId)?.locked
       || Object.keys(operation.patch).some(field => field !== 'frameParentId'));
-    if (!others.length || others.length === operations.length) return enqueueOperations(operations, true, { area: true });
+    if (!others.length || others.length === operations.length) return enqueueOperations(operations, true, { ...suite, area: true });
     // Une zone demandée autour de lui est refusée en entier : le serveur dit pourquoi.
     if (operations.some(({ kind }) => kind === 'create')) return enqueueOperations(operations, true, { area: true });
-    const sent = enqueueOperations(operations, true, { area: true,
+    const sent = enqueueOperations(operations, true, { ...suite, area: true,
       reject: (_message, code) => {
         if (code !== 'object_locked' || !commands.retry(order, () =>
           enqueueOperations(others.map(({ id: _id, ...operation }) => newOperation(operation as Parameters<typeof newOperation>[0])),
-            true, others.length > 1 ? { area: true } : {}))) return false;
+            true, others.length > 1 ? { ...suite, area: true } : { ...suite }))) return false;
         setNotice(t('Un objet verrouillé est resté hors de la zone.'));
         return true;
       } });
@@ -17793,6 +17823,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const suggestionsId = confirmedDocument?.type === 'document' && canEdit && !boardDocument?.locked
     ? confirmedDocument.id : undefined;
   const suggestionsScope = sync.draftScope;
+  const privateRoundNow = useCallback(() => cursorChatPrivate.current, []);
   const documentSuggestionTransport = useMemo<DocumentSuggestionTransport | undefined>(() => {
     if (!suggestionsId || !suggestionsScope) return;
     const path = `/boards/${encodeURIComponent(board.id)}/document-suggestions/${encodeURIComponent(suggestionsId)}`;
@@ -17805,7 +17836,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return () => { if (documentSuggestionsRead.current === entry) documentSuggestionsRead.current = null; };
       },
       read: signal => request(path, 'GET', undefined, signal, { ...headers, 'X-Canevif-Draft-Scope': suggestionsScope }),
-      change: (change, signal) => sendWriting(textsOf(change), () => request(path, 'POST', { ...change, draftScope: suggestionsScope }, signal, headers)),
+      change: (change, signal) => sendWriting(change.action === 'propose' ? [change.text] : [], () => request(path, 'POST', { ...change, draftScope: suggestionsScope }, signal,
+        { ...headers, ...(cursorChatPrivate.current && { 'X-Canevif-Private-Round': '1' }) })),
     };
   }, [board.id, suggestionsId, suggestionsScope, user.id]);
   const boardChart = dialog === 'chart' && editingObject?.type === 'chart' ? editingObject : undefined;
@@ -18043,15 +18075,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         ? new Map(objects.map(object => [object.id, object])) : undefined;
       const archiveObjects = (archiveScene?.objects ?? objects.map(object => detachVideoAttachment(stripCardAssignee(localObjectsById
         ? detachUnavailablePrototypeBranch(object, id => localObjectsById.get(id)) : object)))).map(gridAreas.length ? staticGridArea : freedGridArea);
+      // Sans connexion, la page connaît encore les masques reçus en dernier : ils partent avec le fichier.
+      const archived = new Set(archiveObjects.map(({ id }) => id));
+      const hiddenSteps = archiveScene ? archiveScene.hiddenSteps : outlineCovers?.flatMap(({ id }) => archived.has(id) ? [id] : []);
       const archiveContents = { ...(board.description && { description: board.description }), ...(board.status && { status: board.status }),
         ...(board.background && board.background !== defaultBoardBackground && { background: board.background }),
         revision: archiveScene?.revision ?? revision, objects: archiveObjects,
         ...(archiveScene?.tableFields?.length && { tableFields: archiveScene.tableFields }), ...(archiveScene?.tableFormulas?.length && { tableFormulas: archiveScene.tableFormulas }),
         ...(archiveScene?.tableRowLayouts?.length && { tableRowLayouts: archiveScene.tableRowLayouts }), ...(customized && { presentationSequence: order }),
-        ...(calendar?.milestones.length && { timelineMilestones: calendar.milestones }), ...(stickyTags.length && { stickyTags }), ...(archiveScene?.hiddenSteps?.length && { hiddenSteps: archiveScene.hiddenSteps }) };
+        ...(calendar?.milestones.length && { timelineMilestones: calendar.milestones }), ...(stickyTags.length && { stickyTags }), ...(hiddenSteps?.length && { hiddenSteps }) };
       const richContents = { ...archiveContents, textFormats, ...(tableTextFormats.length && { tableTextFormats }), ...(textBackgrounds.length && { textBackgrounds }) };
       // Une version plus ancienne refuse cette enveloppe, au lieu d’importer le tableau sans ses étiquettes ni ses fonds de texte, ou ses étapes masquées à découvert.
-      const rich = Boolean(archiveScene?.hiddenSteps?.length || gridAreas.length || textFormats.length || tableTextFormats.length || stickyTags.length || textBackgrounds.length);
+      const rich = Boolean(hiddenSteps?.length || gridAreas.length || textFormats.length || tableTextFormats.length || stickyTags.length || textBackgrounds.length);
       const archive = gridAreas.length
         ? { format: nativeBoardFormat, version: 3, name: board.name, scene: { ...richContents, gridAreas } }
         : rich ? { format: nativeBoardFormat, version: 2, name: board.name, scene: richContents }
@@ -18061,7 +18096,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       downloadBoardContent(epoch, data, `${board.name}.canevif.json`);
       const files = new Set(objects.flatMap(({ attachmentId }) => attachmentId ? [attachmentId] : [])).size;
       const warnings = [
-        !online && Boolean(outlineCovers?.length) && t('Hors connexion, ce fichier ne garde pas les masques : importé, il montrerait les étapes masquées.'),
         archiveScene?.omittedSteps && plural(archiveScene.omittedSteps, 'Une étape masquée n’a pas été copiée : une personne qui anime peut l’emporter.', '{count} étapes masquées n’ont pas été copiées : une personne qui anime peut les emporter.', { count: archiveScene.omittedSteps }),
         data.size > nativeBoardFileLimit && t('Ce fichier fait {size} Mo : Canevif n’importe que 15 Mo au plus. Gardez aussi une version de ce tableau, ou allégez ses images avant de l’exporter.',
           { size: (Math.ceil(data.size / 1024 / 1024 * 10) / 10).toLocaleString(locale) }),
@@ -18476,9 +18510,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         ]);
         assertEditableAccess();
         const requireConfirmedFormats = () => {
-          if (snapshot.objects.some(({ id }) => sync.objects.get(id)?.stickySketch?.length)) {
-            throw new Error(t('Un post-it dessiné exige un export de présentation en image.'));
-          }
           const known = { has: (id: string) => Boolean(formats?.has(id) || sync.richTextFormats.has(id)) };
           const returned = new Set(snapshot.textFormats?.map(({ objectId }) => objectId));
           if ((snapshot.textFormats === undefined && snapshot.objects.some(({ id }) => known.has(id)))
@@ -19542,6 +19573,44 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const operations = updates.operations.map(newOperation);
     return operations.length === 1 ? enqueue(operations[0]) : enqueueAtomic(operations, true);
   }
+
+  /** Rien quand c’est fini, ou les objets dont l’envoi est encore en route. */
+  const settleStretched = useRef((_id: string): string[] | undefined => undefined);
+  settleStretched.current = id => {
+    const stretch = stretchedAreas.current.get(id);
+    const area = getProjectedObject(sync, id);
+    const done = () => { stretchedAreas.current.delete(id); return undefined; };
+    if (!stretch || area?.type !== 'frame' || area.locked) return done();
+    if (awaitsConfirmation(sync, id)) return [id];
+    const before = beforeStretch(stretch, area);
+    // Annulé entre-temps, l’étirement n’a plus rien à prendre ni à rendre.
+    if (unmoved(before, area)) return done();
+    const areas = currentAreaScene();
+    const drop = resizeArea(areas, { ...area, ...before }, area);
+    const updates = areaUpdates(areas.objects, drop.parents);
+    if (!updates.ok || !updates.operations.length) return done();
+    const busy = updates.operations.flatMap(({ objectId }) => awaitsConfirmation(sync, objectId) ? [objectId] : []);
+    if (busy.length) return busy;
+    const operations = updates.operations.map(newOperation);
+    // Annulé ou rétabli entre-temps, le geste se retrouve par ce qu’il défait.
+    const gesture = stretch.order ?? [...historySteps.current.undoHistory].reverse().find(({ undo }) => undo.some(body => body.kind === 'update' && body.objectId === id && (body.patch.w !== undefined || body.patch.h !== undefined)))?.order;
+    const suite = { ...(gesture && { follows: gesture }), keepsRedo: true as const };
+    const sent = operations.length === 1 ? enqueueOperations(operations, true, undefined, suite) : enqueueAtomic(operations, true, suite);
+    if (!sent) return undefined;
+    if (drop.crowded) setNotice(areaFullNotice);
+    return done();
+  };
+  const settlingAreas = useRef(new Set<string>());
+  useEffect(() => {
+    if (!areaGesturesAvailable || !canEdit) return;
+    for (const id of stretchedAreas.current.keys()) if (!settlingAreas.current.has(id)) {
+      settlingAreas.current.add(id);
+      // Une liaison retombée laisse l’étirement noté : le prochain retour le reprend.
+      void (async () => {
+        for (let busy: string[] | undefined; boardShown.current && areaGestures.current && (busy = settleStretched.current(id));) await Promise.all(busy.map(other => objectSettled(sync, other)));
+      })().finally(() => settlingAreas.current.delete(id));
+    }
+  }, [areaGesturesAvailable, canEdit, sync]);
 
   /** Enregistre l’adresse saisie, si le lien et la sélection sont encore ceux que la fenêtre montrait. */
   const saveDestination = useRef<(shown: BoardObject, linkUrl: string | null, scope?: string) => boolean>(() => false);
@@ -24917,7 +24986,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             && syncedCopies.get(selected.id)?.type === 'table'
             ? <SyncedTableReader key={`synced-table:${selected.id}`} boardId={board.id} accountId={user.id} objectId={selected.id}
               projectionDeadline={linkedProjectionDeadline} projectionWallDeadline={linkedProjectionWallDeadline}
-              canAdjustHere={canEdit && canReplicateContent} request={request} refreshProjection={refreshSyncedCopies}
+              canAdjustHere={canEdit && canReplicateContent} privateRound={() => cursorChatPrivate.current} request={request} refreshProjection={refreshSyncedCopies}
               draftScope={canEdit && canReplicateContent && status === 'live' && !presenting && sync.writeAllowed && !selected.locked
                 ? sync.draftScope : undefined}/>
             : undefined}
@@ -25145,7 +25214,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }} notify={setNotice}/>}
     {dialog === 'attachments' && !loggingOut && <Dialog title={t('Fichiers du tableau')} icon="document" wide restoreFocus={attachmentOrigin.current}
       onClose={() => setDialog(null)}>
-      {BoardAttachments ? <BoardAttachments boardId={board.id} accountId={user.id} revision={attachmentsRevision}
+      {BoardAttachments ? <BoardAttachments boardId={board.id} accountId={user.id} revision={attachmentsRevision} privateRound={privateRoundNow}
         initialVideoId={attachmentTarget} initialPdf={attachmentPages} placedIds={new Set(objects.flatMap(object => object.type === 'video' && object.attachmentId ? [object.attachmentId] : []))} canEdit={canEdit && status === 'live'}
         canRetrieveFiles={!renewingSession && canReadBoardFiles}
         connected={status === 'live'} draftScope={canEdit && status === 'live' ? sync.draftScope : undefined}
