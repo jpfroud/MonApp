@@ -189,8 +189,11 @@ test('un texte collé a la taille d’un paragraphe', async ({ page }) => {
 });
 
 test('le premier post-it d’une autre personne ne déplace pas la vue', async ({ page, browser, baseURL }) => {
-  await open(page, []);
-  const id = new URL(page.url()).searchParams.get('board');
+  // Sans vue de départ : c’est elle qui, sinon, tiendrait la vue de l’autre personne.
+  await registerByApi(page, 'Anne Habituée');
+  const { board: { id } } = await (await page.request.post('/api/boards/import', { data: { name: 'Vide', objects: [] } })).json();
+  await page.goto(`/?board=${id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
   const other = await (await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' })).newPage();
   try {
     await withoutGuides(other);
