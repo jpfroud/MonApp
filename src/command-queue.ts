@@ -11,7 +11,7 @@ export const commandPatience = 8000;
  * tableau a changé. `object` : une autre personne a touché l’objet visé. `refused` et `unrestored` : l’action à annuler, ou l’annulation à
  * reprendre, n’a pas eu lieu. `unable` : partie après une attente, la commande n’a rien pu faire.
  */
-export type DropReason = 'late' | 'selection' | 'context' | 'object' | 'refused' | 'unrestored' | 'unable';
+export type DropReason = 'late' | 'missed' | 'selection' | 'context' | 'object' | 'refused' | 'unrestored' | 'unable';
 
 export type QueuedCommand = {
   /**

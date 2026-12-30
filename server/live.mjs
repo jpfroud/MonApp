@@ -3445,10 +3445,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const room = rooms.get(boardId);
       if (room) pauseFollowing(room);
     },
-    /** Un vote commence, finit ou s’efface. Le signal ne dit rien de plus : chacun relit le vote avec ses propres droits. */
-    votingChanged(boardId) {
+    /**
+     * Un vote commence, finit ou s’efface : chacun le relit avec ses propres droits. Au départ, le signal désigne le compte qui le lance,
+     * s’il est dans la liste des présents ; rien n’en est gardé.
+     */
+    votingChanged(boardId, startedBy) {
       const room = rooms.get(boardId);
-      if (room) distributeGroupEvent(room, '{"type":"voting-changed"}');
+      if (room) distributeGroupEvent(room, JSON.stringify({ type: 'voting-changed', ...(startedBy && room.clientsByUser.has(startedBy) && { startedBy }) }));
     },
     /** Une activité s’ouvre ou se clôt. Le signal ne dit rien de plus : chacun la relit avec ses propres droits. */
     activitiesChanged(boardId) {

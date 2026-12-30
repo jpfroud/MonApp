@@ -53,6 +53,21 @@ test('un visiteur qui colle deux textes sans viser les retrouve côte à côte',
   });
 });
 
+test('un visiteur qui ajoute deux lignes et un connecteur au clavier ne les superpose pas', async ({ browser }) => {
+  await visit(browser, {}, async ({ guest, objects }) => {
+    for (const [index, key] of ['l', 'l', 'c'].entries()) {
+      await guest.getByTestId('board-canvas').focus();
+      await guest.keyboard.press(`Control+Alt+${key}`);
+      await expect.poll(async () => (await objects()).length).toBe(index + 1);
+      await guest.keyboard.press('Escape');
+    }
+    const lines = await objects();
+    for (const [index, line] of lines.entries()) for (const other of lines.slice(index + 1)) {
+      expect(Math.abs(line.x - other.x) + Math.abs(line.y - other.y)).toBeGreaterThanOrEqual(15);
+    }
+  });
+});
+
 test('the sticky panel creates by click, by drag and in a chosen colour, without reading an account palette', async ({ browser }) => {
   const area = { id: newId(), type: 'frame', text: 'Idées', x: 100, y: -300, w: 420, h: 300 };
   await visit(browser, { objects: [area] }, async ({ guest, objects, panel, requests, stage, writes }) => {
@@ -186,7 +201,7 @@ test('drawing, highlighting and erasing: each stroke can be undone', async ({ br
   });
 });
 
-test('a table a guest duplicates sits on the right, or below when the board ends there', async ({ browser }) => {
+test('a table a guest duplicates sits on the right, or below when the board ends there or another table is in the way', async ({ browser }) => {
   const table = { id: newId(), type: 'table', x: 60, y: -260, w: 300, h: 160, text: 'canevif/table\n[["Nom","Statut"],["Accueil",""]]',
     points: [{ x: 20100 * 256 + 1, y: 1024 }] };
   const other = { ...table, id: newId(), x: -420 };
@@ -198,7 +213,7 @@ test('a table a guest duplicates sits on the right, or below when the board ends
     await expect.poll(places).toEqual([[-420, -260, table.points], [60, -260, table.points], [60, -76, table.points]]);
     await stage.click(other.x + 1, other.y + 1);
     await stage.canvas.press('Control+d');
-    await expect.poll(async () => (await places()).map(([x, y]) => [x, y])).toEqual([[-420, -260], [-96, -260], [60, -260], [60, -76]]);
+    await expect.poll(async () => (await places()).map(([x, y]) => [x, y])).toEqual([[-420, -260], [-420, -76], [60, -260], [60, -76]]);
   });
 });
 
@@ -830,7 +845,7 @@ test('« Coller ici » reads the clipboard of the device, and falls back on what
       'image/svg+xml': '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60"><rect width="80" height="60"/></svg>' });
     await paste(-420, 200);
     await guest.getByRole('button', { name: 'Coller en paragraphes', exact: true }).click();
-    await expect.poll(async () => (await objects('text')).map(({ text, fontSize }) => [text, fontSize])).toEqual([['Venu d’ailleurs', undefined], ['Bilan', 40], ['fait', undefined]]);
+    await expect.poll(async () => (await objects('text')).map(({ text, fontSize }) => [text, fontSize])).toEqual([['Venu d’ailleurs', 46], ['Bilan', 64], ['fait', 46]]);
     await stage.click(420, -260, { button: 'right' });
     await guest.getByRole('menuitem', { name: 'Coller comme image', exact: true }).click();
     await expect.poll(async () => (await objects('image')).length).toBe(1);

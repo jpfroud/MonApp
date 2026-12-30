@@ -2,6 +2,54 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
+## 1.0.8 · 30 décembre 2026
+
+**En bref**
+
+- **Des gestes plus proches de ceux que vous connaissez** : clic droit, texte, étiquettes, planificateur, infobulles.
+- **« PowerPoint modifiable »** garde les images, les icônes, les lignes et les connecteurs.
+- **Textes et annulation** : une étiquette tapée pendant une coupure revient à son auteur ; vider un post-it s’annule toujours.
+
+**À savoir avant de mettre à jour** : la base ne change pas.
+
+### Nouveau
+
+- **Images, icônes et connecteurs dans « PowerPoint modifiable »** : une image reste une image, avec sa légende ; un connecteur droit ou coudé reste attaché à ses objets. Une courbe garde son dessin. Une carte mentale, un groupe ou un post-it dessiné fait encore refuser l’export.
+- **Poser un objet au clavier** : l’outil choisi, une zone, une forme ou un tableau par exemple, se pose avec `Entrée` au milieu de la vue.
+- **« Titre et colonnes »**, dans la barre d’un planificateur : le volet de tous ses noms.
+
+### Changé
+
+- **Planificateur** : le poser n’ouvre plus aucun volet.
+- **Outil Texte (`T`)** : il pose un paragraphe à la même taille que le panneau et que `Ctrl` + `Alt` + `T`. Avant, le texte était deux fois plus petit.
+- **Panneau Texte au clavier** : `T` puis `Entrée` pose un paragraphe, comme un clic. Le titre est à une flèche.
+- **Étiquette d’un post-it** : seule, elle prend la largeur de son nom au lieu de toute la note, aussi dans les exports.
+- **Clic droit** : plus aucune ligne encadrée d’avance. Au clavier, rien ne change.
+- **Dupliquer (`Ctrl` + `D`)** : la copie ne se pose plus sur un objet voisin. Elle va un peu plus loin à droite, ou dessous.
+- **Texte collé** : il a la taille d’un paragraphe du panneau. Les textes déjà posés ne changent pas.
+- **Vote** : l’invitation dit qui le lance, quand vous voyez déjà cette personne parmi les présents.
+- **Point de connexion** : un clic crée l’objet suivant et place aussitôt le curseur dedans.
+
+### Corrigé
+
+- **Volet « Propriétés »** : il ne couvre plus l’objet choisi. La vue glisse juste ce qu’il faut, et revient quand il se ferme.
+- **Paragraphe ajouté depuis le panneau** : il ne s’écrit plus par-dessus le titre voisin.
+- **Infobulles** : entières sous la barre du haut ; sur une fenêtre étroite, elles ne couvrent plus les outils voisins.
+- **Tableau vide ouvert à plusieurs** : le premier post-it de quelqu’un ne déplace plus la vue des autres quand ils le voient déjà.
+- **Présenter** : un message affiché juste avant ne reste plus sur la première étape.
+- **Ligne ou connecteur ajouté au clavier** : il ne se colle plus au trait d’avant.
+- **« Vider le contenu » d’un post-it** : vider, changer un style, puis annuler les deux rend bien le texte. Avant, la seconde annulation était refusée.
+- **Mode privé** : contrôles renforcés.
+- **Associer votre identité d’organisation** : refusée, la page dit enfin pourquoi, et à qui demander l’autorisation ou la réactivation.
+- **Changer de compte pendant l’administration** : l’accueil s’ouvre toujours sur « Accueil ».
+- **Lecteur d’écran** : la description demandée juste après un déplacement n’est plus remplacée par lui.
+- **Modèles** : contrôles renforcés ; l’administration d’un espace peut retirer un modèle suspendu, sans voir ce qu’il contient.
+- **Étiquette d’une liaison de carte mentale** : tapée quand la liaison réseau tombe, elle revient à son auteur au lieu de se perdre.
+
+### Documentation
+
+- **[Faiblesses corrigées, en clair](docs/security/corrigees.md)** : ce que les versions 1.0.5 et 1.0.6 laissaient faire, qui pouvait en profiter, et quoi vérifier chez vous.
+
 ## 1.0.7 · 30 décembre 2026
 
 **En bref**
@@ -41,7 +89,7 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Liens d’invitation copiés à la main** : fermer la fenêtre ne demande plus rien. Une fois les liens prêts, le clavier est toujours sur « Copier le lien ».
 - **Rétablir un contenu retiré** : 180 objets reviennent trois fois plus vite, et les autres attendent moins.
 - **Grands gestes et regroupements de post-it** : le service répond mieux quand plusieurs personnes en font en même temps.
-- **Étapes masquées, classification automatique** : plusieurs contrôles renforcés.
+- **Étapes masquées, classification automatique** : plusieurs contrôles renforcés. [Ce que la 1.0.6 laissait faire](docs/security/corrigees.md#corrigées-par-la-107).
 - **Fichiers du tableau** : quand quelqu’un ajoute ou change un fichier, vos boutons ne bougent plus sous la souris.
 - **Windows** : fenêtre fermée pendant une copie, le lancement suivant range le conteneur resté là.
 
@@ -82,7 +130,7 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 
 - **Étapes masquées du plan** : elles restent masquées dans une copie, une archive JSON ou une version rouverte. Qui ne peut pas les révéler reçoit l’archive sans elles ; la fenêtre le dit avant, et l’archive de plusieurs tableaux dit combien manquent.
 - **Mode privé** : pas de réactions pendant une manche ; un visiteur y relit les totaux d’un vote terminé.
-- **Confidentialité et comptes d’un espace** : plusieurs contrôles renforcés.
+- **Confidentialité et comptes d’un espace** : plusieurs contrôles renforcés, dont l’association d’une identité d’organisation. [Ce que la 1.0.5 laissait faire](docs/security/corrigees.md#corrigées-par-la-106).
 
 ### Corrigé
 
@@ -114,7 +162,7 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Tableaux intégrés à un site** : beaucoup de lecteurs à la fois ne ralentissent plus Canevif.
 - **Gros tableaux** : les ouvrir à plusieurs, en enregistrer une version ou les exporter en PowerPoint modifiable ne fait plus attendre les autres.
 - **Première installation** : importer ou dupliquer un gros tableau prend quelques secondes, au lieu de vingt et plus.
-- **Invitations** : règles des liens d’invitation resserrées. Après une connexion d’entreprise manuelle, vous revenez à votre invitation. Un message vous dit que votre propre lien, essayé, reste valable.
+- **Invitations** : une personne retirée d’un espace ne peut plus y revenir avec l’invitation d’un autre, gardée de son administration. Après une connexion d’entreprise manuelle, vous revenez à votre invitation. Un message vous dit que votre propre lien, essayé, reste valable.
 - **Jetons de lecture sans HTTPS** : la fenêtre dit ce qui manque et avec quels réglages.
 - **Serveur sans place** : la page le dit, au lieu d’une erreur sans cause.
 - **Exploitation** : réglage faux au démarrage dit en français ; jeton d’annuaire expiré et appels de groupe perdus écrits au journal, avec quoi faire.

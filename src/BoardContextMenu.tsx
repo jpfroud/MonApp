@@ -77,8 +77,8 @@ function navigateMenu(event: KeyboardEvent<HTMLDivElement>) {
   if (event.key === 'Home') items[0].focus();
   else if (event.key === 'End') items[items.length - 1].focus();
   else {
-    const step = event.key === 'ArrowDown' ? 1 : -1;
-    items[(index + step + items.length) % items.length].focus();
+    const next = event.key === 'ArrowDown' ? index + 1 : index < 0 ? items.length - 1 : index - 1;
+    items[(next + items.length) % items.length].focus();
   }
 }
 
@@ -218,7 +218,7 @@ function Submenu({ label, actions, focus, trigger, hold, back, finish }: {
   </div>;
 }
 
-export default function BoardContextMenu({ x, y, anchor, align = 'center', downward = false, label, header, actions, focusChecked, passive = false, close }: BoardContextMenuPosition & {
+export default function BoardContextMenu({ x, y, anchor, align = 'center', downward = false, label, header, actions, focusChecked, passive = false, byPointer = false, close }: BoardContextMenuPosition & {
   /** Alignement horizontal sur l’ancre. */
   align?: 'start' | 'center' | 'end';
   /** Préfère s’ouvrir vers le bas quand la place suffit. */
@@ -229,9 +229,12 @@ export default function BoardContextMenu({ x, y, anchor, align = 'center', downw
   focusChecked?: boolean;
   /** Ouvert au survol : le clavier reste où il est. */
   passive?: boolean;
+  /** Ouvert au clic droit ou au doigt : aucune ligne n’est encadrée ; la première flèche en choisit une. */
+  byPointer?: boolean;
   close: (restoreFocus: boolean) => void;
 }) {
   const menu = useRef<HTMLDivElement>(null);
+  const opened = useRef(false);
   const pressed = useRef<{ button: HTMLButtonElement; interrupted: () => void } | null>(null);
   const actionLabels = actions.map(action => `${action.group ?? ''}|${action.label}`).join('\n');
 
@@ -261,9 +264,11 @@ export default function BoardContextMenu({ x, y, anchor, align = 'center', downw
     if (!passive && !element.contains(document.activeElement)) {
       const checkedItem = focusChecked ? element.querySelector<HTMLButtonElement>('button[role=menuitemradio][aria-checked=true]:enabled') : null;
       // Tout est grisé : le menu prend lui-même le clavier, sinon Échap ne le fermerait pas.
-      (checkedItem ?? element.querySelector<HTMLButtonElement>('button:enabled') ?? element).focus({ preventScroll: true });
+      (checkedItem ?? (byPointer && !opened.current ? null : element.querySelector<HTMLButtonElement>('button:enabled')) ?? element).focus({ preventScroll: true });
     }
-  }, [x, y, anchor, align, downward, label, actionLabels, focusChecked, passive]);
+    // Une ligne choisie au clavier puis retirée rend le clavier à la première qui reste.
+    opened.current = true;
+  }, [x, y, anchor, align, downward, label, actionLabels, focusChecked, passive, byPointer]);
 
   useEffect(() => {
     const release = (event: PointerEvent) => {

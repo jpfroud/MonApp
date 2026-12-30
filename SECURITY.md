@@ -18,7 +18,7 @@ Les correctifs vont à la dernière [version publiée](https://github.com/jpfrou
 
 ## Ce qui est en place
 
-[Modèle de menaces](docs/security/threat-model.md) · [Contrôles, preuves et exceptions datées](docs/security/controls.md) · [Politique](docs/security/policy.md)
+[Modèle de menaces](docs/security/threat-model.md) · [Contrôles, preuves et exceptions datées](docs/security/controls.md) · [Politique](docs/security/policy.md) · [Faiblesses corrigées, en clair](docs/security/corrigees.md)
 
 Aucune personne n’a encore relu la sécurité de Canevif : les relectures ont été faites par des agents d’IA. Faites la vôtre avant un usage réel.
 

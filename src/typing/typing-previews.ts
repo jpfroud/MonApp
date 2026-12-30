@@ -27,6 +27,8 @@ const busyBytes = 4096;
 const settleDelay = 80;
 const longestPaint = 5000;
 const savingLimit = 4000;
+/** Plus long que la patience de la file des commandes. */
+const missedLimit = 12_000;
 const nothing: ReadonlyMap<string, readonly TypingPreview[]> = new Map();
 
 /**
@@ -125,6 +127,16 @@ export function createTypingSender({ connection, hidden, awaits, resumes = false
    * une ligne insérée par une autre personne déplace la cellule où l’on écrit.
    */
   const sealed = new Set<string>();
+  /** Champ qui portait déjà un texte quand une manche anonyme est passée sans que cette page l’ait vue. Il ne se montre pas non plus. */
+  const missed = new Set<string>();
+  /** Texte rendu à son auteur : ce champ ne se montre plus avant qu’il l’enregistre. */
+  const returned = new Set<string>();
+  /** Une écriture retenue par la file part après la fermeture du champ : la marque l’attend, sans se soucier du champ ouvert ensuite. */
+  const forgetMissed = (objectId: string, since = performance.now()) => window.setTimeout(() => {
+    if (place?.objectId === objectId && !finishTimer) return;
+    if (awaits(objectId) && performance.now() - since < missedLimit) forgetMissed(objectId, since);
+    else missed.delete(objectId);
+  }, 50);
   let privateRound = false;
   /** Le champ s’est fermé hors d’une manche : son texte est parti s’enregistrer. */
   let released = false;
@@ -149,7 +161,7 @@ export function createTypingSender({ connection, hidden, awaits, resumes = false
   function send() {
     sendTimer = 0;
     const channel = open();
-    if (!place || sealed.has(place.objectId) || !channel || hidden()) return;
+    if (!place || sealed.has(place.objectId) || missed.has(place.objectId) || returned.has(place.objectId) || !channel || hidden()) return;
     const pause = place.text.length > longText ? longInterval : interval;
     const wait = channel.waiting > busyBytes ? pause : pause - (performance.now() - sentAt);
     if (wait > 0) {
@@ -186,7 +198,11 @@ export function createTypingSender({ connection, hidden, awaits, resumes = false
       if (!place) return;
       const { objectId } = place;
       // Un second appel, avant la réponse, ne dit rien de la fermeture.
-      if (!finishTimer) released = !privateRound;
+      if (!finishTimer) {
+        released = !privateRound;
+        returned.delete(objectId);
+        if (missed.has(objectId)) forgetMissed(objectId);
+      }
       const since = performance.now();
       if (sendTimer) {
         // Les dernières lettres partent avec l’enregistrement.
@@ -224,6 +240,19 @@ export function createTypingSender({ connection, hidden, awaits, resumes = false
       if (!active) return;
       if (place) sealed.add(place.objectId);
       stop();
+    },
+    /** Une manche anonyme a commencé et fini pendant une coupure : ce qui était écrit avant paraîtrait sous le nom de son auteur. */
+    miss() {
+      if (!place?.changed) return;
+      if (finishTimer) forgetMissed(place.objectId);
+      missed.add(place.objectId);
+      stop();
+    },
+    /** Le texte de cet objet doit revenir à son auteur au lieu de partir. */
+    missed: (objectId: string) => missed.has(objectId),
+    /** Son auteur sait maintenant que la manche est passée : l’enregistrer de nouveau est son choix. */
+    accept: (objectId: string) => {
+      if (missed.delete(objectId)) returned.add(objectId);
     },
     /** La personne vient de masquer ou de montrer son curseur. */
     refresh() {

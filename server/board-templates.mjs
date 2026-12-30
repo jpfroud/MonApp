@@ -67,26 +67,26 @@ export function createBoardTemplates(db, {
   const rows = (scope, holder) => statement.list.all({ first: `${prefix(scope, holder)}:`, last: `${prefix(scope, holder)};` });
 
   /** Un modèle suit le tableau d’où il vient : tant que celui-ci interdit la copie, il ne sert plus. La restriction levée, il revient tel quel. */
-  const suspended = row => {
-    const { boardId, organizationId: origin } = about(row);
-    return Boolean(origin) && nowReserved(boardId, origin);
-  };
+  const suspended = row => nowReserved(about(row).boardId);
   /** La cause ne se dit qu’à l’auteur qui ouvre encore ce tableau : pour un autre, elle en dirait le niveau. */
-  const knowsWhy = (row, userId) => opens(about(row).boardId, userId);
-  const heldBack = (row, userId) => knowsWhy(row, userId) ? new RequestError(409, 'template_suspended', 'Ce modèle est suspendu : le tableau d’où il vient ne permet plus la copie.')
+  const knowsWhy = (row, userId, principal) => opens(about(row).boardId, userId, principal);
+  const heldBack = (row, userId, principal) => knowsWhy(row, userId, principal) ? new RequestError(409, 'template_suspended', 'Ce modèle est suspendu : le tableau d’où il vient ne permet plus la copie.')
     : new RequestError(409, 'template_unavailable', 'Ce modèle n’est pas disponible pour le moment.');
 
-  function summary(row, userId, scope, organizationId) {
+  function summary(row, userId, principal, scope, organizationId) {
     const { description, category, objects, bytes, w, h } = about(row);
     const uuid = row.id.slice(row.id.lastIndexOf(':') + 1);
     return {
-      ...(suspended(row) && { [knowsWhy(row, userId) ? 'suspended' : 'unavailable']: true }),
+      ...(suspended(row) && { [knowsWhy(row, userId, principal) ? 'suspended' : 'unavailable']: true }),
       id: scope === 'mine' ? `mine.${uuid}` : `space.${organizationId}.${uuid}`, scope, ...(organizationId && { organizationId }),
       name: row.name, description, category, createdAt: row.created_at, objects, bytes, w, h,
       // Le nom de l’auteur n’accompagne pas un modèle ; l’espace retrouve son geste au journal.
       ...((scope === 'mine' || row.owner_id === userId || administers(organizationId, userId)) && { manage: true }),
     };
   }
+  /** Un modèle suspendu occupe toujours la place de l’espace : l’administration en voit la place, pas le nom, l’auteur ni le poids. */
+  const withheld = (row, organizationId) => ({ id: `space.${organizationId}.${row.id.slice(row.id.lastIndexOf(':') + 1)}`, scope: 'space', organizationId, unavailable: true, withheld: true, manage: true,
+    name: 'Modèle indisponible', description: '', category: 'other', objects: 0, bytes: 0, w: 0, h: 0 });
   const deliveredSummary = ({ payload, background, translations, ...template }) => ({ ...template, scope: 'canevif' });
   /** Un modèle livré, dans la langue demandée s’il l’a ; son identifiant reste le même. */
   const spoken = (template, language) => language && Object.hasOwn(template.translations ?? {}, language) ? template.translations[language] : template;
@@ -97,7 +97,7 @@ export function createBoardTemplates(db, {
   }
 
   /** Le modèle désigné, si ce compte peut le lire. Un refus ne dit pas s’il existe. */
-  function readable(id, userId, principal, { prove = true, language, held = false } = {}) {
+  function readable(id, userId, principal, { prove = true, language, held = false, removing = false } = {}) {
     const text = identifier(id);
     const found = delivered.get(text);
     const known = found && spoken(found, language);
@@ -116,17 +116,17 @@ export function createBoardTemplates(db, {
     const { boardId, organizationId: origin, background } = about(row);
     // Une copie personnelle garde l’exigence d’identité de l’organisation d’où elle vient.
     if (prove && scope === 'mine' && origin) requireOrganizationSso(origin, userId, principal);
-    // Son auteur l’apprend et peut le renommer ou le retirer. Pour les autres, administration comprise, il n’existe plus.
+    // Son auteur l’apprend et peut le renommer ou le retirer. L’administration ne peut que le retirer, sans savoir lequel. Pour les autres, il n’existe plus.
     if (suspended(row)) {
-      if (row.owner_id !== userId) throw missing();
-      if (!held) throw heldBack(row, userId);
+      if (row.owner_id !== userId && !(removing && scope === 'space' && administers(organizationId, userId))) throw missing();
+      if (!held) throw heldBack(row, userId, principal);
     }
-    return { scope, organizationId, row, boardId, background, template: summary(row, userId, scope, organizationId),
+    return { scope, organizationId, row, boardId, background, template: summary(row, userId, principal, scope, organizationId),
       payload: () => statement.part.get('scene', row.id).payload };
   }
 
-  function managed(id, userId, principal, prove) {
-    const found = readable(id, userId, principal, { prove, held: true });
+  function managed(id, userId, principal, { prove, removing } = {}) {
+    const found = readable(id, userId, principal, { prove, removing, held: true });
     if (!found.template.manage) {
       throw forbidden('template_forbidden', found.row ? 'Seuls son auteur et les administrateurs de l’espace modifient ce modèle.' : 'Les modèles de Canevif ne se modifient pas.');
     }
@@ -194,15 +194,21 @@ export function createBoardTemplates(db, {
           const { organizationId: origin } = about(row);
           try {
             if (origin) requireOrganizationSso(origin, userId, principal);
-            templates.push(summary(row, userId, 'mine'));
+            templates.push(summary(row, userId, principal, 'mine'));
           } catch (error) {
             if (error.code !== 'organization_sso_required') throw error;
             restricted += 1;
           }
         }
         const joined = spaces(userId, principal).filter(({ role }) => role !== 'guest').map(({ id, name }) => ({ id, name }));
-        for (const { id } of joined) for (const row of rows('space', id)) if (row.owner_id === userId || !suspended(row)) templates.push(summary(row, userId, 'space', id));
-        const shown = new Set(templates.map(({ id }) => id));
+        for (const { id } of joined) {
+          const manages = administers(id, userId);
+          for (const row of rows('space', id)) {
+            if (row.owner_id === userId || !suspended(row)) templates.push(summary(row, userId, principal, 'space', id));
+            else if (manages) templates.push(withheld(row, id));
+          }
+        }
+        const shown = new Set(templates.filter(template => !template.withheld).map(({ id }) => id));
         return { templates, spaces: joined, favorites: favorites(userId).filter(id => shown.has(id)), ...(restricted && { restricted }) };
       }, 'DEFERRED');
     },
@@ -230,7 +236,7 @@ export function createBoardTemplates(db, {
           if (previous.owner_id !== userId || about(previous).digest !== digest) {
             throw new RequestError(409, 'template_request_changed', 'Cette tentative désigne un autre modèle.');
           }
-          return { template: summary(previous, userId, scope, organizationId ?? undefined), omitted: about(previous).omitted, created: false };
+          return { template: summary(previous, userId, principal, scope, organizationId ?? undefined), omitted: about(previous).omitted, created: false };
         }
         if (privateRound(source) || breakoutActive(source)) {
           throw new RequestError(409, 'template_private_round', 'Attendez la fin du mode privé ou du travail en groupes pour publier ce tableau.');
@@ -259,7 +265,7 @@ export function createBoardTemplates(db, {
         statement.write.run(target, 'scene', payload);
         if (organizationId !== null) record(organizationId, 'board.template_published', userId, board.organization_id ? source : null);
         else if (board.organization_id) record(board.organization_id, 'board.content_saved', userId, source);
-        return { template: summary(statement.find.get(target), userId, scope, organizationId ?? undefined), omitted, created: true };
+        return { template: summary(statement.find.get(target), userId, principal, scope, organizationId ?? undefined), omitted, created: true };
       });
     },
     update(userId, sessionHash, id, input, principal) {
@@ -278,11 +284,14 @@ export function createBoardTemplates(db, {
       return transaction(() => {
         requireCurrentSession(userId, sessionHash, Date.now());
         // Retirer sa propre copie ne montre rien : aucune preuve n’est demandée.
-        const { row, organizationId, boardId } = managed(id, userId, principal, false);
+        const { row, organizationId, boardId } = managed(id, userId, principal, { prove: false, removing: true });
+        const hidden = suspended(row);
         // Les clés étrangères demandent d’effacer le contenu avant sa ligne.
         statement.clear.run(row.id);
         statement.remove.run(row.id);
-        if (organizationId) recordManagement(organizationId, 'board.template_removed', userId, row, about(row).organizationId ? boardId : null);
+        // Retiré sans savoir lequel : le journal ne nomme pas non plus son tableau.
+        const blind = row.owner_id !== userId && hidden;
+        if (organizationId) recordManagement(organizationId, 'board.template_removed', userId, row, about(row).organizationId && !blind ? boardId : null);
         return { removed: true };
       });
     },

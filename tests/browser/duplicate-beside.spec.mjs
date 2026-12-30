@@ -91,13 +91,13 @@ test('doubler deux fois le même original ne cache pas la première copie', asyn
   expect(places).toEqual([...[-500, -308, -116].map(x => ['sticky', x, -100]), ...[-500, -276, -52].map(x => ['table', x, 120])]);
 });
 
-test('un objet tourné laisse le même écart, et une place occupée ne pousse rien', async ({ page }) => {
+test('un objet tourné laisse le même écart, et la copie ne couvre pas son voisin', async ({ page }) => {
   const turned = item('rect', 'Tournée', -300, -100, 200, 100, { rotation: 90, rotationActive: true });
   const other = item('sticky', 'Voisin', -140, -100, 160, 160);
   const board = await areaBoard(page, { objects: [turned, other] }, view);
   await board.select({ x: -200, y: -50 });
   await page.keyboard.press('Control+d');
-  await board.expectContents([['Tournée', -300, -100, null], ['Tournée', -176, -100, null], ['Voisin', -140, -100, null]]);
+  await board.expectContents([['Tournée', -300, -100, null], ['Tournée', 72, -100, null], ['Voisin', -140, -100, null]]);
 });
 
 test('le menu et « Dupliquer la zone sans son contenu » posent la copie à la même place', async ({ page }) => {

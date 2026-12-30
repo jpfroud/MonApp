@@ -4,6 +4,7 @@ import { locale, t } from './i18n/text.ts';
 
 export const dropNotices: Record<DropReason, string> = {
   late: t('Commande non appliquée : un texte ou un enregistrement précédent reste à terminer. Réessayez ensuite.'),
+  missed: t('Commande non appliquée : l’accès ou le mode du tableau a changé entre-temps.'),
   selection: t('Commande non appliquée : la sélection a changé entre-temps.'),
   context: t('Commande non appliquée : l’accès ou le mode du tableau a changé entre-temps.'),
   object: t('Commande non appliquée : une autre personne a modifié cet objet entre-temps.'),
@@ -14,6 +15,7 @@ export const dropNotices: Record<DropReason, string> = {
 
 const unsavedNotices: Record<DropReason, string> = {
   late: t('Texte non enregistré : un texte ou un enregistrement précédent reste à terminer. Réessayez ensuite.'),
+  missed: t('Texte non enregistré : une manche anonyme est passée depuis. L’enregistrer mettrait ce texte à votre nom.'),
   selection: t('Texte non enregistré : la sélection a changé entre-temps.'),
   context: t('Texte non enregistré : l’accès ou le mode du tableau a changé entre-temps.'),
   object: t('Texte non enregistré : une autre personne a modifié cet objet entre-temps.'),

@@ -26,7 +26,7 @@ const formats: Record<ExportFormat, { label: string; hint: string; contents: rea
   png: { label: 'PNG', hint: t('Une image, à coller dans un message ou un document.'), contents: ['board', 'selection', 'part'] },
   pdf: { label: 'PDF', hint: t('Pour imprimer ou envoyer. Net jusqu’à un fort grossissement.'), contents: ['board', 'selection', 'part', 'zones'] },
   pptx: { label: 'PowerPoint', hint: t('Des diapositives en image, fidèles au tableau.'), contents: ['board', 'selection', 'part', 'zones'] },
-  'pptx-editable': { label: t('PowerPoint modifiable'), hint: t('Une diapositive par zone, avec des textes et des formes que l’on peut retoucher.'), contents: ['zones'] },
+  'pptx-editable': { label: t('PowerPoint modifiable'), hint: t('Une diapositive par zone, avec des textes, des formes, des images et des connecteurs que l’on peut retoucher.'), contents: ['zones'] },
   svg: { label: 'SVG', hint: t('Une image nette à toute taille, pour un logiciel de dessin.'), contents: ['board', 'selection', 'part'] },
   csv: { label: 'CSV', hint: t('Les textes, une ligne par objet, pour un tableur.'), contents: ['board', 'selection', 'part'] },
   json: { label: 'JSON', hint: t('Une copie de sauvegarde, à rouvrir avec « Importer » sur l’accueil.'), contents: ['board'] },

@@ -232,3 +232,187 @@ for (const reloaded of [false, true]) test(`un post-it écrit hors ligne avant u
   await expect(page.getByRole('dialog').filter({ hasText: late })).toContainText('secret');
   expect(await texts()).toEqual(['Commun']);
 });
+
+for (const kind of ['simple', 'mis en forme', 'cellule']) test(`un champ resté ouvert pendant une manche sans auteurs que la page a manquée (${kind}) : son texte ne part pas sans son accord`, async ({ page }) => {
+  let cut = false;
+  const routes = new Set();
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
+    if (cut) return route.close();
+    routes.add(route);
+    const server = route.connectToServer();
+    route.onMessage(raw => { if (!cut) server.send(raw); });
+    server.onMessage(raw => { if (!cut) route.send(raw); });
+  });
+  await registerByApi(page, 'Anne Écrit');
+  const object = kind === 'cellule' ? { id: randomUUID(), ...item } : { id: randomUUID(), type: 'sticky', text: 'Commun', x: -80, y: -80, w: 160, h: 160 };
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const answer = await page.request.post('/api/boards/import', { headers: { 'X-Canevif-Account': user.id }, data: kind === 'mis en forme' ? { format: 'canevif-board', version: 2, name: 'Champ ouvert',
+    scene: { objects: [object], textFormats: [{ objectId: object.id, format: { version: 1, label: { basis: 'Commun', runs: [{ start: 0, end: 6, bold: true }] } } }] } } : { name: 'Champ ouvert', objects: [object] } });
+  expect(answer.status(), await answer.text()).toBe(201);
+  const { board } = await answer.json(), path = `/api/boards/${board.id}`;
+  await openAtStartView(page, board.id);
+  const stored = async () => JSON.stringify((await (await page.request.get(path)).json()).objects);
+  const box = await page.getByTestId('board-canvas').boundingBox(), [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  const open = async () => { await page.mouse.dblclick(...kind === 'cellule' ? [x - 100, y - 50] : [x, y]); await page.keyboard.press('ControlOrMeta+End'); };
+  await open();
+  await page.keyboard.type(' secret');
+  // La liaison tombe, la manche commence et finit, la liaison revient : le champ est resté ouvert.
+  cut = true;
+  for (const route of routes) await route.close().catch(() => {});
+  await expect(page.locator('#connection-status')).not.toContainText('En direct');
+  const { round } = await (await page.request.post(`${path}/private-workshop`, { data: { action: 'start', anonymous: true, allowOthersToClose: false } })).json();
+  expect((await page.request.post(`${path}/private-workshop`, { data: { action: 'close', roundId: round.id } })).status()).toBe(200);
+  cut = false;
+  await expect(page.locator('#connection-status')).toContainText('En direct', { timeout: 20_000 });
+  await page.mouse.click(x + 420, y + 200);
+  if (kind === 'mis en forme') {
+    // Le champ garde le texte et dit pourquoi : l’enregistrer de nouveau est le choix de son auteur.
+    await expect(page.getByRole('status').filter({ hasText: late })).toBeVisible();
+    await expect(page.getByTestId('canvas-text-editor')).toHaveValue('Commun secret');
+    expect(await stored()).not.toContain('secret');
+    await page.getByRole('button', { name: 'Terminer', exact: true }).click();
+    await expect.poll(stored).toContain('secret');
+    return;
+  }
+  const back = page.getByRole('dialog').filter({ hasText: 'secret' }).or(page.getByRole('dialog').filter({ has: page.getByRole('textbox') }));
+  await expect(back.first()).toBeVisible();
+  await page.waitForTimeout(700);
+  expect(await stored()).not.toContain('secret');
+  await back.first().getByRole('button', { name: 'Fermer', exact: true }).first().click();
+  // Le champ s’est fermé : ce qui s’écrit maintenant est à tous.
+  await open();
+  await page.keyboard.type(' public');
+  await page.mouse.click(x + 420, y + 200);
+  await expect.poll(stored).toContain('public');
+  expect(await stored()).not.toContain('secret');
+});
+
+for (const kind of ['mis en forme', 'mis en forme, page rechargée', 'champ ouvert, page rechargée', 'cellule lente']) test(`une manche sans auteurs manquée (${kind}) : le texte écrit avant revient à son auteur`, async ({ page }) => {
+  let cut = false;
+  const routes = new Set();
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
+    if (cut) return route.close();
+    routes.add(route);
+    const server = route.connectToServer();
+    route.onMessage(raw => { if (!cut) server.send(raw); });
+    server.onMessage(raw => { if (!cut) route.send(raw); });
+  });
+  await registerByApi(page, 'Anne Écrit');
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const cell = kind === 'cellule lente', reloaded = kind.endsWith('rechargée'), closed = kind.startsWith('mis en forme');
+  const object = cell ? { id: randomUUID(), ...item } : { id: randomUUID(), type: 'sticky', text: 'Commun', x: -80, y: -80, w: 160, h: 160 };
+  const answer = await page.request.post('/api/boards/import', { headers: { 'X-Canevif-Account': user.id }, data: closed ? { format: 'canevif-board', version: 2, name: 'Manquée',
+    scene: { objects: [object], textFormats: [{ objectId: object.id, format: { version: 1, label: { basis: 'Commun', runs: [{ start: 0, end: 6, bold: true }] } } }] } } : { name: 'Manquée', objects: [object] } });
+  expect(answer.status(), await answer.text()).toBe(201);
+  const { board } = await answer.json(), path = `/api/boards/${board.id}`;
+  await openAtStartView(page, board.id);
+  const stored = async () => JSON.stringify((await (await page.request.get(path)).json()).objects);
+  const box = await page.getByTestId('board-canvas').boundingBox(), [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  cut = true;
+  for (const route of routes) await route.close().catch(() => {});
+  await expect(page.locator('#connection-status')).not.toContainText('En direct');
+  await page.mouse.dblclick(...cell ? [x - 100, y - 50] : [x, y]);
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type(' secret');
+  if (closed) {
+    await page.mouse.click(x + 420, y + 200);
+    await expect(page.getByText('Il partira au retour de la liaison', { exact: false }).first()).toBeVisible();
+  }
+  await page.waitForTimeout(700);
+  if (reloaded) await page.goto('about:blank');
+  const { round } = await (await page.request.post(`${path}/private-workshop`, { data: { action: 'start', anonymous: true, allowOthersToClose: false } })).json();
+  expect((await page.request.post(`${path}/private-workshop`, { data: { action: 'close', roundId: round.id } })).status()).toBe(200);
+  // Les colonnes d’un tableau se relisent au retour : la cellule se quitte avant leur réponse.
+  if (cell) await page.route('**/table-fields/**', async route => { await new Promise(resolve => { setTimeout(resolve, 1200); }); await route.continue().catch(() => {}); });
+  cut = false;
+  if (reloaded) await page.goto(`/?board=${board.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct', { timeout: 20_000 });
+  if (cell) await page.mouse.click(x + 420, y + 200);
+  await expect(page.getByRole('dialog').getByRole('textbox').first()).toHaveValue(/secret/u, { timeout: 20_000 });
+  await page.waitForTimeout(1500);
+  expect(await stored()).not.toContain('secret');
+});
+
+test('un texte mis en forme déjà reçu, dont la réponse s’est perdue, n’est pas dit « non enregistré » après une manche manquée', async ({ page, browser, baseURL }) => {
+  let cut = false, deaf = false, heard = 0;
+  const routes = new Set();
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
+    if (cut) return route.close();
+    routes.add(route);
+    const server = route.connectToServer();
+    route.onMessage(raw => { if (String(raw).includes('op-rich-text')) heard++; if (!cut) server.send(raw); });
+    server.onMessage(raw => { if (!cut && !deaf) route.send(raw); });
+  });
+  await registerByApi(page, 'Anne Écrit');
+  const { user } = await (await page.request.get('/api/auth/me')).json(), id = randomUUID();
+  const answer = await page.request.post('/api/boards/import', { headers: { 'X-Canevif-Account': user.id }, data: { format: 'canevif-board', version: 2, name: 'Réponse perdue',
+    scene: { objects: [{ id, type: 'sticky', text: 'Commun', x: -80, y: -80, w: 160, h: 160 }], textFormats: [{ objectId: id, format: { version: 1, label: { basis: 'Commun', runs: [{ start: 0, end: 6, bold: true }] } } }] } } });
+  const { board } = await answer.json(), path = `/api/boards/${board.id}`;
+  await openAtStartView(page, board.id);
+  const text = async () => (await (await page.request.get(path)).json()).objects[0].text;
+  const box = await page.getByTestId('board-canvas').boundingBox(), [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  const context = await browser.newContext({ baseURL });
+  try {
+    const other = await context.newPage();
+    await grantByApi(page, board.id, await registerByApi(other, 'Bruno Suite'), 'editor');
+    await page.mouse.dblclick(x, y);
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.type(' reçu');
+    deaf = true;
+    await page.mouse.click(x + 420, y + 200);
+    await expect.poll(text).toBe('Commun reçu');
+    expect(heard).toBe(1);
+    cut = true;
+    for (const route of routes) await route.close().catch(() => {});
+    await expect(page.locator('#connection-status')).not.toContainText('En direct');
+    await page.mouse.click(x + 420, y + 200);
+    await openAtStartView(other, board.id, undefined, page);
+    await other.mouse.dblclick(x, y);
+    await other.keyboard.press('ControlOrMeta+End');
+    await other.keyboard.type(' puis suite');
+    await other.mouse.click(x + 420, y + 200);
+    await expect.poll(text).toBe('Commun reçu puis suite');
+    const { round } = await (await page.request.post(`${path}/private-workshop`, { data: { action: 'start', anonymous: true, allowOthersToClose: false } })).json();
+    expect((await page.request.post(`${path}/private-workshop`, { data: { action: 'close', roundId: round.id } })).status()).toBe(200);
+    cut = deaf = false;
+    await expect(page.locator('#connection-status')).toContainText('En direct', { timeout: 20_000 });
+    await expect.poll(() => heard).toBeGreaterThan(1);
+    await page.waitForTimeout(1500);
+    await expect(page.getByRole('dialog').getByRole('textbox')).toHaveCount(0);
+    await expect(page.getByTestId('canvas-text-editor')).toHaveCount(0);
+    expect(await text()).toBe('Commun reçu puis suite');
+  } finally { await context.close(); }
+});
+
+test('une cellule quittée pendant le renouvellement de la session, puis une manche sans auteurs manquée : le texte revient à son auteur', async ({ page }) => {
+  await registerByApi(page, 'Anne Écrit');
+  const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Renouvelée', objects: [{ id: randomUUID(), ...item }] } })).json(), path = `/api/boards/${board.id}`;
+  let current, away = false;
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
+    if (away) return route.close();
+    current = route;
+    const server = route.connectToServer();
+    route.onMessage(raw => server.send(raw));
+    server.onMessage(raw => route.send(raw));
+  });
+  await openAtStartView(page, board.id);
+  const box = await page.getByTestId('board-canvas').boundingBox(), [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.dblclick(x - 100, y - 50);
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type(' secret');
+  await page.route('**/api/auth/me', async route => {
+    while (away) await new Promise(resolve => { setTimeout(resolve, 50); });
+    await route.continue().catch(() => {});
+  });
+  away = true;
+  await current.close({ code: 1008, reason: 'Session renewed' });
+  await page.mouse.click(x + 420, y + 200);
+  await page.waitForTimeout(300);
+  const { round } = await (await page.request.post(`${path}/private-workshop`, { data: { action: 'start', anonymous: true, allowOthersToClose: false } })).json();
+  expect((await page.request.post(`${path}/private-workshop`, { data: { action: 'close', roundId: round.id } })).status()).toBe(200);
+  away = false;
+  await expect(page.locator('#connection-status')).toContainText('En direct', { timeout: 20_000 });
+  await expect(page.getByTestId('table-cell-editor').or(page.getByRole('dialog').getByRole('textbox')).first()).toHaveValue(/secret/u);
+  await page.waitForTimeout(1500);
+  expect(JSON.stringify((await (await page.request.get(path)).json()).objects)).not.toContain('secret');
+});

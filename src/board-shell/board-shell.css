@@ -316,6 +316,8 @@
   .board-tools { inset: auto var(--shell-gap) calc(var(--shell-gap) + env(safe-area-inset-bottom)); flex-direction: column-reverse; align-items: center; gap: 8px; }
   .board-toolbar { max-width: 100%; flex-direction: row; }
   .board-toolbar__block { flex-direction: row; }
+  /* Les outils sont côte à côte : l’infobulle se lit au-dessus, pas sur ses voisins. */
+  .board-toolbar .tool-button[data-tooltip]::after { top: auto; bottom: calc(100% + 12px); left: 50%; translate: -50% 0; }
   .tool-panel-host { width: 100%; max-height: min(58dvh, 460px); align-self: stretch; justify-content: center; margin-top: 0; }
   .board-bottom { inset: auto var(--shell-gap) calc(var(--shell-gap) + 62px + env(safe-area-inset-bottom)); grid-template-columns: minmax(0, 1fr) auto; }
   .board-tools:has(.tool-panel) ~ .board-bottom { display: none; }

@@ -70,9 +70,9 @@ async function place(page, id) {
   await page.mouse.up();
   await titles(page, id).toEqual(['À faire', 'En cours', 'Fait']);
   await expect(page.locator('#tables-panel')).toHaveCount(0);
-  // Son volet s’ouvre à la pose : fermé, il laisse libre la partie droite du tableau.
-  await expect(page.getByRole('region', { name: 'Planificateur', exact: true })).toBeVisible();
-  await button(page, 'Fermer le volet').click();
+  // Aucun volet ne s’ouvre de lui-même.
+  await expect(button(page, 'Titre et colonnes')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Planificateur', exact: true })).toHaveCount(0);
   return (await read(page, id)).planner;
 }
 

@@ -203,6 +203,15 @@ test('dans une zone étroite, un texte se mesure à sa vraie largeur, ou se refu
   const fit = ({ w }) => { widths.push(w); return 64000 / w; };
   const frame = { id: 'colonne', x: 0, y: 0, w: 216, h: 900 };
   const { objects } = placeExternalBoardPaste(option(plan, 'paragraphs'), { x: 100, y: 300 }, '#ffffff', frame, fit);
-  assert.deepEqual([new Set(widths).size, widths[0], objects[0].w, objects[0].h], [1, 200, 200, 320]);
+  // À la taille d’un paragraphe, il ne tient pas : ses lettres diminuent, mesurées à la largeur qu’elles prendront.
+  assert.deepEqual([widths[0], widths.at(-1), objects[0].w, objects[0].h, objects[0].fontSize], [250, 200, 200, 320, undefined]);
+  assert.equal(placeExternalBoardPaste(option(plan, 'paragraphs'), { x: 0, y: 0 }, '#ffffff', undefined, fit).objects[0].fontSize, 46);
+  // Sur un petit écran, il ne dépasse pas la place donnée.
+  assert.equal(placeExternalBoardPaste(option(plan, 'paragraphs'), { x: 0, y: 0 }, '#ffffff', undefined, fit, 343).objects[0].w, 343);
+  // Un titre reste plus grand que le corps, à la taille du panneau comme dans une zone étroite.
+  const titled = { kind: 'paragraphs', texts: ['Titre', 'Corps'], styles: [{ text: 'Titre', fontSize: 64 }, { text: 'Corps' }] };
+  const sizes = (...place) => placeExternalBoardPaste(titled, { x: 100, y: 300 }, '#ffffff', ...place).objects.map(({ fontSize }) => fontSize);
+  assert.deepEqual(sizes(undefined, fit), [64, 46]);
+  assert.deepEqual(sizes(frame, fit), [32, undefined]);
   assert.throws(() => placeExternalBoardPaste(option(plan, 'paragraphs'), { x: 100, y: 300 }, '#ffffff', { ...frame, h: 500 }, fit), /zone.*petite/iu);
 });

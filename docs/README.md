@@ -34,7 +34,7 @@
 ## Sécurité et licences
 
 - [Signaler une faille](../SECURITY.md)
-- [Modèle de menaces](security/threat-model.md) · [Contrôles, preuves et exceptions](security/controls.md) · [Politique](security/policy.md)
+- [Modèle de menaces](security/threat-model.md) · [Contrôles, preuves et exceptions](security/controls.md) · [Politique](security/policy.md) · [Faiblesses corrigées, en clair](security/corrigees.md)
 - [Licence](../LICENSE) · [Composants tiers](../THIRD-PARTY-NOTICES.txt)
 
 ## Suivi du projet

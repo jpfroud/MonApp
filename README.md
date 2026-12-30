@@ -88,7 +88,7 @@ Une faille ? Suivez [SECURITY.md](SECURITY.md), sans ouvrir de ticket public. [M
 
 **Vérifié automatiquement** : parcours sous Chromium, Firefox et WebKit ; serveur sur un vrai PostgreSQL 16 ; image et installation Docker sous Linux ; manifestes acceptés par une vraie API Kubernetes ; scripts sous un vrai Windows, avec Docker et Kubernetes imités.
 
-**Vérifié à la main** : un et plusieurs pods sur un Kubernetes jetable, avec 120 personnes simulées et des pannes provoquées ; mise à jour et retour depuis la version d’avant, la 1.0.6, avec Docker, un pod et plusieurs pods, sous Linux. La version `17b1daa` a été installée par une personne sur le Kubernetes de Docker Desktop, sous Windows ; la 1.0.7, pas encore.
+**Vérifié à la main** : un et plusieurs pods sur un Kubernetes jetable, avec 120 personnes simulées et des pannes provoquées ; mise à jour et retour depuis la version d’avant, la 1.0.7, avec Docker, un pod et plusieurs pods, sous Linux. La version `17b1daa` a été installée par une personne sur le Kubernetes de Docker Desktop, sous Windows ; la 1.0.8, pas encore.
 
 **Jamais essayé** : un vrai OpenShift, un cluster de plusieurs vraies machines (trois nœuds simulés l’ont été), un vrai Safari ou un vrai téléphone, un lecteur d’écran, un vrai fournisseur d’identité, un vrai modèle d’IA.
 

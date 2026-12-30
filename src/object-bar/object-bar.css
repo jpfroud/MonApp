@@ -58,6 +58,7 @@
 /* L’objet est sous la barre : l’infobulle s’affiche au-dessus. */
 .object-bar__row [data-tooltip]::after { top: auto; bottom: calc(100% + 11px); }
 .object-bar__row[data-scrolls] [data-tooltip]::after { display: none; }
+[data-tips-below] .object-bar__row [data-tooltip]::after { top: calc(100% + 11px); bottom: auto; z-index: 20; }
 .object-bar__panel [data-tooltip]::after { top: calc(100% + 9px); }
 
 /* Taille du texte */

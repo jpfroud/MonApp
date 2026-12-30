@@ -698,7 +698,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
   | { type: 'reactions'; reactions: BoardReaction[] }
   | { type: 'private-workshop-changed'; active: boolean; anonymousRounds?: number }
   | { type: 'workshop-timer'; timer: WorkshopTimerState }
-  | { type: 'voting-changed' }
+  | { type: 'voting-changed'; startedBy?: string }
   | { type: 'activities-changed' }
   | { type: 'workshop-tools'; workshopTools: WorkshopToolsState }
   | { type: 'notifications-changed' }
@@ -752,6 +752,8 @@ export type CanvasContextRequest = {
   clientX: number; clientY: number; objectId?: string; point: Point; announceSelection?: () => void;
   enterContainer?: { kind: 'frame' | 'group'; run: () => void };
   leaveContainer?: () => void;
+  /** Demandé à la souris ou au doigt : aucune ligne n’est choisie d’avance. */
+  byPointer?: boolean;
 };
 export type CanvasRichTextResult = boolean | 'conflict';
 export type CanvasNoteGeneration = number | { readonly operationId: string };
@@ -806,6 +808,8 @@ export type CanvasPlacement = {
   gathers?: boolean;
   /** Un ensemble plus grand que la vue se montre en entier quand il arrive sans être visé. */
   whole?: boolean;
+  /** Un trait : il évite aussi les autres traits, qu’il cacherait. */
+  line?: boolean;
   refusal: string;
   create: (origin: Point) => boolean;
 };
@@ -840,6 +844,7 @@ export type CanvasPlacementSurface = {
   holdView: () => void;
   /** Fait glisser la vue, à la même échelle, si ce cadre n’y paraît presque pas, ou pas en entier avec `whole`. Rend vrai si elle bouge. */
   reveal: (box: NonNullable<CameraCommand['bounds']>, whole?: boolean) => boolean;
+  makeRoom: (box: NonNullable<CameraCommand['bounds']>) => (() => void) | undefined;
   /** Point du tableau à cet endroit de la page. */
   pointAt: (clientX: number, clientY: number) => Point;
   /** « Tout sélectionner », demandé quand un bouton garde le clavier. */
@@ -948,7 +953,7 @@ export interface CanvasProps {
   world?: ReactNode;
   /** Les calques de `world` en objets simples, pour la mini-carte. */
   worldObjects?: BoardObject[];
-  /** Objets en cours d’enregistrement, pas encore montrés : un ajout sans viser les évite aussi. */
+  /** Tous les objets du moment, ceux que la page n’a pas encore eu le temps de montrer compris : un ajout sans viser les évite aussi. */
   arriving?: () => readonly BoardObject[];
   /** Mode privé : un nouveau post-it reste hors de la scène commune. */
   placePrivateNote?: (note: BoardObject) => boolean;
@@ -1150,7 +1155,8 @@ export interface CanvasProps {
   touchPans?: boolean;
   keyboardPan?: boolean;
   keyboardCreation?: boolean;
-  onCreationShortcut?: (action: CanvasCreationShortcut, point: Point) => void;
+  /** Vrai si l’objet est posé, ou son fichier demandé. */
+  onCreationShortcut?: (action: CanvasCreationShortcut, point: Point) => boolean;
   onPlaceText?: (point: Point, variant: 'heading' | 'paragraph') => boolean | undefined;
   /** Panneau d’outil ouvert depuis la barre : le canevas garde l’outil Sélection. */
   toolPanel?: 'sticky' | 'text';
@@ -1158,6 +1164,8 @@ export interface CanvasProps {
   toolPanelFooter?: ReactNode;
   onToolPanelClose?: (restoreFocus?: boolean) => void;
   placement?: Ref<CanvasPlacementSurface>;
+  /** Le tableau est lu, et vide : son premier objet viendra de quelqu’un, pas du chargement. */
+  knownEmpty?: boolean;
   onPaletteChoice?: (choice: LastPaletteChoices) => void;
   /** Annuler demandé dans un texte ouvert où rien n’a changé : revient sur le geste d’avant. */
   onUndo?: () => void;

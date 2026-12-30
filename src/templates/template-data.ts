@@ -37,6 +37,8 @@ export type BoardTemplate = {
   suspended?: true;
   /** Le même état, sans sa cause, pour un auteur qui n’ouvre plus ce tableau. */
   unavailable?: true;
+  /** Pour l’administration de l’espace : la place d’un modèle suspendu, sans son nom. Elle peut le retirer. */
+  withheld?: true;
 };
 export type TemplateList = { templates: BoardTemplate[]; spaces: { id: string; name: string }[]; favorites: string[]; /** Modèles qui demandent de prouver son identité. */ restricted?: number };
 export type TemplateDetails = Pick<BoardTemplate, 'name' | 'description' | 'category'>;
@@ -51,7 +53,8 @@ export const templateMessage = (error: unknown) => error instanceof Error && err
 /** Retiré, ou plus accessible à cette personne. */
 export const isGone = (error: unknown) => error instanceof ApiError && error.code === 'template_not_found';
 
-export const listTemplates = (accountId: string, signal: AbortSignal) => request<TemplateList>(path, signal, 'GET', undefined, access(accountId));
+export const listTemplates = (accountId: string, signal: AbortSignal) => request<TemplateList>(path, signal, 'GET', undefined, access(accountId))
+  .then(list => ({ ...list, templates: list.templates.map(template => template.withheld ? { ...template, name: t('Modèle indisponible') } : template) }));
 
 export function publishTemplate(accountId: string, input: TemplateDetails & { requestId: string; boardId: string; organizationId: string | null }, signal: AbortSignal) {
   return request<{ template: BoardTemplate; /** Objets restés sur le tableau. */ omitted: number }>(path, signal, 'POST', input, access(accountId), scenePatience);
@@ -107,6 +110,7 @@ export function readTemplateScene(accountId: string, { id, bytes }: Pick<BoardTe
 
 /** Adresse du dessin d’un modèle, ou rien si le navigateur n’a pas pu le dessiner. */
 export function drawTemplate(accountId: string, template: BoardTemplate): Promise<string | undefined> {
+  if (template.withheld) return Promise.resolve(undefined);
   belongTo(accountId);
   const known = images.get(template.id);
   if (known) return known;

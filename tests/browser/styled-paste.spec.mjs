@@ -86,7 +86,7 @@ test('un texte de Word garde titres, gras, listes et liens, sans rien charger ni
   await expect.poll(async () => (await sceneOf(page, id)).objects.length).toBe(4);
   scene = await sceneOf(page, id);
   const [title, ...rest] = scene.objects.toSorted((a, b) => a.y - b.y);
-  expect(title).toMatchObject({ text: 'Compte rendu', fontSize: 40 });
+  expect(title).toMatchObject({ text: 'Compte rendu', fontSize: 64 });
   // Chaque bloc commence sous le précédent.
   for (const [index, object] of rest.entries()) expect(object.y).toBeGreaterThanOrEqual([title, ...rest][index].y + [title, ...rest][index].h);
   await page.screenshot({ path: test.info().outputPath('paragraphes-1280.png') });

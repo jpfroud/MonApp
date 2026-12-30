@@ -214,8 +214,9 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const votingAccess = useMemo(() => contributionLink && votingScope ? visitorVoting(contributionLink, votingScope) : null, [contributionLink, votingScope]);
   const voting = useVoting(votingAccess);
   const { changed: votingChanged } = voting;
+  const [voteStarter, setVoteStarter] = useState<string>();
   const observeRoom = connection?.observe;
-  useEffect(() => observeRoom?.(message => { if (message.type === 'visitor-voting') votingChanged(); }), [observeRoom, votingChanged]);
+  useEffect(() => observeRoom?.(message => { if (message.type === 'visitor-voting') { setVoteStarter(message.startedBy); votingChanged(); } }), [observeRoom, votingChanged]);
   // Un lien en lecture ne vote pas, mais lit les votes terminés comme le reste du tableau.
   const votesAccess = useMemo(() => liveLink && votingScope ? visitorVoting(liveLink, votingScope) : null, [liveLink, votingScope]);
 
@@ -781,9 +782,12 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           selectionToolbarRightBoundary={compact ? undefined : sideColumn}
           wheelMode="auto" touchPans={compact} tapToggles={tapSelection.active} keyboardPan={!dialog} keyboardCreation={canEdit && !dialog}
           onCreationShortcut={(action, point) => {
-            if (action === 'line') gestures.insert(point, 'line');
-            else if (busyTyping()) return;
-            else if (action === 'connector') { if (allowed('connector')) gestures.insert(point, 'connector'); } else if (tools?.images) pickImage();
+            if (action === 'line') return gestures.insert(landing.unaimed(point), 'line');
+            if (busyTyping()) return false;
+            if (action === 'connector') return allowed('connector') && gestures.insert(landing.unaimed(point), 'connector');
+            if (!tools?.images) return false;
+            pickImage();
+            return true;
           }}
           onPlaceText={(point, variant) => gestures.insert(point, variant)}
           onCommentKey={commentsNotes ? askComment : undefined} onTemporaryConnector={setTemporaryConnector} toolBeforeConnector={temporaryConnector ? chosenTool : undefined}
@@ -804,7 +808,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         {commenting && <div className="board-lens" role="status">{t('Commentaire')}
           <span>{touchScreen ? t('Touchez un post-it pour le commenter') : t('Cliquez un post-it pour le commenter · Échap pour annuler')}</span></div>}
         {armed && <div className="board-lens" role="status">{armed}
-          <span>{touchScreen ? touchHint(shownTool) : shownTool === 'connector' ? t('Tracez d’un objet à l’autre · Échap pour annuler') : t('Cliquez ou tracez sur le tableau · Échap pour annuler')}</span></div>}
+          <span>{touchScreen ? touchHint(shownTool) : shownTool === 'connector' ? t('Tracez d’un objet à l’autre · Échap pour annuler') : t('Cliquez ou tracez sur le tableau · Entrée pour poser · Échap pour annuler')}</span></div>}
         {objects.length === 0 && <div className="canvas-empty"><span className="canvas-empty-icon"><StickyNote size={28} aria-hidden="true"/></span>
           <h2>{canEdit ? t('Un tableau à remplir') : t('Le tableau est vide')}</h2>{canEdit && <p>{compact ? t('Touchez le post-it, en bas, pour écrire votre première idée.')
             : touchScreen ? t('Touchez deux fois où vous voulez pour ajouter un post-it.') : t('Double-cliquez où vous voulez pour ajouter un post-it.')}</p>}</div>}
@@ -854,14 +858,14 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         {searching.open && <VisitorSearch searching={searching} selectedIds={selectedIds}/>}
       </div>
       {paused ? <PrivateNotice detail={t('Votre contribution reprend à la fin')}/>
-        : (voting.round || !presenting) && <VotingBar voting={{ ...voting, join: () => { own.stop(); setSelectedIds([]); chooseTool('select'); voting.join(); } }} objects={withoutCovered(editing.objects, covered.hidden)} covered={covered.hidden} onBand={setVoteBand} touch={touch || compact}
+        : (voting.round || !presenting) && <VotingBar starter={presence.people.find(({ id }) => id === voteStarter)?.name} voting={{ ...voting, join: () => { own.stop(); setSelectedIds([]); chooseTool('select'); voting.join(); } }} objects={withoutCovered(editing.objects, covered.hidden)} covered={covered.hidden} onBand={setVoteBand} touch={touch || compact}
           votes={votes} openResults={votes.available ? votes.openPage : undefined}/>}
       {votes.page && votes.access && !paused && <VotingResults key={votes.page.id ?? ''} access={votes.access} changes={votes.changes} initialId={votes.page.id} canManage={false} voteOpen={Boolean(voting.round)}
         textOf={id => cutText(voteText(objects.find(object => object.id === id)!), 500)} linked={id => objects.some(object => object.id === id && linkedPlaceholder(object))} exists={id => objects.some(object => object.id === id)}
         close={votes.closePage} picture={id => votedPicture(module, objects, id)}
         show={results => { votes.choose(results); votes.closePage(); command('fit'); }}
         locate={id => { votes.closePage(); chooseTool('select'); setSelectedIds([id]); command('selection', { selectionIds: [id] }); }}/>}
-      {context && <BoardContextMenu {...(context.anchor ? { anchor: context.anchor } : { x: context.clientX, y: context.clientY })}
+      {context && <BoardContextMenu {...(context.anchor ? { anchor: context.anchor } : { x: context.clientX, y: context.clientY })} byPointer={context.byPointer}
         label={context.objectId ? t('Actions de la sélection') : t('Actions du tableau')} actions={context.objectId ? context.anchor ? objectActions() : tableCellActions(selected, canEdit ? gestures.tableCells : undefined, { whole: objectActions() }) : boardActions(context.point)} close={closeContext}/>}
       {commentTarget && <VisitorNoteComments target={commentTarget} epoch={commentEpoch} readyEpoch={readyEpoch} watch={watchComments}
         draft={commentDraft} changeDraft={draft => changeCommentDraft(commentTarget, draft)}

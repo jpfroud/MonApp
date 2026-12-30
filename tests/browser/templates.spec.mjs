@@ -235,3 +235,30 @@ for (const zoom of [1, .28]) test(`à 390 px et ${Math.round(zoom * 100)} % de z
   expect(width * zoom).toBeGreaterThan(390);
   await expect.poll(async () => width * await level()).toBeLessThanOrEqual(390);
 });
+
+test.describe(() => {
+  // Sous WebKit, une demande passée par le service de la page échappe à la réponse préparée ici.
+  test.use({ serviceWorkers: 'block' });
+  test('l’administration retire un modèle suspendu sans en voir le nom ni le contenu', async ({ page }) => {
+    await registerByApi(page, 'Alix Espace');
+    const { organization } = await api(page, '/api/organizations', 'POST', { name: 'Atelier' });
+    const held = { id: `space.${organization.id}.${randomUUID()}`, scope: 'space', organizationId: organization.id, unavailable: true, withheld: true, manage: true,
+      name: 'Modèle indisponible', description: '', category: 'other', objects: 0, bytes: 1200, w: 0, h: 0 };
+    const asked = [];
+    await page.route('**/api/templates/space.**', route => { asked.push(route.request().method()); return route.fulfill({ json: { removed: true } }); });
+    await page.route('**/api/templates', async route => {
+      const answer = await route.fetch(), list = await answer.json();
+      await route.fulfill({ response: answer, json: { ...list, templates: [...list.templates, held] } });
+    });
+    await open(page, await boardWith(page, 'Place prise', [note('Un')]));
+    await choosePaletteCommand(page, 'Modèles');
+    await expect(card(page, 'Modèle indisponible')).toContainText('sans voir ce qu’il contient');
+    await expect(card(page, 'Modèle indisponible').getByRole('button', { name: 'Garder « Modèle indisponible » en favori' })).toHaveCount(0);
+    await button(templates(page), 'Actions de « Modèle indisponible »').click();
+    await expect(page.getByRole('menuitem')).toHaveText(['Retirer']);
+    await page.getByRole('menuitem', { name: 'Retirer', exact: true }).click();
+    await button(dialogNamed(page, 'Retirer le modèle'), 'Retirer').click();
+    await expect(card(page, 'Modèle indisponible')).toHaveCount(0);
+    expect(asked).toEqual(['DELETE']);
+  });
+});

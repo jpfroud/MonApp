@@ -4887,6 +4887,8 @@ test('an approval to link lasts one day and serves once', { timeout: 30_000 }, a
   f.executeFixtureSql('CREATE TABLE IF NOT EXISTS organization_member_suspensions (organization_id TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (organization_id, user_id)) STRICT, WITHOUT ROWID');
   f.executeFixtureSql('DELETE FROM organization_members WHERE user_id = ?', invited.id);
   f.executeFixtureSql('INSERT INTO organization_member_suspensions VALUES (?, ?)', organization.id, invited.id);
-  assert.equal(await link('Identite-Seconde'), '/?oidc=reserved', 'suspended');
+  // Personne ne peut l’autoriser : la page lui dit de demander sa réactivation.
+  assert.equal(await allow(), 409);
+  assert.equal(await link('Identite-Seconde'), '/?oidc=suspended');
   f.executeFixtureSql('DELETE FROM organization_member_suspensions');
 });

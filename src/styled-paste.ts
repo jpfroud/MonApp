@@ -367,7 +367,8 @@ export function styledPiece(lines: readonly StyledLine[], support?: StyledSuppor
   return { text, ...(format ? { format } : runs.length && { lost: true as const }) };
 }
 
-const headingSizes = { 1: 40, 2: 32, 3: 27 } as const;
+/** Plus grands que le corps d’un texte collé, comme les titres du panneau. */
+const headingSizes = { 1: 64, 2: 57, 3: 51 } as const;
 
 /** Une ligne posée seule. Un titre y prend sa taille ; dans une liste numérotée, le numéro reste écrit : il repartirait sinon à 1. */
 export function styledParagraph(line: StyledLine, support?: StyledSupport): StyledPiece {

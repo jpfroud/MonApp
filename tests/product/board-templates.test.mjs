@@ -228,9 +228,14 @@ test('un modèle dont le tableau devient réservé est suspendu pour tous, et re
     await f.ok(f.member, `/api/boards/${boardId}/classification`, 'PUT', { expectedVersion: version, catalogVersion: publishedVersion, labelId, reason, draftScope });
   };
   await assign('prive');
-  for (const person of [f.other, f.admin, f.owner]) {
-    assert.deepEqual(await list(person), []);
-    for (const answer of [await f.call(person, at(template.id)), await use(person, template.id), await f.call(person, at(template.id), 'DELETE')]) refused(answer, 404, 'template_not_found');
+  assert.deepEqual(await list(f.other), []);
+  refused(await f.call(f.other, at(template.id), 'DELETE'), 404, 'template_not_found');
+  for (const person of [f.other, f.admin, f.owner]) for (const answer of [await f.call(person, at(template.id)), await use(person, template.id),
+    await f.call(person, at(template.id), 'PATCH', { name: 'Autre', description: '', category: 'other' })]) refused(answer, 404, 'template_not_found');
+  // L’administration voit une place prise, sans nom, sans auteur et sans tableau.
+  for (const person of [f.admin, f.owner]) {
+    assert.deepEqual(await list(person), [{ id: template.id, scope: 'space', organizationId: f.organization.id, unavailable: true, withheld: true, manage: true,
+      name: 'Modèle indisponible', description: '', category: 'other', objects: 0, bytes: 0, w: 0, h: 0 }]);
   }
   assert.deepEqual((await list(f.member)).map(({ suspended }) => suspended), [true, true]);
   for (const id of [template.id, own.id]) for (const answer of [await f.call(f.member, at(id)), await use(f.member, id)]) refused(answer, 409, 'template_suspended');
@@ -243,6 +248,50 @@ test('un modèle dont le tableau devient réservé est suspendu pour tous, et re
   assert.deepEqual((await list(f.member)).map(({ suspended, unavailable }) => [suspended, unavailable]), [[undefined, true], [undefined, true]]);
   refused(await use(f.member, own.id), 409, 'template_unavailable');
   assert.equal((await f.call(f.member, at(own.id), 'DELETE')).status, 200, 'its author still removes it');
+  // L’administration libère la place sans le lire ; le journal ne nomme pas le tableau.
+  assert.equal((await f.call(f.admin, at(template.id), 'DELETE')).status, 200);
+  assert.deepEqual(await list(f.member), []);
+  const line = f.sql(db => db.prepare("SELECT board_id, subject_id FROM organization_audit WHERE type = 'board.template_removed'").get());
+  assert.deepEqual({ ...line }, { board_id: null, subject_id: f.member.id });
+});
+
+test('un modèle suit le tableau d’où il vient, où qu’il soit rangé', async t => {
+  const f = await workspace(t);
+  const label = (id, restrictReplication) => ({ id, name: id, description: '', color: 'red', guidelineUrl: null, restrictReplication });
+  const { state } = await f.ok(f.owner, `${f.path}/classification`, 'PUT', { expectedVersion: 0, catalog: { labels: [label('libre', false), label('prive', true)], defaultId: 'libre' } });
+  const { state: { publishedVersion } } = await f.ok(f.owner, `${f.path}/classification/publish`, 'POST', { expectedVersion: state.version });
+  const boardId = await f.personal(f.member, [note()]);
+  const own = (await f.publish(f.member, boardId)).data.template;
+  const common = (await f.publish(f.member, boardId, { organizationId: f.organization.id })).data.template;
+  const use = (person, id) => f.call(person, `/api/templates/${encodeURIComponent(id)}/boards`, 'POST', { name: 'Tiré du modèle' });
+  assert.deepEqual([(await use(f.member, own.id)).status, (await use(f.other, common.id)).status], [201, 201]);
+  const draftScope = async () => (await f.ok(f.member, `/api/boards/${boardId}`)).draftScope;
+  const { preview } = await f.ok(f.member, `/api/boards/${boardId}/space-move/preview`, 'POST', { destinationSpaceId: f.space.id, draftScope: await draftScope() });
+  await f.ok(f.member, `/api/boards/${boardId}/space-move`, 'POST', { destinationSpaceId: f.space.id, draftScope: await draftScope(), previewToken: preview.token });
+  assert.equal((await use(f.member, own.id)).status, 201, 'the space allows copies');
+  const assign = async (labelId, reason = null, catalogVersion = publishedVersion) => {
+    const { classification: { version } } = await f.ok(f.member, `/api/boards/${boardId}/classification`);
+    await f.ok(f.member, `/api/boards/${boardId}/classification`, 'PUT', { expectedVersion: version, catalogVersion, labelId, reason, draftScope: await draftScope() });
+  };
+  await assign('prive');
+  refused(await use(f.member, own.id), 409, 'template_suspended');
+  refused(await use(f.other, common.id), 404, 'template_not_found');
+  await assign('libre', 'Contenu relu');
+  assert.deepEqual([(await use(f.member, own.id)).status, (await use(f.other, common.id)).status], [201, 201]);
+
+  // Tiré de l’espace, un modèle suit encore son tableau, passé dans un autre.
+  const third = (await f.publish(f.member, boardId, { organizationId: f.organization.id })).data.template;
+  const { organization: elsewhere } = await f.ok(f.member, '/api/organizations', 'POST', { name: 'Ailleurs' });
+  const { space: room } = await f.ok(f.member, `/api/organizations/${elsewhere.id}/spaces`, 'POST', { name: 'Salle' });
+  const next = await f.ok(f.member, `/api/boards/${boardId}/space-move/preview`, 'POST', { destinationSpaceId: room.id, draftScope: await draftScope() });
+  await f.ok(f.member, `/api/boards/${boardId}/space-move`, 'POST', { destinationSpaceId: room.id, draftScope: await draftScope(), previewToken: next.preview.token });
+  assert.equal((await use(f.other, third.id)).status, 201);
+  const there = `/api/organizations/${elsewhere.id}/classification`;
+  const { state: draft } = await f.ok(f.member, there, 'PUT', { expectedVersion: 0, catalog: { labels: [label('prive', true)], defaultId: 'prive' } });
+  const { state: published } = await f.ok(f.member, `${there}/publish`, 'POST', { expectedVersion: draft.version });
+  await assign('prive', 'Autre espace', published.publishedVersion);
+  refused(await use(f.other, third.id), 404, 'template_not_found');
+  refused(await use(f.member, third.id), 409, 'template_suspended');
 });
 
 test('ni comment, ni vote, ni personne, ni étape masquée n’entre dans un modèle', async t => {

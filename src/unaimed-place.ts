@@ -26,11 +26,11 @@ export function unaimedPlace(objects: readonly BoardObject[], box: Place, { view
   let zone: Place | undefined;
   const middle = { x: box.x + box.w / 2, y: box.y + box.h / 2, w: 0, h: 0 };
   const seen = objects.filter(({ opacity }) => opacity !== 0);
-  // Une copie de trait en cacherait un autre si leurs cadres tombaient l’un sur l’autre : cette place-là est prise, à une unité près.
+  // Un trait en cacherait un autre si leurs cadres tombaient l’un sur l’autre : cette place-là est prise. Une pointe de flèche ne change pas la hauteur qui compte.
   if (lines.length) places(objects).forEach((place, index) => {
     if (objects[index].opacity === 0 || !isConnectionLine(objects[index])) return;
     for (const line of lines) {
-      if (Math.abs(place.w - line.w) < 1 && Math.abs(place.h - line.h) < 1) taken.push({ x: place.x - line.x + box.x - 1, y: place.y - line.y + box.y - 1, w: box.w + 2, h: box.h + 2 });
+      if (Math.abs(place.w - line.w) < 1 && Math.abs(place.h - line.h) < 16) taken.push({ x: place.x - line.x + box.x - 1, y: place.y + place.h / 2 - line.y - line.h / 2 + box.y - 1, w: box.w + 2, h: box.h + 2 });
     }
   });
   for (const object of seen) {

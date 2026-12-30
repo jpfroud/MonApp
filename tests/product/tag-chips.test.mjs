@@ -31,10 +31,15 @@ test('every palette colour keeps its label readable', () => {
   assert.ok(colorContrast(ink, fill) >= 4.5);
 });
 
-test('coloured labels share the ordinary strip, whole or counted', () => {
+test('labels share one strip, whole or counted, each as wide as its name', () => {
   const colors = tagColorsOf([{ label: 'Urgent', color: red }, { label: 'Idée', color: '#ffd166' }]);
-  assert.equal(stickyTagChips(sticky(['Client']), colors), undefined, 'a note without a coloured label keeps its strip');
-  assert.equal(stickyTagChips(sticky(['Urgent'])), undefined);
+  for (const settings of [{}, { shape: 'ellipse' }, { w: 600, h: 500 }]) {
+    const [alone, ...others] = stickyTagChips(sticky(['Client'], settings), colors);
+    assert.equal(others.length, 0);
+    assert.ok(alone.w < stickyTagBadge(sticky(['Client'], settings)).w * 0.6, 'a single label does not stretch over the note');
+    assert.deepEqual([alone.label, alone.fill], ['Client', tagChipStyle().fill]);
+  }
+  assert.equal(stickyTagChips(sticky([]), colors), undefined);
   assert.equal(stickyTagChips(sticky(['Urgent'], { h: 50 }), colors), undefined, 'too small to show labels');
   assert.equal(stickyTagChips({ ...sticky(['Urgent']), type: 'rect' }, colors), undefined);
 
@@ -46,7 +51,6 @@ test('coloured labels share the ordinary strip, whole or counted', () => {
       const object = sticky(tags, settings);
       const strip = stickyTagBadge(object);
       const chips = stickyTagChips(object, colors);
-      if (!tags.some(tag => ['Urgent', 'Idée'].includes(tag))) { assert.equal(chips, undefined); continue; }
       const place = JSON.stringify({ settings, tags: tags.length, chips });
       for (const [index, chip] of chips.entries()) {
         assert.ok(chip.w > 0 && chip.x >= strip.x - 0.01 && chip.x + chip.w <= strip.x + strip.w + 0.01, place);

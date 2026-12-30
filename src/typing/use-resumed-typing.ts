@@ -12,6 +12,7 @@ const notices = {
   changed: t('La page s’est fermée pendant votre saisie, et cet objet a changé depuis.'),
   missing: t('La page s’est fermée pendant votre saisie, et cet objet n’est plus là.'),
   closed: t('La page s’est fermée pendant votre saisie, et ce texte ne peut pas reprendre à sa place.'),
+  missed: t('La page s’est fermée pendant votre saisie, et une manche anonyme est passée depuis. L’enregistrer mettrait ce texte à votre nom.'),
   private: t('La page s’est fermée pendant votre saisie, et un mode privé est en cours.'),
 };
 
@@ -22,6 +23,8 @@ export function useResumedTyping({ keeper, ready, ...board }: {
   ready: boolean;
   find: (id: string) => BoardObject | undefined;
   isPrivate: () => boolean;
+  /** Une manche anonyme est passée depuis qu’il a été écrit. */
+  missed: (kept: KeptText) => boolean;
   placement: RefObject<CanvasPlacementSurface | null>;
   /** Montre le texte à copier ; `forget` l’efface de l’appareil une fois la fenêtre fermée. */
   giveBack: (text: string, reason: string, forget: () => Promise<void>) => void;
@@ -58,7 +61,7 @@ export function useResumedTyping({ keeper, ready, ...board }: {
       if (last) await Promise.all(closed);
       for (let waited = 0; ; waited += retryInterval) {
         if (!alive.current) return;
-        const { find, isPrivate, placement } = latest.current;
+        const { find, isPrivate, missed, placement } = latest.current;
         const object = find(kept.objectId);
         if (kept.held && object && isPrivate()) return give('private');
         if (kept.held) {
@@ -74,6 +77,7 @@ export function useResumedTyping({ keeper, ready, ...board }: {
         if (!object) return give('missing');
         if (!kept.cell && object.text === kept.text) return forget();
         if (isPrivate()) return give('private');
+        if (missed(kept)) return give('missed');
         if (kept.cell || !last) return give('closed');
         if ((object.text ?? '') !== kept.base) return give('changed');
         const opened = placement.current?.resumeText(kept.objectId, kept.text, kept);

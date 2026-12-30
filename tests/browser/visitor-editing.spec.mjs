@@ -267,7 +267,7 @@ test('the selection menu opens from the keyboard without moving the view, and cl
     expect(await stage.painted(114, 254)).toBe('#cbdcfa');
 
     await stage.click(180, 320, { button: 'right' });
-    await expect(menu.getByRole('menuitem').first()).toBeFocused();
+    await expect(menu).toBeFocused();
     expect((await board.revoke(linkId)).status()).toBe(200);
     await expect(guest.getByRole('heading', { name: 'Visite indisponible', exact: true })).toBeVisible();
     await expect(menu).toHaveCount(0);

@@ -68,8 +68,12 @@
   .board-app:not(.is-presenting):has(.workshop-live-timer) .voting-band ~ .private-bar { top: 176px; }
 }
 @media (max-width: 640px) {
+  /* Un message se lit sous le minuteur et sous la bande, sans les couvrir. */
+  body:has(.workshop-live-timer) .toast { top: 118px; }
+  body:has(.voting-bar) .toast { top: 170px; }
+  body:has(.voting-bar):has(.workshop-live-timer) .toast { top: 222px; }
   .voting-bar { width: calc(100% - 24px); padding: 8px 8px 8px 12px; }
-  .voting-bar > div { margin-left: 0; }
+  .voting-bar > div { margin-left: auto; }
   .voting-bar[data-wide] > div { flex: 1 0 100%; justify-content: flex-end; }
   .voting-bar[data-joined] .voting-bar__main { margin-left: auto; }
   .voting-bar button:is(.voting-bar__main, .voting-bar__quiet) { min-height: 44px; }

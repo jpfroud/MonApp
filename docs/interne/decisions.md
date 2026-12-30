@@ -883,3 +883,17 @@ Retenu par le pilotage, par délégation, le 29 décembre 2026. **À revoir par 
 | ID | Choix retenu | Écarté |
 |---|---|---|
 | A-137.1 | Retenu par délégation (session de pilotage, 29 décembre 2026), **à revoir par le propriétaire** : une personne connectée qui ouvre un lien visiteur trouve son nom prérempli, comme dans Mural. La page dit que les autres le verront si le lien permet de modifier, et qu’elle peut le vider. Complète A-48.6 | Laisser le champ vide, comme le préférait la relecture de sécurité |
+
+### [Lot 142 · Comme dans Mural](../../specs/018-experience-mural/lots/142-comme-mural.md)
+
+Décidé par la session de pilotage, par délégation, le 30 décembre 2026.
+
+| ID | Choix retenu | Écarté |
+|---|---|---|
+| A-142.1 | `Ctrl+D` : la copie saute la place occupée et reste près de l’original (remplace la seconde partie d’A-31.16) | À droite, que la place soit libre ou non |
+| A-142.2 | Un texte collé prend la taille d’un paragraphe, 46. Les textes existants ne changent pas ; plusieurs lignes restent des post-it | 23, comme avant |
+| A-142.3 | Un clic sur un point de connexion ouvre le nouvel objet, curseur visible | Attendre la première lettre |
+| A-142.4 | A-55.5, A-36.2 et la fin de vote confirmée à un ou deux votants tiennent | Les changer |
+| A-142.5 | Le volet du planificateur ne s’ouvre plus à la pose ; « Titre et colonnes » l’ouvre | L’ouvrir d’office (lot 133) |
+| A-142.7 | L’invitation à voter nomme la personne qui lance le vote, là où la liste des présents la montre ; rien n’est enregistré | « L’animation du tableau » pour tous |
+| A-142.6 | Le premier objet d’une autre personne ne recadre plus la vue s’il est déjà visible (précise A-25.6) | Toujours recadrer |

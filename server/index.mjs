@@ -3462,8 +3462,12 @@ export function createCanevifServer({
           if (tables && (tables.length !== 1 || tables[0] !== '1' || !formats)) {
             throw invalid('La version des tableaux du PowerPoint modifiable est invalide.');
           }
+          const media = request.headersDistinct['x-canevif-pptx-media'];
+          if (media && (media.length !== 1 || media[0] !== '1' || !formats)) {
+            throw invalid('La version des images du PowerPoint modifiable est invalide.');
+          }
           requirePrincipalSession(request, principal);
-          const readSlides = () => readBoard('editable', reader, { boardId, principal, options: { includeTextFormats: Boolean(formats), includePlanners: Boolean(planners), includeTables: Boolean(tables),
+          const readSlides = () => readBoard('editable', reader, { boardId, principal, options: { includeTextFormats: Boolean(formats), includePlanners: Boolean(planners), includeTables: Boolean(tables), includeMedia: Boolean(media),
             includeHighlights: readsHighlights(request) } });
           let editable = await readSlides();
           // L’inscription au journal a pu attendre : les droits et les étapes masquées se relisent avant l’envoi.
@@ -3737,8 +3741,9 @@ export function createCanevifServer({
         });
         if (changed) {
           if (input.action === 'start') live.votingStarted(boardId);
-          live.votingChanged(boardId);
-          visitorPresence?.votingChanged(boardId);
+          const startedBy = input.action === 'start' ? user.id : undefined;
+          live.votingChanged(boardId, startedBy);
+          visitorPresence?.votingChanged(boardId, startedBy);
         }
         return json(response, 200, store.voting.withRemaining(boardId, snapshot, () => live.voters(boardId)));
       }

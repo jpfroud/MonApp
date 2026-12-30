@@ -211,13 +211,14 @@ export default function TemplatesWindow({ accountId, hint, restoreFocus, choose,
             <button type="button" className="template-card__choice" data-template={template.id} aria-disabled={template.suspended ?? template.unavailable} aria-describedby={template.suspended || template.unavailable ? `held-${template.id}` : template.description ? `about-${template.id}` : undefined} onClick={() => { if (!template.suspended && !template.unavailable) choose(template); }}>
               <Drawing accountId={accountId} template={template}/><strong>{template.name}</strong></button>
             {template.suspended && <p id={`held-${template.id}`} className="template-card__held">{t('Suspendu : le tableau d’où il vient ne permet plus la copie. Vous seul le voyez encore ; il reviendra si la restriction est levée.')}</p>}
-            {template.unavailable && <p id={`held-${template.id}`} className="template-card__held">{t('Ce modèle n’est pas disponible pour le moment.')}</p>}
+            {template.unavailable && <p id={`held-${template.id}`} className="template-card__held">{template.withheld ? t('Suspendu, il garde sa place dans l’espace. Vous pouvez le retirer, sans voir ce qu’il contient.')
+              : t('Ce modèle n’est pas disponible pour le moment.')}</p>}
             {template.description && <p id={`about-${template.id}`}>{template.description}</p>}
             <div className="template-card__tools">
               {template.manage && <button type="button" className="icon-button" aria-label={t('Actions de « {name} »', { name: template.name })} title={t('Actions')} aria-haspopup="menu" aria-expanded={menu?.template.id === template.id}
                 onClick={event => setMenu({ template, anchor: event.currentTarget })}><EllipsisVertical size={17} aria-hidden="true"/></button>}
-              <button type="button" className="icon-button" data-star={template.id} aria-pressed={favorites.has(template.id)} aria-label={t('Garder « {name} » en favori', { name: template.name })}
-                title={favorites.has(template.id) ? t('Retirer des favoris') : t('Ajouter aux favoris')} onClick={() => void mark(template, !favorites.has(template.id))}><Star size={17} aria-hidden="true"/></button>
+              {!template.withheld && <button type="button" className="icon-button" data-star={template.id} aria-pressed={favorites.has(template.id)} aria-label={t('Garder « {name} » en favori', { name: template.name })}
+                title={favorites.has(template.id) ? t('Retirer des favoris') : t('Ajouter aux favoris')} onClick={() => void mark(template, !favorites.has(template.id))}><Star size={17} aria-hidden="true"/></button>}
             </div>
           </li>)}</ul>
         </section>)}
@@ -227,7 +228,7 @@ export default function TemplatesWindow({ accountId, hint, restoreFocus, choose,
       </div>
     </div>
     {menu && <BoardContextMenu anchor={menu.anchor} align="end" downward label={t('Actions de « {name} »', { name: menu.template.name })} close={restore => { setMenu(undefined); if (restore) menu.anchor.focus({ preventScroll: true }); }} actions={[
-      { label: t('Modifier'), icon: <PencilLine size={16}/>, run: () => setDialog({ kind: 'edit', ...menu }) },
+      ...menu.template.withheld ? [] : [{ label: t('Modifier'), icon: <PencilLine size={16}/>, run: () => setDialog({ kind: 'edit', ...menu }) }],
       { label: t('Retirer'), icon: <Trash2 size={16}/>, danger: true, run: () => setDialog({ kind: 'remove', ...menu }) },
     ]}/>}
     {dialog?.kind === 'edit' && <EditTemplate accountId={accountId} template={dialog.template} close={() => { setDialog(undefined); dialog.anchor.focus(); }} saved={next => {
