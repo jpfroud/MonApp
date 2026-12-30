@@ -388,7 +388,7 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
           t('Commentaires, votes, réactions, noms des participants, contenu masqué ou privé, vidéos et copies liées restent sur le tableau.'),
           t('Vérifiez vos textes et vos images avant de publier : un nom écrit sur le tableau est repris.'),
           t('Le menu ⋮ d’un modèle sert à le modifier ou à le retirer. Les tableaux déjà créés avec lui ne changent pas.'),
-          t('Si le tableau d’origine devient réservé, son modèle est suspendu : personne ne s’en sert plus, et seul son auteur le voit. Il revient quand la copie est de nouveau permise.'),
+          t('Si le tableau d’origine devient réservé, son modèle est suspendu : personne ne s’en sert plus, et seul son auteur le voit. L’administration de l’espace n’en voit qu’une place prise, sans nom, et peut la libérer. Il revient quand la copie est de nouveau permise.'),
         ] },
       ],
       who: t('Chacun publie pour soi les tableaux qu’il peut copier. Pour l’espace, il faut en être membre, et modifier ce tableau de l’espace ou posséder ce tableau personnel. Un invité ne publie pas. Un modèle de l’espace se retire par son auteur ou un administrateur.'),

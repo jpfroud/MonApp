@@ -105,3 +105,23 @@ test('« Tout sélectionner » ouvre les branches repliées et choisit autant d�
   await page.getByTestId('board-canvas').press('ArrowDown');
   await expect.poll(async () => (await all()).filter(({ id, y }) => y !== [root, middle, ...leaves].find(former => former.id === id).y).length).toBe(4);
 });
+
+test('un texte mis en forme par une autre personne, sans sa mesure, ne revient pas dans une boîte trop basse', async ({ page, request, baseURL }) => {
+  const words = 'iiii iiii iiii iiii iiii';
+  const text = { id: randomUUID(), type: 'text', text: words, x: -100, y: -80, w: 110, h: 24 };
+  const { all, click } = await openBoard(page, [text]);
+  const other = await joinBoard(page, new URL(page.url()).searchParams.get('board'), request, baseURL, 'editor', true);
+  const answer = await other.operate({ kind: 'update', objectId: text.id, observedRevision: other.revision, expectedText: words, expectedTextFormat: null, patch: {},
+    textFormat: { version: 1, label: { basis: words, runs: [{ start: 0, end: words.length, family: 'mono' }] } } }, 'op-rich-text');
+  expect(answer.type, JSON.stringify(answer)).toBe('op');
+  await other.close();
+  await page.waitForTimeout(500);
+  await click(-60, -68);
+  await button(page, 'Augmenter la taille du texte').click();
+  await expect.poll(async () => (await all())[0].h).toBeGreaterThan(40);
+  await undoReady(page);
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => { const [{ h, fontSize = 17 }] = await all(); return fontSize === 17 && h; }).toBeGreaterThan(40);
+  await page.waitForTimeout(600);
+  expect((await all())[0].h).toBeGreaterThan(40);
+});

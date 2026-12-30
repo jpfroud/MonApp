@@ -27,20 +27,22 @@ export async function frameNamed(board, name) {
 }
 
 /** Une deuxième personne, avec son propre compte et sa propre connexion au tableau. */
-export async function joinBoard(page, boardId, request, baseURL, role = 'editor') {
+export async function joinBoard(page, boardId, request, baseURL, role = 'editor', rich = false) {
   const email = `${randomUUID()}@example.test`;
-  expect((await request.post('/api/auth/register', { data: { name: 'Lou', email, password: `Qa-${randomUUID()}` } })).status()).toBe(201);
+  const registered = await request.post('/api/auth/register', { data: { name: 'Lou', email, password: `Qa-${randomUUID()}` } });
+  expect(registered.status()).toBe(201);
+  const { user } = await registered.json();
   await grantByApi(page, boardId, email, role);
   const cookie = (await request.storageState()).cookies.map(({ name, value }) => `${name}=${value}`).join('; ');
-  const live = connectBoard(baseURL, boardId, cookie);
+  const live = connectBoard(baseURL, boardId, cookie, rich ? [['account', user.id], ['richText', '1']] : []);
   await live.open;
-  const { draftScope } = await live.next(message => message.type === 'snapshot');
-  const operate = operation => {
+  const { draftScope, revision } = await live.next(message => message.type === 'snapshot');
+  const operate = (operation, type = 'op') => {
     const id = randomUUID();
-    live.send({ type: 'op', draftScope, op: { id, ...operation } });
+    live.send({ type, draftScope, op: { id, ...operation } });
     return live.next(message => message.op?.id === id || message.opId === id);
   };
-  return { close: () => live.close(), operate };
+  return { close: () => live.close(), operate, revision };
 }
 
 /** Un tableau importé avec ses zones, ses grilles, ses textes mis en forme et ses tableaux typés, ouvert à la vue demandée. */
