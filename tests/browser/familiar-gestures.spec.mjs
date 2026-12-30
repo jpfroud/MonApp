@@ -69,6 +69,17 @@ test('l’outil Texte pose un paragraphe à la taille du panneau', async ({ page
   await expect.poll(async () => (await read(page, id)).filter(({ text }) => text === 'Tiré').map(({ fontSize, w }) => [fontSize, Math.round(w)])).toEqual([[46, 300]]);
 });
 
+test('au clavier, T puis Entrée pose un paragraphe, comme un clic', async ({ page }) => {
+  const id = await open(page, []);
+  await canvas(page).focus();
+  await page.keyboard.press('t');
+  await expect(button(page.locator('.text-palette'), 'Paragraphe')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Écrit au clavier');
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await read(page, id)).map(({ text, fontSize, w }) => [text, fontSize, w])).toEqual([['Écrit au clavier', 46, 500]]);
+});
+
 test('un paragraphe ajouté depuis le panneau ne grandit pas sur le titre voisin', async ({ page }) => {
   const id = await open(page, []);
   for (const [tile, text] of [['Titre', 'Mon grand titre'], ['Paragraphe', 'Trois lignes au moins, pour voir où il grandit une fois écrit en entier.']]) {
@@ -232,6 +243,29 @@ test('l’invitation à voter nomme la personne qui la lance, chez qui la voit d
     await other.reload();
     await expect(other.getByText('L’animation du tableau lance un vote', { exact: true })).toBeVisible();
   } finally { await context.close(); }
+});
+
+test('un outil choisi dans « Actions » se pose au clavier avec Entrée, sans rien cacher', async ({ page }) => {
+  const id = await open(page, []);
+  for (const [count, [name, type]] of [['Rectangle', 'rect'], ['Tableau', 'table'], ['Zone', 'frame'], ['Ligne', 'line']].entries()) {
+    await canvas(page).focus();
+    await page.keyboard.press('Control+/');
+    const search = page.getByRole('dialog').getByRole('combobox').or(page.getByRole('dialog').getByRole('searchbox')).first();
+    await search.fill(name);
+    await page.getByRole('dialog').getByRole('option', { name, exact: true }).or(page.getByRole('dialog').getByRole('button', { name, exact: true })).first().click();
+    await expect(page.locator('.board-lens')).toContainText('Entrée pour poser');
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await read(page, id)).map(object => object.type)).toHaveLength(count + 1);
+    expect((await read(page, id)).some(object => object.type === type)).toBe(true);
+    await expect(page.locator('.board-lens')).toHaveCount(0);
+    // Un titre ou une cellule prend le curseur : Échap en sort, puis lâche l’objet.
+    for (let turn = 0; turn < 3; turn++) await page.keyboard.press('Escape');
+  }
+  const placed = Object.fromEntries((await read(page, id)).map(object => [object.type, object]));
+  for (const [one, other] of [['rect', 'table'], ['rect', 'frame'], ['table', 'frame']]) {
+    const [a, b] = [placed[one], placed[other]];
+    expect(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y).toBe(true);
+  }
 });
 
 test('un connecteur posé au clavier ne se colle pas à la ligne d’avant', async ({ page }) => {

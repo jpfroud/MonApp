@@ -805,7 +805,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         {commenting && <div className="board-lens" role="status">{t('Commentaire')}
           <span>{touchScreen ? t('Touchez un post-it pour le commenter') : t('Cliquez un post-it pour le commenter · Échap pour annuler')}</span></div>}
         {armed && <div className="board-lens" role="status">{armed}
-          <span>{touchScreen ? touchHint(shownTool) : shownTool === 'connector' ? t('Tracez d’un objet à l’autre · Échap pour annuler') : t('Cliquez ou tracez sur le tableau · Échap pour annuler')}</span></div>}
+          <span>{touchScreen ? touchHint(shownTool) : shownTool === 'connector' ? t('Tracez d’un objet à l’autre · Échap pour annuler') : t('Cliquez ou tracez sur le tableau · Entrée pour poser · Échap pour annuler')}</span></div>}
         {objects.length === 0 && <div className="canvas-empty"><span className="canvas-empty-icon"><StickyNote size={28} aria-hidden="true"/></span>
           <h2>{canEdit ? t('Un tableau à remplir') : t('Le tableau est vide')}</h2>{canEdit && <p>{compact ? t('Touchez le post-it, en bas, pour écrire votre première idée.')
             : touchScreen ? t('Touchez deux fois où vous voulez pour ajouter un post-it.') : t('Double-cliquez où vous voulez pour ajouter un post-it.')}</p>}</div>}

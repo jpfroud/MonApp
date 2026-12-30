@@ -1867,6 +1867,9 @@ function hitObject(object: BoardObject, point: Vector, zoom: number, objects: Ma
 
 type StrokeStyle = ReturnType<typeof resolveBrushPreset>;
 type DrawableObjectType = Exclude<ObjectType, 'video'>;
+/** Outils qui attendent un point du tableau : `Entrée` pose leur objet au milieu de la vue. */
+const centredTools = new Set<CanvasProps['tool']>(['rect', 'ellipse', 'arrow', 'frame', 'card', 'table', 'code', 'document', 'chart']);
+type GestureEvent = Pick<ReactPointerEvent<HTMLElement>, 'button' | 'clientX' | 'clientY' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'pointerType'>;
 
 /** Un doigt qui appuie tremble de quelques pixels. */
 const fingerSlop = 9;
@@ -6884,6 +6887,33 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     } else initialViewEstablished.current = viewed;
   }
 
+  /** L’outil choisi attend un clic ; au clavier, `Entrée` pose la même chose au milieu de la vue, sans cacher personne. */
+  function placeArmedTool() {
+    const canvas = surface.current;
+    const { tool, shape, canEdit, notePermissions, workshopCreation, navigationFrame, canvasBounds, onCreationShortcut, onToolChange } = current.current;
+    if (!canvas || !canEdit || editing.current || workshopCreation?.allows(tool as DrawableObjectType) === false) return;
+    if (tool === 'line' || tool === 'connector') {
+      onCreationShortcut?.(tool, toWorld({ x: dimensions.current.width / 2, y: dimensions.current.height / 2 }, viewport.current));
+      onToolChange('select');
+      return;
+    }
+    const type = tool as DrawableObjectType;
+    const id = crypto.randomUUID();
+    const origin = { x: 0, y: 0 };
+    const object = makeObject(type, id, origin, origin, [origin], true, shape);
+    const { w, h } = type === 'frame' ? { ...object, ...fitToView(object, undefined, navigationFrame ?? canvasBounds) } : object;
+    placeFromPanel({ w, h, contained: type === 'frame', gathers: type === 'frame', refusal: t('Déposez l’objet à l’intérieur du canevas.'), create: corner => {
+      const action: WritingGesture = { kind: 'create', id, type, start: corner, end: corner, path: [corner],
+        shapeEpoch: basicShape(type) ? notePermissions?.basicShapesEpoch : undefined };
+      const released = { zoom: viewport.current.zoom, selection: current.current.selectedIds.join(), tool, since: undefined, tapped: null };
+      const apply = () => latestCommands.current.applyGesture(action, { button: 0, clientX: 0, clientY: 0, ctrlKey: false, metaKey: false, altKey: false,
+        shiftKey: false, pointerType: 'mouse' }, canvas, false, released);
+      const writes = gestureWrites(action);
+      whenWritable(writes, writes ? () => fromReceived(apply) : apply, () => heldGesture(action));
+      return true;
+    } }, undefined, true);
+  }
+
   function placePaletteText(choice: TextChoice, position: PlacementPointer | undefined, commit: boolean, direct = false) {
     const canvas = surface.current;
     const { tool, toolPanel, canEdit, keyboardCreation, prototypeLink, notePlacement, stickySketchMode, navigationFrame,
@@ -11007,7 +11037,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   /** Repart de l’état affiché au moment où le geste s’applique. */
-  function applyGesture(action: WritingGesture, event: ReactPointerEvent<HTMLElement>, canvas: HTMLCanvasElement, temporaryConnector: boolean,
+  function applyGesture(action: WritingGesture, event: GestureEvent, canvas: HTMLCanvasElement, temporaryConnector: boolean,
     released: { zoom: number; selection: string; tool: CanvasProps['tool']; since: number | undefined; tapped: string[] | null }) {
     const { canEdit, selectedIds, shape, onOperation, onSelection, onToolChange } = current.current;
     if (!canEdit) return false;
@@ -11635,6 +11665,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const object = selectedIds.length === 1 && objectsById.current.get(selectedIds[0]);
       if (object) current.current.onPlaceComment?.({ objectId: object.id });
       else placePaletteComment(undefined, true);
+    } else if (event.key === 'Enter' && canEdit && (centredTools.has(tool) || tool === 'line' || tool === 'connector')) {
+      event.preventDefault();
+      if (!event.repeat) placeArmedTool();
     } else if (event.key === 'Enter' && !event.repeat && selectedIds.length === 1) {
       const object = objectsById.current.get(selectedIds[0]);
       if (object && (canEdit || object.type === 'code' || object.type === 'document' || object.type === 'chart' || object.type === 'video')) {

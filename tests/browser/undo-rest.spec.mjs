@@ -284,7 +284,8 @@ for (const mark of ['Surligner en bleu', 'Gras']) test(`un post-it mis en forme 
 });
 
 test('une copie mise en forme s’annule encore quand le retour d’un autre post-it a renuméroté les rangs', async ({ page }) => {
-  const f = await alone(page, [item('sticky', 60, 60, 160, 160, { text: 'Au fond' }), item('sticky', 20, 20, 160, 160, { text: 'Dessous' }), item('sticky', -250, -80, 160, 160, { text: 'Une idée' })]);
+  // « Dessous » tient déjà l’original : la copie s’y pose aussi. Ctrl+D évite les autres voisins.
+  const f = await alone(page, [item('sticky', 60, 100, 160, 160, { text: 'Au fond' }), item('sticky', -280, -110, 420, 320, { text: 'Dessous' }), item('sticky', -250, -80, 160, 160, { text: 'Une idée' })]);
   const bar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
   await page.mouse.click(...f.at(-170, 0));
   await button(bar, 'Format du texte').click();
@@ -300,7 +301,7 @@ test('une copie mise en forme s’annule encore quand le retour d’un autre pos
   await f.undo();
   await expect.poll(f.texts).toEqual(['Au fond', 'Dessous', 'Une idée', 'Une idée']);
   // Remis entre deux post-it qui le chevauchent, il décale le rang de la copie.
-  await expect.poll(async () => (await f.read()).filter(({ text, layer }) => text === 'Une idée' && layer !== undefined).length).toBe(1);
+  await expect.poll(async () => (await f.read()).filter(({ text, x, layer }) => text === 'Une idée' && x !== -250 && layer !== undefined).length).toBe(1);
   await f.undo();
   await expect.poll(f.texts).toEqual(['Au fond', 'Dessous', 'Une idée']);
   await f.redo();

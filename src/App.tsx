@@ -24681,7 +24681,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           {armedTool && !presenting && <div className="board-lens" role="status" data-held={temporaryConnector || undefined}>{tool === 'rect' ? shapeOptions[shape] : armedTool.label}
             <span>{touchScreen ? touchHint(tool) : tool === 'laser' ? t('Bougez la souris pour tracer · Échap pour arrêter') : tool === 'connector' ? t('Tracez d’un objet à l’autre · Échap pour annuler')
               : tool === 'comment' ? t('Cliquez sur un objet ou à un endroit libre · Échap pour annuler')
-              : t('Cliquez ou tracez sur le tableau · Échap pour annuler')}</span></div>}
+              : t('Cliquez ou tracez sur le tableau · Entrée pour poser · Échap pour annuler')}</span></div>}
           {canChat && cursorChatDraft !== null && <CursorChatComposer value={cursorChatDraft} update={updateCursorChat} submit={submitCursorChat} close={closeCursorChatAndFocus} restoreFocus={focusBoardSurface}/>}
         </div>
         <BoardReactions reactions={shownReactions}/>
