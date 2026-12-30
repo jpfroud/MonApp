@@ -42,6 +42,7 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Rétablir un contenu retiré** : 180 objets reviennent trois fois plus vite, et les autres attendent moins.
 - **Grands gestes et regroupements de post-it** : le service répond mieux quand plusieurs personnes en font en même temps.
 - **Étapes masquées, classification automatique** : plusieurs contrôles renforcés.
+- **Fichiers du tableau** : quand quelqu’un ajoute ou change un fichier, vos boutons ne bougent plus sous la souris.
 - **Windows** : fenêtre fermée pendant une copie, le lancement suivant range le conteneur resté là.
 
 ## 1.0.6 · 29 décembre 2026

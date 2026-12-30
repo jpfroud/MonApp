@@ -126,3 +126,23 @@ test('editors review a concurrent caption before publishing and readers receive 
     await Promise.all([readerContext.close(), editorContext.close()]);
   }
 });
+
+test('un fichier change ailleurs : la liste se relit sans pousser les boutons sous la souris', async ({ page }) => {
+  await registerByApi(page, 'Éditrice des boutons');
+  const boardId = await createBoardByApi(page, 'Boutons immobiles');
+  const path = `/api/boards/${boardId}`, headers = await writerHeaders(page, path), clip = await readFile(new URL('../support/short-board-clip.webm', import.meta.url));
+  const add = async name => expect((await page.request.put(`${path}/attachments/${randomUUID()}`, { data: clip, headers: {
+    ...headers, 'Content-Type': 'application/octet-stream', 'X-Canevif-File-Name': encodeURIComponent(name) } })).status()).toBe(201);
+  await add(clipName);
+  const video = await openPlayer(page, boardId), close = button(video, 'Fermer l’aperçu'), before = await close.boundingBox();
+  const asked = Promise.withResolvers(), answer = Promise.withResolvers();
+  await page.route(url => url.pathname === `${path}/attachments`, async route => { asked.resolve(); await answer.promise; await route.continue(); });
+  await add('Autre vidéo.webm');
+  await asked.promise;
+  // La lecture est en route : rien ne doit avoir bougé, sinon un clic tombe à côté.
+  await page.evaluate(() => new Promise(done => { requestAnimationFrame(() => requestAnimationFrame(done)); }));
+  expect(await close.boundingBox()).toEqual(before);
+  answer.resolve();
+  await expect(page.getByText('Autre vidéo.webm', { exact: true })).toBeVisible();
+  expect(await close.boundingBox()).toEqual(before);
+});

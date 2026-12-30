@@ -368,7 +368,8 @@ function AttachmentSession({ boardId, accountId, draftScope, canEdit, canRetriev
     }
   } : undefined;
   const statusText = pending ? { upload: t('Envoi en cours…'), download: t('Téléchargement en cours…'), preview: t('Chargement de la vidéo…'), remove: t('Retrait en cours…'), restore: t('Restauration en cours…') }[pending]
-    : notice || (loading ? t('Chargement des fichiers…') : '');
+    // Relue après un changement fait ailleurs, la liste reste affichée : cette phrase pousserait les boutons sous la souris.
+    : notice || (loading && !list ? t('Chargement des fichiers…') : '');
 
   if (openPdf && draftScope) return <div className="board-attachments">
     <AttachmentPdfPages key={`${openPdf.id}:${openPdf.version}`} file={openPdf} boardPath={boardPath} accountId={accountId}
