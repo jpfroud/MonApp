@@ -2,12 +2,13 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
-## 1.0.8 · en préparation
+## 1.0.8 · 30 décembre 2026
 
 **En bref**
 
 - **Des gestes plus proches de ceux que vous connaissez** : clic droit, texte, étiquettes, planificateur, infobulles.
 - **« PowerPoint modifiable »** garde les images, les icônes, les lignes et les connecteurs.
+- **Textes et annulation** : une étiquette tapée pendant une coupure revient à son auteur ; vider un post-it s’annule toujours.
 
 **À savoir avant de mettre à jour** : la base ne change pas.
 
