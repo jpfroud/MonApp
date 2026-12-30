@@ -48,7 +48,9 @@ function VotingList({ objects, covered, voting }: { objects: readonly BoardObjec
 }
 
 /** Bande du vote, visible de tous : invitation, session en cours, puis votes posés sur le tableau. */
-export default function VotingBar({ voting, votes, objects, covered, touch, onBand, live = true, openResults }: {
+export default function VotingBar({ starter, voting, votes, objects, covered, touch, onBand, live = true, openResults }: {
+  /** Nom de la personne qui a lancé le vote, si la liste des présents le montre ici. */
+  starter?: string;
   voting: Voting;
   votes: Pick<ShownVotes, 'page' | 'withheld' | 'closes' | 'shown' | 'sessions' | 'settled' | 'show' | 'hide'>;
   objects: readonly BoardObject[];
@@ -140,7 +142,7 @@ export default function VotingBar({ voting, votes, objects, covered, touch, onBa
     <p id="voting-bar-warning" className="sr-only">{t('Vote anonyme. {fewVotersWarning}', { fewVotersWarning })}</p>
     {failed}
     {closing}
-    {!mine.length && postponed !== round.id && !busy && <VotingInvitation key={round.id} round={round} touch={touch} launched={voting.launched} start={participate} later={() => { moveFocus.current = true; setPostponed(round.id); bar.current?.focus({ preventScroll: true }); }}/>}
+    {!mine.length && postponed !== round.id && !busy && <VotingInvitation key={round.id} round={round} touch={touch} launched={voting.launched} starter={starter} start={participate} later={() => { moveFocus.current = true; setPostponed(round.id); bar.current?.focus({ preventScroll: true }); }}/>}
   </section>;
   if (round) return <section key="session" ref={bar} tabIndex={-1} className="voting-bar voting-band" data-joined data-wide aria-label={t('Vote en cours')}>
     <VoteIcon size={20} aria-hidden="true"/>

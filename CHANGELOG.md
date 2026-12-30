@@ -24,11 +24,12 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Clic droit** : plus aucune ligne encadrée d’avance. Au clavier, rien ne change.
 - **Dupliquer (`Ctrl` + `D`)** : la copie ne se pose plus sur un objet voisin. Elle va un peu plus loin à droite, ou dessous.
 - **Texte collé** : il a la taille d’un paragraphe du panneau. Les textes déjà posés ne changent pas.
+- **Vote** : l’invitation dit qui le lance, quand vous voyez déjà cette personne parmi les présents.
 - **Point de connexion** : un clic crée l’objet suivant et place aussitôt le curseur dedans.
 
 ### Corrigé
 
-- **Volet « Propriétés »** : il ne couvre plus l’objet choisi, la vue glisse juste ce qu’il faut.
+- **Volet « Propriétés »** : il ne couvre plus l’objet choisi. La vue glisse juste ce qu’il faut, et revient quand il se ferme.
 - **Paragraphe ajouté depuis le panneau** : il ne s’écrit plus par-dessus le titre voisin.
 - **Infobulles** : entières sous la barre du haut ; sur une fenêtre étroite, elles ne couvrent plus les outils voisins.
 - **Tableau vide ouvert à plusieurs** : le premier post-it de quelqu’un ne déplace plus la vue des autres quand ils le voient déjà.

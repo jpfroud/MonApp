@@ -3741,8 +3741,9 @@ export function createCanevifServer({
         });
         if (changed) {
           if (input.action === 'start') live.votingStarted(boardId);
-          live.votingChanged(boardId);
-          visitorPresence?.votingChanged(boardId);
+          const startedBy = input.action === 'start' ? user.id : undefined;
+          live.votingChanged(boardId, startedBy);
+          visitorPresence?.votingChanged(boardId, startedBy);
         }
         return json(response, 200, store.voting.withRemaining(boardId, snapshot, () => live.voters(boardId)));
       }

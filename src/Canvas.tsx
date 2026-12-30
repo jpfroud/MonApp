@@ -2836,6 +2836,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const hasCommentPins = Boolean(props.commentPins);
   // Les barres flottent sur le canevas : leurs marges guident la barre de l’objet et le cadrage.
   const linkedToWrite = useRef<string | undefined>(undefined);
+  const wasKnownEmpty = useRef(false);
+  useEffect(() => { if (props.knownEmpty) wasKnownEmpty.current = true; }, [props.knownEmpty]);
   const selectionToolbarSize = useRef({ width: 0, height: 0, topInset: 0, bottomInset: 0, leftInset: 0, rightInset: 0 });
   /** Le contenu de la barre a changé depuis sa dernière mesure. */
   const selectionToolbarChanged = useRef(false);
@@ -4878,6 +4880,18 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return reached.x !== view.x || reached.y !== view.y;
   }
 
+  /** Un volet s’ouvre à côté de cet objet : la vue lui fait place. La suite, à appeler quand il se ferme, la remet si personne ne l’a bougée. */
+  function makeRoom(box: FrameBounds) {
+    measureControls.current?.();
+    const before = cameraTarget('command');
+    if (!revealBox(box, 'aside')) return undefined;
+    const after = cameraTarget('command');
+    return () => {
+      const now = cameraTarget('command');
+      if (!current.current.viewLocked && !interaction.current && now.x === after.x && now.y === after.y && now.zoom === after.zoom) setCamera(before, 'command');
+    };
+  }
+
   /** Coin d’un objet ajouté sans viser : à côté de ce qui est là, dans la vue si possible. */
   function beside(corner: Vector, { w, h }: { w: number; h: number }, spacing: number, limit?: FrameBounds, { zones, gathers }: { zones?: boolean; gathers?: boolean } = {}) {
     const { arriving } = current.current;
@@ -5150,7 +5164,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const editingNewSticky = props.nodeToEdit && objectsById.current.get(props.nodeToEdit)?.type === 'sticky';
       // Le premier objet d’une autre personne, déjà en vue, ne bouge pas la vue sous la souris.
       const first = enclosingObjectBounds(orderedObjects.current, objectsById.current);
-      const seen = first && inside(shownArea(), { x: first.x, y: first.y, w: first.width, h: first.height });
+      const seen = wasKnownEmpty.current && first && inside(shownArea(), { x: first.x, y: first.y, w: first.width, h: first.height });
       if (!hasCameraTarget && !editingNewSticky && !seen) fit();
     }
     const alreadyPartial = sceneDirty.current !== null && sceneDirty.current !== 'full';
@@ -11804,7 +11818,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   useImperativeHandle(props.placement, () => ({ place: placeFromPanel, write: typing.write, selectAll, pointAt: (clientX, clientY) => {
     const bounds = surface.current?.getBoundingClientRect();
     return toWorld({ x: clientX - (bounds?.x ?? 0), y: clientY - (bounds?.y ?? 0) }, viewport.current);
-  }, resumeText, writeSticky, shownArea, reveal: (box, whole) => { measureControls.current?.(); return revealBox(box, whole); }, shownLanes: () => lanesOf.current, laneAt: (id, point) => laneAt(id, point)?.dataset.lane, holdView: () => { initialViewEstablished.current = true; },
+  }, resumeText, writeSticky, shownArea, reveal: revealBox, makeRoom, shownLanes: () => lanesOf.current, laneAt: (id, point) => laneAt(id, point)?.dataset.lane, holdView: () => { initialViewEstablished.current = true; },
     noteInCell, placeSticky: (choice, position, commit) => placePaletteSticky(choice, position, commit, true),
     placeText: (choice, position, commit) => placePaletteText(choice, position, commit, true), moving: () => movedObjects(waiting.current.held), writing: () => editing.current !== null,
     unsaved: () => Boolean(editing.current && !editing.current.rich && editing.current.value !== (editing.current.object.text ?? '')), takeText: id => {

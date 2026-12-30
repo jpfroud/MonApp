@@ -28,7 +28,7 @@ test('ordinary text, tables and lone dashes are not taken for Markdown', () => {
 test('each form carries the style it can hold: heading size, bullet, written number, plain notes', () => {
   const prepared = plan('# Suite\n1. un\n2. **deux**\n- trois');
   const laid = placeExternalBoardPaste(mode(prepared, 'paragraphs'), { x: 0, y: 0 }, '#fd8');
-  assert.deepEqual(laid.objects.map(({ text, fontSize }) => [text, fontSize]), [['Suite', 40], ['1. un', undefined], ['2. deux', undefined], ['trois', undefined]]);
+  assert.deepEqual(laid.objects.map(({ text, fontSize }) => [text, fontSize]), [['Suite', 64], ['1. un', 46], ['2. deux', 46], ['trois', 46]]);
   assert.deepEqual(laid.formats.map(({ format: { label } }) => [label.basis, label.runs, label.list]), [
     ['Suite', [{ start: 0, end: 5, bold: true }], undefined], ['2. deux', [{ start: 3, end: 7, bold: true }], undefined],
     ['trois', undefined, [{ start: 0, kind: 'bullet', depth: 1 }]]]);

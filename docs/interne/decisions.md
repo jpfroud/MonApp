@@ -895,4 +895,5 @@ Décidé par la session de pilotage, par délégation, le 30 décembre 2026.
 | A-142.3 | Un clic sur un point de connexion ouvre le nouvel objet, curseur visible | Attendre la première lettre |
 | A-142.4 | A-55.5, A-36.2 et la fin de vote confirmée à un ou deux votants tiennent | Les changer |
 | A-142.5 | Le volet du planificateur ne s’ouvre plus à la pose ; « Titre et colonnes » l’ouvre | L’ouvrir d’office (lot 133) |
+| A-142.7 | L’invitation à voter nomme la personne qui lance le vote, là où la liste des présents la montre ; rien n’est enregistré | « L’animation du tableau » pour tous |
 | A-142.6 | Le premier objet d’une autre personne ne recadre plus la vue s’il est déjà visible (précise A-25.6) | Toujours recadrer |

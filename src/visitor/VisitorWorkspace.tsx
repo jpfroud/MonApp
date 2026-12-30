@@ -214,8 +214,9 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const votingAccess = useMemo(() => contributionLink && votingScope ? visitorVoting(contributionLink, votingScope) : null, [contributionLink, votingScope]);
   const voting = useVoting(votingAccess);
   const { changed: votingChanged } = voting;
+  const [voteStarter, setVoteStarter] = useState<string>();
   const observeRoom = connection?.observe;
-  useEffect(() => observeRoom?.(message => { if (message.type === 'visitor-voting') votingChanged(); }), [observeRoom, votingChanged]);
+  useEffect(() => observeRoom?.(message => { if (message.type === 'visitor-voting') { setVoteStarter(message.startedBy); votingChanged(); } }), [observeRoom, votingChanged]);
   // Un lien en lecture ne vote pas, mais lit les votes terminés comme le reste du tableau.
   const votesAccess = useMemo(() => liveLink && votingScope ? visitorVoting(liveLink, votingScope) : null, [liveLink, votingScope]);
 
@@ -854,7 +855,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         {searching.open && <VisitorSearch searching={searching} selectedIds={selectedIds}/>}
       </div>
       {paused ? <PrivateNotice detail={t('Votre contribution reprend à la fin')}/>
-        : (voting.round || !presenting) && <VotingBar voting={{ ...voting, join: () => { own.stop(); setSelectedIds([]); chooseTool('select'); voting.join(); } }} objects={withoutCovered(editing.objects, covered.hidden)} covered={covered.hidden} onBand={setVoteBand} touch={touch || compact}
+        : (voting.round || !presenting) && <VotingBar starter={presence.people.find(({ id }) => id === voteStarter)?.name} voting={{ ...voting, join: () => { own.stop(); setSelectedIds([]); chooseTool('select'); voting.join(); } }} objects={withoutCovered(editing.objects, covered.hidden)} covered={covered.hidden} onBand={setVoteBand} touch={touch || compact}
           votes={votes} openResults={votes.available ? votes.openPage : undefined}/>}
       {votes.page && votes.access && !paused && <VotingResults key={votes.page.id ?? ''} access={votes.access} changes={votes.changes} initialId={votes.page.id} canManage={false} voteOpen={Boolean(voting.round)}
         textOf={id => cutText(voteText(objects.find(object => object.id === id)!), 500)} linked={id => objects.some(object => object.id === id && linkedPlaceholder(object))} exists={id => objects.some(object => object.id === id)}
