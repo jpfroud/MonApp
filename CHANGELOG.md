@@ -6,7 +6,7 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 
 ### Corrigé
 
-- **Texte commencé avant une manche anonyme manquée** : resté dans un champ ouvert pendant une coupure, il ne s’enregistre plus sous votre nom sans votre accord.
+- **Texte commencé avant une manche anonyme manquée** : contrôles renforcés.
 - **Associer votre identité d’organisation avec un compte désactivé** : la page dit de demander d’abord votre réactivation.
 - **Changer de compte pendant l’administration** : l’accueil s’ouvre toujours sur « Accueil ».
 - **Lecteur d’écran** : la description demandée juste après un déplacement n’est plus remplacée par lui.

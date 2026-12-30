@@ -41,7 +41,7 @@ Aussi : un second essai de restauration avec `oc` ne bute plus sur le fichier `f
 
 Poussé pour la 1.0.6, après la publication de la 1.0.5.
 
-- **J55** : une personne retirée d’un espace qu’elle administrait pouvait y revenir avec l’invitation d’un autre, 24 heures au plus ; ouvrir une invitation sans la consommer n’est plus possible que pour la sienne ([détail](../../../docs/security/corrigees.md)). Un message dit au propriétaire que son lien n’a pas servi.
+- **J55** : une personne retirée d’un espace qu’elle administrait pouvait y revenir avec l’invitation d’un autre, 24 heures au plus ; ouvrir une invitation d’espace sans la consommer n’est plus possible que pour la sienne ([détail](../../../docs/security/corrigees.md)). Un message dit au propriétaire que son lien n’a pas servi.
 - **J67** : après une connexion d’entreprise manuelle, la personne revient à son invitation et confirme. Le serveur marque ce retour (`/?oidc=signed`) ; une arrivée ordinaire oublie toujours l’invitation gardée.
 - **J70** : jeton d’annuaire expiré écrit au journal, au démarrage puis une fois par jour au premier refus.
 - **J38** : réglages faux dits en français et nommés, sans trace de programme (connexion d’entreprise, annuaire, transcription, base, options HTTPS).

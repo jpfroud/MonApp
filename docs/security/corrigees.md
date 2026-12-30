@@ -35,7 +35,7 @@ Présentes dans la 1.0.5.
 - **Quoi.** Une personne qui administrait un espace pouvait ouvrir, sans la consommer, une invitation créée par quelqu’un d’autre. Retirée ensuite, elle pouvait s’en servir une fois pour revenir, comme membre ou comme invitée selon le lien, jusqu’à son échéance : 24 heures au plus.
 - **Qui.** Seulement dans un espace à plusieurs administrateurs, et avec un lien gardé et encore valable. Ses propres invitations se fermaient déjà à son départ. L’administration ne revenait pas avec elle.
 - **Gravité : moyenne.**
-- **Correctif.** Ouvrir une invitation sans la consommer n’est possible que pour la sienne. Essai : `invitation-kept`.
+- **Correctif.** Ouvrir une invitation d’espace sans la consommer n’est possible que pour la sienne. Essai : `invitation-kept`.
 - **Conseil.** Vérifier les membres et annuler les invitations en attente. Au journal, chercher une invitation utilisée par une personne après son retrait.
 
 ### Tableaux que l’administration d’un espace n’ouvre pas
@@ -58,7 +58,7 @@ Présentes dans la 1.0.5.
 
 - **Texte commencé.** Quand la session finissait sans déconnexion voulue, l’écran de connexion de l’onglet montrait les textes pas encore enregistrés, même si un autre compte était entré depuis dans un autre onglet. Ils portent maintenant leur compte et restent voilés s’il est remplacé. Essais : `hidden-writing`. **Reste** : sur un tableau ordinaire, si personne n’est entré depuis, le texte s’affiche toujours, pour être recopié.
 - **Lien ou code gardé par l’onglet.** Après un changement de langue ou un « Réessayer » sur la page d’entrée, si le rechargement n’aboutissait pas, il restait dans l’historique de l’onglet, sans durée. Il s’oublie maintenant après dix minutes, ou à la fin de la session.
-- **Nom tapé par un visiteur.** Il restait dans l’onglet après la déconnexion d’un compte. La déconnexion l’efface. Un visiteur sans compte le laisse encore jusqu’à la fermeture de l’onglet.
+- **Nom tapé par un visiteur.** Il restait dans l’onglet après la déconnexion d’un compte. La déconnexion l’efface.
 - **Traces d’usage.** La déconnexion laissait des identifiants de tableaux récents et des dates de lecture. Elle les efface. Essai : `account-traces`.
 - **Gravité : faible.** Il faut le même navigateur sur le même poste.
 - **Conseil.** Se déconnecter, puis fermer le navigateur.
@@ -67,6 +67,6 @@ Présentes dans la 1.0.5.
 
 | Faiblesse | Qui | Gravité | Correctif et conseil |
 |---|---|---|---|
-| Un modèle publié depuis un tableau d’espace restait utilisable quand ce tableau devenait réservé | Les membres de l’espace, ou l’auteur du modèle | Moyenne | Il est suspendu tant que la copie est interdite. Essai : `board-templates` |
+| Un modèle publié depuis un tableau d’espace restait utilisable quand ce tableau devenait réservé | Les membres de l’espace, ou l’auteur du modèle | Moyenne | Le modèle est suspendu avec son tableau. Essai : `board-templates` |
 | Deux comptes complices pouvaient se passer un tableau en boucle et chasser d’autres lignes du journal | Propriétaires successifs | Faible | Vingt transmissions par tableau et par jour. Essai : `ownership` |
 | Par une requête fabriquée, un visiteur pouvait écrire dans un tableau de cellules des réglages que la 1.0.5 n’affichait pas : liens sous des mots, vues, filtres. Ils se voient après la mise à jour | Visiteur avec un lien « Peut modifier » | Faible | Depuis la 1.0.6, ces réglages sont ignorés. Lancer une fois [la commande qui les liste](../operations/runbook.md), `review-tables`, si des visiteurs pouvaient modifier avant |

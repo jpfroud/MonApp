@@ -268,6 +268,19 @@ test('un modèle suit le tableau d’où il vient, où qu’il soit rangé', asy
   refused(await use(f.other, common.id), 404, 'template_not_found');
   await assign('libre', 'Contenu relu');
   assert.deepEqual([(await use(f.member, own.id)).status, (await use(f.other, common.id)).status], [201, 201]);
+
+  // Tiré de l’espace, un modèle suit encore son tableau, passé dans un autre.
+  const third = (await f.publish(f.member, boardId, { organizationId: f.organization.id })).data.template;
+  const { organization: elsewhere } = await f.ok(f.member, '/api/organizations', 'POST', { name: 'Ailleurs' });
+  const { space: room } = await f.ok(f.member, `/api/organizations/${elsewhere.id}/spaces`, 'POST', { name: 'Salle' });
+  const next = await f.ok(f.member, `/api/boards/${boardId}/space-move/preview`, 'POST', { destinationSpaceId: room.id, draftScope: await draftScope() });
+  await f.ok(f.member, `/api/boards/${boardId}/space-move`, 'POST', { destinationSpaceId: room.id, draftScope: await draftScope(), previewToken: next.preview.token });
+  assert.equal((await use(f.other, third.id)).status, 201);
+  const there = `/api/organizations/${elsewhere.id}/classification`;
+  const { state: draft } = await f.ok(f.member, there, 'PUT', { expectedVersion: 0, catalog: { labels: [label('prive', true)], defaultId: 'prive' } });
+  await f.ok(f.member, `${there}/publish`, 'POST', { expectedVersion: draft.version });
+  refused(await use(f.other, third.id), 404, 'template_not_found');
+  refused(await use(f.member, third.id), 409, 'template_suspended');
 });
 
 test('ni comment, ni vote, ni personne, ni étape masquée n’entre dans un modèle', async t => {

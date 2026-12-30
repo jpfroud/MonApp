@@ -7131,10 +7131,16 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       return access(boardId, userId);
     },
     /** Lu au moment de servir : la restriction peut arriver après la publication, et repartir. */
-    opens: (boardId, userId) => Boolean(access(boardId, userId)),
-    nowReserved: (boardId, origin) => {
+    opens(boardId, userId, principal) {
+      if (!access(boardId, userId)) return false;
       const scope = organizations.boardScope(boardId);
-      if (!scope?.organization_id || origin && scope.organization_id !== origin) return false;
+      try { if (scope?.organization_id) requireOrganizationSso(scope.organization_id, userId, principal); }
+      catch (error) { if (error.code !== 'organization_sso_required') throw error; return false; }
+      return true;
+    },
+    nowReserved: boardId => {
+      const scope = organizations.boardScope(boardId);
+      if (!scope?.organization_id) return false;
       return boardClassification.label(boardId, scope.organization_id)?.restrictReplication === true;
     },
     reservesCopies: board => Boolean(board.organization_id) && boardClassification.label(board.id, board.organization_id)?.restrictReplication === true,

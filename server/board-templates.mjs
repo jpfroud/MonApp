@@ -67,20 +67,17 @@ export function createBoardTemplates(db, {
   const rows = (scope, holder) => statement.list.all({ first: `${prefix(scope, holder)}:`, last: `${prefix(scope, holder)};` });
 
   /** Un modèle suit le tableau d’où il vient : tant que celui-ci interdit la copie, il ne sert plus. La restriction levée, il revient tel quel. */
-  const suspended = row => {
-    const { boardId, organizationId: origin } = about(row);
-    return nowReserved(boardId, origin);
-  };
+  const suspended = row => nowReserved(about(row).boardId);
   /** La cause ne se dit qu’à l’auteur qui ouvre encore ce tableau : pour un autre, elle en dirait le niveau. */
-  const knowsWhy = (row, userId) => opens(about(row).boardId, userId);
-  const heldBack = (row, userId) => knowsWhy(row, userId) ? new RequestError(409, 'template_suspended', 'Ce modèle est suspendu : le tableau d’où il vient ne permet plus la copie.')
+  const knowsWhy = (row, userId, principal) => opens(about(row).boardId, userId, principal);
+  const heldBack = (row, userId, principal) => knowsWhy(row, userId, principal) ? new RequestError(409, 'template_suspended', 'Ce modèle est suspendu : le tableau d’où il vient ne permet plus la copie.')
     : new RequestError(409, 'template_unavailable', 'Ce modèle n’est pas disponible pour le moment.');
 
-  function summary(row, userId, scope, organizationId) {
+  function summary(row, userId, principal, scope, organizationId) {
     const { description, category, objects, bytes, w, h } = about(row);
     const uuid = row.id.slice(row.id.lastIndexOf(':') + 1);
     return {
-      ...(suspended(row) && { [knowsWhy(row, userId) ? 'suspended' : 'unavailable']: true }),
+      ...(suspended(row) && { [knowsWhy(row, userId, principal) ? 'suspended' : 'unavailable']: true }),
       id: scope === 'mine' ? `mine.${uuid}` : `space.${organizationId}.${uuid}`, scope, ...(organizationId && { organizationId }),
       name: row.name, description, category, createdAt: row.created_at, objects, bytes, w, h,
       // Le nom de l’auteur n’accompagne pas un modèle ; l’espace retrouve son geste au journal.
@@ -119,9 +116,9 @@ export function createBoardTemplates(db, {
     // Son auteur l’apprend et peut le renommer ou le retirer. Pour les autres, administration comprise, il n’existe plus.
     if (suspended(row)) {
       if (row.owner_id !== userId) throw missing();
-      if (!held) throw heldBack(row, userId);
+      if (!held) throw heldBack(row, userId, principal);
     }
-    return { scope, organizationId, row, boardId, background, template: summary(row, userId, scope, organizationId),
+    return { scope, organizationId, row, boardId, background, template: summary(row, userId, principal, scope, organizationId),
       payload: () => statement.part.get('scene', row.id).payload };
   }
 
@@ -194,14 +191,14 @@ export function createBoardTemplates(db, {
           const { organizationId: origin } = about(row);
           try {
             if (origin) requireOrganizationSso(origin, userId, principal);
-            templates.push(summary(row, userId, 'mine'));
+            templates.push(summary(row, userId, principal, 'mine'));
           } catch (error) {
             if (error.code !== 'organization_sso_required') throw error;
             restricted += 1;
           }
         }
         const joined = spaces(userId, principal).filter(({ role }) => role !== 'guest').map(({ id, name }) => ({ id, name }));
-        for (const { id } of joined) for (const row of rows('space', id)) if (row.owner_id === userId || !suspended(row)) templates.push(summary(row, userId, 'space', id));
+        for (const { id } of joined) for (const row of rows('space', id)) if (row.owner_id === userId || !suspended(row)) templates.push(summary(row, userId, principal, 'space', id));
         const shown = new Set(templates.map(({ id }) => id));
         return { templates, spaces: joined, favorites: favorites(userId).filter(id => shown.has(id)), ...(restricted && { restricted }) };
       }, 'DEFERRED');
@@ -230,7 +227,7 @@ export function createBoardTemplates(db, {
           if (previous.owner_id !== userId || about(previous).digest !== digest) {
             throw new RequestError(409, 'template_request_changed', 'Cette tentative désigne un autre modèle.');
           }
-          return { template: summary(previous, userId, scope, organizationId ?? undefined), omitted: about(previous).omitted, created: false };
+          return { template: summary(previous, userId, principal, scope, organizationId ?? undefined), omitted: about(previous).omitted, created: false };
         }
         if (privateRound(source) || breakoutActive(source)) {
           throw new RequestError(409, 'template_private_round', 'Attendez la fin du mode privé ou du travail en groupes pour publier ce tableau.');
@@ -259,7 +256,7 @@ export function createBoardTemplates(db, {
         statement.write.run(target, 'scene', payload);
         if (organizationId !== null) record(organizationId, 'board.template_published', userId, board.organization_id ? source : null);
         else if (board.organization_id) record(board.organization_id, 'board.content_saved', userId, source);
-        return { template: summary(statement.find.get(target), userId, scope, organizationId ?? undefined), omitted, created: true };
+        return { template: summary(statement.find.get(target), userId, principal, scope, organizationId ?? undefined), omitted, created: true };
       });
     },
     update(userId, sessionHash, id, input, principal) {

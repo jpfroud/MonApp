@@ -5,6 +5,8 @@ import { createTypingKeeper, watchKeeper } from './kept-typing.ts';
 type TextValue = { text: string | null; format: BoardLabelTextFormat | null };
 /** Un texte mis en forme, fini sans liaison. `before` : ce que le serveur avait à l’ouverture du champ. */
 export type HeldText = { before: TextValue; after: TextValue;
+  /** Manches anonymes déjà passées quand il a été écrit ; -1 : son champ en avait manqué une. */
+  rounds?: number;
   /** Envoi resté sans réponse : le même repart, pour que le serveur le reconnaisse. */
   submit?: NonNullable<CanvasProps['submitRichText']> };
 export type HeldTexts = ReadonlyMap<string, HeldText>;
@@ -32,12 +34,12 @@ export function createHeldKeepers(userId: string, boardId: string, allowed: () =
   const release = (id: string) => { kept.get(id)?.finish(); kept.delete(id); };
   return {
     /** `replaced` efface la copie d’une page fermée, une fois celle-ci écrite à sa place. */
-    keep(objectId: string, { before, after }: HeldText, replaced?: () => Promise<void>) {
+    keep(objectId: string, { before, after, rounds }: HeldText, replaced?: () => Promise<void>) {
       release(objectId);
       const keeper = createTypingKeeper(userId, boardId, allowed, true);
       const unwatch = watchKeeper(keeper);
       keeper.replaces(replaced);
-      keeper.write({ objectId, text: after.text ?? '', base: before.text ?? '', changed: true, format: after.format, savedFormat: before.format });
+      keeper.write({ objectId, text: after.text ?? '', base: before.text ?? '', changed: true, format: after.format, savedFormat: before.format, rounds });
       const leave = () => { unwatch(); void keeper.close(); };
       kept.set(objectId, { finish: () => { keeper.finish(); leave(); }, leave, keeps: keeper.keeps, willKeep: keeper.willKeep });
     },

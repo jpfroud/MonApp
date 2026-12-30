@@ -286,3 +286,49 @@ for (const kind of ['simple', 'mis en forme', 'cellule']) test(`un champ resté 
   await expect.poll(stored).toContain('public');
   expect(await stored()).not.toContain('secret');
 });
+
+for (const kind of ['mis en forme', 'mis en forme, page rechargée', 'champ ouvert, page rechargée', 'cellule lente']) test(`une manche sans auteurs manquée (${kind}) : le texte écrit avant revient à son auteur`, async ({ page }) => {
+  let cut = false;
+  const routes = new Set();
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
+    if (cut) return route.close();
+    routes.add(route);
+    const server = route.connectToServer();
+    route.onMessage(raw => { if (!cut) server.send(raw); });
+    server.onMessage(raw => { if (!cut) route.send(raw); });
+  });
+  await registerByApi(page, 'Anne Écrit');
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const cell = kind === 'cellule lente', reloaded = kind.endsWith('rechargée'), closed = kind.startsWith('mis en forme');
+  const object = cell ? { id: randomUUID(), ...item } : { id: randomUUID(), type: 'sticky', text: 'Commun', x: -80, y: -80, w: 160, h: 160 };
+  const answer = await page.request.post('/api/boards/import', { headers: { 'X-Canevif-Account': user.id }, data: closed ? { format: 'canevif-board', version: 2, name: 'Manquée',
+    scene: { objects: [object], textFormats: [{ objectId: object.id, format: { version: 1, label: { basis: 'Commun', runs: [{ start: 0, end: 6, bold: true }] } } }] } } : { name: 'Manquée', objects: [object] } });
+  expect(answer.status(), await answer.text()).toBe(201);
+  const { board } = await answer.json(), path = `/api/boards/${board.id}`;
+  await openAtStartView(page, board.id);
+  const stored = async () => JSON.stringify((await (await page.request.get(path)).json()).objects);
+  const box = await page.getByTestId('board-canvas').boundingBox(), [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  cut = true;
+  for (const route of routes) await route.close().catch(() => {});
+  await expect(page.locator('#connection-status')).not.toContainText('En direct');
+  await page.mouse.dblclick(...cell ? [x - 100, y - 50] : [x, y]);
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type(' secret');
+  if (closed) {
+    await page.mouse.click(x + 420, y + 200);
+    await expect(page.getByText('Il partira au retour de la liaison', { exact: false }).first()).toBeVisible();
+  }
+  await page.waitForTimeout(700);
+  if (reloaded) await page.goto('about:blank');
+  const { round } = await (await page.request.post(`${path}/private-workshop`, { data: { action: 'start', anonymous: true, allowOthersToClose: false } })).json();
+  expect((await page.request.post(`${path}/private-workshop`, { data: { action: 'close', roundId: round.id } })).status()).toBe(200);
+  // Les colonnes d’un tableau se relisent au retour : la cellule se quitte avant leur réponse.
+  if (cell) await page.route('**/table-fields/**', async route => { await new Promise(resolve => { setTimeout(resolve, 1200); }); await route.continue().catch(() => {}); });
+  cut = false;
+  if (reloaded) await page.goto(`/?board=${board.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct', { timeout: 20_000 });
+  if (cell) await page.mouse.click(x + 420, y + 200);
+  await expect(page.getByRole('dialog').filter({ hasText: 'secret' }).or(page.getByRole('dialog').filter({ has: page.getByRole('textbox') })).first()).toBeVisible({ timeout: 20_000 });
+  await page.waitForTimeout(1500);
+  expect(await stored()).not.toContain('secret');
+});
