@@ -2,7 +2,7 @@
 
 **But.** Jouer chaque geste sur la 1.0.7, le comparer à la [documentation publique de Mural](../reference-mural.md), classer les écarts par fréquence et par surprise, corriger les petits et les moyens.
 
-**État.** Les deux listes sont traitées. CI et seconde relecture : voir la fin.
+**État.** Les trois tours sont faits. La CI de la PR 22 fait foi pour les suites entières ; le lot 143 la suit.
 
 ## Comment
 
@@ -58,14 +58,25 @@ Trois personnes, dont un téléphone émulé (Chromium) : suivre, être suivi, r
 |---|---|---|
 | Tableau vide ouvert à plusieurs : le premier post-it de quelqu’un déplaçait la vue des autres | Elle ne bouge plus s’il est déjà en vue ; sinon elle le cadre, comme avant (A-25.6) | `familiar-gestures` |
 | Au téléphone, « Participer » collé au texte de la bande | À droite, comme sur grand écran | Regardé, sans essai |
-| L’invitation à voter dit « L’animation du tableau », pas le nom de la personne | Elle la nomme, décision du pilotage. Le signal du départ désigne un compte que la liste des présents montre déjà ; un visiteur reçoit le repère de sa propre liste. Rien n’est enregistré : après un rechargement, la phrase d’avant revient | `familiar-gestures`, `visitor-presence.test` |
+| L’invitation à voter dit « L’animation du tableau », pas le nom de la personne | Elle la nomme, décision du pilotage. Le signal du départ désigne un compte que la liste des présents montre déjà ; un visiteur reçoit le repère de sa propre liste. Rien n’est enregistré : après un rechargement ou une coupure, un membre retrouve la phrase d’avant | `familiar-gestures`, `visitor-presence.test` |
 | Au téléphone, l’avis « Le suivi s’arrête » couvre un instant le minuteur et la bande | Il s’affiche dessous | Réglé en style, sans essai |
+
+## Dernier tour : en anglais, au clavier, sur Firefox et WebKit
+
+Mêmes gestes rejoués en anglais dans les trois moteurs, à 1440 et 390 px : notes, texte, menus, Actions, planificateur, tableau, zone, vote, minuteur, présentation, recherche. Aucun écart propre à un moteur ni à l’anglais. Deux au clavier :
+
+| Écart | Suite | Essai |
+|---|---|---|
+| Un outil choisi dans « Actions » (zone, forme, tableau, ligne…) n’attendait qu’un clic | `Entrée` le pose au milieu de la vue, sans cacher un voisin ; le repère du bas le dit | `familiar-gestures` |
+| `T` puis `Entrée` posait un titre, un clic un paragraphe | Un paragraphe aussi ; le titre est à une flèche | `familiar-gestures` |
 
 ## Relecture
 
 `enterprise-reviewer`, lecture seule : **aucun bloquant**, quatre importants, quatre mineurs, tous corrigés avec leurs essais : libellé de connecteur au bord de la zone, photos trop lourdes en PNG (JPEG si opaques), vue qui sautait devant une très grande sélection, suivi interrompu par le volet, objet inconnu de la page, image au bord, texte au téléphone, essais trop proches du code.
 
 Seconde, sur ces corrections et sur les décisions du pilotage : **aucun bloquant**, trois importants et trois mineurs, corrigés : forme tournée comparée à son cadre droit, limite de trois pas absente dans une zone, collage plus large qu’un téléphone, objet invisible compté par le serveur, essais trop indulgents. Le dernier, cadrage d’ouverture peut-être sauté, était réel : la CI l’a montré (`note-reading`, `note-type-change`, `canvas-sticky-sketch`). La vue ne reste en place que si le tableau était lu et vide.
+
+Troisième, sur le dernier tour et les corrections d’après la seconde : **aucun bloquant**, un important et huit mineurs, corrigés : lanceur d’un vote oublié à la reconnexion, et jamais désigné s’il n’est pas présent ; flèches superposées, comme deux lignes chez un visiteur ; `Entrée` pendant un tracé ; outil lâché quand la pose est refusée. L’oubli à la reconnexion, `Entrée` pendant un tracé et la pose refusée n’ont pas d’essai propre.
 
 ## Décisions prises en autonomie
 

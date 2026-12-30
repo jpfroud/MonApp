@@ -61,7 +61,7 @@ import { frameAppearance, frameBox, frameContentTop, frameOutlineDash, frameTitl
 import { isShapeRotationTarget, rotatedShapeBounds, rotateShapePoint, shapeRotationDegrees } from '../server/shape-rotation.mjs';
 import { growText, resizeText, type TextGrip } from './text-resize';
 import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock';
-import { canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
+import { canvasBoundsContainPoint, canvasBoundsContainTarget, places } from './canvas-bounds';
 import { inside, unaimedPlace } from './unaimed-place';
 import { createCanvasImages } from './canvas-images';
 import type { PageIcon } from './icon-library/pdf-icons';
@@ -4896,9 +4896,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   /** Coin d’un objet ajouté sans viser : à côté de ce qui est là, dans la vue si possible. */
-  function beside(corner: Vector, { w, h }: { w: number; h: number }, spacing: number, limit?: FrameBounds, { zones, gathers }: { zones?: boolean; gathers?: boolean } = {}) {
+  function beside(corner: Vector, { w, h }: { w: number; h: number }, spacing: number, limit?: FrameBounds, { zones, gathers, line }: { zones?: boolean; gathers?: boolean; line?: boolean } = {}) {
     const { arriving } = current.current;
-    const place = unaimedPlace(arriving ? [...orderedObjects.current, ...arriving()] : orderedObjects.current, { ...corner, w, h }, { view: shownArea(), limit, spacing, zones, gathers, covers: current.current.worldObjects });
+    const place = unaimedPlace(arriving ? [...orderedObjects.current, ...arriving()] : orderedObjects.current, { ...corner, w, h }, { view: shownArea(), limit, spacing, zones, gathers, lines: line ? places([{ id: '', type: 'arrow', ...corner, w, h }]) : [], covers: current.current.worldObjects });
     return place.x === corner.x && place.y === corner.y ? corner : place;
   }
 
@@ -6855,7 +6855,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (note?.type === 'sticky') closeUp.approach(note, before, { ...dimensions.current, top: freeArea().y });
   }
 
-  function placeFromPanel({ w, h, contained, gathers, whole, refusal, create }: CanvasPlacement, position: PlacementPointer | undefined, commit: boolean) {
+  function placeFromPanel({ w, h, contained, gathers, whole, line, refusal, create }: CanvasPlacement, position: PlacementPointer | undefined, commit: boolean) {
     const canvas = surface.current;
     const { canEdit, prototypeLink, notePlacement, stickySketchMode, navigationFrame, canvasBounds, snapToGrid,
       onInteractionError } = current.current;
@@ -6869,7 +6869,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const origin = { x: point.x - w / 2, y: point.y - h / 2 };
     const aligned = spacing ? snapGridPoint(origin, spacing) : origin;
     const limit = navigationFrame ?? (contained ? canvasBounds : activeBoardBounds());
-    const corner = position ? aligned : beside(aligned, { w, h }, spacing, limit, { zones: contained, gathers });
+    const corner = position ? aligned : beside(aligned, { w, h }, spacing, limit, { zones: contained, gathers, line });
     if (limit && (position && !canvasBoundsContainPoint(limit, point) || !canvasBoundsContainTarget(limit, { ...corner, w, h }))) {
       if (commit) onInteractionError?.(refusal);
       return;
@@ -6890,11 +6890,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   /** L’outil choisi attend un clic ; au clavier, `Entrée` pose la même chose au milieu de la vue, sans cacher personne. */
   function placeArmedTool() {
     const canvas = surface.current;
-    const { tool, shape, canEdit, notePermissions, workshopCreation, navigationFrame, canvasBounds, onCreationShortcut, onToolChange } = current.current;
-    if (!canvas || !canEdit || editing.current || workshopCreation?.allows(tool as DrawableObjectType) === false) return;
+    const { tool, shape, canEdit, notePermissions, workshopCreation, navigationFrame, canvasBounds, prototypeLink, notePlacement, onCreationShortcut, onToolChange } = current.current;
+    if (!canvas || !canEdit || editing.current || interaction.current || activePointer.current !== null || touchGesture.current.navigating || prototypeLink || notePlacement || workshopCreation?.allows(tool as DrawableObjectType) === false) return;
     if (tool === 'line' || tool === 'connector') {
-      onCreationShortcut?.(tool, toWorld({ x: dimensions.current.width / 2, y: dimensions.current.height / 2 }, viewport.current));
-      onToolChange('select');
+      if (onCreationShortcut?.(tool, toWorld({ x: dimensions.current.width / 2, y: dimensions.current.height / 2 }, viewport.current))) onToolChange('select');
       return;
     }
     const type = tool as DrawableObjectType;
@@ -6902,7 +6901,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const origin = { x: 0, y: 0 };
     const object = makeObject(type, id, origin, origin, [origin], true, shape);
     const { w, h } = type === 'frame' ? { ...object, ...fitToView(object, undefined, navigationFrame ?? canvasBounds) } : object;
-    placeFromPanel({ w, h, contained: type === 'frame', gathers: type === 'frame', refusal: t('Déposez l’objet à l’intérieur du canevas.'), create: corner => {
+    placeFromPanel({ w, h, contained: type === 'frame', gathers: type === 'frame', line: type === 'arrow', refusal: t('Déposez l’objet à l’intérieur du canevas.'), create: corner => {
       const action: WritingGesture = { kind: 'create', id, type, start: corner, end: corner, path: [corner],
         shapeEpoch: basicShape(type) ? notePermissions?.basicShapesEpoch : undefined };
       const released = { zoom: viewport.current.zoom, selection: current.current.selectedIds.join(), tool, since: undefined, tapped: null };

@@ -808,6 +808,8 @@ export type CanvasPlacement = {
   gathers?: boolean;
   /** Un ensemble plus grand que la vue se montre en entier quand il arrive sans être visé. */
   whole?: boolean;
+  /** Un trait : il évite aussi les autres traits, qu’il cacherait. */
+  line?: boolean;
   refusal: string;
   create: (origin: Point) => boolean;
 };
@@ -1153,7 +1155,8 @@ export interface CanvasProps {
   touchPans?: boolean;
   keyboardPan?: boolean;
   keyboardCreation?: boolean;
-  onCreationShortcut?: (action: CanvasCreationShortcut, point: Point) => void;
+  /** Vrai si l’objet est posé, ou son fichier demandé. */
+  onCreationShortcut?: (action: CanvasCreationShortcut, point: Point) => boolean;
   onPlaceText?: (point: Point, variant: 'heading' | 'paragraph') => boolean | undefined;
   /** Panneau d’outil ouvert depuis la barre : le canevas garde l’outil Sélection. */
   toolPanel?: 'sticky' | 'text';

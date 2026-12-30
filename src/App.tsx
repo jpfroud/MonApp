@@ -8456,7 +8456,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.pasteChanges = data.pasteChanges === true;
             state.strokeCuts = data.strokeCuts === true;
             state.objectHolds = data.objectHolds === true;
-            // Un effacement de vote a pu passer pendant la coupure.
+            // Un effacement de vote a pu passer pendant la coupure, ou un autre vote commencer : on ne sait plus qui l’a lancé.
+            setVoteStarter(undefined);
             votingChanged.current?.();
             state.turnBatches = data.turnBatches === true; state.scaleBatches = data.scaleBatches === true;
             if (!state.pasteChanges) {
@@ -18502,18 +18503,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   function runCanvasCreationShortcut(action: CanvasCreationShortcut, point: Point) {
     if (!canEdit || activeDiagram.current || presenting || sharedCanvas || coverPicking || dialog
-      || accessLost || loggingOut || prototypeLink || !sync.writeAllowed) return;
-    if (action === 'line') {
-      insertCanvasObject(landing.unaimed(point), 'line');
-      return;
-    }
+      || accessLost || loggingOut || prototypeLink || !sync.writeAllowed) return false;
+    if (action === 'line') return insertCanvasObject(landing.unaimed(point), 'line') === true;
     if (hasRichTextWork()) {
       setNotice(t('Terminez la saisie en cours avant d’ajouter un objet.'));
-      return;
+      return false;
     }
-    if (action === 'connector') {
-      insertCanvasObject(landing.unaimed(point), 'connector');
-    } else if (!fileJobs.current) chooseLocalImage();
+    if (action === 'connector') return insertCanvasObject(landing.unaimed(point), 'connector') === true;
+    if (fileJobs.current) return false;
+    chooseLocalImage();
+    return true;
   }
 
   async function addLocalImage(file: File, replace: BoardObject | null) {

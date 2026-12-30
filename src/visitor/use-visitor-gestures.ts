@@ -141,7 +141,7 @@ export function useVisitorGestures({ landing, editing, objects, covered, selecti
     if (kind === 'connector') Object.assign(object, connectorStyle);
     if (centered && kind !== 'line') object = module.createCanvasObjectAt({ x: point.x - object.w / 2, y: point.y - object.h / 2 }, kind, 0, textWidth);
     if (kind === 'frame') object = keepInView({ ...object, ...fitToView(object, view(), canvasSize(editing.canvasBounds)) }, view());
-    const { made, show } = landing.land(point, at => ({ ...object, x: object.x + at.x - point.x, y: object.y + at.y - point.y }), moved => centered && kind !== 'line' ? [moved] : []);
+    const { made, show } = landing.land(point, at => ({ ...object, x: object.x + at.x - point.x, y: object.y + at.y - point.y }), moved => [moved]);
     if (!create([made], object.type === 'text' || object.type === 'frame' ? 'type' : undefined)) return false;
     show();
     return true;

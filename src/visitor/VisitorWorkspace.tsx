@@ -782,9 +782,12 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           selectionToolbarRightBoundary={compact ? undefined : sideColumn}
           wheelMode="auto" touchPans={compact} tapToggles={tapSelection.active} keyboardPan={!dialog} keyboardCreation={canEdit && !dialog}
           onCreationShortcut={(action, point) => {
-            if (action === 'line') gestures.insert(point, 'line');
-            else if (busyTyping()) return;
-            else if (action === 'connector') { if (allowed('connector')) gestures.insert(point, 'connector'); } else if (tools?.images) pickImage();
+            if (action === 'line') return gestures.insert(landing.unaimed(point), 'line');
+            if (busyTyping()) return false;
+            if (action === 'connector') return allowed('connector') && gestures.insert(landing.unaimed(point), 'connector');
+            if (!tools?.images) return false;
+            pickImage();
+            return true;
           }}
           onPlaceText={(point, variant) => gestures.insert(point, variant)}
           onCommentKey={commentsNotes ? askComment : undefined} onTemporaryConnector={setTemporaryConnector} toolBeforeConnector={temporaryConnector ? chosenTool : undefined}

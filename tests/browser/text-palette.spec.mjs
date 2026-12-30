@@ -143,7 +143,7 @@ test('Ctrl+Alt+H and Ctrl+Alt+T act from the focused text palette', async ({ pag
   const { scene, canvas } = await open(page);
   for (const [key, value] of [['h', 'Priorités'], ['t', 'À faire ensemble']]) {
     await armTool(page, 't');
-    await expect(button(palette(page), 'Titre')).toBeFocused();
+    await expect(button(palette(page), 'Paragraphe')).toBeFocused();
     await page.keyboard.press('Control+Alt+' + key);
     await expect(editor(page)).toBeFocused();
     await editor(page).fill(value);

@@ -90,6 +90,9 @@ test('un paragraphe ajouté depuis le panneau ne grandit pas sur le titre voisin
     await expect.poll(async () => (await read(page, id)).some(object => object.text === text)).toBe(true);
     await page.keyboard.press('Escape');
   }
+  // La hauteur s’enregistre après le texte.
+  const height = async size => (await read(page, id)).find(({ fontSize }) => fontSize === size).h;
+  await expect.poll(async () => await height(46) > await height(57) * 1.5).toBe(true);
   const objects = await read(page, id);
   const [title, body] = [objects.find(({ fontSize }) => fontSize === 57), objects.find(({ fontSize }) => fontSize === 46)];
   expect(body.h).toBeGreaterThan(title.h * 1.5);
@@ -247,7 +250,7 @@ test('l’invitation à voter nomme la personne qui la lance, chez qui la voit d
 
 test('un outil choisi dans « Actions » se pose au clavier avec Entrée, sans rien cacher', async ({ page }) => {
   const id = await open(page, []);
-  for (const [count, [name, type]] of [['Rectangle', 'rect'], ['Tableau', 'table'], ['Zone', 'frame'], ['Ligne', 'line']].entries()) {
+  for (const [count, [name, type]] of [['Rectangle', 'rect'], ['Tableau', 'table'], ['Zone', 'frame'], ['Ligne', 'line'], ['Flèche', 'arrow'], ['Flèche', 'arrow']].entries()) {
     await canvas(page).focus();
     await page.keyboard.press('Control+/');
     const search = page.getByRole('dialog').getByRole('combobox').or(page.getByRole('dialog').getByRole('searchbox')).first();
@@ -261,7 +264,11 @@ test('un outil choisi dans « Actions » se pose au clavier avec Entrée, sans r
     // Un titre ou une cellule prend le curseur : Échap en sort, puis lâche l’objet.
     for (let turn = 0; turn < 3; turn++) await page.keyboard.press('Escape');
   }
-  const placed = Object.fromEntries((await read(page, id)).map(object => [object.type, object]));
+  const all = await read(page, id);
+  // Un trait n’en cache pas un autre, même répété sans bouger la vue.
+  const strokes = all.filter(({ type }) => type === 'line' || type === 'arrow');
+  expect(new Set(strokes.map(({ x, y }) => `${Math.round(x)} ${Math.round(y / 10)}`)).size).toBe(3);
+  const placed = Object.fromEntries(all.map(object => [object.type, object]));
   for (const [one, other] of [['rect', 'table'], ['rect', 'frame'], ['table', 'frame']]) {
     const [a, b] = [placed[one], placed[other]];
     expect(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y).toBe(true);
