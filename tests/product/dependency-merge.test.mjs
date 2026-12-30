@@ -125,7 +125,7 @@ function github(edit = () => {}, after = patch()) {
 }
 
 test('une PR de Dependabot, verte et à jour, est choisie ; la fusion porte sur ce commit et relance la CI', () => {
-  assert.ok(browsers.length === 24 && required.includes('e2e') && required.includes('security'), 'les travaux exigés sont lus');
+  assert.ok(browsers.length === 27 && required.includes('e2e') && required.includes('security'), 'les travaux exigés sont lus');
   const { world, ...api } = github();
   assert.deepEqual(examine(8, api).reasons, []);
   assert.deepEqual(choose(api).chosen, { number: 8, sha });
