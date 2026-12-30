@@ -6,7 +6,9 @@ import type { BoardObject, LineTip, Point } from './model';
 /** Ce que la page ajoute à la réponse du serveur : les images lues, et tous ses objets pour tracer une liaison comme à l’écran. */
 export type PptxMedia = { pictures: ReadonlyMap<string, PptxPicture>; objects: ReadonlyMap<string, BoardObject> };
 
-type Origin = { x: number; y: number };
+type Origin = { x: number; y: number; w: number; h: number };
+/** Ce qui déborde un peu de la diapositive y rentre ; un arrondi ne compte pas comme un débord. */
+const within = (start: number, size: number, room: number) => Math.max(0, Math.min(start, room - size));
 type Color = (value: string) => string | null;
 
 /** PowerPoint n’a ni barre ni pointe creuse : la pointe pleine la plus proche, et rien pour une barre. */
@@ -43,7 +45,9 @@ export function projectLine(object: BoardObject, slide: Origin, objects: Readonl
   const textColor = color(label.color);
   if (laid && textColor) {
     // Le texte reste entier et modifiable ; PowerPoint le coupe lui-même en lignes.
-    shapes.push({ kind: 'rect', caption: true, ...local(laid), width: laid.w, height: laid.h, fill: connectionLabelBackground, stroke: null, strokeWidth: 0,
+    const [width, height] = [Math.min(laid.w, slide.w), Math.min(laid.h, slide.h)], place = local(laid);
+    // Près d’un bord, le libellé reste sur la diapositive : seul le trait peut en sortir.
+    shapes.push({ kind: 'rect', caption: true, x: within(place.x, width, slide.w), y: within(place.y, height, slide.h), width, height, fill: connectionLabelBackground, stroke: null, strokeWidth: 0,
       text: area.text, textColor: textColor.slice(0, 7), fontSize: laid.size, automaticSize: true, textAlign: 'center', textAnchor: 'center', textInset: 0,
       paragraphs: () => [{ runs: [{ text: area.text, fontSize: laid.size, fontWeight: label.weight, fontStyle: label.italic === 'italic' ? 'italic' : 'normal', underline: false, strikethrough: false, color: textColor.slice(0, 7) }] }] });
   }
@@ -54,12 +58,12 @@ export function projectLine(object: BoardObject, slide: Origin, objects: Readonl
 export function projectPicture(object: BoardObject, slide: Origin, image: PptxPicture, color: Color): Array<EditableBoardPresentationPicture | EditableBoardPresentationShape> {
   const [x, y] = [object.x - slide.x, object.y - slide.y];
   const scale = Math.min(object.w / image.width, object.h / image.height);
-  const [width, height] = [image.width * scale, image.height * scale];
+  const [width, height] = [Math.min(object.w, image.width * scale), Math.min(object.h, image.height * scale)];
   const fill = object.fill ? color(object.fill) : null;
   const stroke = object.stroke && object.strokeWidth !== 0 ? color(object.stroke) : null;
   const shapes: Array<EditableBoardPresentationPicture | EditableBoardPresentationShape> = [];
   if (fill || stroke) shapes.push({ kind: 'rect', caption: true, x, y, width: object.w, height: object.h, fill, stroke, strokeWidth: stroke ? object.strokeWidth ?? 1.8 : 0 });
-  shapes.push({ kind: 'picture', objectId: object.id, x: x + (object.w - width) / 2, y: y + (object.h - height) / 2, width, height, image, ...(typeof object.imageAlt === 'string' && { description: object.imageAlt }) });
+  shapes.push({ kind: 'picture', objectId: object.id, x: within(x + (object.w - width) / 2, width, slide.w), y: within(y + (object.h - height) / 2, height, slide.h), width, height, image, ...(typeof object.imageAlt === 'string' && { description: object.imageAlt }) });
   if (!hasImageCaption(object) || imageCaptionHidden(object)) return shapes;
   const text = object.text!.trim();
   const { band, size } = imageCaptionLayout(object, room => text.split('\n').reduce((lines, line) => lines + Math.max(1, Math.ceil(roughWidth(line, object.fontSize ?? 14) / Math.max(1, room))), 0));
@@ -71,7 +75,7 @@ export function projectPicture(object: BoardObject, slide: Origin, image: PptxPi
 
 const native = { 'image/png': 'png', 'image/jpeg': 'jpg' } as const;
 
-/** Lit une image du tableau. PowerPoint n’ouvre partout que PNG et JPEG : les autres formats deviennent un PNG. */
+/** Lit une image du tableau. PowerPoint n’ouvre partout que PNG et JPEG : les autres formats deviennent un JPEG, bien plus léger pour une photo, ou un PNG s’ils ont de la transparence. */
 export async function readPptxPicture(url: string): Promise<PptxPicture> {
   // `connect-src` interdit de lire une adresse `data:` avec `fetch`.
   const parts = /^data:(image\/[a-z]+);base64,([a-z0-9+/=]+)$/iu.exec(url);
@@ -84,10 +88,14 @@ export async function readPptxPicture(url: string): Promise<PptxPicture> {
     if (extension) return { bytes: new Uint8Array(await blob.arrayBuffer()), extension, width, height };
     const canvas = document.createElement('canvas');
     Object.assign(canvas, { width, height });
-    canvas.getContext('2d')!.drawImage(bitmap, 0, 0);
-    const drawn = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
+    const context = canvas.getContext('2d', { willReadFrequently: true })!;
+    context.drawImage(bitmap, 0, 0);
+    const { data } = context.getImageData(0, 0, width, height);
+    let opaque = true;
+    for (let at = 3; opaque && at < data.length; at += 4) opaque = data[at] === 255;
+    const drawn = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, opaque ? 'image/jpeg' : 'image/png', 0.92));
     if (!drawn) throw new Error('image');
-    return { bytes: new Uint8Array(await drawn.arrayBuffer()), extension: 'png', width, height };
+    return { bytes: new Uint8Array(await drawn.arrayBuffer()), extension: opaque ? 'jpg' : 'png', width, height };
   } finally { bitmap.close(); }
 }
 

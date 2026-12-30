@@ -2835,6 +2835,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const selectionToolbarBounds = useRef<Box | undefined>(undefined);
   const hasCommentPins = Boolean(props.commentPins);
   // Les barres flottent sur le canevas : leurs marges guident la barre de l’objet et le cadrage.
+  const linkedToWrite = useRef<string | undefined>(undefined);
   const selectionToolbarSize = useRef({ width: 0, height: 0, topInset: 0, bottomInset: 0, leftInset: 0, rightInset: 0 });
   /** Le contenu de la barre a changé depuis sa dernière mesure. */
   const selectionToolbarChanged = useRef(false);
@@ -4851,13 +4852,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   /**
    * Une copie posée hors de la vue : la vue glisse du strict nécessaire, sans changer d’échelle. Tant qu’on en voit une bonne part, rien ne bouge.
    * `whole` : ce que l’on va écrire se montre en entier ; au doigt ou sur un petit écran, il revient au milieu, au-dessus du clavier.
+   * `aside` : un volet vient de s’ouvrir ; l’échelle ne change jamais, et ce qui est plus grand que la vue reste où il est.
    */
-  function revealBox(box: FrameBounds, whole = false) {
+  function revealBox(box: FrameBounds, whole: boolean | 'aside' = false) {
     if (current.current.viewLocked) return false;
     // Plusieurs copies rapides : chacune part de la vue où mène la précédente.
     const view = cameraTarget('command');
     const shown = shownArea(view);
-    if (whole && (isCompactBoard() || isTouchScreen())) {
+    if (whole === true && (isCompactBoard() || isTouchScreen())) {
       const hidden = box.x < shown.x || box.y < shown.y || box.x + box.w > shown.x + shown.w || box.y + box.h > shown.y + shown.h;
       const camera = hidden ? centeredView(box, Math.max(1, view.zoom)) : undefined;
       if (!camera) return false;
@@ -4868,7 +4870,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const seen = (start: number, size: number, from: number, span: number) => whole ? start >= from && start + size <= from + span :
       Math.min(start + size, from + span) - Math.max(start, from) >= Math.min(size / 2, 96 / view.zoom);
     const slide = (start: number, size: number, from: number, span: number) => seen(start, size, from, span) ? 0
-      : start < from || size > span ? start - from : Math.max(0, start + size - from - span);
+      : whole === 'aside' && size > span ? 0 : start < from || size > span ? start - from : Math.max(0, start + size - from - span);
     const [dx, dy] = [slide(box.x, box.w, shown.x, shown.w), slide(box.y, box.h, shown.y, shown.h)];
     if (!dx && !dy) return false;
     setCamera({ ...view, x: view.x - dx * view.zoom, y: view.y - dy * view.zoom }, 'command');
@@ -5895,6 +5897,17 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     openAtOnce(() => object.type === 'table' ? openNewTable(object) : beginEditing(object));
   }, [props.nodeToEdit, props.objects, props.canEdit, edit?.rich?.session]);
+
+  useEffect(() => {
+    const id = linkedToWrite.current;
+    if (!id) return;
+    // La personne a choisi autre chose entre-temps : rien ne s’ouvre dans son dos.
+    if (!props.canEdit || props.selectedIds.length !== 1 || props.selectedIds[0] !== id) { if (!props.selectedIds.includes(id)) linkedToWrite.current = undefined; return; }
+    const object = objectsById.current.get(id);
+    if (!object) return;
+    linkedToWrite.current = undefined;
+    if (['sticky', 'text', 'rect', 'ellipse'].includes(object.type)) openAtOnce(() => beginEditing(object));
+  }, [props.objects, props.selectedIds, props.canEdit]);
 
   useEffect(() => {
     const request = stickyToOpen.current;
@@ -9453,12 +9466,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return Object.assign(line, connectorAnchors({ ...from, sourceId: source.id, targetId: target.id }, line));
   }
 
-  function createLinked(source: BoardObject, side: ConnectionSide) {
+  /** `write` : le nouvel objet s’ouvre aussitôt, son curseur visible. Au doigt, le clavier de l’écran couvrirait la suite. */
+  function createLinked(source: BoardObject, side: ConnectionSide, write = false) {
     const pair = linkedPair(source, side);
     linkAhead.current = undefined;
     if (typeof pair === 'string') return current.current.onInteractionError?.(pair);
     if (!pair || !current.current.linkedObjects!.create(pair)) return;
     current.current.onSelection([pair[0].id]);
+    if (write) linkedToWrite.current = pair[0].id;
     if (revealBox(shownPlaces([pair[0]])[0])) current.current.onManualNavigate?.();
     return true;
   }
@@ -11125,7 +11140,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const extended = action.sourceId ? objectsById.current.get(action.sourceId) : undefined;
       // Un clic sur un point, sans tirer : le même objet, relié, de ce côté.
       if (action.begunPrivate && click && action.fromPoint) return;
-      if (click && !onOwnText && extended && action.fromPoint && action.sourceSide) return createLinked(extended, action.sourceSide);
+      if (click && !onOwnText && extended && action.fromPoint && action.sourceSide) return createLinked(extended, action.sourceSide, event.pointerType === 'mouse');
       if ((temporaryConnector || action.fromPoint) && click) return;
       if (action.type === 'sticky') {
         // Tiré pendant la manche, lâché après elle : la personne croit encore écrire pour elle seule, et cette note est vide.
@@ -11163,6 +11178,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         else Object.assign(object, { stroke: ink, fill: '#00000000' });
       } else {
         object = makeObject(action.type, action.id, action.start, action.end, action.path, click, shape, action.strokeStyle);
+        // Sur un petit écran, un texte tient dans la vue, comme depuis le panneau.
+        if (object.type === 'text' && click && isCompactBoard()) object.w = roomForText({ width: dimensions.current.width, zoom: viewport.current.zoom });
         if (action.type === 'connector') Object.assign(object, current.current.connectorStyle);
         else if (action.type === 'frame' && click) Object.assign(object, fitToView(object, undefined, current.current.navigationFrame ?? current.current.canvasBounds));
         else if (basicShape(object.type) && !permissions) Object.assign(object, memberShapeStyle);

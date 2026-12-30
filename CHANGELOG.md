@@ -2,6 +2,35 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
+## 1.0.8 · en préparation
+
+**En bref**
+
+- **Des gestes plus proches de ceux que vous connaissez** : clic droit, texte, étiquettes, planificateur, infobulles.
+- **« PowerPoint modifiable »** garde les images, les icônes, les lignes et les connecteurs.
+
+**À savoir avant de mettre à jour** : la base ne change pas.
+
+### Nouveau
+
+- **Images, icônes et connecteurs dans « PowerPoint modifiable »** : une image reste une image, avec sa légende ; un connecteur droit ou coudé reste attaché à ses objets. Une courbe garde son dessin. Une carte mentale, un groupe ou un post-it dessiné fait encore refuser l’export.
+- **« Titre et colonnes »**, dans la barre d’un planificateur : le volet de tous ses noms.
+
+### Changé
+
+- **Planificateur** : le poser n’ouvre plus aucun volet.
+- **Outil Texte (`T`)** : il pose un paragraphe à la même taille que le panneau et que `Ctrl` + `Alt` + `T`. Avant, le texte était deux fois plus petit.
+- **Étiquette d’un post-it** : seule, elle prend la largeur de son nom au lieu de toute la note, aussi dans les exports.
+- **Clic droit** : plus aucune ligne encadrée d’avance. Au clavier, rien ne change.
+
+### Corrigé
+
+- **Volet « Propriétés »** : il ne couvre plus l’objet choisi, la vue glisse juste ce qu’il faut.
+- **Paragraphe ajouté depuis le panneau** : il ne s’écrit plus par-dessus le titre voisin.
+- **Infobulles** : entières sous la barre du haut ; sur une fenêtre étroite, elles ne couvrent plus les outils voisins.
+- **Présenter** : un message affiché juste avant ne reste plus sur la première étape.
+- **Ligne ou connecteur ajouté au clavier** : il ne se colle plus au trait d’avant.
+
 ## 1.0.7 · 30 décembre 2026
 
 **En bref**

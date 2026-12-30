@@ -282,7 +282,7 @@ import { forgetReplayIntent, rememberReplayIntent, replayFromUrl, replayLink, ta
 import type { ActivityResultAttemptCache } from './ActivityResultActions';
 import { replaceObjectText } from './board-find';
 import { noteEditorName, useNoteLastEditors, type NoteEditor, type NoteEditorSnapshot } from './use-note-last-editors';
-import { losesStyle, placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, type ExternalBoardPaste, type ExternalPasteMode } from './external-board-paste';
+import { losesStyle, pastedTextSize, placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, type ExternalBoardPaste, type ExternalPasteMode } from './external-board-paste';
 import { htmlHoldsText, readStyledPaste, styledHtmlLimit, styledParagraph } from './styled-paste';
 import { pasteUntouched, placePastedForm, type PasteChangeStep, type PastedForm } from './paste-change';
 import { followCopies } from './history-copies';
@@ -11763,9 +11763,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   // Un volet ouvert pour l’objet choisi ne le couvre pas : la vue glisse juste ce qu’il faut. Sur un petit écran, le volet prend toute la place.
   const objectPanelOpen = showBoardPanel && (panel === 'properties' || panel === 'object-history');
   useEffect(() => {
-    if (!objectPanelOpen || isCompactBoard()) return;
+    // Suivre quelqu’un passe avant : la vue est la sienne.
+    if (!objectPanelOpen || isCompactBoard() || followingRef.current) return;
     const chosen = getSelection().filter(object => !mindMapView.hidden.has(object.id));
-    if (chosen.length && canvasPlacement.current?.reveal(selectionBounds(shownPlaces(chosen)), true)) resumeNavigation();
+    if (chosen.length && canvasPlacement.current?.reveal(selectionBounds(shownPlaces(chosen)), 'aside')) resumeNavigation();
   }, [objectPanelOpen]);
   const leaveCanvasOnly = useCallback(() => {
     restoreCanvasControlsFocus.current = true;
@@ -17230,10 +17231,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (createObjects(laid.objects, laid.formats)) { reportMasked(); show(); }
         return true;
       }
-      const width = 320;
+      const width = roomForText(isCompactBoard() ? { width: canvasArea.current?.clientWidth ?? 0, zoom: viewCenter.current.zoom } : undefined);
       const linkedText = address ? undefined : linkedSentence(text.replace(/\r\n?/gu, '\n'), window.location.origin);
       const withLinks = linkedText && sync.richCopyBatches && sync.richTextLinks && selectionReplicationAccess();
-      const pastedText: BoardObject = { id: crypto.randomUUID(), type: 'text', text: linkedText?.text ?? safeText, x: 0, y: 0, w: width, h: 64 };
+      const pastedText: BoardObject = { id: crypto.randomUUID(), type: 'text', text: linkedText?.text ?? safeText, x: 0, y: 0, w: width, h: 64, fontSize: pastedTextSize };
       // Mesurée d’emblée : une hauteur estimée serait corrigée plus tard, et l’annulation du collage refusée.
       const height = pastedText.h = canvasModule.fittedTextHeight(pastedText, withLinks ? linkedText.format : undefined);
       const { made: at, show } = landing.room(point, width, height, 'text');
@@ -18429,7 +18430,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         requireConfirmedFormats();
         // La page montre déjà ces images et ces tracés : le serveur dit lesquels peuvent sortir, et où ils sont.
         const drawn = new Map(view.objects.map(object => [object.id, object]));
-        for (const object of snapshot.objects) drawn.set(object.id, { ...drawn.get(object.id), ...object });
+        // Un objet que la page n’a pas encore reçu n’y entre pas : l’export le dit au lieu de le dessiner de travers.
+        for (const object of snapshot.objects) if (drawn.has(object.id)) drawn.set(object.id, { ...drawn.get(object.id), ...object });
         const pictures = await mediaReader.readPptxPictures(snapshot.objects.flatMap(({ id, type }) => type === 'image' ? [{ id, url: drawn.get(id)?.url }] : []));
         assertEditableAccess();
         const slides = await selector.prepareEditablePowerPointScene(shownObjects(readHiddenSteps(snapshot.objects)), { ...snapshot.sequence, frames: inPlanOrder(

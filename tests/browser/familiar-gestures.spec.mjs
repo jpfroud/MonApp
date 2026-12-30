@@ -138,6 +138,50 @@ test('un message d’avant ne reste pas sur la présentation', async ({ page }) 
   await expect(message).toHaveCount(0, { timeout: 500 });
 });
 
+test('un clic sur un point de connexion ouvre le nouvel objet, son curseur visible', async ({ page }) => {
+  const id = await open(page, [note('Départ', -300, -80)]);
+  await page.mouse.click(...await at(page, -220, 0));
+  await page.mouse.click(...await at(page, -124, 0));
+  const editor = page.getByTestId('canvas-text-editor').or(page.locator('textarea.canvas-text-editor, textarea.canevif-canvas__editor')).first();
+  await expect(editor).toBeFocused();
+  await expect(page.locator('.canevif-canvas__caret-layer *').first()).toBeAttached();
+  await page.keyboard.type('Suite');
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await read(page, id)).filter(({ type }) => type === 'sticky').map(({ text }) => text)).toEqual(['Départ', 'Suite']);
+});
+
+test('Ctrl+D ne cache aucun post-it voisin', async ({ page }) => {
+  const id = await open(page, [note('A', -400, -80), note('B', -180, -80), note('C', 50, -80)]);
+  await page.mouse.click(...await at(page, -100, 0));
+  await page.keyboard.press('Control+d');
+  await expect.poll(async () => (await read(page, id)).length).toBe(4);
+  const objects = await read(page, id), copy = objects.at(-1);
+  expect(copy.text).toBe('B');
+  for (const other of objects.slice(0, -1)) expect(Math.abs(copy.x - other.x) >= 160 || Math.abs(copy.y - other.y) >= 160, other.text).toBe(true);
+  expect(Math.hypot(copy.x + 180, copy.y + 80)).toBeLessThan(600);
+});
+
+test('un volet ouvert sur une grande zone ne déplace pas la vue', async ({ page }) => {
+  await open(page, [{ id: randomUUID(), type: 'frame', text: 'Très grande', x: -1500, y: -1200, w: 3000, h: 2400 }, note('Repère', -80, -80)]);
+  await page.mouse.click(...await at(page, 300, 250));
+  await page.keyboard.press('Shift+F10');
+  await page.getByRole('menuitem', { name: 'Informations', exact: true }).hover();
+  await page.getByRole('menuitem', { name: 'Propriétés', exact: true }).click();
+  await expect(page.locator('.side-panel')).toBeVisible();
+  await page.waitForTimeout(500);
+  // Le post-it est resté sous le même point de l’écran.
+  await page.mouse.click(...await at(page, 0, 0));
+  await expect(button(page, 'Couleur du post-it')).toBeVisible();
+});
+
+test('un texte collé a la taille d’un paragraphe', async ({ page }) => {
+  const id = await open(page, []);
+  await page.mouse.move(...await at(page, 0, 0));
+  await canvas(page).focus();
+  await page.evaluate(() => { const data = new DataTransfer(); data.setData('text/plain', 'Une phrase copiée ailleurs'); document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })); });
+  await expect.poll(async () => (await read(page, id)).map(({ type, fontSize, w }) => [type, fontSize, w])).toEqual([['text', 46, 500]]);
+});
+
 test('un connecteur posé au clavier ne se colle pas à la ligne d’avant', async ({ page }) => {
   const id = await open(page, []);
   await canvas(page).focus();
@@ -174,6 +218,8 @@ test('« PowerPoint modifiable » garde images et connecteurs', async ({ page },
   expect(slide).toMatch(/<a:stCxn id="\d+" idx="3"\/><a:endCxn id="\d+" idx="1"\/>/u);
   const media = Object.keys(parts).filter(name => name.startsWith('ppt/media/'));
   expect(media).toHaveLength(webp ? 2 : 1);
-  for (const name of media) expect(Array.from(parts[name].slice(1, 4), code => String.fromCharCode(code)).join('')).toBe('PNG');
+  // Une photo opaque devient un JPEG, bien plus léger qu’un PNG ; une image transparente reste un PNG.
+  const signatures = media.map(name => `${name.split('.').at(-1)} ${Array.from(parts[name].slice(0, 2), code => code.toString(16)).join('')}`).sort();
+  expect(signatures).toEqual(webp ? ['jpg ffd8', 'png 8950'] : ['png 8950']);
   expect(strFromU8(parts['ppt/slides/_rels/slide1.xml.rels'])).toContain('media/');
 });

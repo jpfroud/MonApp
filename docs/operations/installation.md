@@ -439,7 +439,7 @@ Il n’est pas utile de les signaler.
 - **Version rouverte** : une zone masquée ajoutée depuis n’y est pas, et ce qu’elle cache aujourd’hui s’y voit. *En attendant* : regarder la copie avant de la partager.
 - **5 000 objets ou plus** : l’ouverture peut prendre environ cinq secondes sur un ordinateur sans carte graphique.
 - **Nombre de votants** : il se met à jour chez les autres en une à deux secondes. Le début et la fin du vote, eux, arrivent presque aussitôt.
-- **PowerPoint modifiable** : une zone qui contient une icône, une image ou un connecteur est refusée, avec un message. *En attendant* : exporter en PDF, ou en PowerPoint ordinaire.
+- **PowerPoint modifiable** : une zone qui contient une carte mentale, un groupe, un dessin ou un objet tourné est refusée, avec un message. *En attendant* : exporter en PDF, ou en PowerPoint ordinaire.
 - **Verrou des animateurs** : une grille verrouillée ne se supprime pas sans être déverrouillée ; un document ou un tableau au texte mis en forme non plus.
 - **Même compte sur deux appareils, hors ligne** : si chacun écrit dans le même tableau privé, le dernier envoi l’emporte.
 - **Images privées** : au-delà de 8 Mo par personne ou de 32 Mo pour toute la manche, elles sont refusées avec un message.

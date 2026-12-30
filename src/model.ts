@@ -841,7 +841,7 @@ export type CanvasPlacementSurface = {
   /** Garde la vue telle quelle à l’arrivée du premier objet, que l’on vient de poser soi-même. */
   holdView: () => void;
   /** Fait glisser la vue, à la même échelle, si ce cadre n’y paraît presque pas, ou pas en entier avec `whole`. Rend vrai si elle bouge. */
-  reveal: (box: NonNullable<CameraCommand['bounds']>, whole?: boolean) => boolean;
+  reveal: (box: NonNullable<CameraCommand['bounds']>, whole?: boolean | 'aside') => boolean;
   /** Point du tableau à cet endroit de la page. */
   pointAt: (clientX: number, clientY: number) => Point;
   /** « Tout sélectionner », demandé quand un bouton garde le clavier. */

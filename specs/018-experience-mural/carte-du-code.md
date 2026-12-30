@@ -141,7 +141,7 @@ Mettre `/opt/node24/bin` en tête du `PATH`. Ne jamais lancer `playwright instal
 ## Décisions en vigueur
 
 - Clic sur un outil : ouvre son panneau sans quitter la sélection. Placer un objet ferme le panneau et lance la saisie. `N` et `T` arment l’outil et montrent le même panneau.
-- Un seul volet flottant à droite, jamais ouvert tout seul, sans rétrécir le canevas.
+- Un seul volet flottant à droite, jamais ouvert tout seul, sans rétrécir le canevas. S’il couvrirait l’objet choisi, la vue glisse (`objectPanelOpen`, `src/App.tsx`).
 - Post-it par défaut : carré jaune 160 × 160. La dernière taille créée est gardée, ainsi que la couleur et la forme des notes voisines : demande du propriétaire.
 - Pas de poignée de rotation à la souris ; elle n’apparaît qu’au toucher.
 - La même barre d’objet reste en place pendant la saisie. Les choix de verrou s’appliquent tout de suite.

@@ -307,7 +307,10 @@ test('a second copy of the same original goes one step further instead of hiding
   const beside = (others, limits) => copyShift([object], { ...limits, taken: placesTaken([object], () => [object, ...others]) });
   assert.deepEqual(beside([at(124, 0)]), { x: 248, y: 0 });
   assert.deepEqual(beside([at(124, 0), at(248, 0)]), { x: 372, y: 0 }, 'au bout d’une rangée régulière');
-  assert.deepEqual(beside([at(130, 0), { ...at(124, 0), w: 200 }]), { x: 124, y: 0 }, 'un voisin d’une autre taille, ou déplacé, reste visible');
+  assert.deepEqual(beside([at(130, 0), { ...at(124, 0), w: 200 }]), { x: 372, y: 0 }, 'aucun voisin n’est couvert, même en partie');
+  assert.deepEqual(beside([at(104, 0), at(222, 0), at(340, 0), at(458, 0)]), { x: 0, y: 124 }, 'une rangée serrée : la copie va dessous, près de l’original');
+  assert.deepEqual(beside([{ ...at(130, 0), type: 'connector' }, { ...at(130, 0), type: 'frame' }, { ...at(-50, -50), w: 900, h: 900, type: 'image' }]), { x: 124, y: 0 }, 'ni un trait, ni une zone, ni un fond ne l’écartent');
+  assert.deepEqual(beside([{ ...at(100, 0), w: 25 }]), { x: 124, y: 0 }, 'un bord commun ne cache rien');
   assert.deepEqual(beside([at(124, 0)], { zone: { x: -20, y: -20, w: 260, h: 300 } }), { x: 0, y: 124 }, 'la zone est pleine à droite');
   assert.deepEqual(beside([at(124, 0), at(0, 124)], { zone: { x: -20, y: -20, w: 260, h: 260 } }), { x: 248, y: 0 }, 'la zone est pleine');
   assert.deepEqual(beside([at(124, 0)], { bounds: { width: 460, height: 2000 } }), { x: 0, y: 124 });

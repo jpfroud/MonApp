@@ -297,7 +297,7 @@ test('un tableau de cellules devient un vrai tableau : textes, fonds, fusions, l
 
 test('images et connecteurs suivent dans PowerPoint : attaches, coudes, courbes, libellés et légendes', async () => {
   const root = frame('A', { x: 0, y: 0, w: 900, h: 500 });
-  const [left, right, below, round] = [child('L', root.id, { x: 40, y: 100, w: 100, h: 60 }), child('R', root.id, { x: 400, y: 200, w: 100, h: 60 }), child('B', root.id, { x: 60, y: 380, w: 100, h: 60 }),
+  const [left, right, below, round] = [child('L', root.id, { x: 40, y: 100, w: 100, h: 60 }), child('R', root.id, { x: 400, y: 200, w: 100, h: 60 }), child('B', root.id, { x: 60, y: 380, w: 100, h: 60, linkUrl: 'https://example.test/fiche' }),
     child('O', root.id, { x: 700, y: 200, w: 100, h: 60, type: 'ellipse', shape: undefined })];
   const line = (id, from, to, sides, fields = {}) => child(id, root.id, { type: 'connector', shape: undefined, x: 0, y: 0, w: 10, h: 10, fromId: from?.id, toId: to?.id,
     points: [{ x: 0, y: 0 }, { x: 10, y: 10 }, ...sides], ...fields });
@@ -337,5 +337,35 @@ test('images et connecteurs suivent dans PowerPoint : attaches, coudes, courbes,
   for (const match of xml.matchAll(/(?:st|end)Cxn id="(\d+)"/gu)) assert.ok(ids.includes(match[1]));
   assert.doesNotMatch(xml, /image-du-tableau|jumelle|coude|courbe/u);
   const relations = strFromU8(files['ppt/slides/_rels/slide1.xml.rels']);
-  for (const match of xml.matchAll(/r:(?:embed|id)="(rId\d+)"/gu)) assert.ok(relations.includes(`Id="${match[1]}"`));
+  const kindOf = id => new RegExp(`Id="${id}" Type="[^"]*/(\\w+)"`, 'u').exec(relations)?.[1];
+  for (const [, id] of xml.matchAll(/r:embed="(rId\d+)"/gu)) assert.equal(kindOf(id), 'image');
+  for (const [, id] of xml.matchAll(/hlinkClick r:id="(rId\d+)"/gu)) assert.equal(kindOf(id), 'hyperlink');
+  assert.match(xml, /hlinkClick/u);
+});
+
+test('chaque coude PowerPoint repasse par les points du tableau, dans les huit sens, et un libellé au bord reste sur la diapositive', async () => {
+  const start = { x: 400, y: 250 };
+  for (const [dx, dy] of [[200, 100], [-200, 100], [200, -100], [-200, -100]]) for (const down of [false, true]) {
+    const end = { x: start.x + dx, y: start.y + dy };
+    const at = down ? { y: start.y + dy * 0.3 } : { x: start.x + dx * 0.3 };
+    const points = [start, { ...start, ...at }, { ...end, ...at }, end];
+    const file = await renderEditableBoardPresentationPptx([{ title: 'A', width: 800, height: 450, shapes: [{ kind: 'line', points, curved: false, stroke: '#000000', strokeWidth: 2 }] }]);
+    const xml = strFromU8(unzipSync(new Uint8Array(await file.arrayBuffer()))['ppt/slides/slide1.xml']);
+    const [, attributes, x, y, w, h] = /<a:xfrm([^>]*)><a:off x="(-?\d+)" y="(-?\d+)"\/><a:ext cx="(\d+)" cy="(\d+)"\/><\/a:xfrm><a:prstGeom prst="bentConnector3"/u.exec(xml);
+    const adjust = Number(/val (-?\d+)/u.exec(xml)[1]) / 100_000;
+    const turn = Number(/rot="(\d+)"/u.exec(attributes)?.[1] ?? 0) / 60_000 * Math.PI / 180;
+    // Tracé de PowerPoint : la forme de base, retournée, puis tournée autour de son centre.
+    const drawn = [[0, 0], [adjust, 0], [adjust, 1], [1, 1]].map(([u, v]) => {
+      const [a, b] = [(/flipH/u.test(attributes) ? 0.5 - u : u - 0.5) * w, (/flipV/u.test(attributes) ? 0.5 - v : v - 0.5) * h];
+      return { x: Number(x) + w / 2 + a * Math.cos(turn) - b * Math.sin(turn), y: Number(y) + h / 2 + a * Math.sin(turn) + b * Math.cos(turn) };
+    });
+    const scale = 12_192_000 / 800;
+    drawn.forEach((point, index) => assert.ok(Math.hypot(point.x - points[index].x * scale, point.y - points[index].y * scale) < 3000, `${dx} ${dy} ${down} ${index}`));
+  }
+  const root = frame('A', { x: 0, y: 0, w: 800, h: 450 });
+  const edge = child('T', root.id, { type: 'line', shape: undefined, x: 700, y: 440, w: 95, h: 5, points: [{ x: 0, y: 0 }, { x: 95, y: 5 }], text: 'Un libellé près du coin' });
+  const [slide] = buildEditablePowerPointScene([root, edge], undefined, new Set(), [], undefined, undefined, undefined, undefined, { pictures: new Map(), objects: new Map([[edge.id, edge]]) });
+  const label = slide.shapes.find(({ text }) => text);
+  assert.ok(label.x >= 0 && label.x + label.width <= 800 && label.y + label.height <= 450);
+  await renderEditableBoardPresentationPptx([slide]);
 });
