@@ -84,9 +84,9 @@ export function createBoardTemplates(db, {
       ...((scope === 'mine' || row.owner_id === userId || administers(organizationId, userId)) && { manage: true }),
     };
   }
-  /** Un modèle suspendu occupe toujours la place de l’espace : l’administration en voit la place, pas le nom ni l’auteur. */
+  /** Un modèle suspendu occupe toujours la place de l’espace : l’administration en voit la place, pas le nom, l’auteur ni le poids. */
   const withheld = (row, organizationId) => ({ id: `space.${organizationId}.${row.id.slice(row.id.lastIndexOf(':') + 1)}`, scope: 'space', organizationId, unavailable: true, withheld: true, manage: true,
-    name: 'Modèle indisponible', description: '', category: 'other', objects: 0, bytes: about(row).bytes, w: 0, h: 0 });
+    name: 'Modèle indisponible', description: '', category: 'other', objects: 0, bytes: 0, w: 0, h: 0 });
   const deliveredSummary = ({ payload, background, translations, ...template }) => ({ ...template, scope: 'canevif' });
   /** Un modèle livré, dans la langue demandée s’il l’a ; son identifiant reste le même. */
   const spoken = (template, language) => language && Object.hasOwn(template.translations ?? {}, language) ? template.translations[language] : template;
@@ -208,7 +208,7 @@ export function createBoardTemplates(db, {
             else if (manages) templates.push(withheld(row, id));
           }
         }
-        const shown = new Set(templates.map(({ id }) => id));
+        const shown = new Set(templates.filter(template => !template.withheld).map(({ id }) => id));
         return { templates, spaces: joined, favorites: favorites(userId).filter(id => shown.has(id)), ...(restricted && { restricted }) };
       }, 'DEFERRED');
     },

@@ -225,7 +225,7 @@ import { useObjectMotions } from './motions/use-object-motions';
 import { useTyping } from './typing/use-typing';
 import { forgetKeptTyping, watchDepartures } from './typing/kept-typing';
 import { useResumedTyping } from './typing/use-resumed-typing';
-import { createOpenDrafts } from './typing/open-drafts';
+import { createOpenDrafts, sendWriting, textsOf } from './typing/open-drafts';
 import type { DropReason } from './command-queue';
 import type { HeldAgain } from './typing/use-resumed-typing';
 import type { KeptText } from './typing/kept-typing';
@@ -3374,6 +3374,7 @@ interface SyncState {
   missedField: (objectId: string) => boolean;
   /** Écriture qui reprend un texte tapé avant une manche anonyme manquée, dans n’importe quel champ. */
   missedDraft: (operation: BoardOperation) => boolean;
+  savedDraft: (operation: BoardOperation) => void;
   writtenRounds: Map<string, number>;
   privateWrites: Set<string>;
   privateWritesKnown: boolean;
@@ -4096,6 +4097,7 @@ function finishPending(state: SyncState, opId: string, revision?: number, messag
   if (!operation) return;
 
   const id = operationObjectId(operation);
+  if (revision !== undefined) state.savedDraft(operation);
   if (operation.kind === 'create' && revision !== undefined) state.createdRevisions.set(id, revision);
   if (operation.kind === 'delete' && revision !== undefined && state.heldTexts.has(id)) state.ownRemovals.add(id);
   const existing = getProjectedObject(state, id);
@@ -5961,7 +5963,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     richTextCells: false, richTextCellLists: false, richTextCellLinks: false,
     tableTextFormats: emptyTableTextFormats, publishedTableTextFormats: emptyTableTextFormats,
     richTextFormats: emptyRichTextFormats, publishedRichTextFormats: emptyRichTextFormats, heldTexts: noHeldTexts, publishedHeldTexts: noHeldTexts, ownRemovals: new Set(),
-    textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds, textBackgroundEdits: false, anonymousRounds: initialSnapshot.anonymousRounds, missedField: typing.missed, missedDraft: drafts.carries, writtenRounds: new Map(), privateRound: Boolean(initialSnapshot.privateRoundActive), privateWrites: new Set(), privateWritesKnown: false, colorBatches: false,
+    textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds, textBackgroundEdits: false, anonymousRounds: initialSnapshot.anonymousRounds, missedField: typing.missed, missedDraft: drafts.carries, savedDraft: drafts.saved, writtenRounds: new Map(), privateRound: Boolean(initialSnapshot.privateRoundActive), privateWrites: new Set(), privateWritesKnown: false, colorBatches: false,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), removals: new Map(), lockedSteps: { undo: new Map(), redo: new Map() }, historyOrder: 0,
     createdRevisions: new Map(), removed: new Set(), held: new Map(), connectedAt: 0, seenWrites: false, operationLists: false, textShifts: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), foreign: new Set(), foreignLook: new Set(), foreignContent: new Set(), elsewhere: new ForeignChanges(initialSnapshot.revision), tableViews: false, dynamicTables: false, tableColumns: false, gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, gridAreaBlocks: false, areaLockedContent: false, areaLockedPicks: false, tableContents: false, connectorCells: false,
@@ -6554,8 +6556,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const editMilestones = canEdit && status === 'live' && Boolean(currentEditScope);
   const saveMilestones = useCallback((expectedVersion: number, milestones: TimelineMilestone[], signal: AbortSignal) => {
     if (!editMilestones || !sync.draftScope || !sync.writeAllowed) return Promise.reject(new Error(t('Reconnectez le tableau avant de modifier ses jalons.')));
-    return request<TimelineMilestoneState>(milestonePath, 'PUT', { expectedVersion, milestones, draftScope: sync.draftScope },
-      AbortSignal.any([signal, AbortSignal.timeout(12_000)]), { 'X-Canevif-Account': user.id });
+    const { draftScope } = sync;
+    return sendWriting(textsOf(milestones), () => request<TimelineMilestoneState>(milestonePath, 'PUT', { expectedVersion, milestones, draftScope },
+      AbortSignal.any([signal, AbortSignal.timeout(12_000)]), { 'X-Canevif-Account': user.id }));
   }, [editMilestones, milestonePath, sync, user.id]);
   const milestoneAccess = useMemo<TimelineMilestoneAccess>(() => ({ revision: milestoneRevision, canEdit: editMilestones,
     read: readMilestones, save: saveMilestones }), [editMilestones, milestoneRevision, readMilestones, saveMilestones]);
@@ -9159,7 +9162,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             }
             if (data.opId && state.richCellWrite?.op.id === data.opId) {
               const blocked = data.code === 'object_locked' || data.code === 'rich_cell_private_workshop';
-              if (data.code === 'rich_cell_private_workshop') { typing.accept(state.richCellWrite.op.objectId); drafts.returned(state.richCellWrite.op); }
+              if (data.code === 'rich_cell_private_workshop') { typing.accept(state.richCellWrite.op.objectId); drafts.returned(state.richCellWrite.op, data.code); }
               const result = blocked ? 'blocked' : data.code === 'rate_limited' || data.code === 'internal_error' ? 'retry' : 'conflict';
               finishRichCellWrite(state, result);
               setNotice(data.message);
@@ -9169,7 +9172,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               const { code } = data;
               if (code === 'rich_text_changed' || code === 'object_replaced' || code === 'object_not_found') finishRichTextWrite(state, code);
               else {
-                if (code === 'text_private_workshop') { typing.accept(state.richTextWrite.attempt.op.objectId); drafts.returned(state.richTextWrite.attempt.op); }
+                if (code === 'text_private_workshop') { typing.accept(state.richTextWrite.attempt.op.objectId); drafts.returned(state.richTextWrite.attempt.op, code); }
                 finishRichTextWrite(state, undefined, { retainAttempt: code === 'rate_limited' || code === 'internal_error' });
                 setNotice(data.message);
               }
@@ -9208,18 +9211,19 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             }
             if (data.opId && isMindMapLink(state.pending.get(data.opId))) {
               const written = state.pending.get(data.opId);
-              drafts.returned(written);
+              drafts.returned(written, data.code);
               const label = written?.kind === 'update' ? written.patch.mindMapBranchLabel?.text : undefined;
               const message = data.code === 'frame_layout_changed' || data.code === 'object_replaced'
                 ? t('La liaison de carte mentale a changé. Vérifiez-la avant de réessayer.') : data.message;
               finishPending(state, data.opId, undefined, message, data.code);
               returnBranch.current(data.opId);
-              if (data.code === 'text_private_workshop' && label?.trim()) returnTypedText(label, message);
+              // Verrouillée ou changée entre-temps, l’étiquette tapée revient aussi.
+              if (label?.trim() && written && getProjectedObject(state, operationObjectId(written))?.mindMapBranchLabel?.text !== label) returnTypedText(label, message);
               else setNotice(message);
               break;
             }
             const refused = data.opId ? state.pending.get(data.opId) : undefined;
-            if (refused) drafts.returned(refused);
+            drafts.returned(refused, data.code);
             // Posé juste avant l’annonce du mode privé : personne ne l’a vu, son auteur le garde.
             if (refused?.kind === 'create' && bornInRound(data.code, [refused])) {
               keepRefusedStickies([refused], () => finishPending(state, refused.id, undefined, data.message, data.code));
@@ -9293,7 +9297,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               && !['object_not_found', 'object_locked', 'frame_layout_changed', 'card_assignee_unavailable', 'object_replaced', 'text_changed', 'tags_changed', 'board_tags_changed', 'board_tags_full', 'board_tags_private_workshop', 'card_dates_changed', 'card_details_changed', 'card_has_dependencies', 'workshop_tool_restricted', 'text_private_workshop', 'presentation_outline_step_hidden', 'presentation_outline_hidden_limit'].includes(data.code) ? t('Une modification n’a pas pu être enregistrée.') : data.message);
             break;
           case 'batch-error': {
-            drafts.returned(state.pendingBatches.get(data.id)?.operations);
+            drafts.returned(state.pendingBatches.get(data.id)?.operations, data.code);
             if (data.code === 'text_private_workshop') for (const op of state.pendingBatches.get(data.id)?.operations ?? []) if (op.kind === 'update' && op.patch.text !== undefined) typing.accept(op.objectId);
             if (data.code === 'write_scope_changed') {
               state.writeAllowed = false;
@@ -10440,8 +10444,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** Ce qui s’ajoute sans viser se pose autour du milieu de la vue, à côté de ce qui s’y trouve déjà. */
   const arrivingObjects = useCallback(() => Array.from(sync.pending.values()).flatMap(operation =>
     operation.kind === 'create' && sync.awaitingCommit.has(operation.id) ? [operation.object] : []), [sync]);
+  const present = useRef((): readonly BoardObject[] => []);
+  present.current = () => [...withoutCovered(projectObjects(sync), coveredSteps.hidden), ...arrivingObjects()];
+  const presentObjects = useCallback(() => present.current(), []);
   const landing = useUnaimedLanding({
-    objects: () => [...withoutCovered(projectObjects(sync), coveredSteps.hidden), ...arrivingObjects()],
+    objects: presentObjects,
     covers: () => worldObjects,
     view: () => canvasPlacement.current?.shownArea(),
     limit: () => navigationFrame ? frameRoom(navigationFrame) : declaredCanvasBoundsRef.current,
@@ -11509,12 +11516,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       throw new Error(t('Rouvrez le Plan avant de modifier cette consigne.'));
     }
     try {
-      const result = await onCurrentPlan(current.outlineVersion,
+      const result = await sendWriting([text], () => onCurrentPlan(current.outlineVersion,
         async () => (await readOutlineInstruction(target.id, target.generation, signal)).outlineVersion,
         expectedOutlineVersion => request<OutlineInstructionRecord>(`${presentationOutlinePath}/instructions`, 'PATCH',
           { objectId: target.id, generation: target.generation, text, ...(current.instruction.marks && { marks }), expectedVersion: current.instruction.version,
             expectedOutlineVersion, observedRevision: sync.revision, draftScope },
-          AbortSignal.any([signal, AbortSignal.timeout(8000)]), outlineHeaders));
+          AbortSignal.any([signal, AbortSignal.timeout(8000)]), outlineHeaders)));
       signal.throwIfAborted();
       if (outlineScope.current !== scope) throw new Error(t('Le Plan actif a changé.'));
       setOutlineRefresh(value => value + 1);
@@ -11544,11 +11551,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       throw new Error(t('Rouvrez le Plan avant de modifier ce titre.'));
     }
     try {
-      const { outline } = await onCurrentPlan(proof.outlineVersion, async () => (await readPresentationOutline(signal)).outline.version,
+      const { outline } = await sendWriting([text ?? ''], () => onCurrentPlan(proof.outlineVersion, async () => (await readPresentationOutline(signal)).outline.version,
         expectedVersion => request<{ outline: PresentationOutlineState }>(presentationOutlinePath, 'PATCH', {
           action: 'rename', objectId: target.id, generation: target.generation, text, expectedTitleVersion: proof.titleVersion,
           expectedVersion, observedRevision: sync.revision, draftScope,
-        }, AbortSignal.any([signal, AbortSignal.timeout(8000)]), outlineHeaders));
+        }, AbortSignal.any([signal, AbortSignal.timeout(8000)]), outlineHeaders)));
       signal.throwIfAborted();
       if (outlineScope.current !== scope) throw new Error(t('Le Plan actif a changé.'));
       const updated = outline.steps.find(step => step.id === target.id && step.generation === target.generation);
@@ -17795,7 +17802,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return () => { if (documentSuggestionsRead.current === entry) documentSuggestionsRead.current = null; };
       },
       read: signal => request(path, 'GET', undefined, signal, { ...headers, 'X-Canevif-Draft-Scope': suggestionsScope }),
-      change: (change, signal) => request(path, 'POST', { ...change, draftScope: suggestionsScope }, signal, headers),
+      change: (change, signal) => sendWriting(textsOf(change), () => request(path, 'POST', { ...change, draftScope: suggestionsScope }, signal, headers)),
     };
   }, [board.id, suggestionsId, suggestionsScope, user.id]);
   const boardChart = dialog === 'chart' && editingObject?.type === 'chart' ? editingObject : undefined;
@@ -18481,7 +18488,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const drawn = new Map(view.objects.map(object => [object.id, object]));
         // Un objet que la page n’a pas encore reçu n’y entre pas : l’export le dit au lieu de le dessiner de travers.
         for (const object of snapshot.objects) if (drawn.has(object.id)) drawn.set(object.id, { ...drawn.get(object.id), ...object });
-        const pictures = await mediaReader.readPptxPictures(snapshot.objects.flatMap(({ id, type }) => type === 'image' ? [{ id, url: drawn.get(id)?.url }] : []));
+        const pictures = await mediaReader.readPptxPictures(snapshot.objects.flatMap(({ id, type }) => type === 'image' ? [{ id, url: drawn.get(id)?.url }] : []),
+          { limit: module.editableBoardPresentationPptxLimits.imageBytes, signal: controller.signal });
         assertEditableAccess();
         const slides = await selector.prepareEditablePowerPointScene(shownObjects(readHiddenSteps(snapshot.objects)), { ...snapshot.sequence, frames: inPlanOrder(
           projectPresentationFrames(snapshot.objects.filter(object => object.frameParentId == null), snapshot.sequence).map(({ frame, omitted }) => ({ id: frame.id, omitted })), view.steps(steps)) },
@@ -24450,7 +24458,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             {privateRoundActive && !presenting && <PrivateNotes mode={privateSteps} surface={boardSurface} interactive={tool === 'select'} readOnly={!canEdit} drawing={canvasModule.privateDrawing}
               paper={surfaceLook} areas={areas} occupied={() => projectObjects(sync)} limit={() => declaredCanvasBoundsRef.current} reveal={box => { if (canvasPlacement.current?.reveal(box, true)) resumeNavigation(); }}/>}
           </>}
-          worldObjects={worldObjects} arriving={arrivingObjects} placePrivateNote={privateRoundActive ? placePrivateNote : undefined} keepDrawn={object => setHeldImages(held => holdImages(held, [object]))} carryPrivateWriting={carryPrivateWriting}
+          worldObjects={worldObjects} arriving={presentObjects} placePrivateNote={privateRoundActive ? placePrivateNote : undefined} keepDrawn={object => setHeldImages(held => holdImages(held, [object]))} carryPrivateWriting={carryPrivateWriting}
           commentPins={boardComments.pins} commentCard={boardComments.canvasCard} commentPinFocus={boardComments.pinFocus}
           onOpenCommentPin={boardComments.open} onCommentPinMenu={boardComments.openPinMenu} onMoveCommentPin={(id, place) => void boardComments.move(id, place)}
           onPlaceComment={boardComments.canPlace ? addComment : undefined}

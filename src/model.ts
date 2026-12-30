@@ -953,7 +953,7 @@ export interface CanvasProps {
   world?: ReactNode;
   /** Les calques de `world` en objets simples, pour la mini-carte. */
   worldObjects?: BoardObject[];
-  /** Objets en cours d’enregistrement, pas encore montrés : un ajout sans viser les évite aussi. */
+  /** Tous les objets du moment, ceux que la page n’a pas encore eu le temps de montrer compris : un ajout sans viser les évite aussi. */
   arriving?: () => readonly BoardObject[];
   /** Mode privé : un nouveau post-it reste hors de la scène commune. */
   placePrivateNote?: (note: BoardObject) => boolean;

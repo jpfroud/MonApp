@@ -234,9 +234,8 @@ test('un modèle dont le tableau devient réservé est suspendu pour tous, et re
     await f.call(person, at(template.id), 'PATCH', { name: 'Autre', description: '', category: 'other' })]) refused(answer, 404, 'template_not_found');
   // L’administration voit une place prise, sans nom, sans auteur et sans tableau.
   for (const person of [f.admin, f.owner]) {
-    const [held, ...rest] = await list(person);
-    assert.deepEqual([rest, held], [[], { id: template.id, scope: 'space', organizationId: f.organization.id, unavailable: true, withheld: true, manage: true,
-      name: 'Modèle indisponible', description: '', category: 'other', objects: 0, bytes: held.bytes, w: 0, h: 0 }]);
+    assert.deepEqual(await list(person), [{ id: template.id, scope: 'space', organizationId: f.organization.id, unavailable: true, withheld: true, manage: true,
+      name: 'Modèle indisponible', description: '', category: 'other', objects: 0, bytes: 0, w: 0, h: 0 }]);
   }
   assert.deepEqual((await list(f.member)).map(({ suspended }) => suspended), [true, true]);
   for (const id of [template.id, own.id]) for (const answer of [await f.call(f.member, at(id)), await use(f.member, id)]) refused(answer, 409, 'template_suspended');

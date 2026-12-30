@@ -255,11 +255,12 @@ test('un outil choisi dans « Actions » se pose au clavier avec Entrée, sans r
     await page.keyboard.press('Control+/');
     const search = page.getByRole('dialog').getByRole('combobox').or(page.getByRole('dialog').getByRole('searchbox')).first();
     await search.fill(name);
-    await page.getByRole('dialog').getByRole('option', { name, exact: true }).or(page.getByRole('dialog').getByRole('button', { name, exact: true })).first().click();
+    await expect(page.getByRole('dialog').getByRole('option', { name, exact: true }).or(page.getByRole('dialog').getByRole('button', { name, exact: true })).first()).toBeVisible();
+    await search.press('Enter');
     await expect(page.locator('.board-lens')).toContainText('Entrée pour poser');
     await page.keyboard.press('Enter');
     await expect.poll(async () => (await read(page, id)).map(object => object.type)).toHaveLength(count + 1);
-    expect((await read(page, id)).some(object => object.type === type)).toBe(true);
+    expect((await read(page, id)).map(object => object.type), name).toContain(type);
     await expect(page.locator('.board-lens')).toHaveCount(0);
     // Un titre ou une cellule prend le curseur : Échap en sort, puis lâche l’objet.
     for (let turn = 0; turn < 3; turn++) await page.keyboard.press('Escape');
@@ -271,7 +272,7 @@ test('un outil choisi dans « Actions » se pose au clavier avec Entrée, sans r
   const placed = Object.fromEntries(all.map(object => [object.type, object]));
   for (const [one, other] of [['rect', 'table'], ['rect', 'frame'], ['table', 'frame']]) {
     const [a, b] = [placed[one], placed[other]];
-    expect(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y).toBe(true);
+    expect(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y ? '' : JSON.stringify(all.map(({ type, x, y, w, h }) => [type, x, y, w, h]))).toBe('');
   }
 });
 

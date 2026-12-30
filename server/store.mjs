@@ -4173,7 +4173,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     json_extract(payload, '$.rotationActive') AS active, json_extract(payload, '$.turned') AS turned FROM board_objects WHERE board_id = ? AND deleted = 0`);
   const flagged = value => value === true || value === 1 || value === 'true';
   /** Ce qu’une copie ne doit pas couvrir, tel que la page le voit : angle et transparence compris. */
-  const neighbours = boardId => copyNeighbours.all(boardId).map(({ active, turned, opacity, ...row }) => ({ ...row, rotationActive: flagged(active), turned: flagged(turned), ...(opacity !== null && { opacity: Number(opacity) }) }));
+  const neighbours = boardId => copyNeighbours.all(boardId).map(({ active, turned, opacity, rotation, ...row }) => ({ ...row, rotation: rotation === null ? null : Number(rotation), rotationActive: flagged(active), turned: flagged(turned), ...(opacity !== null && { opacity: Number(opacity) }) }));
   const noteThemeClusters = createNotePartitionClusterCommands(noteThemeClusterReceipts, { ...notePartitionPolicy,
     namespace: 'note-theme-cluster', planNotes: planNoteThemeClusters, readOptions: ({ groups }) => ({ groups }),
     readSource(boardId, selection) {

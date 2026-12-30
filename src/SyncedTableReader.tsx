@@ -1,3 +1,4 @@
+import { heldWriting, savedWriting } from './typing/open-drafts';
 import { useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
 import { normalizeTableFieldState, sameTableFieldState, type TableFieldState } from '../server/table-field-data.mjs';
 import { normalizeTypedTablePresentation } from '../server/table-view-schema.mjs';
@@ -175,6 +176,8 @@ function SyncedTableContents({ boardId, accountId, objectId, projectionDeadline,
     if (expectedText !== table.text || !sameTableFieldState(expectedTableFields, columnFields)
       || fieldChange && (!sameTableFieldState({ generation: fieldChange.expected.generation, fields: fieldChange.fields,
         rowLayout: fieldChange.rowLayout ?? undefined }, columnFields))) return false;
+    const held = heldWriting(text);
+    if (held) { completion.reject(held); return true; }
     const controller = new AbortController();
     write.current = controller;
     read.current?.abort();
@@ -195,6 +198,7 @@ function SyncedTableContents({ boardId, accountId, objectId, projectionDeadline,
       if (!Number.isSafeInteger(value.revision) || value.revision < 0 || next.text !== text) {
         throw new Error(t('Réponse d’enregistrement inattendue.'));
       }
+      savedWriting(text);
       setTable({ table: { ...next, savedPresentation: next.adjustable &&
         next.columnFields.generation === table.columnFields.generation ? table.savedPresentation : undefined }, expires: responseLease.expires });
       if (!next.adjustable) setEditingGeneration(undefined);

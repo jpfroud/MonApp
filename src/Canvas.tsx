@@ -4898,7 +4898,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   /** Coin d’un objet ajouté sans viser : à côté de ce qui est là, dans la vue si possible. */
   function beside(corner: Vector, { w, h }: { w: number; h: number }, spacing: number, limit?: FrameBounds, { zones, gathers, line }: { zones?: boolean; gathers?: boolean; line?: boolean } = {}) {
     const { arriving } = current.current;
-    const place = unaimedPlace(arriving ? [...orderedObjects.current, ...arriving()] : orderedObjects.current, { ...corner, w, h }, { view: shownArea(), limit, spacing, zones, gathers, lines: line ? places([{ id: '', type: 'arrow', ...corner, w, h }]) : [], covers: current.current.worldObjects });
+    const shown = new Set(orderedObjects.current.map(({ id }) => id));
+    const place = unaimedPlace(arriving ? [...orderedObjects.current, ...arriving().filter(({ id }) => !shown.has(id))] : orderedObjects.current, { ...corner, w, h }, { view: shownArea(), limit, spacing, zones, gathers, lines: line ? places([{ id: '', type: 'arrow', ...corner, w, h }]) : [], covers: current.current.worldObjects });
     return place.x === corner.x && place.y === corner.y ? corner : place;
   }
 

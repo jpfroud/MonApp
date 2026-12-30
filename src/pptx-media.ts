@@ -1,3 +1,4 @@
+import { t } from './i18n/text.ts';
 import { connectionGeometry, connectionLabelArea, connectionLabelBackground, connectionLabelStyle, connectionStyle, layoutConnectionLabel } from './connection-line.ts';
 import { hasImageCaption, imageCaptionBand, imageCaptionHidden, imageCaptionLayout } from './image-caption.ts';
 import type { EditableBoardPresentationLine, EditableBoardPresentationPicture, EditableBoardPresentationShape, PptxPicture } from './board-pptx.ts';
@@ -99,14 +100,26 @@ export async function readPptxPicture(url: string): Promise<PptxPicture> {
   } finally { bitmap.close(); }
 }
 
-/** Une même image posée plusieurs fois n’est lue, puis enregistrée dans le fichier, qu’une fois. Une image illisible manque : l’export la refuse par son nom. */
-export async function readPptxPictures(objects: readonly { id: string; url?: string }[]) {
-  const read = new Map<string, Promise<PptxPicture | undefined>>();
-  const found = await Promise.all(objects.map(async ({ id, url }) => {
-    if (!url) return [];
-    if (!read.has(url)) read.set(url, readPptxPicture(url).catch(() => undefined));
-    const picture = await read.get(url);
-    return picture ? [[id, picture] as const] : [];
-  }));
-  return new Map(found.flat());
+/**
+ * Une même image posée plusieurs fois n’est lue, puis enregistrée dans le fichier, qu’une fois. Une image illisible manque : l’export la
+ * refuse par son nom. L’une après l’autre : des dizaines de photos ouvertes ensemble rempliraient la mémoire d’une tablette.
+ */
+export async function readPptxPictures(objects: readonly { id: string; url?: string }[], { limit, signal }: { limit: number; signal?: AbortSignal }) {
+  const read = new Map<string, PptxPicture | undefined>(), found = new Map<string, PptxPicture>();
+  let bytes = 0;
+  for (const { id, url } of objects) {
+    signal?.throwIfAborted();
+    if (!url) continue;
+    if (!read.has(url)) {
+      const picture = await readPptxPicture(url).catch(() => undefined);
+      read.set(url, picture);
+      bytes += picture?.bytes.byteLength ?? 0;
+      if (bytes > limit) throw tooManyPictureBytes(limit);
+    }
+    const picture = read.get(url);
+    if (picture) found.set(id, picture);
+  }
+  signal?.throwIfAborted();
+  return found;
 }
+const tooManyPictureBytes = (limit: number) => new Error(t('Les images de l’export PowerPoint dépassent {mebibytes} Mio.', { mebibytes: limit / 1024 ** 2 }));
