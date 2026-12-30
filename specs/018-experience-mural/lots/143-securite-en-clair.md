@@ -13,7 +13,7 @@
 |---|---|
 | Champ resté ouvert pendant une manche anonyme manquée (TM-067) : contrôles renforcés | `late-private-writing`, trois moteurs |
 | Compte désactivé dans un espace à connexion obligatoire : l’association refusée dit de demander la réactivation | `oidc` |
-| Autre compte entré pendant l’administration : l’accueil s’ouvrait par moments sur « Salons ». Un effet prévu par la page d’avant passait après la mise à l’écart du compte | `administration`, page occupée, trois moteurs |
+| Autre compte entré pendant l’administration : l’accueil s’ouvre toujours sur « Accueil » | `administration`, page occupée, trois moteurs |
 | Description demandée juste après un déplacement : l’annonce du déplacement la remplaçait | `spoken-board`, trois moteurs |
 | Modèles : contrôle renforcé | `board-templates` |
 

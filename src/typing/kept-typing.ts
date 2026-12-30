@@ -8,7 +8,7 @@ import type { TypingPlace } from './typing-previews';
 export type KeptText = { objectId: string; text: string; base?: string; cell?: TableCell;
   /** Fini sans liaison : il attend de partir, son champ ne se rouvre pas. */
   held?: true;
-  /** Manches anonymes déjà passées sur ce tableau quand il a été écrit. */
+  /** Manches anonymes déjà passées sur ce tableau quand il a été écrit. Une page 1.0.7 ne le dit pas : comme si aucune ne l’était. */
   rounds?: number } & Pick<TypingPlace, 'format' | 'savedFormat'>;
 type KeptRecord = { id: string; userId: string; boardId: string; savedAt: number; iv: Uint8Array<ArrayBuffer>; ciphertext: ArrayBuffer };
 

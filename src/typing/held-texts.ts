@@ -6,7 +6,7 @@ type TextValue = { text: string | null; format: BoardLabelTextFormat | null };
 /** Un texte mis en forme, fini sans liaison. `before` : ce que le serveur avait à l’ouverture du champ. */
 export type HeldText = { before: TextValue; after: TextValue;
   /** Manches anonymes déjà passées quand il a été écrit ; -1 : son champ en avait manqué une. */
-  rounds?: number;
+  rounds: number | undefined;
   /** Envoi resté sans réponse : le même repart, pour que le serveur le reconnaisse. */
   submit?: NonNullable<CanvasProps['submitRichText']> };
 export type HeldTexts = ReadonlyMap<string, HeldText>;

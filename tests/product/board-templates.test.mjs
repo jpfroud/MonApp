@@ -259,9 +259,9 @@ test('un modèle suit le tableau d’où il vient, où qu’il soit rangé', asy
   const { preview } = await f.ok(f.member, `/api/boards/${boardId}/space-move/preview`, 'POST', { destinationSpaceId: f.space.id, draftScope: await draftScope() });
   await f.ok(f.member, `/api/boards/${boardId}/space-move`, 'POST', { destinationSpaceId: f.space.id, draftScope: await draftScope(), previewToken: preview.token });
   assert.equal((await use(f.member, own.id)).status, 201, 'the space allows copies');
-  const assign = async (labelId, reason = null) => {
+  const assign = async (labelId, reason = null, catalogVersion = publishedVersion) => {
     const { classification: { version } } = await f.ok(f.member, `/api/boards/${boardId}/classification`);
-    await f.ok(f.member, `/api/boards/${boardId}/classification`, 'PUT', { expectedVersion: version, catalogVersion: publishedVersion, labelId, reason, draftScope: await draftScope() });
+    await f.ok(f.member, `/api/boards/${boardId}/classification`, 'PUT', { expectedVersion: version, catalogVersion, labelId, reason, draftScope: await draftScope() });
   };
   await assign('prive');
   refused(await use(f.member, own.id), 409, 'template_suspended');
@@ -278,7 +278,8 @@ test('un modèle suit le tableau d’où il vient, où qu’il soit rangé', asy
   assert.equal((await use(f.other, third.id)).status, 201);
   const there = `/api/organizations/${elsewhere.id}/classification`;
   const { state: draft } = await f.ok(f.member, there, 'PUT', { expectedVersion: 0, catalog: { labels: [label('prive', true)], defaultId: 'prive' } });
-  await f.ok(f.member, `${there}/publish`, 'POST', { expectedVersion: draft.version });
+  const { state: published } = await f.ok(f.member, `${there}/publish`, 'POST', { expectedVersion: draft.version });
+  await assign('prive', 'Autre espace', published.publishedVersion);
   refused(await use(f.other, third.id), 404, 'template_not_found');
   refused(await use(f.member, third.id), 409, 'template_suspended');
 });

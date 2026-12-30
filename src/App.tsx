@@ -6300,7 +6300,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const canEdit = !accessLost && !loggingOut && !renewingSession && contentReady && editingReady && editorRole && !voting.joined;
   const resumeHeldText = useRef((_kept: KeptText, _forget: () => Promise<void>): HeldAgain => 'refused');
   useResumedTyping({ keeper: typing.keeper, ready: contentReady && !accessLost && (editingReady || !editorRole), placement: canvasPlacement,
-    find: id => objects.find(object => object.id === id), isPrivate: () => cursorChatPrivate.current, missed: ({ rounds }) => passedSince(sync, rounds),
+    find: id => objects.find(object => object.id === id), isPrivate: () => cursorChatPrivate.current, missed: ({ rounds = 0 }) => passedSince(sync, rounds),
     resumed: () => setNotice(t('Votre saisie a été retrouvée.')),
     holdAgain: (kept, forget) => resumeHeldText.current(kept, forget),
     giveBack: (text, reason, forget) => {
@@ -10196,7 +10196,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     // L’autre personne a aussi mis ce texte en forme : la réunion passe par la voie des textes mis en forme, qui rend le mien si elle échoue.
     if (code === 'text_changed' && wrote && base !== undefined && joinsRichText(objectId, text)) {
       for (const order of steps) commands.refuse(order);
-      setHeldText(objectId, { before: { text: base ?? null, format: null }, after: { text, format: null } });
+      setHeldText(objectId, { before: { text: base ?? null, format: null }, after: { text, format: null }, rounds: sync.anonymousRounds });
       void sendHeldTexts();
       return;
     }
@@ -12521,7 +12521,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (typeof result === 'object') keepTextFitted(objectId);
         resolve(typeof result === 'object' ? { ...result, order: attempt.order } : result);
       } };
-      try { connection.send(JSON.stringify({ type: 'op-rich-text', draftScope: currentScope, op: attempt.op, ...((sync.privateRound || attempt.missed || typing.missed(objectId)) && sync.privateWritesKnown && { privateRound: true }) })); }
+      try { connection.send(JSON.stringify({ type: 'op-rich-text', draftScope: currentScope, op: attempt.op, ...((sync.privateRound || attempt.missed || typing.missed(objectId) || passedSince(sync, sync.heldTexts.get(objectId)?.rounds)) && sync.privateWritesKnown && { privateRound: true }) })); }
       catch { finishRichTextWrite(sync, undefined, { retainAttempt: retry }); }
     });
   }, [keepTextFitted, logoutPending, observeMindMapSize, sync]);
@@ -12679,14 +12679,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if ((canSendNow() || !formatted) && !known || sync.terminal || !sync.draftScope || cursorChatPrivate.current || !richTextLabel(getProjectedObject(sync, objectId))) return false;
     const text = after.text === (before.text ?? '') ? before.text : after.text;
     setHeldText(objectId, { before: known?.before ?? before, after: { text, format: after.format }, ...(submit && !known && { submit }),
-      rounds: typing.missed(objectId) ? -1 : known ? known.rounds : sync.anonymousRounds });
+      rounds: typing.missed(objectId) ? -1 : known?.rounds ?? sync.anonymousRounds });
     if (!canSendNow()) setNotice(heldKeepers.willKeep(objectId) ? t('Ce texte est gardé sur cet appareil. Il partira au retour de la liaison.')
       : t('Ce texte partira au retour de la liaison. D’ici là, gardez cette page ouverte.'));
     publishScene();
     return true;
   }, [publishScene, setHeldText, sync]);
   /** Une page fermée avant le retour de la liaison avait gardé ce texte : il reprend son attente. */
-  resumeHeldText.current = ({ objectId, text, base = '', format = null, savedFormat = null, rounds }, forget) => {
+  resumeHeldText.current = ({ objectId, text, base = '', format = null, savedFormat = null, rounds = 0 }, forget) => {
     // Un objet créé sans liaison s’affiche avant que le serveur le confirme.
     const object = getProjectedObject(sync, objectId);
     if (!object) return removesObject(objectId) ? 'gone' : 'refused';
@@ -12726,9 +12726,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (passedSince(sync, held.rounds)) {
           // Arrivé avant la coupure, il est déjà à tous.
           if (sameHeldValue({ text: sync.objects.get(id)?.text ?? null, format: sync.richTextFormats.get(id) ?? null }, after)) setHeldText(id);
-          else giveBackHeldText(id, 'missed');
-          refresh();
-          continue;
+          // Le même envoi repart une fois : déjà reçu, le serveur le confirme ; sinon il le refuse.
+          else if (id !== unanswered || attempts.has(id) || !sameHeldValue(sync.richTextAttempt!.written?.after ?? sync.richTextAttempt!.after, after)) giveBackHeldText(id, 'missed');
+          if (sync.heldTexts.get(id) !== held) {
+            refresh();
+            continue;
+          }
         }
         // Un envoi dont la réponse s’est perdue était arrivé : ce que la personne a écrit ensuite part de lui.
         const arrived = { text: sync.objects.get(id)?.text ?? null, format: sync.richTextFormats.get(id) ?? null };
@@ -15386,7 +15389,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const enqueueCanvasOperation = useCallback<CanvasProps['onOperation']>((operation, localIntent) => {
     // Quelqu’un vient de mettre ce texte en forme, et le champ se ferme avant de l’avoir su : la file commune le refuserait.
     if (operation.kind === 'update' && operation.expectedText !== undefined && Object.keys(operation.patch).join() === 'text' && !sync.pendingByObject.has(operation.objectId) && joinsRichText(operation.objectId, operation.patch.text ?? '')) {
-      setHeldText(operation.objectId, { before: { text: operation.expectedText, format: null }, after: { text: operation.patch.text ?? '', format: null } });
+      setHeldText(operation.objectId, { before: { text: operation.expectedText, format: null }, after: { text: operation.patch.text ?? '', format: null }, rounds: typing.missed(operation.objectId) ? -1 : sync.anonymousRounds });
       void sendHeldTexts();
       return true;
     }
@@ -15926,7 +15929,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** Écrit le contenu d’un tableau depuis le canevas ; `next` est recalculé si quelqu’un a modifié le tableau entre-temps. */
   async function changeTable(id: string, next: (table: BoardObject, rows: TableRows, fields?: TableFieldState['fields']) => TableContentChange | string,
     refused: (message: string, /** Numéro de l’étape que le serveur a refusée. */ order?: number, held?: boolean) => void = message => setNotice(message), attempts = 3, action = commands.begin(),
-    { contents, entering, led, taken: absorbed, during = sync.privateRound || typing.missed(id) }: { during?: boolean; contents?: RemovalChoice; entering?: ReadonlySet<string>; /** Geste que cette écriture complète. */ led?: number; /** Post-it dont le texte entre dans le tableau, retirés du même envoi. */ taken?: ReadonlySet<string> } = {}): Promise<void> {
+    { contents, entering, led, taken: absorbed, during = sync.privateRound || typing.missed(id), rounds = sync.anonymousRounds }: { during?: boolean; /** Manches anonymes passées quand il a été écrit. */ rounds?: number; contents?: RemovalChoice; entering?: ReadonlySet<string>; /** Geste que cette écriture complète. */ led?: number; /** Post-it dont le texte entre dans le tableau, retirés du même envoi. */ taken?: ReadonlySet<string> } = {}): Promise<void> {
     const refuse = (message?: string, order?: number, held?: boolean) => refused(message || t('Le tableau n’a pas pu être modifié. Réessayez.'), order, held);
     setTableWrites(count => count + 1);
     try {
@@ -16005,11 +16008,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           const together = [...operation ? [operation] : [], ...followers.operations, ...leaving];
           // L’ajustement d’une cellule s’annule avec l’objet posé, et attend qu’on ait fini d’écrire.
           if (entering && together.some(item => sync.pendingByObject.has(operationObjectId(item)))) return refuse();
-          const sent = action.write(() => writtenIn(sync, during, () => enqueueOperations(together, true, { ...(together.length > 1 && { area: true }), ...(led && { follows: led }), ...ranks, reject: (message, code, kept) => {
+          const sent = action.write(() => writtenIn(sync, during || passedSince(sync, rounds), () => enqueueOperations(together, true, { ...(together.length > 1 && { area: true }), ...(led && { follows: led }), ...ranks, reject: (message, code, kept) => {
             // Un objet à retirer avec sa ligne a changé depuis la question : il reste, et la ligne avec lui.
             const spared = kept && together.some(item => item.kind === 'delete' && kept.has(item.objectId));
             if (attempts > 1 && !heldPrivate(code) && !spared) {
-              void changeTable(id, next, refused, attempts - 1, commands.again(order), { contents, entering, led, during });
+              void changeTable(id, next, refused, attempts - 1, commands.again(order), { contents, entering, led, during, rounds });
               return true;
             }
             refuse(message, order, heldPrivate(code));
@@ -16021,14 +16024,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       if (!operation) return action.done(true);
       const written = operation;
-      const started = action.write(() => writtenIn(sync, during, () => enqueueOperations([written], true, undefined, { ...(led && { follows: led }), ...ranks, accept: () => {
+      const started = action.write(() => writtenIn(sync, during || passedSince(sync, rounds), () => enqueueOperations([written], true, undefined, { ...(led && { follows: led }), ...ranks, accept: () => {
         const latest = after && getProjectedObject(sync, id);
         if (!after || latest?.type !== 'table') return;
         const now = parseTableText(latest.text);
         // Une ligne arrivée entre-temps décalerait les fonds : le style calculé ici ne lui convient plus.
         if (now.length === change.rows!.length && now[0].length === change.rows![0].length) enqueueOperations([after]);
       }, reject: (message, code) => {
-        if (attempts > 1 && !heldPrivate(code) && (text !== undefined || guarded || worded || code === 'table_extras_changed')) void changeTable(id, next, refused, attempts - 1, commands.again(taken), { entering, led, during });
+        if (attempts > 1 && !heldPrivate(code) && (text !== undefined || guarded || worded || code === 'table_extras_changed')) void changeTable(id, next, refused, attempts - 1, commands.again(taken), { entering, led, during, rounds });
         else refuse(message, taken, heldPrivate(code));
         return true;
       } })));
@@ -16044,7 +16047,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   const latestCellWrite = useRef(writeTableCells);
   latestCellWrite.current = writeTableCells;
-  async function writeTableCells(id: string, edits: readonly TableCellEdit[], /** Écrit pendant une manche, même si l’envoi attend sa fin. */ during = sync.privateRound || typing.missed(id)): Promise<boolean> {
+  async function writeTableCells(id: string, edits: readonly TableCellEdit[], /** Écrit pendant une manche, même si l’envoi attend sa fin. */ during = sync.privateRound || typing.missed(id), rounds = sync.anonymousRounds): Promise<boolean> {
     let kept = true, joined = false, inside = true;
     if (!edits.length) return kept;
     const written = edits.filter(edit => edit.text !== edit.before && edit.text.trim()).map(edit => edit.text).join('\n'), flight = {};
@@ -16055,7 +16058,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       await new Promise<void>(resolve => cellsToWrite.current.push(resolve));
       // Rendu entre-temps à son auteur, avec le tableau qui se fermait.
       if (written && !cellTexts.current.delete(flight)) return false;
-      return latestCellWrite.current(id, edits, during);
+      return latestCellWrite.current(id, edits, during, rounds);
     }
     await changeTable(id, (table, rows, fields) => {
       const next = rows.map(cells => [...cells]);
@@ -16124,7 +16127,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         }
         returnTypedText(edits.map(edit => edit.text).filter(value => value.trim()).join('\n'), message);
       } else setNotice(message);
-    });
+    }, undefined, undefined, { during, rounds });
     inside = false;
     cellTexts.current.delete(flight);
     if (kept && joined) setNotice(t('Une autre personne écrivait aussi ici : vos deux textes sont réunis.'));
