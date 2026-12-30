@@ -1,0 +1,155 @@
+// Lot 142 : ce qui surprendrait une personne habituée à Mural. Chaque essai échoue sur la 1.0.7.
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { expect, test } from '@playwright/test';
+import { strFromU8, unzipSync } from 'fflate';
+import { createBoardByApi, openAtStartView, openExport, registerByApi, withoutGuides } from './support.mjs';
+
+test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', actionTimeout: 10_000 });
+test.beforeEach(({ page }) => withoutGuides(page));
+
+const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+const canvas = page => page.getByTestId('board-canvas');
+const read = async (page, id) => (await (await page.request.get(`/api/boards/${id}`)).json()).objects;
+const note = (text, x, y, fields = {}) => ({ id: randomUUID(), type: 'sticky', text, x, y, w: 160, h: 160, color: '#fff1a5', ...fields });
+
+async function open(page, objects, name = 'Gestes connus') {
+  await registerByApi(page, 'Anne Habituée');
+  const { board: { id } } = await (await page.request.post('/api/boards/import', { data: { name, objects } })).json();
+  await openAtStartView(page, id);
+  return id;
+}
+/** Point de l’écran où se trouve ce point du tableau, dans la vue de départ. */
+async function at(page, x, y) {
+  const box = await canvas(page).boundingBox();
+  return [box.x + box.width / 2 + x, box.y + box.height / 2 + y];
+}
+/** Ce que l’infobulle d’un bouton occupe à l’écran. */
+const tip = target => target.evaluate(element => {
+  const style = getComputedStyle(element, '::after'), box = element.getBoundingClientRect();
+  const [top, height] = [Number.parseFloat(style.top), Number.parseFloat(style.height) + Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom)];
+  return { shown: style.content !== 'none' && style.display !== 'none', top: box.top + top, bottom: box.top + top + height, button: { top: box.top, bottom: box.bottom } };
+});
+
+test('au clic droit, aucune ligne n’est encadrée ; au clavier, la première l’est', async ({ page }) => {
+  await open(page, [note('Idée', -80, -80)]);
+  await page.mouse.click(...await at(page, 0, 0));
+  await page.keyboard.type('!');
+  await page.keyboard.press('Escape');
+  await page.mouse.click(...await at(page, 0, 0), { button: 'right' });
+  const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+  await expect(menu).toBeFocused();
+  await expect(menu.locator('button:focus-visible')).toHaveCount(0);
+  await page.keyboard.press('ArrowUp');
+  await expect(menu.getByRole('menuitem', { name: 'Supprimer', exact: true })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('menuitem', { name: 'Informations', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await page.keyboard.press('Shift+F10');
+  await expect(menu.getByRole('menuitem', { name: 'Informations', exact: true })).toBeFocused();
+});
+
+test('l’outil Texte pose un paragraphe à la taille du panneau', async ({ page }) => {
+  const id = await open(page, []);
+  await canvas(page).focus();
+  await page.keyboard.press('t');
+  await page.mouse.click(...await at(page, 0, 100));
+  await page.keyboard.type('Écrit avec T');
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await read(page, id)).map(({ text, fontSize, w }) => [text, fontSize, w])).toEqual([['Écrit avec T', 46, 500]]);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('t');
+  await page.mouse.move(...await at(page, -300, -300));
+  await page.mouse.down();
+  await page.mouse.move(...await at(page, 0, -200), { steps: 4 });
+  await page.mouse.up();
+  await page.keyboard.type('Tiré');
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await read(page, id)).filter(({ text }) => text === 'Tiré').map(({ fontSize, w }) => [fontSize, Math.round(w)])).toEqual([[46, 300]]);
+});
+
+test('un paragraphe ajouté depuis le panneau ne grandit pas sur le titre voisin', async ({ page }) => {
+  const id = await open(page, []);
+  for (const [tile, text] of [['Titre', 'Mon grand titre'], ['Paragraphe', 'Trois lignes au moins, pour voir où il grandit une fois écrit en entier.']]) {
+    await page.getByRole('toolbar', { name: 'Outils de tableau', exact: true }).getByRole('button', { name: /^Texte/u }).click();
+    await button(page.locator('#text-panel, .tool-panel'), tile).click();
+    await page.keyboard.type(text);
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => (await read(page, id)).some(object => object.text === text)).toBe(true);
+    await page.keyboard.press('Escape');
+  }
+  const objects = await read(page, id);
+  const [title, body] = [objects.find(({ fontSize }) => fontSize === 57), objects.find(({ fontSize }) => fontSize === 46)];
+  expect(body.h).toBeGreaterThan(title.h * 1.5);
+  expect(body.y >= title.y + title.h || body.y + body.h <= title.y || body.x >= title.x + title.w || body.x + body.w <= title.x).toBe(true);
+});
+
+test('à 1300 px, le volet du planificateur s’ouvre sur demande et laisse voir ses trois colonnes', async ({ page }) => {
+  await page.setViewportSize({ width: 1300, height: 800 });
+  await registerByApi(page, 'Anne Habituée');
+  const { id } = await createBoardByApi(page, 'Suivi').then(value => typeof value === 'string' ? { id: value } : value);
+  await openAtStartView(page, id);
+  await page.getByRole('toolbar', { name: 'Outils de tableau', exact: true }).getByRole('button', { name: /Tableaux et zones/u }).click();
+  await button(page, 'Planificateur').click();
+  await expect(button(page, 'Titre et colonnes')).toBeVisible();
+  await expect(button(page, 'Fermer le volet')).toHaveCount(0);
+  await button(page, 'Titre et colonnes').click();
+  const panel = page.locator('.side-panel');
+  await expect(panel).toBeVisible();
+  // Le bord droit du planificateur : la poignée de son coin, juste avant le volet.
+  const zone = (await read(page, id)).find(({ type, w }) => type === 'frame' && w > 600);
+  const right = () => page.evaluate(() => Number.parseFloat(document.querySelector('.canevif-canvas__selection-toolbar').getBoundingClientRect().right));
+  await expect.poll(async () => await right() <= (await panel.boundingBox()).x).toBe(true);
+  // Double-clic au milieu de la troisième colonne, là où le volet la cachait : un post-it y naît.
+  const box = await panel.boundingBox();
+  await page.waitForTimeout(400);
+  await page.mouse.dblclick(box.x - 60, 400);
+  await expect.poll(async () => (await read(page, id)).filter(({ type, frameParentId }) => type === 'sticky' && frameParentId).length).toBe(1);
+  const objects = await read(page, id), card = objects.find(({ type }) => type === 'sticky');
+  expect(objects.find(({ id: parent }) => parent === card.frameParentId).text).toBe('Fait');
+  expect(zone.w).toBeGreaterThan(600);
+});
+
+test('une infobulle reste entière contre la barre du haut, et ne couvre pas ses voisins en bas', async ({ page }) => {
+  await open(page, [note('Haut', 200, -80)]);
+  await page.mouse.click(...await at(page, 280, 0));
+  await page.keyboard.press('Alt+2');
+  const zoom = button(page, 'Zoomer sur le post-it');
+  await expect.poll(() => zoom.evaluate(element => element.closest('[data-tips-below]') !== null)).toBe(true);
+  await zoom.hover();
+  await expect.poll(async () => { const { shown, top, button: { bottom } } = await tip(zoom); return shown && top >= bottom; }).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.mouse.click(5, 400);
+  const draw = page.getByRole('toolbar', { name: 'Outils de tableau', exact: true }).getByRole('button', { name: /^Dessiner/u });
+  await draw.hover();
+  await expect.poll(async () => { const { shown, bottom, button: { top } } = await tip(draw); return !shown || bottom <= top; }).toBe(true);
+});
+
+test('« PowerPoint modifiable » garde images et connecteurs', async ({ page }, testInfo) => {
+  const png = await page.evaluate(() => { const area = document.createElement('canvas'); [area.width, area.height] = [60, 30]; const pen = area.getContext('2d'); pen.fillStyle = '#c33'; pen.fillRect(0, 0, 60, 30); return area.toDataURL('image/png'); });
+  const webp = await page.evaluate(() => { const area = document.createElement('canvas'); [area.width, area.height] = [20, 20]; area.getContext('2d').fillRect(0, 0, 20, 20); const url = area.toDataURL('image/webp'); return url.startsWith('data:image/webp') ? url : undefined; });
+  const zone = { id: randomUUID(), type: 'frame', text: 'Parcours', x: -450, y: -250, w: 900, h: 500 };
+  const inZone = { frameParentId: zone.id };
+  const [from, to] = [note('Départ', -400, -150, inZone), note('Arrivée', 100, 40, inZone)];
+  const picture = { id: randomUUID(), type: 'image', url: png, x: -400, y: 60, w: 160, h: 160, imageAlt: 'Un repère rouge', text: 'Légende gardée', ...inZone };
+  const line = { id: randomUUID(), type: 'connector', x: -240, y: -70, w: 340, h: 190, fromId: from.id, toId: to.id, lineRoute: 'elbow', color: '#33404b', text: 'ensuite',
+    points: [{ x: 0, y: 0 }, { x: 340, y: 190 }, { x: 1, y: 0 }, { x: -1, y: 0 }], ...inZone };
+  await open(page, [zone, from, to, picture, line, ...webp ? [{ ...picture, id: randomUUID(), url: webp, x: -200, text: undefined, imageAlt: '' }] : []], 'Parcours');
+  await openExport(page, 'Exporter en PowerPoint modifiable');
+  const [file] = await Promise.all([page.waitForEvent('download'), button(page, 'Exporter en PowerPoint modifiable').click()]);
+  const output = testInfo.outputPath('parcours.pptx');
+  await file.saveAs(output);
+  const parts = unzipSync(await readFile(output));
+  const slide = strFromU8(parts['ppt/slides/slide1.xml']);
+  expect(slide.match(/<p:pic>/gu)).toHaveLength(webp ? 2 : 1);
+  expect(slide).toContain('descr="Un repère rouge"');
+  for (const text of ['Départ', 'Arrivée', 'ensuite', 'Légende gardée']) expect(slide).toContain(text);
+  expect(slide).toMatch(/<p:cxnSp>.*prst="bentConnector3"/u);
+  // PowerPoint garde le connecteur attaché aux deux post-it.
+  expect(slide).toMatch(/<a:stCxn id="\d+" idx="3"\/><a:endCxn id="\d+" idx="1"\/>/u);
+  const media = Object.keys(parts).filter(name => name.startsWith('ppt/media/'));
+  expect(media).toHaveLength(webp ? 2 : 1);
+  for (const name of media) expect(Array.from(parts[name].slice(1, 4), code => String.fromCharCode(code)).join('')).toBe('PNG');
+  expect(strFromU8(parts['ppt/slides/_rels/slide1.xml.rels'])).toContain('media/');
+});

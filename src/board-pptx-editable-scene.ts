@@ -7,6 +7,7 @@ import {
   type EditableBoardPresentationShape,
   type EditableBoardPresentationSlide,
   type EditableBoardPresentationTable,
+  type EditableBoardPresentationItem,
 } from './board-pptx.ts';
 import { automaticPassageInk, hasAutomaticInk, inkOnFill, objectBodyFill, orderObjects, overlaidColor, paintedAreas, paperUnder, textStyle } from './canvas-object-style.ts';
 import { preloadRichCanvasFonts, shapeLabelFontSize, stickyLabelFontSize } from './board-rich-text-canvas.ts';
@@ -15,7 +16,7 @@ import { centersShapeLabel, shapeLabelArea, shapeLabelInset } from './shape-geom
 import { stickyTextBox } from './sticky-text-layout.ts';
 import { roundedSticky, stickyBorderEnabled, stickyBorderInk } from './sticky-appearance.ts';
 import { writesRightToLeft } from './bidi.ts';
-import { stickyTagBadge, stickyTagBadgeStyle, stickyTagChips } from './sticky-tag-badge.ts';
+import { stickyTagBadgeStyle, stickyTagChips } from './sticky-tag-badge.ts';
 import { normalizeObjectLink } from '../server/object-link.mjs';
 import type { TagColors } from './board-tags.ts';
 import { areaContentSelection } from './frame-layout.ts';
@@ -28,6 +29,8 @@ import { layoutTable } from './table-style.ts';
 import type { BoardPaper } from './board-background';
 import type { BoardObject } from './model';
 import { orderedPresentationFrames, type PresentationSequence } from './presentation-sequence.ts';
+import { isConnectionLine } from './connection-line.ts';
+import { projectLine, projectPicture, type PptxMedia } from './pptx-media.ts';
 import { t } from './i18n/text.ts';
 
 const forbiddenXmlText = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/u;
@@ -182,10 +185,7 @@ function projectShape(object: BoardObject, frame: Slide, linkedCopyIds: Readonly
 
 /** Étiquettes d’un post-it, à la place où le tableau les montre : elles suivent le post-it et ne comptent pas comme des objets de plus. */
 function projectTags(object: BoardObject, slide: Slide, colors: TagColors | undefined): EditableBoardPresentationShape[] {
-  const band = stickyTagBadge(object);
-  if (!band) return [];
-  const chips = stickyTagChips(object, colors)
-    ?? [{ ...band, label: band.count ? `${band.label} ${band.count}` : band.label, fill: stickyTagBadgeStyle.fill, ink: stickyTagBadgeStyle.ink }];
+  const chips = stickyTagChips(object, colors) ?? [];
   return chips.filter(({ label }) => !forbiddenXmlText.test(label)).map(({ x, y, w, h, label, fill, ink, scale }) => ({ kind: 'rect', caption: true,
     x: x - slide.x, y: y - slide.y, width: w, height: h, fill, stroke: null, strokeWidth: 0, text: label, textColor: ink, fontSize: stickyTagBadgeStyle.size * scale, automaticSize: true,
     textAlign: 'center', textInset: 0, textAnchor: 'center' }));
@@ -275,6 +275,26 @@ function projectColumn(column: BoardObject, slide: Slide, linkedCopyIds: Readonl
   return title ? [ground, { ...title, caption: true }] : [ground];
 }
 
+/** Une image attend ses octets, un connecteur la page entière : ses bouts suivent les objets qu’il relie, même hors de la zone. */
+function projectMedia(object: BoardObject, slide: Slide, linkedCopyIds: ReadonlySet<string>, media: PptxMedia | undefined, refuse: Refuse): EditableBoardPresentationItem[] {
+  if (!media) return refuse(t('un objet rattaché n’est pas une forme compatible ni un texte natif.'));
+  if ((object.text?.length ?? 0) > limits.textUnits || forbiddenXmlText.test(object.text ?? '')) refuse(t('un texte est trop long ou contient un caractère incompatible.'));
+  const color = (value: string) => normalizedColor(value, refuse);
+  if (isConnectionLine(object)) {
+    if (linkedCopyIds.has(object.id)) refuse(t('la zone contient une copie liée ou est elle-même une copie liée.'));
+    if (object.groupId != null) refuse(t('un objet est groupé.'));
+    if ((object.opacity ?? 1) !== 1) refuse(t('une rotation ou une opacité n’est pas prise en charge.'));
+    const drawn = media.objects.get(object.id);
+    if (!drawn) return refuse(t('un objet vient de changer. Relancez l’export.'));
+    return projectLine(drawn, slide, media.objects, color);
+  }
+  verifyObject(object, linkedCopyIds, refuse);
+  const [x, y] = [object.x - slide.x, object.y - slide.y];
+  if (x < 0 || y < 0 || x + object.w > slide.w || y + object.h > slide.h) refuse(t('un objet rattaché dépasse les limites de la zone.'));
+  const picture = media.pictures.get(object.id);
+  return picture ? projectPicture(object, slide, picture, color) : refuse(t('une image n’a pas pu être lue.'));
+}
+
 export function buildEditablePowerPointScene(
   objects: readonly BoardObject[],
   sequence: PresentationSequence | undefined,
@@ -284,6 +304,7 @@ export function buildEditablePowerPointScene(
   gridIds?: ReadonlySet<string>,
   tagColors?: TagColors,
   tableWords?: ReadonlyMap<string, TableWords>,
+  media?: PptxMedia,
 ): EditableBoardPresentationSlide[] {
   const formats = textFormats && new Map(textFormats.map(({ objectId, format }) => [objectId, format]));
   if (formats && formats.size !== textFormats?.length) throw new Error(t('Un format de texte est présent plusieurs fois.'));
@@ -316,11 +337,13 @@ export function buildEditablePowerPointScene(
     if (new Set(branch.map(object => object.id)).size !== branch.length) refuse(t('la hiérarchie de la zone est invalide.'));
     const areas = paintedAreas(branch.filter(object => object.id === frame.id || drawnColumn(object)));
     const slide = { ...frameBox(frame), paperOf: (object: BoardObject) => paperUnder(object, areas, { surface: '#ffffff' }) };
+    const joined = new Set(branch.flatMap(object => isConnectionLine(object) ? [media?.objects.get(object.id)].flatMap(line => [line?.fromId, line?.toId]) : []));
     // Un texte refermé vide ne se voit pas sur le tableau : il ne manque à personne.
-    const shapes = orderObjects(branch.filter(object => object.id !== frame.id && !(object.type === 'text' && blankText.test(object.text ?? ''))))
-      .flatMap(object => drawnColumn(object) ? projectColumn(object, slide, linkedCopyIds, formats, refuse)
+    const shapes: EditableBoardPresentationItem[] = orderObjects(branch.filter(object => object.id !== frame.id && !(object.type === 'text' && blankText.test(object.text ?? ''))))
+      .flatMap((object): EditableBoardPresentationItem[] => drawnColumn(object) ? projectColumn(object, slide, linkedCopyIds, formats, refuse)
+        : object.type === 'image' || isConnectionLine(object) ? projectMedia(object, slide, linkedCopyIds, media, refuse)
         : object.type === 'table' ? [...projectTable(object, slide, linkedCopyIds, tableWords?.get(object.id), refuse), ...projectTableName(object, slide)]
-        : [projectShape(object, slide, linkedCopyIds, formats, refuse), ...projectTags(object, slide, tagColors)]);
+        : [{ ...projectShape(object, slide, linkedCopyIds, formats, refuse), ...(joined.has(object.id) && { objectId: object.id }) }, ...projectTags(object, slide, tagColors)]);
     const heading = projectTitle(frame, slide, formats, refuse);
     return { title, width: slide.w, height: slide.h, ...(background !== '#ffffff' && { background }), ...(heading && { heading }), shapes };
   });
@@ -335,7 +358,8 @@ export async function prepareEditablePowerPointScene(
   gridIds?: ReadonlySet<string>,
   tagColors?: TagColors,
   tableWords?: ReadonlyMap<string, TableWords>,
+  media?: PptxMedia,
 ) {
   if (textFormats?.length) await preloadRichCanvasFonts(new Map(textFormats.map(({ objectId, format }) => [objectId, format])));
-  return buildEditablePowerPointScene(objects, sequence, linkedCopyIds, textFormats, plannerColumnIds, gridIds, tagColors, tableWords);
+  return buildEditablePowerPointScene(objects, sequence, linkedCopyIds, textFormats, plannerColumnIds, gridIds, tagColors, tableWords, media);
 }

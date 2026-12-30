@@ -752,6 +752,8 @@ export type CanvasContextRequest = {
   clientX: number; clientY: number; objectId?: string; point: Point; announceSelection?: () => void;
   enterContainer?: { kind: 'frame' | 'group'; run: () => void };
   leaveContainer?: () => void;
+  /** Demandé à la souris ou au doigt : aucune ligne n’est choisie d’avance. */
+  byPointer?: boolean;
 };
 export type CanvasRichTextResult = boolean | 'conflict';
 export type CanvasNoteGeneration = number | { readonly operationId: string };

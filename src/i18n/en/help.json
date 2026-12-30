@@ -105,7 +105,7 @@
   "Changer un accès": "Change someone’s access",
   "Chaque zone devient une page des exports et, sans plan, une étape de la présentation, sauf si elle est placée dans une autre.": "Each area becomes a page in exports and, without an outline, a step of the presentation, unless it sits inside another one.",
   "Chercher": "Search",
-  "Choisissez le planificateur ou une colonne : « Ajouter une colonne » est dans la barre. Glissez une colonne par son titre pour changer l’ordre.": "Select the planner or a column: «Ajouter une colonne» is in the toolbar. Drag a column by its title to change the order.",
+  "Choisissez le planificateur ou une colonne : « Ajouter une colonne » est dans la barre. Glissez une colonne par son titre pour changer l’ordre. « Titre et colonnes » ouvre à côté tous les noms.": "Select the planner or a column: «Ajouter une colonne» is in the toolbar. Drag a column by its title to change the order. «Titre et colonnes» opens all the names on the side.",
   "Choisissez un nombre entier de 1 à {createManyLimit}.": "Choose a whole number from 1 to {createManyLimit}.",
   "Choisissez une durée de 1 seconde à 2 heures.": "Choose a duration from 1 second to 2 hours.",
   "Choisissez une rubrique, ou cherchez un mot dans toute l’aide.": "Choose a topic, or search all of Help for a word.",
