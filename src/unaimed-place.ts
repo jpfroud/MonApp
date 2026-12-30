@@ -30,7 +30,7 @@ export function unaimedPlace(objects: readonly BoardObject[], box: Place, { view
   if (lines.length) places(objects).forEach((place, index) => {
     if (objects[index].opacity === 0 || !isConnectionLine(objects[index])) return;
     for (const line of lines) {
-      if (Math.abs(place.w - line.w) < 1 && Math.abs(place.h - line.h) < 16) taken.push({ x: place.x - line.x + box.x - 1, y: place.y - line.y + box.y - 1, w: box.w + 2, h: box.h + 2 });
+      if (Math.abs(place.w - line.w) < 1 && Math.abs(place.h - line.h) < 16) taken.push({ x: place.x - line.x + box.x - 1, y: place.y + place.h / 2 - line.y - line.h / 2 + box.y - 1, w: box.w + 2, h: box.h + 2 });
     }
   });
   for (const object of seen) {

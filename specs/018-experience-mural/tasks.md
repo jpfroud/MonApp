@@ -264,8 +264,8 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T162 [Lot 139](lots/139-serveur-journal.md) : 1.0.7 : serveur, journal et grands gestes
 - [x] T163 [Lot 140](lots/140-page-fin.md) : 1.0.7 : fin de la page et écriture à deux
 - [x] T164 [Lot 141](lots/141-version-1-0-7.md) : préparer la 1.0.7, relue, éprouvée, puis gelée
-- [ ] T165 [Lot 142](lots/142-comme-mural.md) : 1.0.8 : ce qui surprendrait une personne habituée à Mural
-- [ ] T166 [Lot 143](lots/143-securite-en-clair.md) : 1.0.8 : sécurité en clair et petits défauts
+- [x] T165 [Lot 142](lots/142-comme-mural.md) : 1.0.8 : ce qui surprendrait une personne habituée à Mural
+- [x] T166 [Lot 143](lots/143-securite-en-clair.md) : 1.0.8 : sécurité en clair et petits défauts
 
 ## Clôture
 

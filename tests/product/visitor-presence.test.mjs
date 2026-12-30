@@ -297,6 +297,19 @@ test('a private round hides every guest cursor and stops following, a vote only 
   assert.ok(!JSON.stringify([member.frames.slice(marks[0]).filter(({ type }) => type === 'presence' || type === 'follow-view'), bob.frames.slice(marks[2]), ana.frames.slice(marks[1])]).includes('6666.5'));
 });
 
+test('a vote started by someone who is not in the room names nobody, not even by an identifier', async t => {
+  const { server, owner, boardId, enter, command } = await room(t);
+  const editor = await server.account('Nour Édition');
+  const { token } = (await server.call(`/api/boards/${boardId}/invite`, { ...owner, method: 'POST', body: { role: 'editor' } })).data;
+  await server.call('/api/invites/redeem', { ...editor, method: 'POST', body: { token } });
+  const member = await server.member(editor, boardId);
+  const ana = await enter('Ana');
+  const marks = [member.frames.length, ana.frames.length];
+  await command('/voting', { action: 'start', id: randomUUID(), name: 'Priorités', votes: 1, closers: 'owner', kinds: ['sticky'], objectIds: null });
+  assert.deepEqual(await member.next(({ type }) => type === 'voting-changed', marks[0]), { type: 'voting-changed' });
+  assert.deepEqual(await ana.next(({ type }) => type === 'visitor-voting', marks[1]), { type: 'visitor-voting' });
+});
+
 test('a vote that starts, ends or is erased is told at once: only its start names the launcher, as the room already shows them', async t => {
   const { server, owner, boardId, enter, command } = await room(t);
   const member = await server.member(owner, boardId);

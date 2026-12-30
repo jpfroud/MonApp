@@ -14,12 +14,14 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 ### Nouveau
 
 - **Images, icônes et connecteurs dans « PowerPoint modifiable »** : une image reste une image, avec sa légende ; un connecteur droit ou coudé reste attaché à ses objets. Une courbe garde son dessin. Une carte mentale, un groupe ou un post-it dessiné fait encore refuser l’export.
+- **Poser un objet au clavier** : l’outil choisi, une zone, une forme ou un tableau par exemple, se pose avec `Entrée` au milieu de la vue.
 - **« Titre et colonnes »**, dans la barre d’un planificateur : le volet de tous ses noms.
 
 ### Changé
 
 - **Planificateur** : le poser n’ouvre plus aucun volet.
 - **Outil Texte (`T`)** : il pose un paragraphe à la même taille que le panneau et que `Ctrl` + `Alt` + `T`. Avant, le texte était deux fois plus petit.
+- **Panneau Texte au clavier** : `T` puis `Entrée` pose un paragraphe, comme un clic. Le titre est à une flèche.
 - **Étiquette d’un post-it** : seule, elle prend la largeur de son nom au lieu de toute la note, aussi dans les exports.
 - **Clic droit** : plus aucune ligne encadrée d’avance. Au clavier, rien ne change.
 - **Dupliquer (`Ctrl` + `D`)** : la copie ne se pose plus sur un objet voisin. Elle va un peu plus loin à droite, ou dessous.

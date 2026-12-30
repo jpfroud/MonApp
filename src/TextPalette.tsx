@@ -19,12 +19,13 @@ export default function TextPalette({ controls, place, placeComment, close, susp
   /** Un commentaire se pose comme un texte, sur un objet ou à un point libre. */
   placeComment?: (position: PlacementPointer | undefined, commit: boolean) => PlacementBox | undefined;
 }) {
-  const first = useRef<HTMLButtonElement>(null);
+  const usual = useRef<HTMLButtonElement>(null);
   const { preview, handlers, cancel } = usePlacementDrag<TextChoice | 'comment'>((choice, position, commit) =>
     choice === 'comment' ? placeComment?.(position, commit) : place(choice, position, commit), { suspended });
   useLayoutEffect(() => {
     if (document.activeElement === document.body || controls.contains(document.activeElement) || document.activeElement instanceof HTMLCanvasElement) {
-      first.current?.focus({ preventScroll: true });
+      // Entrée pose le même texte qu’un clic sur le tableau.
+      usual.current?.focus({ preventScroll: true });
     }
   }, [controls]);
 
@@ -42,8 +43,8 @@ export default function TextPalette({ controls, place, placeComment, close, susp
         place(event.code === 'KeyH' ? 'heading' : 'paragraph', undefined, true);
       }}>
       <div className="tool-panel__body tool-panel__tiles" onKeyDown={navigateChoiceGrid}>
-        {choices.map(({ variant, label, shortcut }, index) =>
-          <button type="button" key={variant} ref={!index ? first : undefined} className="tool-tile" aria-label={label}
+        {choices.map(({ variant, label, shortcut }) =>
+          <button type="button" key={variant} ref={variant === 'paragraph' ? usual : undefined} className="tool-tile" aria-label={label}
             title={`${label} (${shortcut})`} data-variant={variant} {...handlers(variant)}>
             <span className="tool-tile__art" aria-hidden="true">{variant === 'heading' ? 'Aa' : <><i/><i/><i/></>}</span>
             <span>{label}</span>
