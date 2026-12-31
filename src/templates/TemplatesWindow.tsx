@@ -215,12 +215,12 @@ export default function TemplatesWindow({ accountId, hint, restoreFocus, choose,
         {shown.map(entry => <section key={entry.id} aria-labelledby={`templates-${entry.id}`}>
           <h3 id={`templates-${entry.id}`}>{entry.name}</h3>
           <ul className="templates__grid">{entry.templates.map(template => <li key={template.id} className="template-card">
-            <button type="button" className="template-card__choice" data-template={template.id} aria-disabled={template.suspended ?? template.unavailable} aria-describedby={template.suspended || template.unavailable ? `held-${template.id}` : template.description ? `about-${template.id}` : undefined} onClick={() => { if (!template.suspended && !template.unavailable) choose(template); }}>
+            <button type="button" className="template-card__choice" data-template={template.id} aria-disabled={template.suspended ?? template.unavailable} aria-describedby={template.suspended || template.unavailable ? `held-${template.id}` : [template.guide && `guide-${template.id}`, template.description && `about-${template.id}`].filter(Boolean).join(' ') || undefined} onClick={() => { if (!template.suspended && !template.unavailable) choose(template); }}>
               <Drawing accountId={accountId} template={template}/><strong>{template.name}</strong></button>
             {template.suspended && <p id={`held-${template.id}`} className="template-card__held">{t('Suspendu : le tableau d’où il vient ne permet plus la copie. Vous seul le voyez encore ; il reviendra si la restriction est levée.')}</p>}
             {template.unavailable && <p id={`held-${template.id}`} className="template-card__held">{template.withheld ? t('Indisponible pour le moment, il garde sa place dans l’espace. Vous pouvez le retirer, sans voir ce qu’il contient.')
               : t('Ce modèle n’est pas disponible pour le moment.')}</p>}
-            {template.guide && <p className="template-card__guide">{template.guide}</p>}
+            {template.guide && <p id={`guide-${template.id}`} className="template-card__guide">{template.guide}</p>}
             {template.description && <p id={`about-${template.id}`}>{template.description}</p>}
             <div className="template-card__tools">
               {template.manage && <button type="button" className="icon-button" aria-label={t('Actions de « {name} »', { name: template.name })} title={t('Actions')} aria-haspopup="menu" aria-expanded={menu?.template.id === template.id}

@@ -1,6 +1,6 @@
 {
  "name": "Team health check",
- "description": "Ten minutes to rate what works and what does not in the team, and see the trend from one time to the next.",
+ "description": "Ten minutes to rate what works and what does not, then time to talk about it. Repeat it to see the trend.",
  "guide": "30–45 min · 3–12 people",
  "keywords": "health mood climate survey traffic light trend pulse check",
  "texts": {
@@ -19,6 +19,7 @@
   "Nous apprenons de nouvelles choses": "We are learning new things",
   "Notre travail est utile": "Our work is useful",
   "Vos points": "Your dots",
+  "Un point par sujet et par personne. Copiez-en s’il en manque.": "One dot per topic and per person. Copy more if you run out.",
   "On en parle": "Let’s talk",
   "Où sommes-nous partagés ?": "Where are we split?",
   "Qu’est-ce qui a changé depuis la dernière fois ?": "What has changed since last time?",

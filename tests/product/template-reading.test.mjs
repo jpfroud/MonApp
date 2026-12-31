@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { templateFolder, readTemplateCatalog } from '../../server/template-catalog.mjs';
 import { portableSceneLimits } from '../../server/portable-scene.mjs';
 import { layoutGridArea } from '../../server/grid-area-layout.mjs';
-import { parseTableText } from '../../server/table-text.mjs';
+import { parseTableText, serializeTableText } from '../../server/table-text.mjs';
 import { builtTemplates } from '../../scripts/templates/build.mjs';
 import { widthMargin } from '../../scripts/templates/kit.mjs';
 import { overlaps } from '../../scripts/templates/overlaps.mjs';
@@ -67,12 +67,24 @@ test('rien ne se recouvre dans un modèle livré : ni texte caché, ni post-it �
   assert.deepEqual(hidden, []);
   // Le contrôle voit bien ce qu’il annonce.
   const note = (id, x) => ({ id, type: 'sticky', x, y: 0, w: 100, h: 100, text: id });
-  const zone = { id: 'zone', type: 'frame', x: 0, y: -80, w: 150, h: 200, text: 'Zone' };
+  const zone = { id: 'zone', type: 'frame', x: 0, y: -80, w: 150, h: 200, text: 'Zone', fontSize: 28 };
   assert.deepEqual(overlaps([note('a', 0), note('b', 100)]), []);
   assert.match(overlaps([note('a', 0), note('b', 60)]).join(), /« b » couvre sticky « a »/u);
   assert.match(overlaps([zone, { ...note('a', 100), frameParentId: 'zone' }]).join(), /dépasse/u);
   assert.match(overlaps([zone, note('a', 20)]).join(), /ne suit pas/u);
   assert.match(overlaps([note('a', 0), { id: 'trait', type: 'line', x: -50, y: 50, w: 300, h: 0, points: [{ x: 0, y: 0 }, { x: 300, y: 0 }] }]).join(), /Un trait barre/u);
+  const trait = (y, more) => ({ id: 'trait', type: 'line', x: -50, y, w: 300, h: 0, points: [{ x: 0, y: 0 }, { x: 300, y: 0 }], ...more });
+  assert.match(overlaps([zone, trait(-60)]).join(), /Un trait barre le titre/u);
+  assert.match(overlaps([zone, { ...note('a', 20), y: -70, h: 60, frameParentId: 'zone' }]).join(), /couvre le titre/u);
+  const table = { id: 'table', type: 'table', x: 0, y: 0, w: 200, h: 100, text: serializeTableText([['Un', ''], ['', '']]), points: [] };
+  assert.match(overlaps([table, trait(25)]).join(), /Un trait barre le titre ou une case/u);
+  assert.deepEqual(overlaps([table, trait(75)]), []);
+  assert.match(overlaps([trait(50), { id: 'fond', type: 'rect', x: -100, y: 0, w: 400, h: 100, fill: '#ffffff' }]).join(), /se cache derrière/u);
+  const link = (width, text) => [note('a', 0), note('b', 100 + width), { id: 'lien', type: 'connector', fromId: 'a', toId: 'b', lineAnchors: 'outline', lineRoute: 'straight', x: 50, y: 50, w: 100 + width, h: 0, points: [{ x: 0, y: 0 }, { x: 100 + width, y: 0 }], text }];
+  assert.deepEqual(overlaps(link(200, 'Oui')), []);
+  assert.match(overlaps(link(40, 'Un mot beaucoup trop long')).join(), /Le mot « Un mot beaucoup trop long »/u);
+  const node = (id, x, parent) => ({ ...note(id, x), type: 'rect', shape: 'rounded-rectangle', mindMapParentId: parent });
+  assert.match(overlaps([node('racine', 0, null), node('milieu', 200, 'racine'), node('bout', 400, 'racine')]).join(), /Une branche passe sous rect « milieu »/u);
 });
 
 test('chaque texte se lit sur son fond : contraste de 4,5 au moins', () => {

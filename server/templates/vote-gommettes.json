@@ -2,13 +2,13 @@
  "format": "canevif-board",
  "version": 3,
  "name": "Vote par gommettes",
- "description": "Départager une douzaine d’idées en cinq minutes : chacun pose ses points, puis on parle des écarts.",
+ "description": "Départager huit idées en cinq minutes : chacun pose ses points, puis on parle des écarts.",
  "category": "prioritizing",
  "also": [
   "ideas",
   "meetings"
  ],
- "guide": "10 à 15 min · 4 à 20 personnes",
+ "guide": "10 à 15 min · 4 à 18 personnes",
  "keywords": "voter points choix groupe multivote préférences départager",
  "scene": {
   "objects": [
@@ -41,7 +41,7 @@
     "y": -88,
     "w": 340,
     "h": 44,
-    "text": "10 à 15 min · 4 à 20 personnes",
+    "text": "10 à 15 min · 4 à 18 personnes",
     "fill": "#e6edf4",
     "stroke": "#e6edf4",
     "strokeWidth": 2,

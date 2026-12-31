@@ -38,6 +38,7 @@ export function readTemplateFile(slug, text) {
 /** Le même dessin avec ses textes dans une autre langue : `name`, `description`, `guide`, `keywords` et `texts`, du français vers cette langue ; les cases d’un tableau et les étiquettes s’y trouvent une à une. */
 export function translateTemplate(text, { name, description, guide, keywords, texts }) {
   const template = JSON.parse(text);
+  if (template.guide !== undefined && !guide) throw new Error('La durée et le nombre de personnes ne sont pas traduits.');
   // Ces parties portent des textes ou des positions dans le texte, que cette fonction ne sait pas encore traduire.
   for (const part of ['textFormats', 'tableFields']) if (template.scene[part]?.length) throw new Error(`Un modèle traduit ne peut pas encore contenir « ${part} ».`);
   const said = value => {

@@ -15,23 +15,26 @@ const holds = (a, b) => b.x >= a.x - 1 && b.y >= a.y - 1 && b.x + b.w <= a.x + a
 /** Une forme sans texte est un décor : elle passe derrière ce qui se lit. */
 const speaks = ({ type, text }) => ['sticky', 'table', 'frame', 'chart'].includes(type) || Boolean(text);
 
-/** Les cases que touche un objet posé sur un tableau sont vides. */
-function onEmptyCells(table, object) {
+/** Les cases écrites d’un tableau. */
+function writtenCells(table) {
   const rows = parseTableText(table.text), { sizes } = readTableStyle(table.points);
   let y = table.y;
-  return rows.every((row, r) => {
-    const h = sizes?.rows?.[r] ?? table.h / rows.length;
+  return rows.flatMap((row, r) => {
+    const h = sizes?.rows?.[r] ?? table.h / rows.length, top = y;
     let x = table.x;
-    const free = row.every((cell, c) => {
-      const w = sizes?.columns?.[c] ?? table.w / row.length;
-      const clear = !cell || !meets({ x, y, w, h }, object);
-      x += w;
-      return clear;
-    });
     y += h;
-    return free;
+    return row.flatMap((cell, c) => {
+      const w = sizes?.columns?.[c] ?? table.w / row.length, left = x;
+      x += w;
+      return cell ? [{ x: left, y: top, w, h }] : [];
+    });
   });
 }
+/** La place du titre d’une zone libre ; celui d’une zone en grille s’écrit au-dessus d’elle. */
+const titleOf = (zone, grids) => {
+  const h = frameContentTop(zone) - zone.y;
+  return { x: zone.x, y: grids.has(zone.id) ? zone.y - h : zone.y, w: 16 + textWidth(zone.text ?? '', zone.fontSize), h };
+};
 
 function crosses(from, to, { x, y, w, h }) {
   let [enter, leave] = [0, 1];
@@ -71,32 +74,39 @@ export function overlaps(objects, grids = new Set()) {
     // Hors d’une zone, l’encre suit le fond du tableau, pas la forme : sur « Nuit », elle s’y perdrait.
     if (over.type === 'text' && !over.frameParentId) found.push(`${named(over)} s’écrit sur une forme sans être dans une zone.`);
     if (!speaks(under)) return;
-    if (under.type === 'table' && onEmptyCells(under, over)) return;
+    if (under.type === 'table' && !writtenCells(under).some(cell => meets(cell, over))) return;
     found.push(`${named(over)} couvre ${named(under)}.`);
   }));
+  /** Ce qui se lit sur un tableau et sur une zone : un trait ne passe pas dessus. */
+  const words = objects.flatMap(object => object.type === 'table' ? writtenCells(object).map(box => ({ object, box }))
+    : object.type === 'frame' && object.text && !object.points ? [{ object, box: titleOf(object, grids) }] : []);
+  const strikes = (points, box) => points.some((point, index) => index && crosses(points[index - 1], point, inset(box, touch)));
+  const struck = ({ fromId, toId }, points) => words.filter(({ object, box }) => object.id !== fromId && object.id !== toId && strikes(points, box)).map(({ object }) => object);
   objects.forEach((line, rank) => {
     if (!isConnectionLine(line)) return;
     const geometry = connectionGeometry(line, known);
     const points = traced(geometry.path);
-    const words = line.text && connectionLabelArea(line, geometry.start, geometry.end, 1, geometry.loopRight, geometry.labelCenter);
+    const place = line.text && connectionLabelArea(line, geometry.start, geometry.end, 1, geometry.loopRight, geometry.labelCenter);
     if (line.text) {
-      const label = words && layoutConnectionLabel(words, text => textWidth(text, words.size));
+      const label = place && layoutConnectionLabel(place, text => textWidth(text, place.size));
       if (!label || label.rows.some(({ text }) => text.includes('…'))) found.push(`Le mot « ${line.text} » n’a pas la place de s’écrire sur sa liaison.`);
       else if (solids.some(object => object.type !== 'frame' && speaks(object) && meets(object, label))) found.push(`Le mot « ${line.text} » d’une liaison couvre un autre texte.`);
     }
     if (objects.slice(rank + 1).some(object => object.type !== 'frame' && !isConnectionLine(object) && points.every(({ x, y }) => holds(object, { x, y, w: 0, h: 0 })))) found.push(`Un trait se cache derrière une forme.`);
-    objects.forEach((object, place) => {
+    for (const object of new Set(struck(line, points))) found.push(`Un trait barre le titre ou une case de ${named(object)}.`);
+    objects.forEach((object, order) => {
       if (isConnectionLine(object) || ['frame', 'table'].includes(object.type) || !speaks(object) || object.id === line.fromId || object.id === line.toId) return;
       // Un trait peint avant une forme pleine passe derrière elle.
-      if (place > rank && object.type !== 'text') return;
+      if (order > rank && object.type !== 'text') return;
       if (points.some((point, index) => index && crosses(points[index - 1], point, inset(object, touch)))) found.push(`Un trait barre ${named(object)}.`);
     });
   });
   // Les branches d’une carte mentale passent derrière les cases : une case qu’elles traversent les cache.
   for (const branch of deriveMindMapBranches(objects)) {
     const points = traced(connectionGeometry(branch, known).path);
+    for (const object of new Set(struck(branch, points))) found.push(`Une branche passe sur le titre ou une case de ${named(object)}.`);
     for (const object of solids) {
-      if (object.type === 'frame' || !speaks(object) || object.id === branch.fromId || object.id === branch.toId) continue;
+      if (['frame', 'table'].includes(object.type) || !speaks(object) || object.id === branch.fromId || object.id === branch.toId) continue;
       if (points.some((point, index) => index && crosses(points[index - 1], point, inset(object, touch)))) found.push(`Une branche passe sous ${named(object)}.`);
     }
   }

@@ -6,7 +6,7 @@ const notFound = () => new RequestError(404, 'not_found', 'Ressource introuvable
 export const isBoardTemplatesPath = path => route.test(path);
 
 /** Modèles que le compte connecté peut lire, publier, modifier, retirer, garder en favori ou ouvrir en nouveau tableau. */
-export async function answerBoardTemplates({ request, response, url, user, hash, principal, templates, breakoutActive, withinBudget, heavyReads, templateRate, creating, json, readJson, segment }) {
+export async function answerBoardTemplates({ request, response, url, user, hash, principal, templates, breakoutActive, withinBudget, heavyReads, deliveredReads, templateRate, creating, json, readJson, segment }) {
   const [, encoded, action] = route.exec(url.pathname) ?? [];
   const { method } = request;
   // Le contenu d’un modèle livré suit la langue de qui le pose. Une langue inconnue donne le français.
@@ -40,8 +40,7 @@ export async function answerBoardTemplates({ request, response, url, user, hash,
       create => create('createFromTemplate', [hash, id, input, principal, request.headers.origin, language]))) });
   }
   if (method === 'GET') {
-    // Les modèles livrés sont déjà en mémoire : parcourir toute la bibliothèque n’use pas la limite des lectures lourdes.
-    if (!id.startsWith('canevif.')) await heavyReads.take(user.id);
+    await (id.startsWith('canevif.') ? deliveredReads : heavyReads).take(user.id);
     const { template, scene } = templates.read(user.id, hash, id, principal, language);
     response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     response.end(`{"template":${JSON.stringify(template)},"scene":${scene}}`);

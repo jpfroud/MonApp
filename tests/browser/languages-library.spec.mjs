@@ -107,7 +107,9 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
     await reads(page, own, templates);
     await shoot(page, 'modeles');
     await templates.getByRole('searchbox', { name: 'Search templates' }).fill('meetings');
-    await expect(templates.locator('[data-template]')).toHaveCount(22);
+    const meetings = readTemplateCatalog().map(({ translations }) => translations.en)
+      .filter(({ name, description, keywords, category, also = [] }) => [category, ...also].includes('meetings') || /meetings/iu.test(`${name} ${description} ${keywords}`));
+    await expect(templates.locator('[data-template]')).toHaveCount(meetings.length);
     // Le nom français le trouve aussi.
     await templates.getByRole('searchbox', { name: 'Search templates' }).fill('Bilan d’équipe');
     await expect(templates.locator('[data-template]').first()).toHaveAttribute('data-template', 'canevif.bilan-equipe');

@@ -82,7 +82,7 @@ export default {
       b.shape(32, 372, W - 64, 24, '', { fill: hues.blue.note, zone: progress }); b.shape(32, 372, 1100, 24, '', { fill: hues.blue.line, zone: progress });
       marks.forEach((text, index) => { const x = 180 + index * 390; b.shape(x - 26, 358, 52, 52, index < 2 ? '✓' : '', { shape: 'ellipse', fill: index < 3 ? hues.blue.line : '#ffffff', stroke: hues.blue.line, strokeWidth: 4, color: '#ffffff', size: 20, bold: true, zone: progress, layer: 2 }); b.text(x - 130, 428, 260, text, { size: 22, bold: true, align: 'center', color: hues.blue.ink, zone: progress }); });
       const made = [['Fait depuis le dernier point|Done since last time', 'green', ['Formulaire essayé par 20 personnes|Form tried by 20 people', '', '', '', '', '']], ['Prévu d’ici le prochain|Planned for next time', 'blue', ['Corriger l’envoi des photos|Fix photo uploads', '', '', '', '', '']], ['Ce qui nous inquiète|What worries us', 'pink', ['Personne pour l’accueil en mai|Nobody for the front desk in May', '', '', '', '', '']]].map(([title, hue, notes], index) => b.grid(index * 664, 544, 3, title, hue, notes));
-      b.table(0, made[0].bottom + 32, [1120, 400, 400], [56, 72, 72], [['Ce que nous vous demandons de décider|What we need you to decide', 'Avant le|Before', 'Sinon…|Otherwise…'], ['Remplacer le poste vacant ou retirer la version mobile|Fill the open position, or drop the mobile version', '15 mai|May 15', 'Ouverture repoussée d’un mois|Launch slips by a month'], ['', '', '']], { hue: 'purple', size: 20 });
+      b.table(0, made[0].bottom + 32, [1120, 400, 400], [56, 72, 72], [['Ce que nous vous demandons de décider|What we need you to decide', 'Avant le|Before', 'Sinon…|Otherwise…'], ['Pourvoir le poste vacant ou retirer la version mobile|Fill the open position, or drop the mobile version', '15 mai|May 15', 'Ouverture repoussée d’un mois|Launch slips by a month'], ['', '', '']], { hue: 'purple', size: 20 });
     },
   },
   'plan-communication': {
@@ -133,7 +133,7 @@ export default {
     keywords: 'dépendances planification incrément agile à l’échelle synchronisation sprints|dependencies big room planning increment scaled agile sync sprints',
     draw(b) {
       const W = 2000, left = 220, step = 350, tall = 236;
-      b.header(W, 'Trimestre à plusieurs équipes|Multi-team quarter plan', 'Chaque équipe remplit sa ligne. Reliez ensuite ce dont vous avez besoin à qui le fournit : une flèche vers la gauche est une alerte.|Each team fills in its own row. Then connect what you need to whoever provides it: an arrow pointing left is a warning.');
+      b.header(W, 'Trimestre à plusieurs équipes|Multi-team quarter plan', 'Chaque équipe remplit sa ligne. Tirez ensuite une flèche de qui fournit vers qui attend : une flèche vers la gauche est une alerte.|Each team fills in its own row. Then draw an arrow from whoever provides to whoever is waiting: an arrow pointing left is a warning.');
       const heads = ['Sem. 1 à 3|Weeks 1–3', 'Sem. 4 à 6|Weeks 4–6', 'Sem. 7 à 9|Weeks 7–9', 'Sem. 10 à 12|Weeks 10–12'];
       heads.forEach((text, index) => b.band(left + index * step, 0, step - 14, 60, text, 'gray')); b.band(left + 4 * step, 0, W - left - 4 * step, 60, 'Notre but|Our goal', 'purple');
       const teams = [['Équipe Accueil|Front desk team', 'blue', ['Écouter 20 appels|Listen to 20 calls', 'Écrire les réponses|Write the answers', 'Former l’équipe|Train the team', ''], 'Moins d’appels répétés|Fewer repeat calls'], ['Équipe Site|Website team', 'teal', ['Page de suivi|Tracking page', 'Brancher les messages|Connect the messages', 'Essais|Testing', 'Ouverture|Launch'], 'Suivi en ligne pour tous|Online tracking for all'], ['Équipe Données|Data team', 'orange', ['Nettoyer les dossiers|Clean up the files', 'Donner l’état d’un dossier|Provide file status', '', ''], 'Un état fiable|A reliable status']];
@@ -144,7 +144,7 @@ export default {
         return made;
       });
       const need = { color: hues.pink.line, width: 5 };
-      b.link(notes[2][1], notes[1][1], { ...need, sides: ['n', 's'] }); b.link(notes[1][2], notes[0][2], { ...need, sides: ['n', 's'] });
+      b.link(notes[2][1], notes[1][1], { ...need, sides: ['n', 's'] }); b.link(notes[0][1], notes[1][2], { ...need, sides: ['s', 'n'] });
       const y = 84 + 3 * (tall + 20) + 12;
       const risk = b.zone(0, y, 980, 252, 'Ce qui peut nous bloquer|What could block us', 'pink'); b.notes(risk, 24, y + 72, ['L’état des dossiers arrive trop tard|File status comes too late', '', '', '', ''], 'pink');
       b.table(1012, y, [560, 428], [56, 65, 65, 66], [['Ce dont nous avons besoin|What we need', 'De qui, et quand|From whom, and when'], ['L’état de chaque dossier|The status of every file', 'Données, semaine 5|Data, week 5'], ['Des réponses relues|Reviewed answers', 'Accueil, semaine 6|Front desk, week 6'], ['', '']], { hue: 'pink', size: 20 });
@@ -180,16 +180,16 @@ export default {
     time: 'ongoing', people: [1, 12],
     keywords: 'agenda planning éditorial contenus publications semaines échéances congés|schedule planner editorial content posts weeks deadlines time off',
     draw(b) {
-      const W = 1960, cell = 230, tall = 190;
+      const W = 1960, cell = 230, tall = 160;
       b.header(W, 'Calendrier du mois|Monthly calendar', 'Écrivez les dates du mois dans les cases, puis glissez un post-it par événement. Une couleur par sujet.|Write the dates in the cells, then drag in one note per event. One color per topic.');
-      const month = b.zone(0, 0, 7 * cell + 48, 5 * tall + 136, 'Mois :|Month:', 'blue', { fill: '#ffffff' });
+      const month = b.zone(0, 0, 7 * cell + 48, 6 * tall + 136, 'Mois :|Month:', 'blue', { fill: '#ffffff' });
       const days = ['Lundi|Monday', 'Mardi|Tuesday', 'Mercredi|Wednesday', 'Jeudi|Thursday', 'Vendredi|Friday', 'Samedi|Saturday', 'Dimanche|Sunday'];
-      const weekend = Object.fromEntries([1, 2, 3, 4, 5].flatMap(row => [[`${row}:5`, '#f1f4f7'], [`${row}:6`, '#f1f4f7']]));
-      b.table(24, 64, Array(7).fill(cell), [48, ...Array(5).fill(tall)], [days, ...blank(5, 7)], { hue: 'blue', size: 20, center: [0, 1, 2, 3, 4, 5, 6], fills: weekend, zone: month });
+      const weekend = Object.fromEntries([1, 2, 3, 4, 5, 6].flatMap(row => [[`${row}:5`, '#f1f4f7'], [`${row}:6`, '#f1f4f7']]));
+      b.table(24, 64, Array(7).fill(cell), [48, ...Array(6).fill(tall)], [days, ...blank(6, 7)], { hue: 'blue', size: 20, center: [0, 1, 2, 3, 4, 5, 6], fills: weekend, zone: month });
       const put = (row, column, text, hue) => b.note(24 + column * cell + 14, 112 + row * tall + 46, text, hue, { zone: month, w: cell - 28, h: tall - 60 });
       put(0, 1, 'Lettre aux abonnés|Newsletter', 'purple'); put(1, 3, 'Réunion publique|Public meeting', 'orange'); put(2, 0, 'Absence de Lina|Lina away', 'gray'); put(3, 4, 'Remise du dossier|File due', 'pink');
       const x = 7 * cell + 80, w = W - x;
-      const key = b.zone(x, 0, w, 5 * tall + 136, 'Couleurs|Colors', 'gray');
+      const key = b.zone(x, 0, w, 6 * tall + 136, 'Couleurs|Colors', 'gray');
       [['Publications|Posts', 'purple'], ['Réunions|Meetings', 'orange'], ['Échéances|Deadlines', 'pink'], ['Absences|Time off', 'gray'], ['Autre|Other', 'green']].forEach(([text, hue], index) => { const top = 72 + index * 200; b.shape(x + 20, top, w - 40, 44, text, { fill: strong(hue), color: '#ffffff', size: 20, bold: true, zone: key }); b.note(x + 20, top + 52, '', hue, { zone: key, w: w - 40, h: 126 }); });
     },
   },

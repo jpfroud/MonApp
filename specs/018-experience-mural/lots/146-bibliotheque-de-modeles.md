@@ -28,13 +28,13 @@
 
 - **Fenêtre.** Trois catégories de plus : Produit, Organisation des équipes, Schémas. « Résolution de problèmes » s’appelle « Amélioration et processus ». Chaque catégorie dit combien elle contient, chaque vignette la durée et le nombre de personnes. Une recherche met d’abord les modèles dont le nom répond, dans les deux langues ; une catégorie, ceux faits pour elle.
 - **Durée et nombre de personnes** aussi sur les 28 modèles d’avant.
-- **Limite des lectures lourdes** : parcourir les 118 vignettes, puis recommencer, l’aurait atteinte (120 par minute). Les modèles livrés, déjà en mémoire, n’y comptent plus.
-- **Contrôle neuf** : `scripts/templates/overlaps.mjs` refuse un texte caché, un post-it à cheval sur le bord d’une zone ou qui ne la suit pas, un trait ou une branche qui passe sur des mots, un mot de liaison coupé. Il a trouvé des défauts que l’œil avait laissés.
+- **Limite des lectures lourdes** : parcourir les 118 vignettes, puis recommencer, l’aurait atteinte (120 par minute). Les modèles livrés, déjà en mémoire, ont la leur (900 par minute).
+- **Contrôle neuf** : `scripts/templates/overlaps.mjs` refuse un texte caché, un post-it à cheval sur le bord d’une zone ou qui ne la suit pas, un trait ou une branche qui passe sur des mots, un titre de zone ou une case écrite, un mot de liaison coupé. Il a trouvé des défauts que l’œil avait laissés.
 - **Code** : `scripts/templates/drawings/7` à `18`, `scripts/templates/captures.mjs` ; [marche à suivre](../../../server/templates/README.md).
 
 ## Sources et droits
 
-La galerie publique de Mural ([pages 1 et 2](https://www.mural.co/templates), lues le 31 décembre 2026, sans compte) a servi à savoir quels besoins couvrir : ateliers, bilans, décisions, plans, recherche, produit, processus, schémas, projets. Aucun texte, visuel ni mise en page n’en est repris ; aucune connexion à Mural. Compositions, exemples et textes sont originaux.
+La galerie publique de Mural ([pages 1 et 2](https://www.mural.co/templates), lues le 31 décembre 2026, sans compte) a servi à savoir quels besoins couvrir : ateliers, bilans, décisions, plans, recherche, produit, processus, schémas, projets. Aucun texte, visuel ni mise en page n’en est repris ; aucune connexion à Mural. Compositions, exemples et textes sont originaux ; « Forum ouvert » suit l’idée de Harrison Owen, avec des repères écrits pour Canevif et non ses principes.
 
 Noms écartés, avec ce qui a été lu le même jour :
 

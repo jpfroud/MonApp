@@ -62,7 +62,7 @@ export default {
       b.table(0, 0, [600, 200, 275, 275, 275, 275], [76, ...rows.map(() => 74)], [['Critère|Criterion', 'Poids|Weight', 'Option A : acheter|Option A: buy', 'Option B : adapter|Option B: adapt', 'Option C : bâtir|Option C: build', 'Option D|Option D'], ...rows], { hue: 'blue', size: 22, center: [1, 2, 3, 4, 5], fills, firstBold: true });
       const y = 76 + 7 * 74 + 32;
       b.box(0, y, W, 84, 'Deux totaux proches ? Le tableau ne choisit pas à votre place : il montre de quoi il faut parler.|Two totals close together? The table does not choose for you: it shows what you need to talk about.', 'yellow', { size: 24, bold: true });
-      const made = [['Ce qui nous surprend|What surprises us', 'purple', 'L’option la moins chère est à égalité|The cheapest option comes out level'], ['Ce qu’il reste à vérifier|What we still need to check', 'orange', 'Le délai annoncé par le fournisseur|The supplier’s promised date'], ['Notre choix, et pourquoi|Our choice, and why', 'green', 'Nous choisissons…|We choose…']];
+      const made = [['Ce qui nous surprend|What surprises us', 'purple', 'L’option la moins chère est à égalité|The cheapest option ends up tied'], ['Ce qu’il reste à vérifier|What we still need to check', 'orange', 'Le délai annoncé par le fournisseur|The supplier’s promised date'], ['Notre choix, et pourquoi|Our choice, and why', 'green', 'Nous choisissons…|We choose…']];
       made.forEach(([title, hue, hint], index) => {
         const w = 612, x = index * 644, zone = b.zone(x, y + 116, w, 264, title, hue);
         b.note(x + 24, y + 188, hint, hue, { zone, w: 272, h: 168 }); b.note(x + 316, y + 188, '', hue, { zone, w: 272, h: 168 });
@@ -120,9 +120,9 @@ export default {
   },
   'vote-gommettes': {
     name: 'Vote par gommettes|Dot voting',
-    description: 'Départager une douzaine d’idées en cinq minutes : chacun pose ses points, puis on parle des écarts.|Narrow down a dozen ideas in five minutes: everyone places their dots, then you talk about the differences.',
+    description: 'Départager huit idées en cinq minutes : chacun pose ses points, puis on parle des écarts.|Narrow down eight ideas in five minutes: everyone places their dots, then you talk about the differences.',
     category: 'prioritizing', also: ['ideas', 'meetings'],
-    time: [10, 15], people: [4, 20],
+    time: [10, 15], people: [4, 18],
     keywords: 'voter points choix groupe multivote préférences départager|vote dots group choice multi-voting preferences shortlist',
     draw(b) {
       const W = 1880;

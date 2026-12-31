@@ -47,7 +47,7 @@ export default {
       b.table(0, 634, [640, 310, 310], [56, 72, 72, 72], [['Le succès se mesure à…|Success is measured by…', 'Aujourd’hui|Today', 'Dans trois mois|In three months'], ['Appels de suivi par semaine|Follow-up calls per week', '300', '100'], ['Usagers qui ouvrent le message|Users who open the message', '', ''], ['', '', '']], { hue: 'purple', size: 20, center: [1, 2] });
       const out = b.zone(1284, 634, 616, 272, 'Hors sujet pour l’instant|Out of scope for now', 'gray');
       b.note(1308, 706, 'Une application mobile|A mobile app', 'gray', { zone: out, w: 276, h: 176 }); b.note(1600, 706, '', 'gray', { zone: out, w: 276, h: 176 });
-      b.table(0, 938, [950, 950], [56, 72, 72], [['Questions ouvertes, et qui y répond|Open questions, and who answers them', 'Risques, et comment les réduire|Risks, and how to reduce them'], ['Le message part-il aussi par courrier ?|Does the message also go out by post?', 'Trop de messages : regrouper par jour|Too many messages: group them by day'], ['', '']], { hue: 'gray', size: 20 });
+      b.table(0, 938, [950, 950], [56, 72, 72], [['Questions ouvertes, et qui y répond|Open questions, and who answers them', 'Risques, et comment les réduire|Risks, and how to reduce them'], ['Le message part-il aussi par courrier ?|Does the message also go out by mail?', 'Trop de messages : regrouper par jour|Too many messages: group them by day'], ['', '']], { hue: 'gray', size: 20 });
     },
   },
   'arbre-opportunites': {
@@ -124,7 +124,7 @@ export default {
     draw(b) {
       const W = 1976;
       b.header(W, 'Plan de lancement|Launch plan', 'Fixez la date, puis comptez à rebours. Décidez maintenant de ce qui ferait repousser le lancement : le jour venu, personne n’osera.|Set the date, then count backwards. Decide now what would delay the launch: on the day, nobody will dare.');
-      const phases = [['Dans 4 semaines|4 weeks out', 'blue'], ['Dans 2 semaines|2 weeks out', 'teal'], ['La veille|The day before', 'orange'], ['Le jour J|Launch day', 'pink'], ['Une semaine après|One week after', 'green']];
+      const phases = [['4 semaines avant|4 weeks before', 'blue'], ['2 semaines avant|2 weeks before', 'teal'], ['La veille|The day before', 'orange'], ['Le jour J|Launch day', 'pink'], ['Une semaine après|One week after', 'green']];
       const lines = [['Le produit|The product', ['Essai avec 10 personnes|Trial with 10 people', 'Corrections finies|Fixes complete', 'Copie de sauvegarde|Backup copy', 'Ouverture à 9 h|Open at 9 am', 'Premières corrections|First fixes']], ['Les équipes|The teams', ['Former l’accueil|Train the front desk', 'Réponses toutes prêtes|Answers prepared', 'Qui est joignable ?|Who is on call?', 'Point à midi|Check-in at noon', 'Merci à tous|Thank everyone']], ['Le public|The public', ['Annoncer la date|Announce the date', 'Affiches et courriel|Posters and email', '', 'Message d’ouverture|Opening message', 'Demander des avis|Ask for feedback']]];
       const left = 216, step = 352;
       phases.forEach(([text, hue], index) => b.shape(left + index * step, 0, step - 8, 76, text, { shape: 'block-arrow', figure: 'arrow-tag', fill: strong(hue), color: '#ffffff', size: 20, bold: true }));
@@ -144,7 +144,7 @@ export default {
     keywords: 'aarrr acquisition activation rétention conversion mesure tunnel ventes|aarrr acquisition activation retention conversion metrics sales pipeline',
     draw(b) {
       const W = 1900;
-      b.header(W, 'Entonnoir d’usage|Usage funnel', 'Remplacez les chiffres par les vôtres. Travaillez l’étape où la chute est la plus forte, pas celle qui vous plaît le plus.|Replace the figures with your own. Work on the step with the steepest drop, not on your favorite one.');
+      b.header(W, 'Entonnoir d’usage|Usage funnel', 'Remplacez les chiffres par les vôtres. Travaillez l’étape où vous perdez le plus de monde, pas celle qui vous plaît le plus.|Replace the figures with your own. Work on the step where you lose the most people, not on your favorite one.');
       const zone = b.zone(0, 0, 1000, 990, 'Sur 1 000 personnes|Out of 1,000 people', 'gray', { fill: '#ffffff' });
       const steps = [['Elles nous découvrent|They discover us', '1 000|1,000', 'blue', 920], ['Elles essaient|They try us', '400', 'teal', 740], ['Elles réussissent|They succeed', '220', 'green', 580], ['Elles reviennent|They come back', '90', 'orange', 440], ['Elles en parlent|They tell others', '30', 'pink', 320]];
       steps.forEach(([text, count, hue, w], index) => {

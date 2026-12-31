@@ -29,7 +29,7 @@ export default {
       const W = 1760;
       b.header(W, 'Entretien individuel|One-on-one meeting', 'Chacun prépare son côté la veille. La personne accompagnée parle en premier et occupe la plus grande part du temps.|Each person fills in their side the day before. The team member speaks first and gets most of the time.');
       const mood = b.zone(0, 0, W, 250, 'Comment allez-vous en ce moment ?|How are you doing these days?', 'yellow');
-      const scale = [['Épuisé|Worn out', '#f9c0c6'], ['Sous pression|Under pressure', '#ffdcb8'], ['Ça va|Fine', '#fff2a8'], ['Bien|Good', '#d7f0db'], ['En pleine forme|On top form', '#a9dfb4']];
+      const scale = [['Épuisé|Worn out', '#f9c0c6'], ['Sous pression|Under pressure', '#ffdcb8'], ['Ça va|Fine', '#fff2a8'], ['Bien|Good', '#d7f0db'], ['En pleine forme|In top form', '#a9dfb4']];
       scale.forEach(([text, fill], index) => b.shape(32 + index * 344, 76, 320, 72, text, { shape: 'rounded-rectangle', fill, size: 22, bold: true, zone: mood }));
       b.text(32, 206, W - 64, 'Déplacez le repère sous votre réponse, puis dites pourquoi, si vous le souhaitez.|Move the marker under your answer, then say why, if you wish.', { size: 20, color: hues.yellow.ink, zone: mood });
       b.shape(858, 152, 44, 44, '', { shape: 'triangle', fill: '#5c4a00', zone: mood });
@@ -81,7 +81,7 @@ export default {
       const row = (ideas.bottom - 200 - 56 - 24) / 3;
       b.table(456, 200, [180, 335, 335, 335, 335], [56, row, row, row], [['Horaire|Time', ...rooms], ['10 h 00|10:00 am', '', '', '', ''], ['11 h 00|11:00 am', '', '', '', ''], ['14 h 00|2:00 pm', '', '', '', '']], { hue: 'blue', size: 20, firstBold: true, center: [1, 2, 3, 4], zone: plan });
       b.note(456 + 180 + 84, 200 + 56 + 16, 'Glissez un atelier dans une case|Drag a session into a cell', 'yellow', { zone: plan });
-      const rules = ['Les personnes présentes sont les bonnes.|Whoever comes is the right person.', 'Cela commence quand cela commence.|It starts when it starts.', 'Vous n’apprenez rien, n’apportez rien ? Changez d’atelier.|Not learning or helping? Move to another session.', 'Quand c’est fini, c’est fini.|When it’s over, it’s over.'];
+      const rules = ['Deux personnes suffisent pour ouvrir un atelier.|Two people are enough to open a session.', 'Un mot d’accueil à qui arrive en cours de route.|Welcome those who join halfway through.', 'Ce sujet n’est pas pour vous ? Allez en voir un autre, sans gêne.|Not the topic for you? Try another one, no hard feelings.', 'Tout est dit avant l’heure ? Libérez la salle.|Said it all early? Free up the room.'];
       const y = ideas.bottom + 32;
       rules.forEach((text, index) => b.box(index * 506, y, 482, 110, text, ['green', 'teal', 'pink', 'orange'][index], { size: 22 }));
       b.table(0, y + 142, [420, 900, 680], [56, 80, 80, 80], [['Atelier|Session', 'Ce qui en ressort|What came out of it', 'La suite, et qui la mène|Next step, and who leads it'], ...blank(3, 3)], { hue: 'gray', size: 20 });
@@ -122,23 +122,23 @@ export default {
       const W = 1880;
       b.header(W, 'Deux vérités, une invention|Two truths and a lie', 'Écrivez deux phrases vraies et une fausse, dans le désordre. Les autres posent un point sur celle qu’ils croient inventée.|Write two true statements and one false one, in any order. The others put a dot on the one they think is made up.');
       const example = ['J’ai déjà dormi dans un phare|I once slept in a lighthouse', 'Je parle à mes plantes|I talk to my plants', 'J’ai peur des papillons|I am afraid of butterflies'];
-      ['blue', 'pink', 'teal', 'orange', 'purple', 'green'].forEach((hue, index) => {
-        const w = 605, x = index % 3 * (w + 32.5), y = Math.floor(index / 3) * 440;
+      ['blue', 'pink', 'teal', 'orange', 'purple', 'green', 'yellow', 'gray'].forEach((hue, index) => {
+        const w = 452, x = index % 4 * (w + 24), y = Math.floor(index / 4) * 440;
         const card = b.zone(x, y, w, 408, index ? `Joueur ${index + 1}|Player ${index + 1}` : 'Exemple|Example', hue);
         for (let line = 0; line < 3; line += 1) {
           b.badge(x + 24, y + 90 + line * 100, line + 1, hue, card);
-          b.shape(x + 84, y + 72 + line * 100, w - 108, 82, index ? '' : example[line], { stroke: hues[hue].note, size: 22, zone: card });
+          b.shape(x + 84, y + 72 + line * 100, w - 108, 82, index ? '' : example[line], { stroke: hues[hue].note, size: 20, zone: card });
         }
-        for (let dot = 0; dot < 5; dot += 1) b.shape(x + w - 184 + dot * 32, y + 376, 22, 22, '', { shape: 'ellipse', fill: hues[hue].line, zone: card });
+        for (let dot = 0; dot < 7; dot += 1) b.shape(x + w - 240 + dot * 32, y + 376, 22, 22, '', { shape: 'ellipse', fill: hues[hue].line, zone: card });
       });
-      b.text(0, 904, W, 'Les points de chaque carte servent à voter. Celui dont l’invention passe inaperçue a gagné.|Use the dots on each card to vote. If nobody spots your lie, you win.', { size: 22 });
+      b.text(0, 904, W, 'Remplacez l’exemple par vos phrases. Les points de chaque carte servent à voter. Celui dont l’invention passe inaperçue a gagné.|Replace the example with your own. Use the dots on each card to vote. If nobody spots your lie, you win.', { size: 22 });
     },
   },
   'points-communs': {
     name: 'Nos points communs|What we have in common',
     description: 'Par petits groupes, trouver ce que tout le monde partage et ce qui rend chacun unique.|In small groups, find what everyone shares and what makes each person unique.',
     category: 'connecting', also: ['teams'],
-    time: [15, 20], people: [3, 5],
+    time: [15, 20], people: [3, 4],
     keywords: 'fleur pétales présentation équipe ressemblances différences brise-glace|flower petals introductions team similarities differences warm-up',
     draw(b) {
       const W = 1800, H = 1240;

@@ -32,7 +32,7 @@ export default {
     keywords: 'compétences savoir-faire polyvalence remplacement formation cartographie|skills capability coverage cross-training backup competency map',
     draw(b) {
       const W = 1920;
-      b.header(W, 'Matrice des compétences|Skills matrix', 'Chacun remplit sa colonne, sans se juger. Une ligne avec un seul 3 ou 4 est un risque : que se passe-t-il s’il part en congé ?|Everyone fills in their own column, with no self-judgment. A row with a single 3 or 4 is a risk: what happens during time off?');
+      b.header(W, 'Matrice des compétences|Skills matrix', 'Chacun remplit sa colonne, sans se juger. Une ligne avec un seul 3 ou 4 est un risque : que se passe-t-il si cette personne s’absente ?|Everyone fills in their own column, with no self-judgment. A row with a single 3 or 4 is a risk: what happens during time off?');
       const shades = { 1: '#f3f6f9', 2: '#d6ecf0', 3: '#9fd8d0', 4: '#5cbcae' };
       [['1', 'Je découvre|New to me'], ['2', 'Je fais avec de l’aide|I can with help'], ['3', 'Je fais seul|I can on my own'], ['4', 'Je peux former|I can teach it']].forEach(([level, text], index) => { b.shape(index * 480, 0, 60, 60, level, { fill: shades[level], stroke: hues.teal.line, size: 24, bold: true }); b.text(index * 480 + 76, 17, 380, text, { size: 20 }); });
       const names = ['Lina', 'Omar', 'Nora', 'Hugo', 'Maya'];
@@ -68,7 +68,7 @@ export default {
   },
   'barometre-equipe': {
     name: 'Baromètre d’équipe|Team health check',
-    description: 'Dix minutes pour noter ce qui va et ce qui coince dans l’équipe, et voir la tendance d’une fois sur l’autre.|Ten minutes to rate what works and what does not in the team, and see the trend from one time to the next.',
+    description: 'Dix minutes pour noter ce qui va et ce qui coince, puis le temps d’en parler. À refaire pour voir la tendance.|Ten minutes to rate what works and what does not, then time to talk about it. Repeat it to see the trend.',
     category: 'teams', also: ['reviewing', 'agile'],
     time: [30, 45], people: [3, 12],
     keywords: 'santé moral ambiance climat sondage feux tricolores tendance|health mood climate survey traffic light trend pulse check',
@@ -83,7 +83,8 @@ export default {
       [[2, 0], [2, 1], [1, 2], [2, 0]].forEach(([column, place], index) => dot(464 + column * 304 + 30 + place * 60 + (index === 3 ? 160 : 0), 180, 'blue'));
       [[0, 0], [0, 1], [2, 0], [2, 1]].forEach(([column, place]) => dot(464 + column * 304 + 30 + place * 60, 318, 'blue'));
       const reserve = b.zone(1432, 0, W - 1432, 300, 'Vos points|Your dots', 'blue');
-      for (let index = 0; index < 24; index += 1) b.shape(1460 + index % 8 * 52, 84 + Math.floor(index / 8) * 60, 36, 36, '', { shape: 'ellipse', fill: hues.blue.line, zone: reserve });
+      for (let index = 0; index < 24; index += 1) b.shape(1460 + index % 8 * 52, 132 + Math.floor(index / 8) * 52, 36, 36, '', { shape: 'ellipse', fill: hues.blue.line, zone: reserve });
+      b.text(1456, 64, W - 1480, 'Un point par sujet et par personne. Copiez-en s’il en manque.|One dot per topic and per person. Copy more if you run out.', { size: 20, color: hues.blue.ink, zone: reserve });
       const talk = b.zone(1432, 332, W - 1432, 678, 'On en parle|Let’s talk', 'yellow');
       ['Où sommes-nous partagés ?|Where are we split?', 'Qu’est-ce qui a changé depuis la dernière fois ?|What has changed since last time?', 'La ligne à améliorer d’abord|The row to improve first'].forEach((text, index) => b.note(1456, 404 + index * 196, text, 'yellow', { zone: talk, w: W - 1480, h: 180 }));
       b.actions(1042, W, { rows: 2, example: 'Un point de dix minutes sur la charge, chaque lundi|Ten minutes on workload every Monday' });
@@ -130,7 +131,7 @@ export default {
       const key = b.zone(0, 972, 600, 236, 'Repères|Markers', 'blue');
       b.shape(24, 1048, 50, 50, '', { shape: 'ellipse', fill: hues.blue.line, zone: key }); b.text(92, 1060, 480, 'Aujourd’hui|Today', { size: 22, zone: key });
       b.shape(24, 1122, 54, 54, '', { shape: 'star', fill: '#ffd23f', stroke: '#b37a00', zone: key }); b.text(92, 1136, 480, 'Ce que nous voudrions|What we would like', { size: 22, zone: key });
-      b.table(632, 972, [500, 468, 300], [56, 60, 60, 60], [['Ce que nous changeons|What we change', 'À quelles conditions|On what conditions', 'À partir du|Starting on'], ['Les petits achats : l’équipe décide seule|Small purchases: the team decides', 'Un total affiché chaque mois|A total posted every month', ''], ...blank(2, 3)], { hue: 'gray', size: 20 });
+      b.table(632, 972, [500, 468, 300], [56, 60, 60, 60], [['Ce que nous changeons|What we change', 'À quelles conditions|On what conditions', 'À partir du|Starting on'], ['Les petits achats : l’équipe décide seule|Small purchases: the team decides alone', 'Un total affiché chaque mois|A total posted every month', ''], ...blank(2, 3)], { hue: 'gray', size: 20 });
     },
   },
 };

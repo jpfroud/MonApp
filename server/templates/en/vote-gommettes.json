@@ -1,7 +1,7 @@
 {
  "name": "Dot voting",
- "description": "Narrow down a dozen ideas in five minutes: everyone places their dots, then you talk about the differences.",
- "guide": "10–15 min · 4–20 people",
+ "description": "Narrow down eight ideas in five minutes: everyone places their dots, then you talk about the differences.",
+ "guide": "10–15 min · 4–18 people",
  "keywords": "vote dots group choice multi-voting preferences shortlist",
  "texts": {
   "1": "1",
@@ -9,7 +9,7 @@
   "3": "3",
   "Vote par gommettes": "Dot voting",
   "Relisez tout avant de voter. Trois points par personne, que l’on peut mettre sur la même idée. Personne ne commente pendant le vote.": "Reread everything before voting. Three dots each, and you may put them all on one idea. No comments while voting.",
-  "10 à 15 min · 4 à 20 personnes": "10–15 min · 4–20 people",
+  "10 à 15 min · 4 à 18 personnes": "10–15 min · 4–18 people",
   "Nos idées": "Our ideas",
   "Un guide de l’arrivant": "A newcomer’s guide",
   "Un déjeuner par mois": "A monthly lunch",

@@ -87,7 +87,7 @@ export default {
     draw(b) {
       const size = 9, cell = 148, W = size * cell + 48;
       b.header(W, 'Fleur de lotus|Lotus blossom', 'Écrivez le sujet au centre et huit thèmes autour. Recopiez chaque thème au cœur du pétale de même couleur, puis remplissez ses huit cases.|Write the topic in the middle and eight themes around it. Copy each theme to the heart of the petal of the same color, then fill its eight squares.');
-      const themes = [['Accueil|Welcome', 'pink'], ['Horaires|Hours', 'orange'], ['Lieux|Places', 'yellow'], ['Livres|Books', 'green'], null, ['Ateliers|Events', 'teal'], ['Jeunes|Young people', 'blue'], ['En ligne|Online', 'purple'], ['Quartier|Area', 'gray']];
+      const themes = [['Accueil|Welcome', 'pink'], ['Horaires|Hours', 'orange'], ['Lieux|Places', 'yellow'], ['Livres|Books', 'green'], null, ['Ateliers|Classes', 'teal'], ['Jeunes|Young people', 'blue'], ['En ligne|Online', 'purple'], ['Quartier|The area', 'gray']];
       const flower = b.zone(0, 0, W, size * cell + 96, 'Notre bibliothèque de quartier|Our neighborhood library', 'gray', { fill: '#ffffff' });
       const example = ['Un café à l’entrée|Coffee at the door', 'Un plan clair|A clear map'];
       for (let block = 0; block < 9; block += 1) for (let square = 0; square < 9; square += 1) {

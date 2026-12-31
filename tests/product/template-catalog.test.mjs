@@ -69,7 +69,9 @@ test('chaque modèle livré existe dans chaque langue, avec le même dessin et t
   { name: 'Plan', description: 'Try', texts: { Idée: 'Idea', 'À faire': 'To do' } }));
   assert.deepEqual([JSON.parse(plan.payload).objects[0].tags, JSON.parse(plan.payload).stickyTags.map(({ label }) => label)], [['To do'], ['To do']]);
   const [file] = readdirSync(templateFolder).filter(name => name.endsWith('.json'));
-  assert.throws(() => translateTemplate(readFileSync(new URL(file, templateFolder), 'utf8'), { name: 'A', description: 'B', texts: {} }), /n’est pas traduit/u);
+  const raw = readFileSync(new URL(file, templateFolder), 'utf8');
+  assert.throws(() => translateTemplate(raw, { name: 'A', description: 'B', guide: 'C', texts: {} }), /n’est pas traduit/u);
+  assert.throws(() => translateTemplate(raw, { name: 'A', description: 'B', texts: {} }), /durée et le nombre de personnes ne sont pas traduits/u);
 });
 
 test('un fichier invalide est refusé avec son nom', async t => {

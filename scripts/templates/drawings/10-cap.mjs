@@ -9,7 +9,7 @@ export default {
     keywords: 'politique économique social technologique environnement légal contexte tendances veille|political economic social technological environmental legal context trends scan',
     draw(b) {
       const W = 1880;
-      b.header(W, 'Analyse PESTEL|PESTEL analysis', 'Ce que vous ne contrôlez pas, mais qui vous touchera. Notez des faits datés, puis marquez les trois qui comptent le plus.|What you do not control but will affect you. Write dated facts, then mark the three that matter most.');
+      b.header(W, 'Analyse PESTEL|PESTEL analysis', 'Ce que vous ne contrôlez pas, mais qui vous touchera. Notez des faits datés, puis marquez les trois qui comptent le plus.|What is outside your control but will still affect you. Write dated facts, then mark the three that matter most.');
       const parts = [['P', 'Politique|Political', 'purple', 'Élections locales au printemps|Local elections in the spring'], ['E', 'Économique|Economic', 'blue', 'Coût de l’énergie en hausse|Rising energy costs'], ['S', 'Social|Social', 'pink', 'Une population plus âgée|An aging population'], ['T', 'Technologique|Technological', 'teal', 'Le mobile avant l’ordinateur|Phones before computers'], ['E', 'Écologique|Environmental', 'green', 'Des étés plus chauds|Hotter summers'], ['L', 'Légal|Legal', 'orange', 'Nouvelle règle d’accessibilité|New accessibility rule']];
       parts.forEach(([letter, title, hue, hint], index) => {
         const w = 605, x = index % 3 * (w + 32.5), y = Math.floor(index / 3) * 492;
@@ -197,7 +197,7 @@ export default {
       b.header(W, 'Arbre des objectifs|Goal tree', 'En descendant, on répond à « comment ? ». En remontant, à « pourquoi ? ». Une action sans branche est peut-être inutile.|Going down answers “how?”. Going up answers “why?”. An action with no branch may not be needed.');
       const root = b.node(620, 0, 720, 'Notre but : redonner envie de venir à la bibliothèque|Our aim: make people want to come back to the library', undefined, { h: 120, fill: ink, stroke: ink, size: 28, bold: true });
       root.textColor = '#ffffff';
-      const goals = [['Ouvrir quand les gens sont libres|Open when people are free', ['Ouvrir le dimanche|Open on Sundays', 'Un casier de retrait|Pick-up lockers', '']], ['Donner une raison de rester|Give a reason to stay', ['Un coin café|A coffee corner', 'Des tables calmes|Quiet tables', '']], ['Faire savoir ce qui existe|Let people know what we have', ['Une vitrine par mois|A new window every month', 'Un mot dans les écoles|A note to schools', '']]];
+      const goals = [['Ouvrir quand les gens sont libres|Open when people are free', ['Ouvrir le dimanche|Open on Sundays', 'Un casier de retrait|Pick-up lockers', '']], ['Donner une raison de rester|Give a reason to stay', ['Un coin café|A coffee corner', 'Des tables calmes|Quiet tables', '']], ['Faire savoir ce qui existe|Let people know what we have', ['Une vitrine par mois|A new display every month', 'Un mot dans les écoles|A note to schools', '']]];
       goals.forEach(([text, actions], index) => {
         const x = index * 670;
         const goal = b.node(x + 80, 250, 460, text, root, { h: 100, size: 24, bold: true });

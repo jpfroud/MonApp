@@ -190,6 +190,8 @@ test('chaque vignette annonce la durée et le nombre de personnes ; chaque rayon
   await expect(choice(page, delivered[0].id)).toBeAttached();
   await expect(templates(page).locator('.template-card__guide')).toHaveCount(delivered.length);
   await expect(templates(page).locator('.template-card').filter({ has: page.locator('[data-template="canevif.swot"]') }).locator('.template-card__guide')).toHaveText('1 h · 3 à 10 personnes');
+  // Un lecteur d’écran l’annonce avec la description.
+  await expect(choice(page, 'canevif.swot')).toHaveAccessibleDescription(/^1 h · 3 à 10 personnes .+/u);
   await expect(button(templates(page), 'Tous les modèles')).toHaveAttribute('data-count', String(delivered.length));
   await button(templates(page), 'Schémas').click();
   await expect(templates(page).locator('[data-template]')).toHaveCount(Number(await button(templates(page), 'Schémas').getAttribute('data-count')));

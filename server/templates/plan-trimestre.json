@@ -30,7 +30,7 @@
     "y": -145,
     "w": 2000,
     "h": 37,
-    "text": "Chaque équipe remplit sa ligne. Reliez ensuite ce dont vous avez besoin à qui le fournit : une flèche vers la gauche est une alerte.",
+    "text": "Chaque équipe remplit sa ligne. Tirez ensuite une flèche de qui fournit vers qui attend : une flèche vers la gauche est une alerte.",
     "fontSize": 24
    },
    {
@@ -486,29 +486,29 @@
    {
     "id": "881821c4-f402-5561-a0b4-23032b900f3b",
     "type": "connector",
-    "x": 1040,
+    "x": 690,
     "y": 224,
-    "w": 0,
+    "w": 350,
     "h": 256,
-    "fromId": "afa46b5d-ce25-5c0a-a960-7f8f7a74e66a",
-    "toId": "8ef5b0c1-25e0-5e52-a84e-048f52362a8f",
+    "fromId": "43ff0e7f-3457-5d88-a318-73c2dbbc6395",
+    "toId": "afa46b5d-ce25-5c0a-a960-7f8f7a74e66a",
     "lineAnchors": "outline",
     "points": [
-     {
-      "x": 0,
-      "y": 256
-     },
      {
       "x": 0,
       "y": 0
      },
      {
-      "x": 0,
-      "y": -1
+      "x": 350,
+      "y": 256
      },
      {
       "x": 0,
       "y": 1
+     },
+     {
+      "x": 0,
+      "y": -1
      }
     ],
     "lineRoute": "elbow",
