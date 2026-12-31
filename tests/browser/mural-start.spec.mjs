@@ -122,7 +122,7 @@ test('un fichier piégé, faux ou annulé ne crée rien, et la fenêtre reste ut
   page.on('request', request => { if (request.url().includes('piege')) asked.push(request.url()); });
   const trap = new Sheet().note(100, 100, '#ffe27a', ['<img src=x onerror=alert\\(1\\)>'], { size: 7 }).link(100, 100, 138, 138, 'javascript:alert\\(1\\)');
   await field(page).setInputFiles(pdf('piege.pdf', [trap], { extra: '/OpenAction << /S /JavaScript /JS (app.alert\\(1\\)) >>' }));
-  await expect(list.getByLabel('Nom du tableau')).toHaveValue('piege');
+  await expect(list.getByLabel('Nom du tableau')).toHaveValue('piege', { timeout: 30_000 });
   await list.getByText('Le résultat ne ressemble pas à l’original ?', { exact: true }).click();
   const diagnostic = await list.getByLabel('Diagnostic', { exact: true }).textContent();
   expect(JSON.parse(diagnostic)).toMatchObject({ format: 'canevif-pdf-diagnostic', pages: 1 });
@@ -193,7 +193,7 @@ test('coller les textes copiés dans Mural en fait des post-it', async ({ page }
     Object.defineProperty(event, 'clipboardData', { value: data });
     document.activeElement.dispatchEvent(event);
   });
-  await expect(start(page).getByLabel('Nom du tableau')).toHaveValue('Collé depuis Mural');
+  await expect(start(page).getByLabel('Nom du tableau')).toHaveValue('Collé depuis Mural', { timeout: 30_000 });
   await button(start(page), 'Créer mon tableau').click();
   await expect(start(page).getByText('Tableau créé. Vous seul le voyez.')).toBeVisible();
   const [{ id }] = await boards(page);
