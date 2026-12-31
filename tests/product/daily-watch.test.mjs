@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { accepted, accordBase, accords, accordsBase, accordSqlite, accordVi, accordVim as accordVim08 } from '../../scripts/agent/bouton/accord.mjs';
+import { accepted, accordBase, accords, accordsBase, accordFts, accordVi, accordVim as accordVim08 } from '../../scripts/agent/bouton/accord.mjs';
 import { settings } from '../../scripts/ci/reglages.mjs';
 import { composedImages, grypeFlaws, late, osvFlaws, reviews, trivyFlaws } from '../../scripts/ci/surveillance.mjs';
 import { controls, passState, readings, report, settle } from '../../scripts/ci/ticket.mjs';
@@ -88,7 +88,7 @@ test('l’accord EXC-07 couvre 17 failles d’une seule image, pour la 1.0 et ju
 });
 
 const vim = ['vim', '9.1.083-26.el10'];
-for (const [exception, accordVim, id, composant, version] of [['EXC-08', accordVim08, 'CVE-2026-155333', ...vim], ['EXC-09', accordVi, 'CVE-2026-160591', ...vim], ['EXC-10', accordSqlite, 'CVE-2026-159452', 'sqlite', '3.46.1-7.el10']]) test(`l’accord ${exception} couvre une seule faille de ${composant}, même image, mêmes versions, même date, sans élargir EXC-07`, () => {
+for (const [exception, accordVim, id, composant, version] of [['EXC-08', accordVim08, 'CVE-2026-155333', ...vim], ['EXC-09', accordVi, 'CVE-2026-160591', ...vim], ['EXC-10', accordFts, 'CVE-2026-159452', 'sqlite', '3.46.1-7.el10']]) test(`l’accord ${exception} couvre une seule faille de ${composant}, même image, mêmes versions, même date, sans élargir EXC-07`, () => {
   const studied = JSON.parse(read('scripts/ci/failles-etudiees.json'));
   assert.deepEqual(accordVim.flaws, [{ id, composant, version }]);
   assert.deepEqual([accordVim.image, accordVim.until, accordVim.critical, accordsBase.length], [accordBase.image, '2027-03-24', [], 4]);
