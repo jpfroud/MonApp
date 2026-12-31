@@ -75,6 +75,24 @@ function Derniere-Version {
   return @($trouvees | Sort-Object -Property rang -Descending | Select-Object -First 1)
 }
 
+# Un antivirus ou l'indexation tient souvent un fichier à peine écrit : Windows refuse alors de déplacer son dossier, ou de le remplacer.
+function Acces-Refuse($erreur) {
+  $cause = $erreur.Exception
+  while ($cause.InnerException) { $cause = $cause.InnerException }
+  # Accès refusé, fichier tenu, fichier verrouillé, puis les trois refus propres au remplacement d'un fichier.
+  return @(-2147024891, -2147024864, -2147024863, -2147023721, -2147023720, -2147023719) -contains $cause.HResult
+}
+# Reprend un geste ainsi refusé, pendant un temps borné. Toute autre erreur sort aussitôt.
+function Insister([scriptblock]$geste, [int]$secondes = 20) {
+  $montre = [Diagnostics.Stopwatch]::StartNew()
+  for ($essais = 1; ; $essais++) {
+    try { return (& $geste) }
+    catch { if (-not (Acces-Refuse $_) -or $montre.Elapsed.TotalSeconds -ge $secondes) { throw } }
+    if ($essais -eq 1) { Dire "Windows refuse encore l'accès à un fichier qui vient d'être écrit, le plus souvent tenu par l'antivirus. Nouvel essai, pendant $secondes secondes au plus…" }
+    Start-Sleep -Milliseconds 500
+  }
+}
+
 # Le dossier contient-il exactement ce que dit le ZIP vérifié ? Ce que la personne y a ajouté, comme cle-ia.txt, ne compte pas.
 function Dossier-Conforme([string]$zip, [string]$dossier) {
   $archive = [IO.Compression.ZipFile]::OpenRead($zip)
@@ -96,9 +114,46 @@ function Dossier-Conforme([string]$zip, [string]$dossier) {
 function Retirer-Restes([string]$lieu) {
   foreach ($reste in @(Get-ChildItem -LiteralPath $lieu | Where-Object { $_.Name -cmatch '^canevif-\d+\.\d+\.\d+(\.zip\.[0-9a-f]{32}\.partiel|(-\d+)?\.neuf-(?<qui>\d+))$' })) {
     $null = $reste.Name -cmatch '\.neuf-(?<qui>\d+)$'
-    if ($reste.PSIsContainer) { if (Get-Process -Id ([int]$Matches['qui']) -ErrorAction SilentlyContinue) { continue } }
+    if ($reste.PSIsContainer) { if ([int]$Matches['qui'] -ne $PID -and (Get-Process -Id ([int]$Matches['qui']) -ErrorAction SilentlyContinue)) { continue } }
     else { try { [IO.File]::Open($reste.FullName, 'Open', 'ReadWrite', 'None').Dispose() } catch { continue } }
     Remove-Item -LiteralPath $reste.FullName -Recurse -Force -ErrorAction SilentlyContinue
+  }
+}
+
+# Sans ExtractToDirectory : celui de Windows PowerShell 5.1 rouvre chaque fichier pour sa date, ce qu'un antivirus peut refuser.
+function Decompresser([string]$zip, [string]$vers) {
+  # Le dossier d'abord : Windows peut écrire autrement un chemin court (NOM~1) selon qu'il existe ou non.
+  $vers = [IO.Directory]::CreateDirectory($vers).FullName
+  $vers = [IO.Path]::GetFullPath($vers)
+  $racine = $vers.TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+  $archive = Insister { [IO.Compression.ZipFile]::OpenRead($zip) }
+  try {
+    foreach ($piece in $archive.Entries) {
+      $cible = [IO.Path]::GetFullPath((Join-Path $vers $piece.FullName))
+      if (-not $cible.StartsWith($racine, [StringComparison]::Ordinal)) { throw "Le ZIP nomme un fichier hors de son dossier. Rien n'a été installé." }
+      if ($piece.FullName.EndsWith('/')) { [IO.Directory]::CreateDirectory($cible) | Out-Null; continue }
+      [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($cible)) | Out-Null
+      $entree = $piece.Open()
+      try { $sortie = [IO.File]::Open($cible, 'CreateNew', 'Write', 'None'); try { $entree.CopyTo($sortie) } finally { $sortie.Dispose() } } finally { $entree.Dispose() }
+    }
+  } finally { $archive.Dispose() }
+}
+# Un seul programme remplit un dossier : le second ne peut pas y créer .en-cours, et n'y efface rien. Ce fichier part avec celui qui le tient.
+function Remplir-Dossier([string]$zip, [string]$dossier) {
+  if (Test-Path -LiteralPath $dossier) { throw "Le dossier $dossier vient d'être créé par une autre fenêtre. Rien n'a été installé. La laisser finir, puis relancer la même commande." }
+  [IO.Directory]::CreateDirectory($dossier) | Out-Null
+  $tenu = New-Object System.IO.FileStream (Join-Path $dossier '.en-cours'), ([IO.FileMode]::CreateNew), ([IO.FileAccess]::Write), ([IO.FileShare]::None), 1, ([IO.FileOptions]::DeleteOnClose)
+  $entier = $false; $mien = $false
+  try {
+    # Une autre fenêtre a pu poser son dossier entier juste avant : il est à elle.
+    $mien = @(Get-ChildItem -LiteralPath $dossier -Force).Count -eq 1
+    if (-not $mien) { throw "Le dossier $dossier vient d'être créé par une autre fenêtre. Rien n'a été installé. La laisser finir, puis relancer la même commande." }
+    Decompresser $zip $dossier
+    if (-not (Insister { Dossier-Conforme $zip $dossier })) { throw "Le dossier $dossier ne correspond pas au ZIP. Rien n'a été installé. Recommencer." }
+    $entier = $true
+  } finally {
+    $tenu.Dispose()
+    if ($mien -and -not $entier) { Remove-Item -LiteralPath $dossier -Recurse -Force -ErrorAction SilentlyContinue }
   }
 }
 
@@ -121,25 +176,38 @@ function Recuperer-Version([string]$nouvelle) {
   # Un ZIP déjà là sert s'il est le bon ; sinon il reste tel quel.
   $recu = ''
   try {
-    if (-not (Test-Path -LiteralPath $zip -PathType Leaf) -or (Somme-De $zip) -ne $attendue) {
+    if (-not (Test-Path -LiteralPath $zip -PathType Leaf) -or (Insister { Somme-De $zip }) -ne $attendue) {
       Dire "Téléchargement de Canevif $nouvelle, quelques centaines de Mo…"
       $recu = Join-Path $lieu "$nom.$([Guid]::NewGuid().ToString('N')).partiel"
       $zip = $recu
       Telecharger "$source/$nom" $zip
-      if ((Somme-De $zip) -ne $attendue) { throw "Le ZIP reçu n'est pas celui qui a été publié : sa somme diffère. Il est effacé, rien n'a été installé. Recommencer ; si cela se reproduit, ne pas l'installer." }
+      if ((Insister { Somme-De $zip }) -ne $attendue) { throw "Le ZIP reçu n'est pas celui qui a été publié : sa somme diffère. Il est effacé, rien n'a été installé. Recommencer ; si cela se reproduit, ne pas l'installer." }
     }
     # Un dossier du même nom peut être incomplet, ou contenir des fichiers de la personne : il n'est ni complété, ni effacé.
     $base = Join-Path $lieu "canevif-$nouvelle"
     $dossier = $base
     for ($rang = 2; Test-Path -LiteralPath $dossier; $rang++) {
-      if (Dossier-Conforme $zip $dossier) { return $dossier }
+      # Une autre fenêtre peut être en train de le remplir : il n'est alors pas pris.
+      try { if (Dossier-Conforme $zip $dossier) { return $dossier } } catch { if (-not (Acces-Refuse $_)) { throw } }
       $dossier = "$base-$rang"
     }
     Dire 'Décompression…'
     $essai = "$dossier.neuf-$PID"
     try {
-      [IO.Compression.ZipFile]::ExtractToDirectory($zip, $essai)
-      [IO.Directory]::Move($essai, $dossier)
+      # Un reste de cette même fenêtre, encore tenu : ne rien y mêler.
+      if (Test-Path -LiteralPath $essai) { Remplir-Dossier $zip $dossier; return $dossier }
+      Decompresser $zip $essai
+      try { Insister { [IO.Directory]::Move($essai, $dossier) } }
+      catch {
+        if (-not (Acces-Refuse $_) -and -not (Test-Path -LiteralPath $dossier)) { throw }
+        # Le refus dure : décompresser droit dans le dossier final, sans rien à renommer. Coupé, il n'est pas conforme au ZIP : la fois suivante l'écarte.
+        Dire 'Décompression directement dans le dossier final…'
+        Remove-Item -LiteralPath $essai -Recurse -Force -ErrorAction SilentlyContinue
+        Remplir-Dossier $zip $dossier
+      }
+    } catch {
+      if (Acces-Refuse $_) { throw "Windows refuse l'accès au dossier $lieu, ou à un fichier tenu par un autre programme, souvent l'antivirus. Rien n'a été installé. Attendre quelques minutes, puis relancer la même commande ; si cela dure, redémarrer le PC avant. $($_.Exception.Message)" }
+      throw
     } finally { if (Test-Path -LiteralPath $essai) { Remove-Item -LiteralPath $essai -Recurse -Force -ErrorAction SilentlyContinue } }
     return $dossier
   } finally { if ($recu) { Remove-Item -LiteralPath $recu -Force -ErrorAction SilentlyContinue } }

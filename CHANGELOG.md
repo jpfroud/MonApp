@@ -2,6 +2,21 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
+## 1.0.10 · 31 décembre 2026
+
+**En bref**
+
+- **Installation et mise à jour sous Windows** : un antivirus qui examine encore les fichiers ne les arrête plus.
+
+**À savoir avant de mettre à jour** : la base ne change pas, et Canevif lui-même non plus.
+
+### Corrigé
+
+- **« Decompression ratee… Access to the path… is denied »**, avec la ligne à coller : Windows refusait de renommer un dossier dont un fichier était encore tenu, et l’installation s’arrêtait. Elle attend 20 secondes au plus, puis finit autrement. Un dossier incomplet ne sert toujours jamais. `-MettreAJour` fait de même.
+- **Copie des données et réglages de l’installation**, sous Windows : même attente avant d’abandonner.
+- **Message juste** : un accès refusé ne se dit plus manque de place. Le message dit quoi faire, et l’antivirus reste en marche.
+- **Restes d’un essai interrompu** : la ligne à coller efface les dossiers provisoires des fois précédentes.
+
 ## 1.0.9 · 30 décembre 2026
 
 **En bref**
