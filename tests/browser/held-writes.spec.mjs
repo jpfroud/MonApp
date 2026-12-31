@@ -1,6 +1,7 @@
 // Ce qu’une personne fait pendant une coupure n’efface plus ce qu’une autre a fait entre-temps, et ne se perd plus sans un mot.
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import { pdfFile, Sheet } from '../support/mural-pdf.mjs';
 import { grantByApi, openAtStartView, registerByApi, slowReceipts, undoReady, writeAs } from './support.mjs';
 
 test.use({ viewport: { width: 1300, height: 840 }, serviceWorkers: 'block' });
@@ -250,5 +251,40 @@ test('récrit puis supprimé hors ligne, page fermée : le texte écrit entre-te
     await expect(again.getByRole('dialog', { name: 'Texte non ajouté' }).getByLabel('Votre texte')).toHaveValue('Camille');
     await again.waitForTimeout(500);
     expect((await f.read()).map(({ text }) => text)).toEqual(['Récrit par Bob']);
+  } finally { await f.close(); }
+});
+
+test('texte refusé pendant qu’un export de Mural se prépare : le texte est rendu, l’import continue', async ({ page, browser, baseURL }) => {
+  const refused = note(-500);
+  const f = await pair({ page, browser, baseURL }, [refused]);
+  const editor = page.getByTestId('canvas-text-editor'), given = page.getByRole('dialog', { name: /^Textes? non ajoutés?$/u }), start = page.getByRole('dialog', { name: 'Venir de Mural', exact: true });
+  try {
+    f.link.hold();
+    await f.write({ kind: 'delete', objectId: refused.id });
+    await page.mouse.dblclick(...f.at(-420));
+    await expect(editor).toBeFocused();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type(' refusé');
+    await page.mouse.click(...f.at(0, 300));
+    await expect.poll(() => f.link.waiting('error')).toBe(1);
+    const sheet = new Sheet();
+    for (let index = 0; index < 3; index += 1) sheet.note(100 + index * 200, 100, '#ffe27a', [`Un ${index}`]);
+    await page.evaluate(body => {
+      const data = new DataTransfer(), target = document.querySelector('canvas'), { x, y, width, height } = target.getBoundingClientRect();
+      data.items.add(new File([Uint8Array.from(atob(body), letter => letter.charCodeAt(0))], 'Atelier.pdf', { type: 'application/pdf' }));
+      for (const type of ['dragenter', 'dragover', 'drop']) target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data, clientX: x + width / 2, clientY: y + height / 2 }));
+    }, pdfFile([sheet]).toString('base64'));
+    await page.getByRole('button', { name: 'Voir l’aperçu', exact: true }).click({ timeout: 30_000 });
+    const name = start.getByLabel('Nom du tableau');
+    await expect(name).toHaveValue('Atelier', { timeout: 30_000 });
+    await name.fill('Atelier repris');
+    f.link.resume();
+    await expect(given.getByRole('textbox')).toHaveValue(/^Note refusé/u);
+    await given.getByRole('button', { name: 'Fermer', exact: true }).last().click();
+    await expect(name).toHaveValue('Atelier repris');
+    await start.getByRole('button', { name: 'Créer mon tableau', exact: true }).click();
+    await expect(start.getByText('Tableau créé. Vous seul le voyez.')).toBeVisible();
+    const { boards } = await (await page.request.get('/api/boards')).json();
+    expect(boards.map(board => board.name).sort()).toEqual(['Atelier repris', 'Coupure']);
   } finally { await f.close(); }
 });

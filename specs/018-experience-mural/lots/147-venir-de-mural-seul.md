@@ -2,7 +2,7 @@
 
 **But.** Demande du propriétaire, 31 décembre 2026 : « t'attaquer au problème de migrer depuis mural. Il faut vraiment que ce soit enfantin de récupérer les boards mural (sans devoir faire appel à un admin mural ou autre) ». Une personne exporte son tableau en PDF, le dépose dans Canevif et retrouve des objets modifiables. Le chemin de l’organisation ([lot 45](45-migration-mural.md)) reste, rangé à part.
 
-> **Un vrai export converti, par la session de pilotage qui le garde privé** (31 décembre 2026, Chromium) : 113 objets, aucun refusé, couleurs, places, zones et titres justes. Les écarts relevés sont corrigés ci-dessous et restent à rejouer sur ce fichier. Un seul tableau : les autres essais utilisent des PDF inventés.
+> **Un vrai export converti, par la session de pilotage qui le garde privé** (31 décembre 2026, Chromium) : une centaine d’objets, aucun refusé, couleurs, places, zones et titres justes. Les écarts relevés sont corrigés ci-dessous et restent à rejouer sur ce fichier. Un seul tableau : les autres essais utilisent des PDF inventés.
 
 ## Ce que dit la documentation publique
 
@@ -35,7 +35,7 @@ Code : `src/mural-pdf/`. `marks.ts` lit les gestes de dessin donnés par pdf.js,
 
 Décrit par la session de pilotage, sans contenu. Un seul fichier : d’autres tableaux peuvent différer.
 
-- Vectoriel, produit par **PDFKit**, PDF 1.3, une page à la taille du tableau (ici 8 929 × 1 747 points). Texte lisible, police incorporée.
+- Vectoriel, produit par **PDFKit**, PDF 1.3, une page à la taille du tableau, très large. Texte lisible, police incorporée.
 - L’arbre des objets se lit dans les blocs `q … Q` emboîtés : un objet est dans le bloc de son contenant.
 - Un rectangle a quatre côtés et quatre courbes de coin, dégénérées quand le coin est droit. Fond et bordure ont chacun leur opacité ; une bordure peut suivre à part.
 - Chaque texte est écrit morceau par morceau dans sa boîte de découpe : elle dit à quelle forme il est, et où il passe à la ligne. Aucune espace finale ne signale un retour automatique.
@@ -55,6 +55,9 @@ Décrit par la session de pilotage, sans contenu. Un seul fichier : d’autres t
 | Trait de longueur nulle | Présent dans le PDF, invisible | Ignoré, sauf s’il a des bouts ronds ou carrés |
 | Nom « Mots_du_titre_AAAA-MM-JJ_HH-MM-SS » | Nom de fichier de Mural | Titre seul, avec ses espaces |
 | Aperçu minuscule d’un tableau très large | Cadre fixe | À la forme du tableau, sur toute la largeur, agrandi au clic |
+| Fichier choisi à l’instant où la fenêtre s’ouvre, « En attente… » sans fin | La lecture partait avant que la fenêtre soit prête ; vu une fois sous WebKit, puis provoqué | Reprise dès que la fenêtre est prête |
+
+Une relecture neuve de ces corrections, sans point bloquant : bas des lettres compté, tailles minuscules, corps de plusieurs lignes au-dessus d’un nombre, ajustement qui rend la main à la page, bornes d’une archive piégée, coup d’œil plus court sur un PDF lâché sur un tableau ouvert. Tous corrigés avec un essai, sauf ce dernier et les langues sans espace d’Asie du Sud-Est, corrigés sans essai propre.
 
 L’essai « tableau large et dense » compare chaque texte importé à ce que le dessin de Canevif en montre.
 

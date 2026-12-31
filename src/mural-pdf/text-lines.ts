@@ -1,3 +1,4 @@
+import { wrapsBetweenCharacters } from '../word-breaks.ts';
 import type { TextMark } from './marks.ts';
 
 /** Une ligne d’écriture : `u` le long du texte, `v` en travers, dans un repère tourné comme lui. */
@@ -84,13 +85,15 @@ export function writeBlock(lines: readonly TextLine[], room?: number): Written {
     pieces[0].text = pieces[0].text.trimStart();
     pieces.at(-1)!.text = pieces.at(-1)!.text.trimEnd();
     if (before) {
-      const written = lineText(line);
-      const full = before.u1 - before.u0 + 0.2 * before.size + line.word > limit * (room ? 0.985 : 1.0001);
+      const written = lineText(line), last = parts.at(-1)!.text.at(-1) ?? '';
+      // Le chinois et le japonais passent à la ligne entre deux signes, sans espace.
+      const signs = wrapsBetweenCharacters(last + (written.trimStart()[0] ?? ''));
+      const full = before.u1 - before.u0 + (signs ? line.size : 0.2 * before.size + line.word) > limit * (room ? 0.985 : 1.0001);
       // Sans cadre autour, deux lignes ne prouvent pas une largeur : mieux vaut garder la coupure que l’on voit.
       const wrapped = full && (room !== undefined || lines.length > 2) && !bullet.test(written) && line.v - before.v < 1.75 * before.size;
       const beside = Math.abs(line.v - before.v) < 0.3 * before.size;
       const empty = Math.min(3, Math.max(0, Math.round((line.v - before.v) / (1.3 * before.size)) - 1));
-      parts.at(-1)!.text += beside ? '  ' : wrapped ? ' ' : '\n'.repeat(1 + empty);
+      parts.at(-1)!.text += beside ? '  ' : wrapped ? signs ? '' : ' ' : '\n'.repeat(1 + empty);
     }
     for (const piece of pieces) {
       const length = piece.text.length;

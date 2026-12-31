@@ -12,14 +12,18 @@ export function unpackAll(bytes: Uint8Array): { files: Unpacked[]; left: number 
   let end = bytes.byteLength - 22;
   while (end >= 0 && bytes.byteLength - end < 65_558 && view.getUint32(end, true) !== 0x06054b50) end -= 1;
   if (end < 0 || view.getUint32(end, true) !== 0x06054b50 || Math.max(view.getUint16(end + 8, true), view.getUint16(end + 10, true)) > archiveLimits.entries) return none;
+  // Un second sommaire, ZIP64, remplacerait ce compte par le sien : aucun export de cette taille n’en a besoin.
+  if (end >= 20 && view.getUint32(end - 20, true) === 0x07064b50) return none;
   const wanted = (extension: RegExp): { files: Unpacked[]; left: number } => {
-    let count = 0, omitted = 0, left = archiveLimits.bytes;
+    let seen = 0, count = 0, omitted = 0, left = archiveLimits.bytes;
     try {
-      // La taille annoncée borne la mémoire : la sortie ne la dépasse jamais.
-      const files = unzipSync(bytes, { filter: ({ name, originalSize }) => {
+      // Une entrée comprimée ne sort jamais plus que sa taille annoncée ; une entrée copiée telle quelle, si : les deux tailles y sont donc égales.
+      // La plus grande des deux se décompte : des entrées qui se recouvrent ne se copient pas sans fin.
+      const files = unzipSync(bytes, { filter: ({ name, compression, size, originalSize }) => {
+        if ((seen += 1) > archiveLimits.entries || compression === 0 && size !== originalSize) throw new Error('zip');
         if (!extension.test(name) || /(?:^|\/)(?:\.|__MACOSX\/)/u.test(name) || !(originalSize > 0)) return false;
-        const taken = count < archiveLimits.files && originalSize <= left;
-        if (taken) { count += 1; left -= originalSize; }
+        const cost = Math.max(size, originalSize), taken = count < archiveLimits.files && cost <= left;
+        if (taken) { count += 1; left -= cost; }
         else omitted += 1;
         return taken;
       } });

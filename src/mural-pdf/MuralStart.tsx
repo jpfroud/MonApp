@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { renderBoardSvg } from '../board-svg';
+import { renderRichBoardSvg } from '../board-svg';
 import { downloadFile } from '../board-files';
 import { paint } from '../home/board-previews';
 import { ApiError, request } from '../home/workspace-api';
@@ -63,7 +63,7 @@ export default function MuralStart({ accountId, files, close, setImporting, open
         : t('Ce tableau est trop lourd. Dans Mural, choisissez « Selection » pour l’exporter en plusieurs morceaux.')), { prepared });
       let preview = '', shape = 0.625;
       try {
-        const drawing = renderBoardSvg(prepared.objects), sides = /\bwidth="([\d.]+)"[^>]*?\bheight="([\d.]+)"/u.exec(await drawing.slice(0, 1000).text());
+        const drawing = await renderRichBoardSvg(prepared.objects, {}, new Map(prepared.textFormats.map(({ objectId, format }) => [objectId, format]))), sides = /\bwidth="([\d.]+)"[^>]*?\bheight="([\d.]+)"/u.exec(await drawing.slice(0, 1000).text());
         // À la forme du dessin, marges comprises : un tableau très large prend toute la place.
         if (sides) shape = Math.min(1, Math.max(0.12, Number(sides[2]) / Math.max(1, Number(sides[1])))) || shape;
         const drawn = await paint(drawing, { width: 2400, height: Math.round(2400 * shape), margin: 30, enlarge: 8 });
@@ -202,7 +202,7 @@ function FileCard({ item, busy, rename, remove, open }: { item: Item; busy: bool
   const [large, setLarge] = useState(false);
   const { state, prepared, preview, shape = 0.625, boardId, fileName, name, step, error, sent } = item;
   return <li data-state={state} data-wide={shape < 0.45 || large || undefined}>
-    {preview && <div className="mural-preview"><button type="button" aria-expanded={large} aria-label={large ? t('Réduire l’aperçu') : t('Agrandir l’aperçu')} title={large ? t('Réduire l’aperçu') : t('Agrandir l’aperçu')}
+    {preview && <div className="mural-preview"><button type="button" aria-label={large ? t('Réduire l’aperçu') : t('Agrandir l’aperçu')} title={large ? t('Réduire l’aperçu') : t('Agrandir l’aperçu')}
       data-large={large || undefined} onClick={() => setLarge(value => !value)}><img src={preview} alt="" width={2400} height={Math.round(2400 * shape)}/></button></div>}
     <div className="mural-file">
       {state === 'ready' || state === 'creating' ? <label>{t('Nom du tableau')}<input maxLength={120} value={name} disabled={busy || sent} onChange={event => rename(event.currentTarget.value)}/></label>
@@ -237,7 +237,7 @@ function Summary({ prepared: { counts, flat, omitted, missingPictures, kind, pag
     kind === 'pdf' && !flat && t('La police change. Les post-it prennent l’ombre de Canevif, les autres objets perdent la leur.'),
   ].filter(value => value !== false);
   const missing = [
-    counts.cutText > 0 && plural(counts.cutText, '{count} texte trop long a été coupé.', '{count} textes trop longs ont été coupés.', { count: number(counts.cutText) }),
+    counts.cutText > 0 && plural(counts.cutText, '{count} texte trop long est coupé.', '{count} textes trop longs sont coupés.', { count: number(counts.cutText) }),
     counts.illegible > 0 && plural(counts.illegible, '{count} texte a perdu un signe que le PDF ne sait pas nommer.', '{count} textes ont perdu un signe que le PDF ne sait pas nommer.', { count: number(counts.illegible) }),
     counts.notes > 0 && plural(counts.notes, '{count} note ajoutée au PDF n’est pas reprise.', '{count} notes ajoutées au PDF ne sont pas reprises.', { count: number(counts.notes) }),
     missingPictures > 0 && plural(missingPictures, '{count} image trop lourde : un cadre marque sa place.', '{count} images trop lourdes : un cadre marque leur place.', { count: number(missingPictures) }),

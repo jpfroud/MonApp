@@ -858,9 +858,9 @@
     "one": "{count} text that is invisible in the PDF is not brought over.",
     "other": "{count} texts that are invisible in the PDF are not brought over."
   },
-  "{count} texte trop long a été coupé. | {count} textes trop longs ont été coupés.": {
-    "one": "{count} text was too long and has been cut.",
-    "other": "{count} texts were too long and have been cut."
+  "{count} texte trop long est coupé. | {count} textes trop longs sont coupés.": {
+    "one": "{count} text is too long and is cut.",
+    "other": "{count} texts are too long and are cut."
   },
   "{count} texte écrit plus petit, pour se voir en entier dans sa forme. | {count} textes écrits plus petit, pour se voir en entier dans leur forme.": {
     "one": "{count} text written smaller, so that it shows in full in its shape.",

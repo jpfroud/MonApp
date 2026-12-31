@@ -34,7 +34,7 @@ const rgb = hex => [1, 3, 5].map(at => n(Number.parseInt(hex.slice(at, at + 2), 
 const hex4 = value => value.toString(16).padStart(4, '0');
 
 export class PdfkitBoard {
-  constructor(w = 4000, h = 1747.02) {
+  constructor(w = 4000, h = 1750.02) {
     Object.assign(this, { w, h, ink: [], used: new Map(), images: 0 });
     this.write(`1 0 0 -1 0 ${n(h)} cm`, 'q', `0 0 ${n(w)} ${n(h)} re`, '/DeviceRGB cs 0.98 0.98 0.98 scn', '/Gs100 gs', 'f', 'Q');
   }
@@ -106,7 +106,7 @@ export class PdfkitBoard {
 
 /** Zones avec titre, zones imbriquées, rectangles bordés, post-it nus, textes de toutes tailles, traits, dessins et ombre. */
 export function retrospectiveBoard() {
-  const board = new PdfkitBoard(4000, 1747.02);
+  const board = new PdfkitBoard(4000, 1750.02);
   board.words(80, 40, 1500, 280, ['Bilan'], { size: 216 });
   // Une zone : son fond, puis sa bordure décalée d’une demi-épaisseur, son titre, et son contenu emboîté.
   board.object(80, 360, area => {
@@ -128,7 +128,7 @@ export function retrospectiveBoard() {
   board.object(2500, 400, card => card.outline(408, 308, { fill: '#000000', fillAlpha: 0.1, at: -4 }).outline(400, 300, { fill: '#ffffff' }));
   // Post-it sans bord : carrés et 5 sur 3, avec ou sans mots ; à côté, un bandeau coloré qui n’en est pas un.
   board.shape(2500, 1100, 138, 138, { fill: '#a9e8c1' }, ['Carré'], { size: 20 }).shape(2660, 1100, 230, 138, { fill: '#ffb9c9' }, ['Large'], { size: 20 }).shape(2910, 1100, 230, 138, { fill: '#ffb9c9' });
-  board.shape(2500, 1300, 535, 130, { fill: '#bcd9ff' }, ['Un bandeau'], { size: 32 });
+  board.shape(2500, 1300, 540, 130, { fill: '#bcd9ff' }, ['Un bandeau'], { size: 32 });
   // Tracés invisibles, puis une icône faite de deux dessins pleins.
   board.object(3300, 400, empty => empty.write('0 0 m 200 0 l 200 90 l h', '0 w', '/DeviceRGB CS 0 0 0 SCN', '/Gt0 gs', '/DeviceRGB cs 0 0 0 scn', '/Gs0 gs', 'S'));
   board.object(3300, 600, icon => icon.write('/DeviceRGB cs 0 0 0 scn', '/Gs100 gs', '0 0 m 47 10 l 30 30 l 44 69 l 12 50 l h f', '10 60 m 40 0 90 40 60 70 c 50 90 20 95 30 80 c 5 78 12 70 10 60 c h f'));
@@ -149,7 +149,7 @@ function folded(words, room, size) {
 }
 /** Un tableau très large où chaque texte remplit presque sa boîte, une carte au nombre énorme et un trait sans longueur. */
 export function denseBoard() {
-  const board = new PdfkitBoard(8928.76, 1747.02), looks = [[810, 77, 26], [354, 169, 26], [138, 138, 16], [230, 138, 20], [300, 200, 26], [420, 110, 24], [535, 130, 32], [260, 90, 22]];
+  const board = new PdfkitBoard(9000.76, 1750.02), looks = [[800, 80, 26], [350, 170, 26], [138, 138, 16], [230, 138, 20], [300, 200, 26], [420, 110, 24], [540, 130, 32], [260, 90, 22]];
   let x = 60, y = 60, from = 0;
   for (let index = 0; index < 64; index += 1) {
     const [w, h, size] = looks[index % looks.length], border = index % 3 && w > 230 ? 3 : 0, room = w - 2 * (border / 2) - 13, count = Math.max(1, Math.floor((h - border) / (size * 1.21)));
@@ -165,12 +165,15 @@ export function denseBoard() {
     board.shape(x, y, w, h, { fill: ['#ffe27a', '#bcd9ff', '#a9e8c1'][index % 3], ...(border && { stroke: '#2458a6', width: border }) }, folded(words, room, size), { size, border: border / 2 });
     x += w + 60;
   }
-  board.object(6000, 1380, card => card.outline(532, 330, { fill: '#383838', fillAlpha: 0.1, at: -3 }).outline(526, 324, { fill: '#ffffff', stroke: '#cccccc', width: 1 })
+  board.object(6000, 1380, card => card.outline(536, 336, { fill: '#383838', fillAlpha: 0.1, at: -3 }).outline(530, 330, { fill: '#ffffff', stroke: '#cccccc', width: 1 })
     .words(30, 20, 460, 40, [[['Total', { bold: true }]]], { size: 24, color: '#2458a6' }).words(30, 70, 460, 250, ['42'], { size: 216 }));
   // Des chiffres énormes dans des post-it, et des citations que leur guillemet fait déborder.
-  [82, 90, 100, 100, 82].forEach((size, index) => board.shape(200 + index * 160, 1560, 138, 138, { fill: '#ffe27a' }, [[[String(index + 1), { bold: true }]]], { size, border: 0 }));
+  [82, 90, 100, 100, 130].forEach((size, index) => board.shape(200 + index * 160, 1560, 138, 138, { fill: '#ffe27a' }, [[[String(index + 1), { bold: true }]]], { size, border: 0 }));
   const quotes = ['« Nous voulons surtout préparer ensemble les prochaines rencontres de la rentrée »', '“ Nous voulons surtout préparer ensemble les prochaines rencontres de rentrée ”', '" Nous voulons préparer ensemble les toutes prochaines rencontres de rentrée "'];
   for (let index = 0; index < 12; index += 1) { const w = 262 + index * 9, lines = folded(quotes[index % 3].split(' '), w - 13, 30); board.words(1200 + index * 380, 1200, w, lines.length * 36.3 + 13, lines, { size: 30 }); }
+  // Un corps de plusieurs lignes, puis un grand nombre juste dessous.
+  const body = folded(lorem.slice(0, 16), 447, 26);
+  board.object(7300, 1160, card => card.outline(500, 520, { fill: '#ffffff', stroke: '#cccccc', width: 1 }).words(20, 10, 460, body.length * 31.5, body, { size: 26 }).words(20, 10 + body.length * 31.5, 460, 220, ['73'], { size: 180 }));
   board.object(7000, 1200, empty => empty.write('1.5 1.5 m 1.5 1.5 l', '3 w', '[] 0 d', '/DeviceRGB CS 0 0 0 SCN', '/Gt100 gs', 'S'));
   return board;
 }

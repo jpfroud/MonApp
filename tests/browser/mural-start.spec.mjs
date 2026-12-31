@@ -140,7 +140,7 @@ test('arrêter la lecture d’un grand tableau, puis le reprendre en entier', as
   await registerByApi(page, 'Camille Martin');
   await page.goto('/');
   const sheet = new Sheet(14_000, 9000);
-  for (let index = 0; index < 4000; index += 1) sheet.note(20 + index % 80 * 170, 20 + Math.floor(index / 80) * 170, ['#ffe27a', '#a9e8c1', '#ffb9c9'][index % 3], [`Note ${index}`], { shadow: index % 2 === 0 });
+  for (let index = 0; index < 4000; index += 1) sheet.note(20 + index % 80 * 170, 20 + Math.floor(index / 80) * 170, ['#ffe27a', '#a9e8c1', '#ffb9c9'][index % 3], index % 4 ? [`Note ${index}`] : ['Une phrase', 'assez longue pour', 'remplir toute la', 'note, avec des', `mots ${index}`], { shadow: index % 2 === 0, size: index % 4 ? 16 : 20 });
   const file = pdf('Grand.pdf', [sheet]);
   await button(page.locator('.library-actions'), 'Venir de Mural').click();
   await field(page).setInputFiles(file);
@@ -312,7 +312,8 @@ test('tableau large et dense : aucun texte coupé, aucun mot brisé, un nom prop
   const preview = button(start(page), 'Agrandir l’aperçu'), small = await preview.boundingBox();
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/mural-large.png` });
   expect(small.width).toBeGreaterThan(700);
-  await preview.click();
+  await preview.focus();
+  await page.keyboard.press('Enter');
   expect((await button(start(page), 'Réduire l’aperçu').boundingBox()).width).toBeGreaterThan(small.width * 1.8);
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/mural-large-grand.png` });
   const drawn = await page.evaluate(async () => {
@@ -324,7 +325,7 @@ test('tableau large et dense : aucun texte coupé, aucun mot brisé, un nom prop
   const objects = await scene(page, (await boards(page))[0].id), plain = text => text.replace(/\s+/gu, ' ').replace(/(\p{L}-) /gu, '$1').trim(); // « rendez- | vous » : une coupure permise
   const shown = drawn.map(lines => plain(lines.join(' ')));
   const written = objects.filter(({ text }) => text);
-  expect(written).toHaveLength(83);
+  expect(written).toHaveLength(85);
   for (const { text, type, w, h } of written) expect(shown, `${type} ${w} × ${h}`).toContain(plain(text));
   // Aucune citation ne finit sur un guillemet seul, et chaque boîte a la hauteur de toutes ses lignes.
   for (const lines of drawn) if (lines.length > 1) expect(lines.at(-1).trim()).toMatch(/[\p{L}\p{N}]/u);
@@ -333,15 +334,23 @@ test('tableau large et dense : aucun texte coupé, aucun mot brisé, un nom prop
   expect([quotes.length, quoteLines.length]).toEqual([12, 12]);
   for (const [index, { text, h }] of quotes.entries()) expect(h, text).toBeGreaterThanOrEqual(quoteLines[index].length * 30 * 1.35);
   // Un chiffre qui remplissait son post-it le remplit encore.
-  const digits = [82, 90, 100, 100, 82];
-  for (const [index, size] of digits.entries()) expect(objects.find(({ text, type }) => type === 'sticky' && text === String(index + 1)).fontSize ?? 0, `chiffre ${index + 1}`).toBeGreaterThanOrEqual(size * 0.7);
+  for (const [index, size] of [82, 90, 100, 100, 130].entries()) {
+    const digit = objects.find(({ text, type }) => type === 'sticky' && text === String(index + 1)).fontSize ?? 0;
+    expect(digit, `chiffre ${index + 1}`).toBeGreaterThanOrEqual(Math.min(size, 110) * 0.7);
+    // Et son bas reste dans la note, marges comprises.
+    expect(digit * 1.2, `bas du chiffre ${index + 1}`).toBeLessThan(138 - 20);
+  }
+  // Un corps de plusieurs lignes s’arrête au-dessus du nombre écrit sous lui.
+  const long = objects.find(({ type, text, fontSize }) => type === 'text' && text.length > 60 && fontSize <= 26 && fontSize > 5 && !/^[«“"]/u.test(text)), count = objects.find(({ text }) => text === '73');
+  const longLines = Math.round(long.h / (long.fontSize * 1.35));
+  expect(long.y + longLines * long.fontSize * 1.35 - long.fontSize * 0.35).toBeLessThanOrEqual(count.y + count.h / 2 - 180 * 0.35 + 1);
   // Le titre reste au-dessus du nombre, sur sa propre ligne d’écriture.
   const [title, score] = ['Total', '42'].map(value => objects.find(({ text }) => text === value));
   expect(title.y + 24 * 1.35).toBeLessThan(score.y + score.h / 2 - 216 * 0.4);
   // La carte garde son grand nombre et son petit titre, chacun à sa taille ; le trait sans longueur n’existe pas.
   expect(objects.find(({ text }) => text === '42')).toMatchObject({ type: 'text', fontSize: 216 });
   expect(objects.find(({ text }) => text === 'Total')).toMatchObject({ type: 'text', fontSize: 24, fontWeight: 'bold', textColor: '#2458a6' });
-  expect(objects.find(({ w, h }) => w === 526 && h === 324)).toMatchObject({ type: 'rect', fill: '#ffffff', stroke: '#cccccc' });
+  expect(objects.find(({ w, h }) => w === 530 && h === 330)).toMatchObject({ type: 'rect', fill: '#ffffff', stroke: '#cccccc' });
   expect(objects.filter(({ points }) => points)).toHaveLength(0);
   if (process.env.SHOTS) { await button(start(page), 'Ouvrir mon tableau').click(); await expect(page.locator('#connection-status')).toContainText('En direct'); await page.waitForTimeout(3000); await page.screenshot({ path: `${process.env.SHOTS}/mural-dense.png` }); }
 });

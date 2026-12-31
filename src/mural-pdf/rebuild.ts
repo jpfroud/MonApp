@@ -84,17 +84,18 @@ const inside = ({ x, y, w, h, angle }: Outline, px: number, py: number) => {
 const lineBox = ({ u0, u1, v, size, angle }: TextLine) => boxOf([[u0, v - size * 0.8], [u1, v - size * 0.8], [u0, v + size * 0.2], [u1, v + size * 0.2]]
   .flatMap(([u, across]) => { const { x, y } = onBoard(u, across, angle); return [x, y]; }));
 
-export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
+export function rebuild(page: PageMarks, { id, isShadow = () => false, links = [], comparisons = rebuildLimits.comparisons }: {
   /** Identifiant d’un objet neuf. */ id: () => string;
   /** Vrai si les points de cette image sont ceux d’une ombre : gris, à demi transparents. */ isShadow?: (mark: ImageMark) => boolean;
-  /** Adresse posée sur cette place par le PDF. */ link?: (box: Box) => string | undefined;
+  /** Adresses que le PDF pose sur la page. */ links?: readonly { box: Box; url: string }[];
+  /** Comparaisons permises : moins pour une analyse que personne n’a demandée. */ comparisons?: number;
 }): Rebuilt {
   const counts: Counts = { sticky: 0, shape: 0, text: 0, line: 0, area: 0, picture: 0, frozen: 0, shadow: 0, unseen: page.unseen, simplified: 0, cutText: 0, illegible: page.illegible, faint: 0, smaller: 0, notes: 0 };
   const whole: Box = { x0: 0, y0: 0, x1: page.width, y1: page.height };
   const shapes: Shape[] = [], lines: Line[] = [], texts: TextMark[] = [], rest: Mark[] = [], heads: { box: Box; op: number; mark: PathMark; points: [number, number][]; used: boolean }[] = [];
   const strokesUnder: { box: Box; op: number; mark: PathMark; used: boolean }[] = [];
 
-  const budget = { left: rebuildLimits.comparisons };
+  const budget = { left: comparisons };
 
   // 1. Reconnaître chaque tracé.
   for (const seen of page.marks) {
@@ -485,9 +486,12 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
   // 8. Objets.
   const objects: RebuiltObject[] = [], formats: Rebuilt['formats'] = [], unwrapped: string[] = [], baselines: Rebuilt['baselines'] = [];
   const faded = (color: string, value: number) => value < 0.99 ? color + Math.round(value * 255).toString(16).padStart(2, '0') : color;
+  const addresses = grid<Placed & { url: string }>();
+  for (const [op, { box, url }] of links.entries()) addresses.add({ box, op, url });
+  const link = (box: Box) => links.length ? addresses.at(...middle(box)).sort((a, b) => a.op - b.op)[0]?.url : undefined;
   const opacity = (value: number) => value < 0.99 ? { opacity: Math.round(value * 100) / 100 } : {};
   const pattern = (dash: number[], width: number) => !dash.length ? {} : { linePattern: dash[0] <= 1.6 * width ? 'dotted' as const : 'dashed' as const };
-  const linked = (box: Box) => { const linkUrl = link?.(box); return linkUrl ? { linkUrl } : {}; };
+  const linked = (box: Box) => { const linkUrl = link(box); return linkUrl ? { linkUrl } : {}; };
 
   function wording(objectId: string, written: Written) {
     let { text, runs } = written;
@@ -660,7 +664,7 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
   for (const { object, leftover, box: seen } of placed) {
     const own = object && areas.get(object.id);
     const box = own ? boxed(own) : seen;
-    if (leftover) leftover.link = link?.(box);
+    if (leftover) leftover.link = link(box);
     const parent = own ? parentsOf(box, own.op, own).find(({ area }) => area) : largest(box);
     const above = parent && root.get(parent.id);
     if (parent && above && above.depth + 1 < frameHierarchyLimits.depth && (members.get(above.id) ?? 1) < frameHierarchyLimits.members) {

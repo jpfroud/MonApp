@@ -5,6 +5,7 @@ import { encodeCanvas } from '../encode-canvas';
 import type { BoardObject } from '../model';
 import { openPdfDocument, untilAborted } from '../pdf-import';
 import { locale, t } from '../i18n/text.ts';
+import { boardTitle } from './board-title.ts';
 import { fitTexts } from './fit-texts';
 import { knownMaker, pageDiagnostic, type PdfDiagnostic } from './diagnostic.ts';
 import { inkless, paints, pdfOps, readMarks, TooComplexPage, type Box, type ImageMark, type OperatorList, type PageMarks, type PdfFont } from './marks.ts';
@@ -27,13 +28,6 @@ export async function fileKind(file: Blob): Promise<BoardFileKind> {
   return start.length && !start.includes(0) ? 'text' : 'unknown';
 }
 
-/** Mural nomme son export « Mots_du_titre_AAAA-MM-JJ_HH-MM-SS.pdf » ; le navigateur y ajoute « (1) ». Le titre seul fait un bon nom. */
-export function boardName(fileName: string) {
-  const whole = fileName.replace(/\.(?:pdf|csv|zip|txt)$/iu, '').replace(/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/gu, ' ');
-  const title = whole.replace(/[_ ]\d{4}-\d{2}-\d{2}[_ ]\d{2}-\d{2}-\d{2}(?: ?\(\d+\))?$/u, ''), dated = title !== whole;
-  const words = (dated || !/\s/u.test(title.trim())) && /[^_]_[^_]/u.test(title) ? title.replaceAll('_', ' ') : title;
-  return words.replace(/\s+/gu, ' ').trim().slice(0, 120).replace(/\p{Cs}/gu, '') || t('Tableau repris de Mural');
-}
 const emptyCounts = (): Counts => ({ sticky: 0, shape: 0, text: 0, line: 0, area: 0, picture: 0, frozen: 0, shadow: 0, unseen: 0, simplified: 0, cutText: 0, illegible: 0, faint: 0, smaller: 0, notes: 0 });
 
 /** Une archive devient les fichiers qu’elle contient ; tout autre fichier reste seul. Une archive dans l’archive ne s’ouvre pas. */
@@ -54,7 +48,7 @@ export async function readBoardFile(file: File, signal: AbortSignal, progress?: 
   if (kind === 'text' && file.size <= notesCsvLimits.bytes && !/^\s*</u.test(await file.slice(0, 200).text())) {
     const notes = notesFromCsv(decoded(await file.arrayBuffer()), () => crypto.randomUUID());
     signal.throwIfAborted();
-    if (notes) return { name: boardName(file.name), kind: 'csv', objects: notes.objects, textFormats: [], counts: { ...emptyCounts(), sticky: notes.objects.length, cutText: notes.cut }, pages: 1, flat: false, omitted: notes.left, missingPictures: 0 };
+    if (notes) return { name: (boardTitle(file.name) || t('Tableau repris de Mural')), kind: 'csv', objects: notes.objects, textFormats: [], counts: { ...emptyCounts(), sticky: notes.objects.length, cutText: notes.cut }, pages: 1, flat: false, omitted: notes.left, missingPictures: 0 };
   }
   throw new Error(t('Ce fichier n’est pas un export de Mural. Dans Mural, choisissez le format « PDF file ».'));
 }
@@ -66,15 +60,17 @@ function decoded(bytes: ArrayBuffer) {
 }
 
 /** Vrai si la première page a l’air d’un tableau : plusieurs post-it. Un rapport ou une facture n’en a pas. */
+/** Bornes du coup d’œil donné d’office à un PDF lâché sur un tableau : personne ne l’a demandé, il ne doit rien ralentir. */
+const glance = Object.freeze({ bytes: 30 * 1024 * 1024, seconds: 10, operations: 300_000, marks: 20_000, segments: 200_000, glyphs: 300_000, depth: 1000, comparisons: 4_000_000 });
 const judged = new WeakMap<File, boolean>();
 export async function looksLikeBoard(file: File, signal: AbortSignal) {
   const known = judged.get(file);
   if (known !== undefined) return known;
-  if (file.size > boardFileLimits.bytes || await fileKind(file) !== 'pdf') return false;
+  if (file.size > glance.bytes || await fileKind(file) !== 'pdf') return false;
   const { pdf, alive, close } = await openPdfDocument(file, signal, { fontDetails: true });
   try {
-    const analyse = async (document: PDFDocumentProxy, work: AbortSignal) => analysed(await untilAborted(document.getPage(1), work), document, work);
-    const { counts } = (await analyse(pdf, AbortSignal.any([signal, alive, AbortSignal.timeout(30_000)]))).result;
+    const analyse = async (document: PDFDocumentProxy, work: AbortSignal) => analysed(await untilAborted(document.getPage(1), work), document, work, true);
+    const { counts } = (await analyse(pdf, AbortSignal.any([signal, alive, AbortSignal.timeout(glance.seconds * 1000)]))).result;
     judged.set(file, counts.sticky >= 3);
     return counts.sticky >= 3;
   } finally { void close().catch(() => {}); }
@@ -114,11 +110,12 @@ async function readPdf(file: File, signal: AbortSignal, progress?: ReadingProgre
     const { objects: placed, textFormats, baselines } = sceneOf(scenes, number => t('Page {number}', { number }));
     // Trop lourd : inutile de mettre en page des milliers de textes pour l’apprendre.
     if (sceneProblem(placed, textFormats)) throw new Error(t('Ce tableau est trop lourd. Dans Mural, choisissez « Selection » pour l’exporter en plusieurs morceaux.'));
-    const { objects, smaller } = fitTexts(placed, textFormats, new Set(scenes.flatMap(({ unwrapped }) => unwrapped)), baselines);
+    const { objects, smaller, cut } = await fitTexts(placed, textFormats, new Set(scenes.flatMap(({ unwrapped }) => unwrapped)), baselines, breather(work));
     counts.smaller = smaller;
+    counts.cutText += cut;
     work.throwIfAborted();
     if (!objects.length) throw new Error(t('Ce PDF ne montre rien à reprendre.'));
-    return { name: boardName(file.name), kind: 'pdf', objects, textFormats, counts, pages, flat, omitted: pdf.numPages - pages, missingPictures, diagnostic };
+    return { name: (boardTitle(file.name) || t('Tableau repris de Mural')), kind: 'pdf', objects, textFormats, counts, pages, flat, omitted: pdf.numPages - pages, missingPictures, diagnostic };
   } catch (error) {
     signal.throwIfAborted();
     if (deadline.aborted) throw new Error(t('Ce tableau est trop long à lire ici. Dans Mural, choisissez « Selection » pour l’exporter en plusieurs morceaux.'));
@@ -128,6 +125,16 @@ async function readPdf(file: File, signal: AbortSignal, progress?: ReadingProgre
     patience.stop();
     void close().catch(() => {});
   }
+}
+
+/** Rend la main à la page toutes les 40 ms, et s’arrête si la personne ou le délai le demande. */
+function breather(signal: AbortSignal) {
+  let since = performance.now();
+  return () => {
+    signal.throwIfAborted();
+    if (performance.now() - since < 40) return;
+    return new Promise<void>(resolve => { setTimeout(() => { since = performance.now(); resolve(); }); });
+  };
 }
 
 /** Délai compté page visible seulement : dans un onglet caché, le navigateur suspend le dessin, et la lecture reprend au retour. */
@@ -152,7 +159,7 @@ async function draw(page: PDFPageProxy, canvas: HTMLCanvasElement, box: Box, sca
 }
 
 /** Lit une page sans en dessiner aucune image. */
-async function analysed(page: PDFPageProxy, pdf: PDFDocumentProxy, signal: AbortSignal) {
+async function analysed(page: PDFPageProxy, pdf: PDFDocumentProxy, signal: AbortSignal, light = false) {
   const { width, height, transform } = page.getViewport({ scale: 1 });
   if (![width, height].every(value => Number.isFinite(value) && value > 0 && value <= 1e6)) throw new Error(t('Les dimensions de cette page sont invalides.'));
   // Un premier passage sans rien peindre : il attend les polices et les images, et montre la suite de gestes que les suivants rejoueront.
@@ -163,15 +170,14 @@ async function analysed(page: PDFPageProxy, pdf: PDFDocumentProxy, signal: Abort
   signal.throwIfAborted();
   const layers = await untilAborted(pdf.getOptionalContentConfig({ intent: 'display' }), signal);
   const fonts = new Map<string, PdfFont>();
-  const marks = readMarks(list, { width, height, transform, visible: layer => { try { return layers.isVisible(layer as never); } catch { return false; } },
+  const marks = readMarks(list, { width, height, transform, ...(light && { limits: glance }), visible: layer => { try { return layers.isVisible(layer as never); } catch { return false; } },
     font: name => {
       const known = fonts.get(name) ?? (page.commonObjs.has(name) ? page.commonObjs.get(name) as PdfFont : undefined);
       if (known) fonts.set(name, known);
       return known;
     } });
   const { links, notes } = await linksOf(page, signal), shadows = new Map<string, boolean>();
-  const result = rebuild(marks, { id: () => crypto.randomUUID(), isShadow: mark => shadowed(page, mark, shadows),
-    link: box => links.find(link => (box.x0 + box.x1) / 2 >= link.box.x0 && (box.x0 + box.x1) / 2 <= link.box.x1 && (box.y0 + box.y1) / 2 >= link.box.y0 && (box.y0 + box.y1) / 2 <= link.box.y1)?.url });
+  const result = rebuild(marks, { id: () => crypto.randomUUID(), isShadow: mark => shadowed(page, mark, shadows), links, ...(light && { comparisons: glance.comparisons }) });
   result.counts.notes = notes;
   return { width, height, list, fonts, marks, result };
 }
@@ -198,7 +204,7 @@ async function readPage(pdf: PDFDocumentProxy, number: number, signal: AbortSign
         continue;
       }
       if (url) { used += url.length; pictures.push({ ...place, type: 'image', url }); }
-      else { counts[kind] -= 1; missing += 1; pictures.push({ ...place, type: 'rect', shape: 'rectangle', fill: '#f1f3f5', stroke: '#868e96', strokeWidth: 1, fontSize: 14, text: t('Image non reprise') }); }
+      else { counts[kind] -= 1; missing += 1; pictures.push({ ...place, type: 'rect', shape: 'rectangle', fill: '#f1f3f5', stroke: '#868e96', strokeWidth: 1, text: t('Image non reprise') }); }
     }
     return { width, height, objects: [...objects, ...pictures].sort((a, b) => a.op - b.op), formats, counts, unwrapped, baselines, pictureBytes: used, bytes: own + used, missing };
   } finally {

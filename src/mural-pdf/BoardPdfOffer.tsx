@@ -8,7 +8,7 @@ const MuralStart = lazy(() => import('./MuralStart'));
  * Un PDF lâché sur un tableau ouvert y devient un fichier, comme avant. S’il ressemble à un tableau exporté, la page propose en plus d’en
  * faire un nouveau tableau modifiable. Le tableau ouvert n’est jamais changé par cette proposition.
  */
-export default function BoardPdfOffer({ files, accountId, openBoard, done }: { files: readonly File[]; accountId: string; openBoard: (id: string) => void; done: () => void }) {
+export default function BoardPdfOffer({ files, accountId, openBoard, done }: { files: readonly File[]; accountId: string; /** Faux si le tableau ouvert retient la personne ; il dit alors pourquoi. */ openBoard: (id: string) => boolean | void; done: () => void }) {
   const [found, setFound] = useState<readonly File[]>();
   /** Figés à l’ouverture : un dépôt de plus ne les ajouterait pas deux fois. */
   const [opened, setOpened] = useState<readonly File[]>();
@@ -33,7 +33,7 @@ export default function BoardPdfOffer({ files, accountId, openBoard, done }: { f
   }, [files]);
   if (opened) return <Dialog title={t('Venir de Mural')} icon="upload" wide dismissible={!importing} onClose={done}>
     <Suspense fallback={<p className="field-hint" role="status">{t('Chargement de l’import…')}</p>}>
-      <MuralStart accountId={accountId} files={opened} close={done} setImporting={setImporting} openBoard={openBoard}/>
+      <MuralStart accountId={accountId} files={opened} close={done} setImporting={setImporting} openBoard={id => { if (openBoard(id) === false) done(); }}/>
     </Suspense>
   </Dialog>;
   if (!found) return null;

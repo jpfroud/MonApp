@@ -4,11 +4,13 @@ import { zipSync, strToU8 } from 'fflate';
 import { jsPDF } from 'jspdf';
 import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { boardObjectInput } from '../../server/validation.mjs';
+import { boardTitle } from '../../src/mural-pdf/board-title.ts';
 import { knownMaker, pageDiagnostic } from '../../src/mural-pdf/diagnostic.ts';
 import { inkless, pdfOps, readingOrder, readMarks, TooComplexPage } from '../../src/mural-pdf/marks.ts';
 import { notesFromCsv } from '../../src/mural-pdf/notes-csv.ts';
 import { rebuild, rebuildLimits } from '../../src/mural-pdf/rebuild.ts';
 import { sceneOf, sceneProblem, sceneScale } from '../../src/mural-pdf/scene.ts';
+import { writeBlock } from '../../src/mural-pdf/text-lines.ts';
 import { unpackAll } from '../../src/mural-pdf/unpack.ts';
 import { paragraphs } from '../../src/mural-pdf/pasted.ts';
 import { pdfFile, Sheet, textWidth, workshopSheet } from '../support/mural-pdf.mjs';
@@ -231,6 +233,23 @@ test('archive : un PDF d’abord, un CSV sinon, et jamais plus que les limites',
     const read = unpackAll(lying).files;
     assert.ok(read.every(({ bytes }) => bytes.length <= 1_000_000));
   }
+  // Une entrée copiée qui annonce moins qu’elle ne contient, un second sommaire ZIP64, et mille entrées qui montrent la même copie.
+  const stored = zipSync({ 'a.pdf': [new Uint8Array(500_000), { level: 0 }] }), entry = view => view.getUint32(view.byteLength - 6, true);
+  const short = stored.slice(), shortView = new DataView(short.buffer);
+  shortView.setUint32(entry(shortView) + 24, 10, true);
+  assert.deepEqual(unpackAll(short).files, []);
+  const locator = new Uint8Array(stored.length + 20), cut = stored.length - 22;
+  locator.set(stored.subarray(0, cut)); new DataView(locator.buffer).setUint32(cut, 0x07064b50, true); locator.set(stored.subarray(cut), cut + 20);
+  assert.deepEqual(unpackAll(locator).files, []);
+  const big = zipSync({ 'a.pdf': [new Uint8Array(30 * 1024 * 1024), { level: 0 }] }), start = entry(new DataView(big.buffer)), record = big.subarray(start, big.length - 22), copies = 9;
+  const piled = new Uint8Array(start + record.length * copies + 22);
+  piled.set(big.subarray(0, start));
+  for (let index = 0; index < copies; index += 1) { piled.set(record, start + record.length * index); piled[start + record.length * index + 46] = 97 + index; }
+  piled.set(big.subarray(big.length - 22), piled.length - 22);
+  const piledView = new DataView(piled.buffer), tail = piled.length - 22;
+  piledView.setUint16(tail + 8, copies, true); piledView.setUint16(tail + 10, copies, true); piledView.setUint32(tail + 12, record.length * copies, true);
+  const pile = unpackAll(piled);
+  assert.deepEqual([pile.files.length, pile.left], [3, 6]);
   assert.deepEqual(unpackAll(new Uint8Array([0x50, 0x4b, 3, 4])).files, []);
 });
 
@@ -361,6 +380,11 @@ test('fichiers faits pour figer la page : refusés ou lus en peu de temps', asyn
   const mixed = { fnArray: [pdfOps.beginText, pdfOps.showText, pdfOps.constructPath, pdfOps.showText], argsArray: [[], [[]], [pdfOps.fill, 'a'], [[]]] };
   assert.deepEqual([...inkless(mixed, new Set([3]), { masks: new Set(), clippers: new Set([2]), advances }).keys()].sort(), [1, 2]);
   assert.deepEqual([...inkless(mixed, new Set([2, 3]), { masks: new Set(), clippers: new Set([2]), advances }).keys()], [1]);
+  // Des milliers de liens sous des milliers de textes se comptent aussi.
+  const page = { width: 1000, height: 1000, masks: new Set(), clippers: new Set(), advances: new Map(), unseen: 0, illegible: 0, marks: Array.from({ length: 5000 }, (_, op) => ({ kind: 'text', op, box: { x0: 100, y0: 100, x1: 200, y1: 110 }, alpha: 1, odd: false, blend: false, cut: false, text: 'a', x: 100 + op * 40 % 700, y: 110 + op % 80 * 9, angle: 0, size: 6, width: 5, color: '#000000', bold: false, italic: false, word: 5, open: true })) };
+  const links = Array.from({ length: 2000 }, () => ({ box: { x0: 0, y0: 0, x1: 1000, y1: 1000 }, url: 'https://exemple.test/' }));
+  let next = 0;
+  assert.throws(() => rebuild(page, { id: () => `l${next += 1}`, links, comparisons: 1_000_000 }), TooComplexPage);
   // Un grand tableau honnête, plein d’images dispersées, passe.
   const busy = await draw(sheet => { for (let index = 0; index < 600; index += 1) sheet.image(index % 40 * 40, Math.floor(index / 40) * 60, 14, 14); for (let index = 0; index < 3000; index += 1) sheet.note(index % 60 * 26, Math.floor(index / 60) * 19 + 15, '#ffe27a', ['a'], { side: 12, size: 4, shadow: false }); });
   assert.equal(busy.counts.sticky, 3000);
@@ -401,11 +425,22 @@ test('grammaire d’un export réel, décrite sans son contenu : arbre d’objet
 
 test('écarts vus sur un export réel : carte à deux tailles, trait sans longueur', async () => {
   const page = await read(denseBoard().file());
-  const card = page.objects.find(({ w, h }) => w === 526 && h === 324);
+  const card = page.objects.find(({ w, h }) => w === 530 && h === 330);
   assert.deepEqual([card.type, card.text], ['rect', undefined]);
   assert.deepEqual(['Total', '42'].map(text => page.objects.find(object => object.text === text)).map(({ type, fontSize }) => [type, fontSize]), [['text', 24], ['text', 216]]);
   assert.deepEqual([page.counts.line, page.leftovers.length, page.counts.unseen], [0, 0, 0]);
   // Avec des bouts ronds, le même trait est un point : il se voit, donc il reste.
   const dot = await draw(sheet => sheet.write('1 J 6 w 0 0 0 RG 300 300 m 300 300 l S'));
   assert.equal(dot.counts.line, 1);
+});
+
+test('nom du tableau : le titre, sans la date que Mural ajoute', () => {
+  for (const [file, title] of [['Bilan_de_mars_2026-12-31_10-20-30.pdf', 'Bilan de mars'], ['Bilan_de_mars_2026-12-31_10-20-30 (1).pdf', 'Bilan de mars'], ['Plan 2027_v2.pdf', 'Plan 2027_v2'],
+    ['mon_plan.pdf', 'mon plan'], ['_2026-12-31_10-20-30.pdf', ''], ['Réunion 2026-12-31.pdf', 'Réunion 2026-12-31'], ['\u202egnp.pdf', 'gnp']]) assert.equal(boardTitle(file), title, file);
+});
+
+test('chinois : une ligne coupée par la largeur se rejoint sans espace', async () => {
+  const line = (text, v, u1) => ({ angle: 0, size: 16, u0: 0, u1, v, op: v, pieces: [{ text, bold: false, italic: false, color: '#000000' }], word: u1, open: true, alpha: 1 });
+  assert.equal(writeBlock([line('我们准备下一次', 0, 112), line('会议', 20, 32)], 116).text, '我们准备下一次会议');
+  assert.equal(writeBlock([line('Nous préparons la', 0, 112), line('réunion', 20, 50)], 116).text, 'Nous préparons la réunion');
 });
