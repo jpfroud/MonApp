@@ -122,7 +122,10 @@ function Retirer-Restes([string]$lieu) {
 
 # Sans ExtractToDirectory : celui de Windows PowerShell 5.1 rouvre chaque fichier pour sa date, ce qu'un antivirus peut refuser.
 function Decompresser([string]$zip, [string]$vers) {
-  $racine = [IO.Path]::GetFullPath((Join-Path $vers '.')).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+  # Le dossier d'abord : Windows peut écrire autrement un chemin court (NOM~1) selon qu'il existe ou non.
+  $vers = [IO.Directory]::CreateDirectory($vers).FullName
+  $vers = [IO.Path]::GetFullPath($vers)
+  $racine = $vers.TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
   $archive = Insister { [IO.Compression.ZipFile]::OpenRead($zip) }
   try {
     foreach ($piece in $archive.Entries) {
@@ -173,7 +176,7 @@ function Recuperer-Version([string]$nouvelle) {
   # Un ZIP déjà là sert s'il est le bon ; sinon il reste tel quel.
   $recu = ''
   try {
-    if (-not (Test-Path -LiteralPath $zip -PathType Leaf) -or (Somme-De $zip) -ne $attendue) {
+    if (-not (Test-Path -LiteralPath $zip -PathType Leaf) -or (Insister { Somme-De $zip }) -ne $attendue) {
       Dire "Téléchargement de Canevif $nouvelle, quelques centaines de Mo…"
       $recu = Join-Path $lieu "$nom.$([Guid]::NewGuid().ToString('N')).partiel"
       $zip = $recu

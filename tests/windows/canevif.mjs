@@ -852,6 +852,16 @@ test('la commande à coller, deux fois dans la même fenêtre : le reste du prem
   assert.equal(done.code, 0, done.output);
   assert.equal(serves(), '1.0.1');
   assert.deepEqual(folders(), ['canevif-1.0.1']);
+  // Le même reste, que le ménage n’a pas pu effacer.
+  rmSync(join(at, 'canevif-1.0.1'), { recursive: true, force: true });
+  const key = 'v1.0.1/installer.ps1', own = '$qui -eq "$PID" -or ';
+  assert.equal(publication.files[key].split(own).length, 2);
+  publication.files[key] = publication.files[key].replace(own, () => '');
+  const direct = await paste();
+  assert.equal(direct.code, 0, direct.output);
+  assert.match(direct.output, /Decompression directement/u);
+  assert.deepEqual(folders(), ['canevif-1.0.1']);
+  assert.ok(marked(join(at, 'canevif-1.0.1')) && !existsSync(join(at, 'canevif-1.0.1', '.en-cours')));
 });
 
 test('la commande à coller : le dossier qu’une autre fenêtre vient de poser n’est ni complété, ni effacé', async () => {

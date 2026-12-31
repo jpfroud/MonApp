@@ -58,7 +58,10 @@
   # Sans ExtractToDirectory : celui de Windows PowerShell 5.1 rouvre chaque fichier pour sa date, ce qu un antivirus peut refuser.
   $decompresser = {
     param($vers)
-    $racine = [IO.Path]::GetFullPath((Join-Path $vers '.')).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+    # Le dossier d abord : Windows peut ecrire autrement un chemin court (NOM~1) selon qu il existe ou non.
+    $vers = [IO.Directory]::CreateDirectory($vers).FullName
+    $vers = [IO.Path]::GetFullPath($vers)
+    $racine = $vers.TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
     $archive = & $insister { [IO.Compression.ZipFile]::OpenRead($zip) }
     try {
       foreach ($piece in $archive.Entries) {
@@ -101,6 +104,7 @@
         # Un reste de cette meme fenetre, encore tenu : ne rien y meler.
         if (-not (Test-Path -LiteralPath $essai)) {
           & $decompresser $essai
+          if (-not (& $insister { & $entier $essai })) { throw 'Un fichier decompresse differe de sa somme.' }
           [IO.File]::WriteAllText((Join-Path $essai '.zip-verifie'), $attendue)
           try { & $insister { [IO.Directory]::Move($essai, $dossier) }; $pret = $true } catch { if (-not (& $refuse $_) -and -not (Test-Path -LiteralPath $dossier)) { throw } }
         }
