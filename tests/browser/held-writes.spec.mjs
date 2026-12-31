@@ -46,9 +46,11 @@ for (const [moment, wait] of [['à l’instant où une autre note s’ouvre', 0]
       if (wait) await expect(given).toBeVisible();
       else await page.waitForTimeout(150);
       await page.keyboard.type('Suite', { delay: 30 });
-      await expect(given.getByRole('textbox')).toHaveValue(wait ? /^Note refusé\n\nSuite$/u : 'Note refusé');
+      await expect(given.getByRole('textbox')).toHaveValue(wait ? 'Note refusé\n\nSuite' : /^Note refusé/u);
+      // Machine lente : la fenêtre a pu s’ouvrir au milieu du mot. Chaque lettre est alors d’un côté ou de l’autre, jamais nulle part.
+      const suite = (await given.getByRole('textbox').inputValue()).slice('Note refusé'.length).trim();
       await given.getByRole('button', { name: 'Fermer', exact: true }).last().click();
-      if (!wait) await expect.poll(async () => { await page.keyboard.press('Escape'); return (await f.read()).map(({ text }) => text); }).toEqual(['Suite']);
+      await expect.poll(async () => { await page.keyboard.press('Escape'); return (await f.read()).map(({ text }) => text ?? '').join('') + suite; }).toBe('Suite');
     } finally { await f.close(); }
   });
 }

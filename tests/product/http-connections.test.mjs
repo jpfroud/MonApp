@@ -88,7 +88,7 @@ test('told to linger, a stopped process refuses new connections at once until it
   while (performance.now() - asked < 2500) {
     const answer = await fetch(`http://127.0.0.1:${port}/api/ready`, { signal: AbortSignal.timeout(1000) }).then(({ status }) => status, ({ cause, name }) => cause?.code ?? name);
     // Le signal met un instant à arriver sur une machine chargée : d’ici là, le service sert encore. Une fois refusé, plus rien ne passe.
-    told ||= answer !== 200;
+    told ||= answer !== 200 || performance.now() - asked > 1000;
     assert.ok(!told || [503, 'ECONNREFUSED', 'ECONNRESET', 'UND_ERR_SOCKET'].includes(answer), String(answer));
     refused += answer === 'ECONNREFUSED';
     await new Promise(resolve => setTimeout(resolve, 100));

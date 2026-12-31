@@ -6226,9 +6226,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const timer = window.setInterval(() => { if (!writingNow()) { window.clearInterval(timer); setRefusedTextReady(true); } }, 100);
     return () => window.clearInterval(timer);
   }, [returnsText]);
-  /** La fenêtre a pris le clavier à un champ ouvert : les lettres déjà en route rejoignent les textes rendus. */
-  const catchLettersOnTheirWay = useCallback(() => catchTypedTail('', text => { if (text.trim()) setRefusedText(current => ({
-    reason: current?.reason ?? t('Votre saisie s’est fermée avant d’être enregistrée.'), texts: [...current?.texts ?? [], text] })); }, 700), []);
   /** Plusieurs refus peuvent arriver avant le prochain rendu : la fenêtre compte dès maintenant comme ouverte. */
   const setRefusedText = useCallback((next: Parameters<typeof showRefusedText>[0]) => {
     refusedTextShown.current = next !== undefined;
@@ -23610,7 +23607,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       : canEdit ? t('Mise en forme de la sélection') : t('Commandes de la sélection')}
     owner={JSON.stringify([board.id, sync.draftScope, selectionName, mindMapBranchFormatting?.request, cellSelection])} kind={selected?.type} locked={allLocked}>{barControls}</ObjectBar>;
   // Le tableau se ferme parfois avant la réponse au départ : ce n’est alors pas un accès perdu.
-  const refusedTextDialog = refusedText && refusedTextReady && !loggingOut && <RefusedText {...refusedText} tookKeyboard={catchLettersOnTheirWay} close={() => {
+  const refusedTextDialog = refusedText && refusedTextReady && !loggingOut && <RefusedText {...refusedText} close={() => {
     setRefusedText(undefined);
     for (const forget of forgetReturned.current.splice(0)) void forget().catch(() => {});
   }}/>;
