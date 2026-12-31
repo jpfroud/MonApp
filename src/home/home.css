@@ -284,3 +284,4 @@ a.home-entry { text-decoration: none; }
 @media (max-width: 839px) { .admin-offer .button { min-height: 44px; } }
 
 .suspended-notice { --home-line: #e3e8ed; display: grid; width: min(100%, 460px); gap: 10px; font-size: 14px; text-align: start; }
+.home-drop { position: fixed; z-index: 60; inset: 12px; display: grid; place-items: center; border: 3px dashed var(--accent-strong); border-radius: 20px; background: rgb(234 245 244 / 92%); color: #16464a; font-size: 22px; font-weight: 650; pointer-events: none; text-align: center; }

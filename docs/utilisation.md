@@ -448,9 +448,12 @@ Apportez ce qui existe déjà au lieu de le recopier.
 
 **Venir de Mural**
 
-- Au même endroit, « Depuis Mural » reprend vos tableaux à partir du dossier produit par l’outil d’extraction. Demandez ce dossier à la personne qui administre votre espace.
-- Post-it, textes, formes, liaisons, zones, images et étiquettes restent modifiables. Commentaires et résultats de vote deviennent des post-it, dans une zone à droite du tableau.
-- Les dessins à main levée et les grilles ne sont pas repris ; une icône ou un fichier laisse un cadre à son nom. « Télécharger le compte rendu détaillé » dit ce qui a été simplifié ou perdu, et à quel endroit.
+- Dans Mural, ouvrez le tableau, cliquez sur la flèche à droite de son titre, puis sur Download mural. Choisissez PDF file, puis Download.
+- Sur l’accueil, « Venir de Mural » reçoit ce fichier. Vous pouvez aussi le déposer n’importe où sur la page. L’aperçu montre le résultat, puis « Créer mon tableau » le crée, visible de vous seul.
+- Post-it, textes, formes, flèches et zones redeviennent modifiables. Une image ou un dessin non reconnu reste une image, à sa place. Commentaires, votes et auteurs ne sont pas repris.
+- Canevif ne se connecte jamais à Mural : le fichier est lu sur votre appareil. Il garde tout ce que le tableau montre, même sous un autre objet. Relisez avant de partager.
+- Le résultat vous déçoit ? « Enregistrer le diagnostic » décrit la structure du fichier sans texte, image ni nom, pour accompagner un signalement.
+- Votre organisation vous a remis un dossier d’extraction ? « Autres façons de faire » permet de l’importer. Il reprend aussi les étiquettes, les commentaires et les résultats de vote.
 - Le propriétaire d’un espace reprend tous les tableaux d’un coup : dans « Administration de l’espace », ouvrez « Venir de Mural ».
 
 Voir aussi : [Images, vidéos et fichiers](#images-vidéos-et-fichiers), [Tableau en lignes et colonnes](#tableau-en-lignes-et-colonnes), [Exporter](#exporter).

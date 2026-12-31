@@ -448,9 +448,12 @@ Bring in what you already have instead of copying it out.
 
 **Move from Mural**
 
-- In the same place, “From Mural” brings in your boards from the folder made by the extraction tool. Ask the person who administers your workspace for that folder.
-- Sticky notes, text, shapes, connectors, areas, images and tags stay editable. Comments and voting results become sticky notes, in an area to the right of the board.
-- Freehand drawings and tables aren’t brought in; an icon or a file leaves a frame with its name. “Download the detailed report” tells you what was simplified or lost, and where.
+- In Mural, open the board, click the arrow to the right of its title, then Download mural. Choose PDF file, then Download.
+- On the home page, “Move from Mural” takes this file. You can also drop it anywhere on the page. The preview shows the result, then “Create my board” creates it, visible only to you.
+- Sticky notes, texts, shapes, arrows and areas become editable again. An image or an unrecognized drawing stays an image, in its place. Comments, votes and authors are not brought over.
+- Canevif never connects to Mural: the file is read on your device. It keeps everything the board shows, even under another object. Review it before sharing.
+- Not happy with the result? “Save the diagnostic” describes the structure of the file without any text, image or name, to go with a report.
+- Did your organization give you an extraction folder? “Other ways to do it” lets you import it. It also brings over tags, comments and vote results.
 - A workspace’s owner can bring in every board at once: in “Workspace administration”, open “Move from Mural”.
 
 See also: [Images, videos and files](#images-videos-and-files), [Table with rows and columns](#table-with-rows-and-columns), [Export](#export).
