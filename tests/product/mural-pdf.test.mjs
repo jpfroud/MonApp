@@ -260,6 +260,12 @@ test('découpe irrégulière, lettres absentes ou découpe par des lettres : le 
     const folded = await draw(sheet => sheet.write(`q ${contour} W n`).text(150, 330, 'Secret', { size: 10 }).write('Q').within(under => under.text(110, 830, 'Montré'), { clip: [100, 800, 200, 60] }));
     assert.deepEqual(texts(folded), ['Montré'], contour);
   }
+  // Le même triangle parcouru deux fois, et un tour qui oublie un coin : le vide reste vide.
+  for (const [contour, x, y] of [['100 500 m 300 500 l 300 700 l 100 500 l 300 500 l 300 700 l', 110, 320], ['100 500 m 300 500 l 300 700 l 100 500 l 300 500 l 100 700 l', 180, 312]]) {
+    assert.deepEqual(texts(await draw(sheet => sheet.write(`q ${contour} W* n`).text(x, y, 'Secret', { size: 8 }).write('Q'))), [], contour);
+  }
+  const flat = await raw(['BT /F1 16 Tf 0 Tz 1 0 0 1 100 500 Tm (Secret) Tj 100 Tz (Visible) Tj ET']);
+  assert.deepEqual([texts(flat), Math.round(flat.objects[0].x), flat.leftovers.length, flat.counts.unseen], [['Visible'], 100, 0, 1]);
   // Une taille négative écrit vers la gauche, tête en bas : hors de cette découpe-ci, dans celle-là.
   const backwards = await raw(['q 400 480 200 40 re W n BT /F1 -16 Tf 1 0 0 1 400 500 Tm (Secret) Tj ET Q', 'q 200 680 200 40 re W n BT /F1 -16 Tf 1 0 0 1 400 700 Tm (Visible) Tj ET Q']);
   assert.deepEqual(texts(backwards), ['Visible']);
@@ -351,6 +357,10 @@ test('fichiers faits pour figer la page : refusés ou lus en peu de temps', asyn
   assert.ok(performance.now() - begun < 5000);
   // Un tracé qui découpe garde son encre dans un masque, et la perd ailleurs.
   assert.deepEqual([...inkless({ fnArray: [pdfOps.constructPath, pdfOps.constructPath], argsArray: [[pdfOps.fill, 'a'], [pdfOps.fill, 'b']] }, new Set(), { masks: new Set([0]), clippers: new Set([0, 1]), advances })], [[1, [pdfOps.endPath, 'b']]]);
+  // Un tracé posé au milieu d’un bloc de texte n’arrête pas la remontée.
+  const mixed = { fnArray: [pdfOps.beginText, pdfOps.showText, pdfOps.constructPath, pdfOps.showText], argsArray: [[], [[]], [pdfOps.fill, 'a'], [[]]] };
+  assert.deepEqual([...inkless(mixed, new Set([3]), { masks: new Set(), clippers: new Set([2]), advances }).keys()].sort(), [1, 2]);
+  assert.deepEqual([...inkless(mixed, new Set([2, 3]), { masks: new Set(), clippers: new Set([2]), advances }).keys()], [1]);
   // Un grand tableau honnête, plein d’images dispersées, passe.
   const busy = await draw(sheet => { for (let index = 0; index < 600; index += 1) sheet.image(index % 40 * 40, Math.floor(index / 40) * 60, 14, 14); for (let index = 0; index < 3000; index += 1) sheet.note(index % 60 * 26, Math.floor(index / 60) * 19 + 15, '#ffe27a', ['a'], { side: 12, size: 4, shadow: false }); });
   assert.equal(busy.counts.sticky, 3000);

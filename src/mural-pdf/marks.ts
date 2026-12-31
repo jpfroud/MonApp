@@ -18,7 +18,7 @@ export type ImageMark = Common & { kind: 'image'; /** Nom interne de l’image, 
 /** `hollow` : sous une découpe que rien ici ne sait rejouer ; son image montrerait ce que la page cache. */
 export type OtherMark = Common & { kind: 'other' };
 export type Mark = PathMark | TextMark | ImageMark | OtherMark;
-export type PdfFont = { bold?: boolean; black?: boolean; italic?: boolean; vertical?: boolean; missingFile?: boolean; isType3Font?: boolean; fontMatrix?: readonly number[] | null; name?: string };
+export type PdfFont = { bold?: boolean; black?: boolean; italic?: boolean; vertical?: boolean; missingFile?: boolean; isInvalidPDFjsFont?: boolean; isType3Font?: boolean; fontMatrix?: readonly number[] | null; name?: string };
 export type PageMarks = { width: number; height: number; marks: Mark[];
   /** Gestes que l’image d’un reste doit toujours rejouer : l’intérieur des masques, et les lettres qui ne font que découper. */ masks: ReadonlySet<number>;
   /** Tracés à la fois peints et découpants : sans leur encre, leur découpe compte encore. */ clippers: ReadonlySet<number>;
@@ -112,7 +112,10 @@ function cutOf(paths: readonly Subpath[], evenOdd: boolean): Cut | null | undefi
     return points;
   });
   const [points] = contours, box = boxOf(points.flat()), slack = 0.01 + 0.001 * Math.max(box.x1 - box.x0, box.y1 - box.y0);
-  const straight = contours.length === 1 && points.length >= 4 && points.length <= 6 && points.every(([px, py]) => Math.min(px - box.x0, box.x1 - px) <= slack && Math.min(py - box.y0, box.y1 - py) <= slack)
+  // Sans points confondus ni retour au départ : un rectangle droit n’a plus que ses quatre coins, chacun une fois.
+  const near = (a: Pt, b: Pt) => Math.abs(a[0] - b[0]) <= slack && Math.abs(a[1] - b[1]) <= slack, corners = points.filter((point, index) => !index || !near(point, points[index - 1]));
+  if (corners.length > 1 && near(corners[0], corners.at(-1)!)) corners.pop();
+  const straight = contours.length === 1 && corners.length === 4 && corners.every((corner, index) => corners.findIndex(other => near(corner, other)) === index) && points.every(([px, py]) => Math.min(px - box.x0, box.x1 - px) <= slack && Math.min(py - box.y0, box.y1 - py) <= slack)
     // Un triangle ou un nœud papillon a aussi ses points sur les coins : seule l’aire dit que le cadre est plein.
     && Math.abs(points.reduce((sum, [px, py], index) => { const [nx, ny] = points[(index + 1) % points.length]; return sum + px * ny - nx * py; }, 0)) / 2 > 0.99 * (box.x1 - box.x0) * (box.y1 - box.y0);
   return straight ? undefined : { contours, evenOdd, size: contours.reduce((sum, { length }) => sum + length, 0) };
@@ -241,6 +244,8 @@ export function readMarks(list: OperatorList, { width, height, transform, font, 
     for (const glyph of glyphs) {
       if (--budget.glyphs < 0) throw new TooComplexPage();
       if (typeof glyph === 'number') {
+        // pdf.js écrit d’un trait, sans écarts ni espacement, un texte dont la police est illisible.
+        if (face.isInvalidPDFjsFont) continue;
         // Un écart de plus d’un cinquième de cadratin sépare deux mots, même sans espace écrite.
         const gap = (face.vertical ? glyph : -glyph) / 1000;
         if (gap > 0.2 && !spaced) { seen += ' '; stops.push(advance); spaced = true; }
@@ -248,7 +253,7 @@ export function readMarks(list: OperatorList, { width, height, transform, font, 
         continue;
       }
       const size = face.vertical ? -(glyph?.vmetric?.[0] ?? -1000) : Number(glyph?.width) || 0;
-      const spacing = ((glyph?.isSpace ? state.wordSpacing : 0) + state.charSpacing) * direction, step = size * unit + (face.vertical ? -spacing : spacing);
+      const spacing = face.isInvalidPDFjsFont ? 0 : ((glyph?.isSpace ? state.wordSpacing : 0) + state.charSpacing) * direction, step = size * unit + (face.vertical ? -spacing : spacing);
       const [mx, my] = face.vertical ? at(whole, state.x, state.y + state.rise - (advance + step / 2) * direction) : at(whole, state.x + (advance + step / 2) * along, state.y + state.rise + em * 0.3 * direction);
       const unicode = typeof glyph?.unicode === 'string' ? glyph.unicode : '';
       // Une lettre absente de la police ne se dessine pas ; une espace n’a jamais de dessin.
@@ -278,7 +283,8 @@ export function readMarks(list: OperatorList, { width, height, transform, font, 
       lettersCut = true;
       if ((mode & 3) === 3) masks.add(op); else inkedCut = true;
     }
-    if (silent) { if (!maskDepth && seen.trim()) unseen += 1; return; }
+    // Une largeur nulle ne dessine rien.
+    if (silent || !scale) { if (!maskDepth && seen.trim()) unseen += 1; return; }
     if (dropped) unseen += 1;
     if (!letters) return;
     if (!seen.trim() && !unknown) return;
@@ -344,7 +350,7 @@ export function readMarks(list: OperatorList, { width, height, transform, font, 
         break;
       case O.setCharSpacing: state.charSpacing = Number(args[0]) || 0; break;
       case O.setWordSpacing: state.wordSpacing = Number(args[0]) || 0; break;
-      case O.setHScale: state.scale = (Number(args[0]) || 100) / 100; break;
+      case O.setHScale: state.scale = (Number.isFinite(args[0]) ? Number(args[0]) : 100) / 100; break;
       case O.setLeading: state.leading = -(Number(args[0]) || 0); break;
       case O.setFont: state.font = font(String(args[0])); state.size = Number(args[1]) || 0; break;
       case O.setTextRenderingMode: state.mode = Number(args[0]) || 0; break;
@@ -440,8 +446,10 @@ export function inkless(list: OperatorList, kept: ReadonlySet<number>, { masks, 
   // Un texte part d’où finit le précédent du même bloc : celui-ci avance sans encre. Un texte gardé a déjà fait remonter ce qui le précède.
   for (const op of kept) {
     if (list.fnArray[op] !== O.showText) continue;
-    for (let before = op - 1; before >= 0 && list.fnArray[before] !== O.beginText && !kept.has(before) && !swaps.has(before); before -= 1) {
-      if (list.fnArray[before] === O.showText && !masks.has(before) && advances.has(before)) swaps.set(before, [[advances.get(before)!]]);
+    for (let before = op - 1; before >= 0 && list.fnArray[before] !== O.beginText; before -= 1) {
+      if (list.fnArray[before] !== O.showText) continue;
+      if (kept.has(before) || swaps.has(before)) break;
+      if (!masks.has(before) && advances.has(before)) swaps.set(before, [[advances.get(before)!]]);
     }
   }
   return swaps;
