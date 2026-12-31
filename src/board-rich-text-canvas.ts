@@ -358,6 +358,22 @@ export function stickyLabelOverflows(object: BoardObject, format?: BoardLabelTex
   return Boolean(object.text?.trim()) && stickyLabel(object, format).overflows;
 }
 
+/** Tout le libellé d’une forme se voit, sans mot coupé entre deux lignes ni signe resté seul sur la dernière. */
+export function shapeLabelWhole(object: BoardObject, format?: BoardLabelTextFormat) {
+  if (!object.text?.trim()) return true;
+  const { padding, textColor } = textStyle(object);
+  const source = normalizeBoardRichTextLines(object.text);
+  const area = shapeLabelArea(object), inset = shapeLabelInset(area, padding);
+  const { overflows, lines } = richCanvasLayout(object, source, format?.label.basis === source ? format : plainLabelFormat(source),
+    { x: 0, y: 0, width: area.box.w - inset * 2, height: area.box.h - inset * 2 }, textColor);
+  return !overflows && lines.every(({ start }, index) => {
+    const before = source[start - 1] ?? '\n';
+    if (!index || before === '\n') return true;
+    const next = source.slice(start, lines[index + 1]?.start ?? source.length).split('\n')[0].trim();
+    return !(/[\p{L}\p{N}\p{M}]/u.test(before) && /^[\p{L}\p{N}\p{M}]/u.test(next) && !wrapsBetweenCharacters(before + next[0])) && !/^[^\p{L}\p{N}]{1,2}$/u.test(next);
+  });
+}
+
 /** Une partie du texte d’une forme ne se voit pas : la forme est trop petite pour la taille choisie. */
 export function shapeLabelOverflows(object: BoardObject, format?: BoardLabelTextFormat) {
   if (!object.text?.trim()) return false;

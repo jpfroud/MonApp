@@ -135,3 +135,38 @@ export function retrospectiveBoard() {
   board.words(2500, 800, 460, 200, ['Un texte libre qui passe à la', 'ligne tout seul.', 'Puis un vrai retour.'], { size: 32 });
   return board;
 }
+
+const lorem = 'Les participantes décrivent précisément les difficultés rencontrées pendant la préparation des ateliers de septembre et proposent une organisation plus régulière des rendez-vous communs avec les responsables ?'.split(' ');
+/** Coupe des mots comme le ferait Mural, à la largeur offerte. */
+function folded(words, room, size) {
+  const lines = [];
+  for (const word of words) {
+    const next = lines.length ? `${lines.at(-1)} ${word}` : word;
+    if (lines.length && measure(next, size) <= room) lines[lines.length - 1] = next;
+    else lines.push(word);
+  }
+  return lines;
+}
+/** Un tableau très large où chaque texte remplit presque sa boîte, une carte au nombre énorme et un trait sans longueur. */
+export function denseBoard() {
+  const board = new PdfkitBoard(8928.76, 1747.02), looks = [[810, 77, 26], [354, 169, 26], [138, 138, 16], [230, 138, 20], [300, 200, 26], [420, 110, 24], [535, 130, 32], [260, 90, 22]];
+  let x = 60, y = 60, from = 0;
+  for (let index = 0; index < 64; index += 1) {
+    const [w, h, size] = looks[index % looks.length], border = index % 3 && w > 230 ? 3 : 0, room = w - 2 * (border / 2) - 13, count = Math.max(1, Math.floor((h - border) / (size * 1.21)));
+    let words = [];
+    // Autant de mots que la boîte en montre dans l’original.
+    for (let at = 0; at < 60; at += 1) {
+      const more = [...words, lorem[(from + at) % lorem.length]];
+      if (more.some(word => measure(word, size) > room) || folded(more, room, size).length > count) break;
+      words = more;
+    }
+    from += words.length;
+    if (x + w > 8800) { x = 60; y += 260; }
+    board.shape(x, y, w, h, { fill: ['#ffe27a', '#bcd9ff', '#a9e8c1'][index % 3], ...(border && { stroke: '#2458a6', width: border }) }, folded(words, room, size), { size, border: border / 2 });
+    x += w + 60;
+  }
+  board.object(6000, 1200, card => card.outline(532, 330, { fill: '#383838', fillAlpha: 0.1, at: -3 }).outline(526, 324, { fill: '#ffffff', stroke: '#cccccc', width: 1 })
+    .words(30, 20, 460, 40, [[['Total', { bold: true }]]], { size: 24, color: '#2458a6' }).words(30, 70, 460, 250, ['42'], { size: 216 }));
+  board.object(7000, 1200, empty => empty.write('1.5 1.5 m 1.5 1.5 l', '3 w', '[] 0 d', '/DeviceRGB CS 0 0 0 SCN', '/Gt100 gs', 'S'));
+  return board;
+}

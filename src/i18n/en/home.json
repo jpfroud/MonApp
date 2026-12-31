@@ -66,6 +66,7 @@
   "Adresse e-mail": "Email address",
   "Adresse e-mail ou mot de passe incorrect.": "Incorrect email address or password.",
   "Afficher la suite": "Show more",
+  "Agrandir l’aperçu": "Enlarge the preview",
   "Aide": "Help",
   "Aide (nouvel onglet)": "Help (new tab)",
   "Aide, dans un nouvel onglet": "Help, in a new tab",
@@ -566,6 +567,7 @@
   "Rouvrez l’invitation avec le compte utilisé pour la vérification.": "Reopen the invitation with the account used for verification.",
   "Récents": "Recent",
   "Récupérer « {name} » comme tableau privé, hors de tout salon ? Vous pourrez ensuite choisir avec qui le partager.": "Recover “{name}” as a private board, outside any room? You can then choose who to share it with.",
+  "Réduire l’aperçu": "Shrink the preview",
   "Réessayer": "Try again",
   "Réessayer l’invitation": "Retry the invitation",
   "Réglages du compte": "Account settings",
@@ -859,6 +861,10 @@
   "{count} texte trop long a été coupé. | {count} textes trop longs ont été coupés.": {
     "one": "{count} text was too long and has been cut.",
     "other": "{count} texts were too long and have been cut."
+  },
+  "{count} texte écrit plus petit, pour se voir en entier dans sa forme. | {count} textes écrits plus petit, pour se voir en entier dans leur forme.": {
+    "one": "{count} text written smaller, so that it shows in full in its shape.",
+    "other": "{count} texts written smaller, so that they show in full in their shape."
   },
   "{count} trait ou flèche | {count} traits ou flèches": {
     "one": "{count} line or arrow",

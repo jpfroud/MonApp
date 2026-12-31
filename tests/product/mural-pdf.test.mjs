@@ -12,7 +12,7 @@ import { sceneOf, sceneProblem, sceneScale } from '../../src/mural-pdf/scene.ts'
 import { unpackAll } from '../../src/mural-pdf/unpack.ts';
 import { paragraphs } from '../../src/mural-pdf/pasted.ts';
 import { pdfFile, Sheet, textWidth, workshopSheet } from '../support/mural-pdf.mjs';
-import { retrospectiveBoard } from '../support/pdfkit-board.mjs';
+import { denseBoard, retrospectiveBoard } from '../support/pdfkit-board.mjs';
 
 // Fichiers inventés. Aucun export de Mural n’a servi : ces essais prouvent la lecture d’un PDF vectoriel, pas celle d’un vrai export.
 async function read(bytes, { page: number = 1, limits } = {}) {
@@ -397,4 +397,15 @@ test('grammaire d’un export réel, décrite sans son contenu : arbre d’objet
   // Plus épais que le plus gros trait du tableau : une bande, à sa largeur.
   assert.deepEqual(middleOf(page.objects.find(({ w, h }) => w === 48 && h === 900)), [1800, 850]);
   for (const { op: _, ...object } of page.objects) assert.doesNotThrow(() => boardObjectInput(object));
+});
+
+test('écarts vus sur un export réel : carte à deux tailles, trait sans longueur', async () => {
+  const page = await read(denseBoard().file());
+  const card = page.objects.find(({ w, h }) => w === 526 && h === 324);
+  assert.deepEqual([card.type, card.text], ['rect', undefined]);
+  assert.deepEqual(['Total', '42'].map(text => page.objects.find(object => object.text === text)).map(({ type, fontSize }) => [type, fontSize]), [['text', 24], ['text', 216]]);
+  assert.deepEqual([page.counts.line, page.leftovers.length, page.counts.unseen], [0, 0, 0]);
+  // Avec des bouts ronds, le même trait est un point : il se voit, donc il reste.
+  const dot = await draw(sheet => sheet.write('1 J 6 w 0 0 0 RG 300 300 m 300 300 l S'));
+  assert.equal(dot.counts.line, 1);
 });

@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import { zipSync } from 'fflate';
 import { createBoardByApi, registerByApi } from './support.mjs';
 import { Sheet, pdfFile, workshopSheet } from '../support/mural-pdf.mjs';
+import { denseBoard } from '../support/pdfkit-board.mjs';
 
 // PDF inventés : aucun ne vient de Mural.
 test.use({ reducedMotion: 'reduce', serviceWorkers: 'block' });
@@ -41,7 +42,7 @@ for (const width of [1440, 390]) test(`un PDF vectoriel devient un tableau modif
   await expect(card).toContainText('4 post-it, 3 textes, 4 formes, 2 traits ou flèches et 1 zone');
   await expect(card).toContainText('1 image reprise à sa place.');
   await expect(card).toContainText('1 dessin non reconnu, gardé en image à sa place.');
-  await expect(card.getByRole('img', { name: 'Aperçu du tableau' })).toBeVisible();
+  await expect(button(card, 'Agrandir l’aperçu')).toBeVisible();
   await axe();
   expect(await boards(page)).toHaveLength(0);
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/mural-apercu-${width}.png` });
@@ -293,4 +294,42 @@ test('l’image d’un dessin non reconnu ne montre que ce que la page montre', 
   expect(photo.corner).toBeLessThan(10);
   expect(motif.left).toBeGreaterThan(700);
   expect(motif.right).toBeLessThan(800);
+});
+
+test('tableau large et dense : aucun texte coupé, aucun mot brisé, un nom propre et un aperçu lisible', async ({ page }) => {
+  // Le dessin de l’aperçu dit ce que chaque forme montre vraiment, ligne à ligne.
+  await page.addInitScript(() => {
+    const make = URL.createObjectURL.bind(URL);
+    window.drawings = [];
+    URL.createObjectURL = blob => { if (blob.type?.startsWith('image/svg')) window.drawings.push(blob.text()); return make(blob); };
+  });
+  await registerByApi(page, 'Camille Martin');
+  await page.goto('/');
+  await button(page.locator('.library-actions'), 'Venir de Mural').click();
+  await field(page).setInputFiles({ name: 'Bilan_de_la_rentrée_2026-12-31_10-20-30.pdf', mimeType: 'application/pdf', buffer: denseBoard().file() });
+  await expect(start(page).getByLabel('Nom du tableau')).toHaveValue('Bilan de la rentrée', { timeout: 30_000 });
+  await expect(start(page).getByRole('listitem')).toContainText('pour se voir en entier dans leur forme');
+  const preview = button(start(page), 'Agrandir l’aperçu'), small = await preview.boundingBox();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/mural-large.png` });
+  expect(small.width).toBeGreaterThan(700);
+  await preview.click();
+  expect((await button(start(page), 'Réduire l’aperçu').boundingBox()).width).toBeGreaterThan(small.width * 1.8);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/mural-large-grand.png` });
+  const drawn = await page.evaluate(async () => {
+    const page = new DOMParser().parseFromString((await Promise.all(window.drawings)).at(-1), 'image/svg+xml');
+    return [...page.querySelectorAll('text')].map(text => { const lines = [...text.querySelectorAll('tspan')].map(line => line.textContent); return lines.length ? lines : [text.textContent]; });
+  });
+  await button(start(page), 'Créer mon tableau').click();
+  await expect(start(page).getByText('Tableau créé. Vous seul le voyez.')).toBeVisible();
+  const objects = await scene(page, (await boards(page))[0].id), plain = text => text.replace(/\s+/gu, ' ').replace(/(\p{L}-) /gu, '$1').trim(); // « rendez- | vous » : une coupure permise
+  const shown = drawn.map(lines => plain(lines.join(' ')));
+  const written = objects.filter(({ text }) => text);
+  expect(written).toHaveLength(66);
+  for (const { text, type, w, h } of written) expect(shown, `${type} ${w} × ${h}`).toContain(plain(text));
+  // La carte garde son grand nombre et son petit titre, chacun à sa taille ; le trait sans longueur n’existe pas.
+  expect(objects.find(({ text }) => text === '42')).toMatchObject({ type: 'text', fontSize: 216 });
+  expect(objects.find(({ text }) => text === 'Total')).toMatchObject({ type: 'text', fontSize: 24, fontWeight: 'bold', textColor: '#2458a6' });
+  expect(objects.find(({ w, h }) => w === 526 && h === 324)).toMatchObject({ type: 'rect', fill: '#ffffff', stroke: '#cccccc' });
+  expect(objects.filter(({ points }) => points)).toHaveLength(0);
+  if (process.env.SHOTS) { await button(start(page), 'Ouvrir mon tableau').click(); await expect(page.locator('#connection-status')).toContainText('En direct'); await page.waitForTimeout(3000); await page.screenshot({ path: `${process.env.SHOTS}/mural-dense.png` }); }
 });

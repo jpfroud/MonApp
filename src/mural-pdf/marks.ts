@@ -30,7 +30,7 @@ export const markLimits = Object.freeze({ operations: 3_000_000, marks: 200_000,
 export class TooComplexPage extends Error { override name = 'TooComplexPage'; }
 
 /** Numéros de pdf.js 6.5, vérifiés par un essai : un changement de version qui les déplace se voit aussitôt. */
-export const pdfOps = Object.freeze({ setLineWidth: 2, setDash: 6, setGState: 9, save: 10, restore: 11, transform: 12, stroke: 20, closeStroke: 21, fill: 22,
+export const pdfOps = Object.freeze({ setLineWidth: 2, setLineCap: 3, setDash: 6, setGState: 9, save: 10, restore: 11, transform: 12, stroke: 20, closeStroke: 21, fill: 22,
   eoFill: 23, fillStroke: 24, eoFillStroke: 25, closeFillStroke: 26, closeEOFillStroke: 27, endPath: 28, clip: 29, eoClip: 30, beginText: 31, endText: 32, setCharSpacing: 33,
   setWordSpacing: 34, setHScale: 35, setLeading: 36, setFont: 37, setTextRenderingMode: 38, setTextRise: 39, moveText: 40, setLeadingMoveText: 41, setTextMatrix: 42,
   nextLine: 43, showText: 44, setStrokeColorN: 53, setFillColorN: 55, setStrokeRGBColor: 58, setFillRGBColor: 59, shadingFill: 62, beginMarkedContent: 69,
@@ -121,7 +121,7 @@ function cutOf(paths: readonly Subpath[], evenOdd: boolean): Cut | null | undefi
   return straight ? undefined : { contours, evenOdd, size: contours.reduce((sum, { length }) => sum + length, 0) };
 }
 
-type State = { ctm: Matrix; clip: Box; fill: string; stroke: string; oddFill: boolean; oddStroke: boolean; fillAlpha: number; strokeAlpha: number; lineWidth: number; dash: number[];
+type State = { ctm: Matrix; clip: Box; fill: string; stroke: string; oddFill: boolean; oddStroke: boolean; fillAlpha: number; strokeAlpha: number; lineWidth: number; cap: number; dash: number[];
   mask: boolean; groupMask: boolean; blend: boolean; /** Découpes qui ne sont pas un rectangle droit ; `null` : découpe par des lettres, impossible à suivre. */ cuts: readonly (Cut | null)[]; groupAlpha: number; hollow: boolean; font?: PdfFont; size: number; charSpacing: number; wordSpacing: number; scale: number; rise: number; leading: number; mode: number;
   text: Matrix; x: number; y: number; lineX: number; lineY: number };
 
@@ -181,7 +181,7 @@ export function readMarks(list: OperatorList, { width, height, transform, font, 
   const page: Box = { x0: 0, y0: 0, x1: width, y1: height };
   const marks: Mark[] = [], masks = new Set<number>(), clippers = new Set<number>(), advances = new Map<number, number>(), stack: State[] = [], scopes: (number | undefined)[] = [undefined], layers: boolean[] = [], groups: { mask: boolean; depth: number }[] = [];
   const budget = { segments: limits.segments, glyphs: limits.glyphs };
-  let state: State = { ctm: matrix(transform), clip: page, fill: '#000000', stroke: '#000000', oddFill: false, oddStroke: false, fillAlpha: 1, strokeAlpha: 1, lineWidth: 1,
+  let state: State = { ctm: matrix(transform), clip: page, fill: '#000000', stroke: '#000000', oddFill: false, oddStroke: false, fillAlpha: 1, strokeAlpha: 1, lineWidth: 1, cap: 0,
     dash: [], mask: false, groupMask: false, blend: false, cuts: [], groupAlpha: 1, hollow: false, size: 0, charSpacing: 0, wordSpacing: 0, scale: 1, rise: 0, leading: 0, mode: 0, text: identity, x: 0, y: 0, lineX: 0, lineY: 0 };
   let pendingClip = false, evenOdd = false, hiddenLayers = 0, maskDepth = 0, unseen = 0, illegible = 0, lettersCut = false, inkedCut = false;
 
@@ -324,6 +324,7 @@ export function readMarks(list: OperatorList, { width, height, transform, font, 
       case O.restore: restore(); break;
       case O.transform: state.ctm = multiply(state.ctm, matrix(args)); break;
       case O.setLineWidth: state.lineWidth = Math.abs(Number(args[0])) || 0; break;
+      case O.setLineCap: state.cap = Number(args[0]) || 0; break;
       case O.setDash: state.dash = Array.from(args[0] ?? [], Number).slice(0, 8); break;
       case O.setFillRGBColor: state.fill = color(args[0], state.fill); state.oddFill = false; break;
       case O.setStrokeRGBColor: state.stroke = color(args[0], state.stroke); state.oddStroke = false; break;
@@ -334,6 +335,7 @@ export function readMarks(list: OperatorList, { width, height, transform, font, 
       case O.setGState:
         for (const [key, value] of Array.isArray(args[0]) ? args[0] : []) {
           if (key === 'LW') state.lineWidth = Math.abs(Number(value)) || 0;
+          else if (key === 'LC') state.cap = Number(value) || 0;
           else if (key === 'D') state.dash = Array.from(value?.[0] ?? [], Number).slice(0, 8);
           else if (key === 'CA') state.strokeAlpha = Number(value);
           else if (key === 'ca') state.fillAlpha = Number(value);
@@ -396,7 +398,9 @@ export function readMarks(list: OperatorList, { width, height, transform, font, 
         if (!points?.length || !finite(points)) { if (clipping) state.clip = { x0: 0, y0: 0, x1: -1, y1: -1 }; break; }
         const subpaths = subpathsOf(points, state.ctm, budget);
         const outline = boxOf(subpaths.flatMap(({ x, y, segments }) => [x, y, ...segments.flatMap(({ to }) => to)]));
-        if (ink && (filled || stroked) && subpaths.length) {
+        // Un trait sans longueur ne se voit que si ses bouts dépassent.
+        const dot = !filled && !state.cap && outline.x1 - outline.x0 < 1e-3 && outline.y1 - outline.y0 < 1e-3;
+        if (ink && (filled || stroked) && subpaths.length && !dot) {
           const width = state.lineWidth * Math.sqrt(Math.abs(state.ctm[0] * state.ctm[3] - state.ctm[1] * state.ctm[2]));
           const visibleFill = filled && state.fillAlpha * state.groupAlpha >= 0.01, visibleStroke = stroked && state.strokeAlpha * state.groupAlpha >= 0.01;
           const reach = visibleStroke ? width / 2 : 0;
