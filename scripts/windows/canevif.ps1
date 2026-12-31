@@ -82,6 +82,23 @@ $reglagesDuScript = @('CANEVIF_HTTPS', 'CANEVIF_SECURE_COOKIES', 'CANEVIF_PUBLIC
 # Une adresse de proxy peut porter un mot de passe (http://nom:secret@proxy), que docker recopie dans ses erreurs : rien ne s'affiche avant @.
 function Sans-Secret([string]$texte) { return ($texte -replace '(?i)([a-z][a-z0-9+.-]*:/+)[^\s"'']*@(?!sha256:)', '$1***@' -replace '(^|[\s"''=])[^\s"''/@:=]+:(?!/)[^\s"''@]+@(?!sha256:)', '$1***@') }
 function Dire([string]$texte) { Write-Host (Sans-Secret $texte) }
+# Un antivirus ou l'indexation tient souvent un fichier à peine écrit : Windows refuse alors de déplacer son dossier, ou de le remplacer.
+function Acces-Refuse($erreur) {
+  $cause = $erreur.Exception
+  while ($cause.InnerException) { $cause = $cause.InnerException }
+  # Accès refusé, fichier tenu, fichier verrouillé, puis les trois refus propres au remplacement d'un fichier.
+  return @(-2147024891, -2147024864, -2147024863, -2147023721, -2147023720, -2147023719) -contains $cause.HResult
+}
+# Reprend un geste ainsi refusé, pendant un temps borné. Toute autre erreur sort aussitôt.
+function Insister([scriptblock]$geste, [int]$secondes = 20) {
+  $montre = [Diagnostics.Stopwatch]::StartNew()
+  for ($essais = 1; ; $essais++) {
+    try { return (& $geste) }
+    catch { if (-not (Acces-Refuse $_) -or $montre.Elapsed.TotalSeconds -ge $secondes) { throw } }
+    if ($essais -eq 1) { Dire "Windows refuse encore l'accès à un fichier qui vient d'être écrit, le plus souvent tenu par l'antivirus. Nouvel essai, pendant $secondes secondes au plus…" }
+    Start-Sleep -Milliseconds 500
+  }
+}
 # La commande entière, à recopier telle quelle : le nom du script seul ne se lance pas dans PowerShell.
 function Commande([string]$options) { return "powershell -ExecutionPolicy Bypass -File `"$PSCommandPath`" $options" }
 
@@ -247,8 +264,14 @@ function Lire-Etat {
 }
 function Ecrire-Etat($etat) {
   $neuf = "$fichierEtat.neuf"
-  Ecrire-Fichier $neuf ($etat | ConvertTo-Json)
-  if (Test-Path -LiteralPath $fichierEtat) { [IO.File]::Replace($neuf, $fichierEtat, [NullString]::Value) } else { [IO.File]::Move($neuf, $fichierEtat) }
+  try {
+    Insister { Ecrire-Fichier $neuf ($etat | ConvertTo-Json) }
+    # À part : après un remplacement raté, ce fichier peut être le seul exemplaire.
+    Insister { if (Test-Path -LiteralPath $fichierEtat) { [IO.File]::Replace($neuf, $fichierEtat, [NullString]::Value) } else { [IO.File]::Move($neuf, $fichierEtat) } }
+  } catch {
+    if (-not (Acces-Refuse $_)) { throw }
+    throw "Windows refuse l'accès à $fichierEtat, le plus souvent tenu par l'antivirus ou par une synchronisation. Vos données sont ailleurs. Attendre quelques minutes, puis relancer la même commande. $($_.Exception.Message)"
+  }
 }
 # Note une opération commencée, et ce qu'il faudra remettre si elle échoue.
 function Commencer($etat) { Ecrire-Etat $etat; $script:defaire = $etat.Clone() }
@@ -456,15 +479,17 @@ function Copier-Donnees([string]$cote, [string]$quand) {
   try {
     New-Item -ItemType Directory -Force -Path $essai | Out-Null
     Compose $cote @('cp', "postgres:/sauvegardes/$archive", (Join-Path $essai $archive)) | Out-Null
-    if ((Empreinte (Join-Path $essai $archive)) -ne $empreinte) { throw 'La copie des données ne correspond pas à l''original.' }
+    if ((Insister { Empreinte (Join-Path $essai $archive) }) -ne $empreinte) { throw 'La copie des données ne correspond pas à l''original.' }
     # Sans cette clé, les liens visiteurs déjà donnés ne se retrouvent pas après une restauration. Elle n'existe qu'après le premier lien.
     $cle = Sortir-Cle $cote $essai
-    [IO.Directory]::Move($essai, $lieu)
+    Insister { [IO.Directory]::Move($essai, $lieu) }
   } catch {
     $raison = $_.Exception.Message
-    Remove-Item -LiteralPath $essai -Recurse -Force -ErrorAction SilentlyContinue
+    $conseil = if (Acces-Refuse $_) { "Windows y refuse l'accès à un fichier, le plus souvent tenu par l'antivirus ou par une synchronisation. Attendre quelques minutes, puis relancer la même commande." } else { 'Vérifier la place sur le disque de ce PC.' }
+    try { Insister { if (Test-Path -LiteralPath $essai) { Remove-Item -LiteralPath $essai -Recurse -Force -ErrorAction Stop } } 5 } catch { }
     Effacer-Archives $cote @($archive)
-    throw "La copie de vos données dans $copies a échoué, et rien n'en reste. Vérifier la place sur le disque de ce PC. $raison"
+    $reste = if (Test-Path -LiteralPath $essai) { "un reste est à effacer : $essai" } else { "rien n'en reste" }
+    throw "La copie de vos données dans $copies a échoué, et $reste. $conseil $raison"
   }
   Dire "Copie de vos données : $lieu"
   if ($cle) { Dire 'Elle contient vos comptes, vos tableaux et la clé des liens visiteurs : la garder en lieu sûr.' }

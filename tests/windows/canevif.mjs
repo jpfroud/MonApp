@@ -13,6 +13,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { currentDepot, fakePublication, formerDepot, pastedCommand, placeUpdater } from './fausse-publication.mjs';
+import { holdFile, holdFolder, refusing, releaseOnce } from './tenir.mjs';
 
 const repository = fileURLToPath(new URL('../../', import.meta.url));
 const root = mkdtempSync(join(tmpdir(), 'canevif ps-')); // Une espace dans le chemin, comme chez beaucoup de monde.
@@ -31,7 +32,7 @@ const serves = () => (fake().ancien?.sert ? 'ancien' : fake().canevif?.sert ? fa
 
 // Le PowerShell 7 qui lance ces essais en CI cacherait à Windows PowerShell 5.1 ses propres modules ; une fenêtre ouverte par une personne les a.
 const shellEnvironment = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^psmodulepath$/iu.test(name)));
-async function play(version, options = [], input = '', script = 'canevif.ps1') {
+async function play(version, options = [], input = '', script = 'canevif.ps1', watch = () => {}) {
   rmSync(join(bin, 'journal.jsonl'), { force: true });
   const child = spawn(process.env.POWERSHELL ?? 'pwsh', ['-NoProfile', ...(windows ? ['-ExecutionPolicy', 'Bypass'] : []), '-File', join(root, version, script), ...options],
     { cwd: join(root, version), env: { ...shellEnvironment, PATH: bin + delimiter + process.env.PATH, XDG_DATA_HOME: profile } });
@@ -39,7 +40,8 @@ async function play(version, options = [], input = '', script = 'canevif.ps1') {
   child.stdin.on('error', () => {}); // Tué avant d’avoir lu.
   child.stdin.end(input);
   let output = '';
-  for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', text => { output += text; });
+  for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', text => { output += text; watch(output); });
+  watch('', child);
   const code = await new Promise(resolve => child.on('close', resolve));
   return { code, output };
 }
@@ -758,6 +760,200 @@ test('la commande à coller vérifie, reconnaît l’installation en place, ou p
   assert.equal(fresh.code, 0, fresh.output);
   assert.equal(serves(), '1.0.1', fresh.output);
   rmSync(join(root, '1.0.1', 'coller.ps1'));
+});
+
+// Les essais qui suivent rejouent le refus vu chez une personne avec la 1.0.9 : un autre programme tient un fichier à peine décompressé.
+const flag = join(root, 'tenu'), provisional = /^canevif-1\.0\.1\.neuf-\d+$/u, waiting = /Windows refuse encore/u;
+/** Une version assez lourde pour que sa décompression dure : l’essai a le temps d’y prendre un fichier, ou de la couper. */
+function heavyVersion() {
+  const folder = join(root, 'lourde'), name = 'zz-lourd.bin';
+  if (existsSync(folder)) return folder;
+  cpSync(join(root, '1.0.1'), folder, { recursive: true });
+  const data = Buffer.alloc(96 << 20, 'canevif');
+  writeFileSync(join(folder, name), data);
+  writeFileSync(join(folder, 'SHA256SUMS'), `${readFileSync(join(folder, 'SHA256SUMS'), 'utf8')}${createHash('sha256').update(data).digest('hex')}  ${name}\n`);
+  return folder;
+}
+const move = '[IO.Directory]::Move($essai, $dossier)';
+function pasteFrom(name, alter = text => refusing(text, move, flag)) {
+  const place = join(root, name), at = join(place, 'Canevif'), key = 'v1.0.1/installer.ps1';
+  publication.clear();
+  publication.publish('1.0.1', '2026-12-26T10:00:00Z', heavyVersion(), { installer: place, repository });
+  publication.files[key] = alter(publication.files[key]);
+  mkdirSync(at, { recursive: true });
+  writeFileSync(join(root, '1.0.1', 'coller.ps1'), `\uFEFF${pastedCommand(repository, publication)}\n`);
+  return { at, folders: () => readdirSync(at).sort(), paste: watch => play('1.0.1', [], '', 'coller.ps1', watch) };
+}
+const marked = folder => existsSync(join(folder, '.zip-verifie'));
+
+test('la commande à coller : un fichier tenu quelques secondes n’arrête pas l’installation', async () => {
+  await succeeds('aaaaaaa');
+  const { at, folders, paste } = pasteFrom('tenu-un-temps');
+  const hold = await holdFolder(at, provisional, flag);
+  try {
+    const done = await paste(releaseOnce(hold, waiting));
+    assert.ok(hold.held, 'le fichier a bien été tenu');
+    assert.equal(done.code, 0, done.output);
+    assert.match(done.output, waiting);
+  } finally { await hold.release(); }
+  assert.equal(serves(), '1.0.1');
+  assert.deepEqual(folders(), ['canevif-1.0.1']);
+  assert.ok(marked(join(at, 'canevif-1.0.1')));
+});
+
+test('la commande à coller : un fichier tenu jusqu’au bout, l’installation aboutit, et ses restes partent au lancement suivant', async () => {
+  await succeeds('aaaaaaa');
+  const { at, folders, paste } = pasteFrom('tenu-longtemps');
+  const hold = await holdFolder(at, provisional, flag);
+  try {
+    const done = await paste();
+    assert.ok(hold.held, 'le fichier a bien été tenu');
+    assert.equal(done.code, 0, done.output);
+    assert.match(done.output, waiting);
+  } finally { await hold.release(); }
+  assert.equal(serves(), '1.0.1');
+  const folder = join(at, 'canevif-1.0.1');
+  assert.ok(marked(folder));
+  assert.ok(!existsSync(join(folder, '.en-cours')));
+  for (const line of readFileSync(join(folder, 'SHA256SUMS'), 'utf8').trim().split('\n')) assert.equal(createHash('sha256').update(readFileSync(join(folder, line.slice(66)))).digest('hex'), line.slice(0, 64), line);
+  // Ce qu’une fois précédente a laissé part ; ce qu’un autre PowerShell remplit, ou ce qui est à la personne, reste.
+  const gone = ['canevif-1.0.9.neuf-999999999', 'canevif-1.0.1-2.neuf-999999999'], kept = [`canevif-1.0.1.neuf-${process.pid}`, 'canevif-1.0.1.neuf-essai'];
+  for (const name of [...gone, ...kept]) { mkdirSync(join(at, name)); writeFileSync(join(at, name, 'x'), 'x'); }
+  publication.asked = [];
+  assert.match((await paste()).output, /déjà à jour : 1\.0\.1/u);
+  assert.deepEqual(folders(), ['canevif-1.0.1', ...kept].sort());
+  assert.ok(!publication.asked.some(path => path.endsWith('.zip')), 'le dossier ressert');
+});
+
+test('la commande à coller : coupée pendant qu’elle remplit le dossier final, il est écarté au lancement suivant', async () => {
+  await succeeds('aaaaaaa');
+  const { at, folders, paste } = pasteFrom('coupee');
+  const hold = await holdFolder(at, provisional, flag), first = join(at, 'canevif-1.0.1');
+  let timer;
+  try {
+    const cut = await paste((text, child) => { if (child) timer = setInterval(() => { if (existsSync(first)) { clearInterval(timer); child.kill('SIGKILL'); } }, 1); });
+    assert.notEqual(cut.code, 0, cut.output);
+  } finally { clearInterval(timer); await hold.release(); }
+  assert.ok(existsSync(first) && !marked(first), 'un dossier incomplet est resté, sans sa marque');
+  assert.equal(serves(), 'aaaaaaa');
+  writeFileSync(join(first, 'a-moi.txt'), 'essai');
+  const done = await paste();
+  assert.equal(done.code, 0, done.output);
+  assert.equal(serves(), '1.0.1');
+  assert.deepEqual(folders(), ['canevif-1.0.1', 'canevif-1.0.1-2'], 'l’incomplet est laissé tel quel');
+  assert.ok(!marked(first) && existsSync(join(first, 'a-moi.txt')) && marked(join(at, 'canevif-1.0.1-2')));
+});
+
+test('la commande à coller, deux fois dans la même fenêtre : le reste du premier essai ne gêne pas le second', async () => {
+  await succeeds('aaaaaaa');
+  const { at, folders, paste } = pasteFrom('meme-fenetre'), script = join(root, '1.0.1', 'coller.ps1');
+  writeFileSync(script, readFileSync(script, 'utf8').replace('\uFEFF', () => `\uFEFF$reste = New-Item -ItemType Directory -Force "${at}/canevif-1.0.1.neuf-$PID"; Set-Content "$reste/mise-a-jour.ps1" 'reste'\n`));
+  const done = await paste();
+  assert.equal(done.code, 0, done.output);
+  assert.equal(serves(), '1.0.1');
+  assert.deepEqual(folders(), ['canevif-1.0.1']);
+  // Le même reste, que le ménage n’a pas pu effacer.
+  rmSync(join(at, 'canevif-1.0.1'), { recursive: true, force: true });
+  const key = 'v1.0.1/installer.ps1', own = '$qui -eq "$PID" -or ';
+  assert.equal(publication.files[key].split(own).length, 2);
+  publication.files[key] = publication.files[key].replace(own, () => '');
+  const direct = await paste();
+  assert.equal(direct.code, 0, direct.output);
+  assert.match(direct.output, /Decompression directement/u);
+  assert.deepEqual(folders(), ['canevif-1.0.1']);
+  assert.ok(marked(join(at, 'canevif-1.0.1')) && !existsSync(join(at, 'canevif-1.0.1', '.en-cours')));
+});
+
+test('la commande à coller : le dossier qu’une autre fenêtre vient de poser n’est ni complété, ni effacé', async () => {
+  const create = '[IO.Directory]::CreateDirectory($dossier) | Out-Null';
+  // Un dossier entier, posé par renommage ; puis un dossier qu’elle est en train de remplir.
+  for (const [place, name] of [['posee', 'a-elle.txt'], ['remplie', '.en-cours']]) {
+    const { at, folders, paste } = pasteFrom(place, text => { assert.equal(text.split(create).length, 2); return refusing(text, move, flag).replace(create, () => `${create}; [IO.File]::WriteAllText((Join-Path $dossier '${name}'), 'x')`); });
+    const hold = await holdFolder(at, provisional, flag);
+    try {
+      const { code, output } = await paste();
+      assert.notEqual(code, 0);
+      assert.match(output.replace(/\s+/gu, ' '), /Coller de nouveau la meme ligne/u);
+      assert.doesNotMatch(output, /place sur le disque/u);
+    } finally { await hold.release(); }
+    assert.ok(folders().includes('canevif-1.0.1'));
+    assert.deepEqual(readdirSync(join(at, 'canevif-1.0.1')), [name]);
+  }
+});
+
+test('la commande à coller : un accès refusé ne se dit pas manque de place, et inversement', async () => {
+  const extract = '& $decompresser $essai';
+  const failing = code => text => { assert.equal(text.split(extract).length, 2); return text.replace(extract, () => `throw (New-Object System.IO.IOException 'panne', ${code})`); };
+  for (const [name, code, says, never] of [['refus', -2147024891, /refuse l acces[^]*Attendre[^]*la meme ligne/u, /place sur le disque/u], ['plein', -2147024784, /place sur le disque/u, /refuse l acces/u]]) {
+    const { folders, paste } = pasteFrom(name, failing(code)), { output, code: exit } = await paste();
+    const said = output.replace(/\s+/gu, ' ');
+    assert.notEqual(exit, 0);
+    assert.match(said, says);
+    assert.doesNotMatch(said, never);
+    assert.doesNotMatch(said, /(couper|desactiver|arreter|suspendre) l antivirus/iu);
+    assert.deepEqual(folders(), []);
+  }
+});
+
+test('-MettreAJour : un fichier tenu dans le dossier provisoire n’arrête pas la mise à jour', async () => {
+  const script = join(root, '1.0.0', 'mise-a-jour.ps1'), today = readFileSync(script, 'utf8');
+  writeFileSync(script, refusing(today, move, flag));
+  try {
+    for (const brief of [true, false]) {
+      publishBoth();
+      publication.publish('1.0.1', '2026-12-26T10:00:00Z', heavyVersion());
+      await succeeds('1.0.0');
+      const hold = await holdFolder(root, provisional, flag);
+      try {
+        assert.match(await succeeds('1.0.0', update, '', 'canevif.ps1', brief ? releaseOnce(hold, waiting) : undefined), waiting);
+        assert.ok(hold.held, 'le fichier a bien été tenu');
+      } finally { await hold.release(); }
+      assert.equal(serves(), '1.0.1');
+      assert.ok(beside().includes('canevif-1.0.1') && !beside().some(name => /^canevif-1\.0\.1-2|\.partiel$/u.test(name)), beside().join());
+      rmSync(home(), { recursive: true, force: true });
+      change({ volumes: {}, base: null, copies: {}, canevif: null, postgres: null });
+    }
+  } finally {
+    writeFileSync(script, today);
+    for (const name of beside().filter(name => name.startsWith('canevif-1.0.1'))) rmSync(join(root, name), { recursive: true, force: true });
+  }
+});
+
+test('copie des données et état de l’installation : un fichier tenu un instant n’arrête rien ; tenu trop longtemps, c’est dit', async () => {
+  await succeeds('aaaaaaa');
+  const script = join(root, 'aaaaaaa', 'canevif.ps1'), today = readFileSync(script, 'utf8');
+  const folder = join(home(), 'copies'), incomplete = /\.incomplete$/u;
+  try {
+    writeFileSync(script, refusing(today, '[IO.Directory]::Move($essai, $lieu)', flag));
+    let hold = await holdFolder(folder, incomplete, flag);
+    try { assert.match(await succeeds('aaaaaaa', ['-Sauvegarder'], '', 'canevif.ps1', releaseOnce(hold, waiting)), waiting); assert.ok(hold.held); } finally { await hold.release(); }
+    assert.equal(copies().length, 1);
+    assert.doesNotMatch(copies()[0], incomplete);
+    hold = await holdFolder(folder, incomplete, flag);
+    try {
+      const said = await fails('aaaaaaa', ['-Sauvegarder']);
+      assert.ok(hold.held);
+      assert.match(said, /refuse l'accès/u);
+      assert.doesNotMatch(said, /place sur le disque/u);
+    } finally { await hold.release(); }
+    assert.deepEqual([serves(), copies().filter(name => !incomplete.test(name)).length, fake().copies], ['aaaaaaa', 1, {}]);
+
+    writeFileSync(script, refusing(today, '[IO.File]::Replace($neuf, $fichierEtat, [NullString]::Value)', flag));
+    const file = await holdFile(join(home(), 'etat.json'), flag);
+    try {
+      const done = await play('aaaaaaa', ['-Inscription', 'fermee'], '', 'canevif.ps1', releaseOnce(file, waiting));
+      assert.equal(done.code, 0, done.output);
+      assert.match(done.output, waiting);
+    } finally { await file.release(); }
+    assert.equal(fake().canevif.environnement.CANEVIF_PASSWORD_REGISTRATION, '0');
+    assert.ok(!existsSync(join(home(), 'etat.json.neuf')));
+  } finally { writeFileSync(script, today); }
+});
+
+test('les trois scripts insistent de la même façon', () => {
+  const [one, ...others] = ['mise-a-jour.ps1', 'canevif.ps1', 'canevif-kubernetes.ps1'].map(name => /^function Acces-Refuse[^]*?^function Insister[^]*?^\}$/mu.exec(readFileSync(join(repository, 'scripts/windows', name), 'utf8'))?.[0]);
+  assert.ok(one);
+  for (const other of others) assert.equal(other, one);
 });
 
 test('une adresse de proxy recopiée par docker s’affiche sans son mot de passe', () => {
