@@ -389,6 +389,7 @@
   "Les droits ou le salon de ce tableau ont changé. Rouvrez le tableau pour réessayer.": "The permissions or room for this board have changed. Reopen the board to try again.",
   "Les espaces de travail dont vous êtes membre.": "The workspaces you’re a member of.",
   "Les espaces à rejoindre sont indisponibles.": "Workspaces you can join are unavailable.",
+  "Les fichiers de cette archive dépassent {max} Mio une fois ouverts. Déposez-les un par un.": "Once opened, the files in this archive exceed {max} MiB. Drop them one by one.",
   "Les imports individuels créent un tableau privé.": "Individual imports create a private board.",
   "Les invitations en attente et les liens visiteurs de ces tableaux s’arrêtent. Leur accès général repasse à « Restreint ».": "Pending invitations and visitor links for these boards stop working. Their general access goes back to “Restricted”.",
   "Les membres du salon y auront accès.": "The room’s members will have access to it.",

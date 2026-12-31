@@ -68,7 +68,7 @@ Décrit par la session de pilotage, sans contenu. Un seul fichier : d’autres t
 
 ## Relectures et contrôles
 
-- **Deux relectures neuves** (qualité, sécurité), puis une **seconde de sécurité**. Bloquants corrigés avec leur essai : texte caché sous un contour peint après lui, soulignement partiel perdu, texte trop long qui faisait refuser le tableau, texte caché par une découpe en lettres et visible dans l’image d’un reste. Importants corrigés aussi : bornes de calcul, moteur PDF muet, découpes irrégulières, ordre des couches des images, images hors de leur zone, réponse du serveur perdue, dépôt à côté du cadre, archive de plusieurs fichiers, accents d’un CSV de tableur.
+- **Quatre passes neuves** : qualité, puis trois de sécurité, chacune sur les corrections de la précédente. Bloquants corrigés avec leur essai : texte caché sous un contour peint après lui, soulignement partiel perdu, texte trop long qui faisait refuser le tableau, texte caché par une découpe en lettres et visible dans l’image d’un reste. Importants corrigés aussi : bornes de calcul, moteur PDF muet, découpes irrégulières, ordre des couches des images, images hors de leur zone, réponse du serveur perdue, dépôt à côté du cadre, archive de plusieurs fichiers, accents d’un CSV de tableur.
 - **Essais** : `mural-pdf` (lecture, contenu caché, fichiers faits pour figer la page, grammaire réelle) et `mural-start` (parcours complet à 1440 et 390 px, anglais, Axe, annulation, 4 000 post-it, tableau ouvert intact).
 
 ## Limites connues

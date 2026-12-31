@@ -79,6 +79,8 @@ export function pdfFile(sheets, { extra = '', producer } = {}) {
   const layer = add('<< /Type /OCG /Name (Cache) >>');
   const shading = add('<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 1 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >>');
   const alphas = Array.from({ length: 99 }, (_, index) => `/A${index + 1} << /ca ${(index + 1) / 100} /CA ${(index + 1) / 100} >>`).join(' ');
+  // Masque de luminosité : un grand rectangle blanc montre, un rectangle noir, qui découpe aussi, cache.
+  const mask = stream('1 g 0 0 1600 1000 re f 0 g 600 480 400 60 re W f', '/Type /XObject /Subtype /Form /BBox [0 0 1600 1000] /Group << /S /Transparency /CS /DeviceGray >> /Resources << >>');
   const kids = sheets.map(sheet => {
     const images = sheet.images.map(({ name, colors, soft }) => {
       const side = 24;
@@ -91,7 +93,7 @@ export function pdfFile(sheets, { extra = '', producer } = {}) {
     const contents = stream(sheet.ink.join('\n'));
     const links = sheet.links.map(({ box, url }) => add(`<< /Type /Annot /Subtype /Link /Rect [${box.join(' ')}] /Border [0 0 0] /A << /S /URI /URI (${url}) >> >>`));
     return add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${sheet.width} ${sheet.height}] /Contents ${contents} 0 R /Annots [${links.map(id => `${id} 0 R`).join(' ')}]`
-      + ` /Resources << /Font << /F1 ${fonts[0]} 0 R /F2 ${fonts[1]} 0 R /F3 ${fonts[2]} 0 R >> /ExtGState << ${alphas} >> /Shading << /S0 ${shading} 0 R >> /Pattern << /P0 << /PatternType 2 /Shading ${shading} 0 R /Matrix [1600 0 0 1000 0 0] >> >> /Properties << /Cache ${layer} 0 R >> /XObject << ${images.join(' ')} >> >> >>`);
+      + ` /Resources << /Font << /F1 ${fonts[0]} 0 R /F2 ${fonts[1]} 0 R /F3 ${fonts[2]} 0 R >> /ExtGState << ${alphas} /Masked << /SMask << /S /Luminosity /G ${mask} 0 R >> >> >> /Shading << /S0 ${shading} 0 R >> /Pattern << /P0 << /PatternType 2 /Shading ${shading} 0 R /Matrix [1600 0 0 1000 0 0] >> >> /Properties << /Cache ${layer} 0 R >> /XObject << ${images.join(' ')} >> >> >>`);
   });
   objects[0] = `<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [${layer} 0 R] /D << /OFF [${layer} 0 R] >> >> ${extra} >>`;
   objects[1] = `<< /Type /Pages /Count ${kids.length} /Kids [${kids.map(id => `${id} 0 R`).join(' ')}] >>`;

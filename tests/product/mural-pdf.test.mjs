@@ -5,7 +5,7 @@ import { jsPDF } from 'jspdf';
 import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { boardObjectInput } from '../../server/validation.mjs';
 import { knownMaker, pageDiagnostic } from '../../src/mural-pdf/diagnostic.ts';
-import { pdfOps, readingOrder, readMarks, TooComplexPage } from '../../src/mural-pdf/marks.ts';
+import { inkless, pdfOps, readingOrder, readMarks, TooComplexPage } from '../../src/mural-pdf/marks.ts';
 import { notesFromCsv } from '../../src/mural-pdf/notes-csv.ts';
 import { rebuild, rebuildLimits } from '../../src/mural-pdf/rebuild.ts';
 import { sceneOf, sceneProblem, sceneScale } from '../../src/mural-pdf/scene.ts';
@@ -255,6 +255,21 @@ test('découpe irrégulière, lettres absentes ou découpe par des lettres : le 
   const long = await draw(sheet => sheet.write('q 100 480 m 300 480 l 310 495 l 300 510 l 100 510 l h W n').text(102, 505, 'Une ligne visible au début puis Secret', { size: 16 }).write('Q'));
   assert.match(texts(long)[0], /^Une ligne visible au début/u);
   assert.doesNotMatch(JSON.stringify(long.objects), /Secret/u);
+  // Triangle et nœud papillon : leurs points sont sur les coins du cadre, leur vide aussi.
+  for (const contour of ['100 500 m 300 500 l 300 700 l 100 500 l', '100 500 m 300 700 l 300 500 l 100 700 l']) {
+    const folded = await draw(sheet => sheet.write(`q ${contour} W n`).text(150, 330, 'Secret', { size: 10 }).write('Q').within(under => under.text(110, 830, 'Montré'), { clip: [100, 800, 200, 60] }));
+    assert.deepEqual(texts(folded), ['Montré'], contour);
+  }
+  // Une taille négative écrit vers la gauche, tête en bas : hors de cette découpe-ci, dans celle-là.
+  const backwards = await raw(['q 400 480 200 40 re W n BT /F1 -16 Tf 1 0 0 1 400 500 Tm (Secret) Tj ET Q', 'q 200 680 200 40 re W n BT /F1 -16 Tf 1 0 0 1 400 700 Tm (Visible) Tj ET Q']);
+  assert.deepEqual(texts(backwards), ['Visible']);
+  assert.ok(Math.abs(Math.abs(backwards.objects[0].rotation) - 180) < 0.1 && backwards.objects[0].x + backwards.objects[0].w < 410);
+  // En vertical, écarts et espacement montent ou descendent comme dans pdf.js : la suite du bloc part de là.
+  const glyph = { unicode: 'a', width: 500, vmetric: [-1000, 500, 880], isSpace: false, isInFont: true };
+  const list = [[pdfOps.beginText], [pdfOps.setFont, 'v', 10], [pdfOps.setCharSpacing, 3], [pdfOps.setTextMatrix, 1, 0, 0, 1, 50, 80], [pdfOps.showText, [glyph, 500, glyph]], [pdfOps.endText]];
+  const { advances } = readMarks({ fnArray: list.map(([fn]) => fn), argsArray: list.map(([, ...args]) => args) }, { width: 100, height: 100, transform: [1, 0, 0, -1, 0, 100], font: () => ({ vertical: true, fontMatrix: [0.001, 0, 0, 0.001, 0, 0] }) });
+  // Deux cadratins, moins deux espacements, plus un demi-cadratin d’écart : 10 - 3 + 5 + 10 - 3.
+  assert.ok(Math.abs(advances.get(4) - 1900) < 1e-6);
   const inked = await raw(['q', 'BT 4 Tr /F1 40 Tf 1 0 0 1 100 500 Tm (O) Tj ET', 'BT 0 Tr /F1 16 Tf 1 0 0 1 100 500 Tm (Secret de lettre) Tj ET', 'Q']);
   assert.ok(inked.leftovers.length > 0 && inked.leftovers.every(({ hollow }) => hollow));
   const faint = await draw(sheet => sheet.text(100, 100, 'Blanc sur blanc', { color: '#ffffff' }).rect(100, 200, 300, 80, { stroke: '#333333' }).text(110, 245, 'Blanc dans un cadre', { color: '#ffffff' })
@@ -328,6 +343,14 @@ test('fichiers faits pour figer la page : refusés ou lus en peu de temps', asyn
   await limited(sheet => { sheet.write(`BT /F1 1 Tf 0.001 0 0 1 100 500 Tm (${'a'.repeat(300_000)}) Tj ET`); for (let index = 0; index < 10_000; index += 1) sheet.rect(100 + index * many * 25, 500.15, many * 12, 0.01, { fill: '#000000' }); }, 'des milliers de soulignements');
   await limited(sheet => { for (let index = 0; index < 3000; index += 1) sheet.rect(index % 60 * 20, Math.floor(index / 60) * 10, 18, 8, { fill: '#eeeeee', stroke: '#333333' }).rect(index % 60 * 20 + 2, Math.floor(index / 60) * 10 + 1, 6, 6, { fill: '#aa0000' }); for (let index = 0; index < 40_000; index += 1) sheet.text(1300 + index % 100 * 3, 600 + Math.floor(index / 100), 'a', { size: 1 }); }, 'des zones et des lettres isolées');
   await limited(sheet => sheet.write('BT 7 Tr /F1 9 Tf (x) Tj ET\n'.repeat(60_000)), 'des découpes par des lettres');
+  // Cent mille textes d’un même bloc à redessiner : chacun ne remonte que jusqu’au précédent.
+  const count = 200_000, begun = performance.now(), block = { fnArray: new Uint8Array(count).fill(pdfOps.showText), argsArray: Array(count).fill([[]]) };
+  const odd = new Set(Array.from({ length: count / 2 }, (_, index) => index * 2 + 1)), advances = new Map(Array.from({ length: count }, (_, index) => [index, -500]));
+  assert.equal(inkless(block, odd, { masks: new Set(), clippers: new Set(), advances }).size, count / 2);
+  assert.equal(inkless(block, new Set(advances.keys()), { masks: new Set(), clippers: new Set(), advances }).size, 0);
+  assert.ok(performance.now() - begun < 5000);
+  // Un tracé qui découpe garde son encre dans un masque, et la perd ailleurs.
+  assert.deepEqual([...inkless({ fnArray: [pdfOps.constructPath, pdfOps.constructPath], argsArray: [[pdfOps.fill, 'a'], [pdfOps.fill, 'b']] }, new Set(), { masks: new Set([0]), clippers: new Set([0, 1]), advances })], [[1, [pdfOps.endPath, 'b']]]);
   // Un grand tableau honnête, plein d’images dispersées, passe.
   const busy = await draw(sheet => { for (let index = 0; index < 600; index += 1) sheet.image(index % 40 * 40, Math.floor(index / 40) * 60, 14, 14); for (let index = 0; index < 3000; index += 1) sheet.note(index % 60 * 26, Math.floor(index / 60) * 19 + 15, '#ffe27a', ['a'], { side: 12, size: 4, shadow: false }); });
   assert.equal(busy.counts.sticky, 3000);

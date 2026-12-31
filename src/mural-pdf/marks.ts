@@ -112,7 +112,9 @@ function cutOf(paths: readonly Subpath[], evenOdd: boolean): Cut | null | undefi
     return points;
   });
   const [points] = contours, box = boxOf(points.flat()), slack = 0.01 + 0.001 * Math.max(box.x1 - box.x0, box.y1 - box.y0);
-  const straight = contours.length === 1 && points.length >= 4 && points.length <= 6 && points.every(([px, py]) => Math.min(px - box.x0, box.x1 - px) <= slack && Math.min(py - box.y0, box.y1 - py) <= slack);
+  const straight = contours.length === 1 && points.length >= 4 && points.length <= 6 && points.every(([px, py]) => Math.min(px - box.x0, box.x1 - px) <= slack && Math.min(py - box.y0, box.y1 - py) <= slack)
+    // Un triangle ou un nœud papillon a aussi ses points sur les coins : seule l’aire dit que le cadre est plein.
+    && Math.abs(points.reduce((sum, [px, py], index) => { const [nx, ny] = points[(index + 1) % points.length]; return sum + px * ny - nx * py; }, 0)) / 2 > 0.99 * (box.x1 - box.x0) * (box.y1 - box.y0);
   return straight ? undefined : { contours, evenOdd, size: contours.reduce((sum, { length }) => sum + length, 0) };
 }
 
@@ -229,7 +231,8 @@ export function readMarks(list: OperatorList, { width, height, transform, font, 
     const { font: face, size, text, ctm, mode, scale } = state;
     if (!Array.isArray(glyphs) || !size) return;
     if (!face) { if (glyphs.length) unseen += 1; return; }
-    const direction = size < 0 ? -1 : 1, em = Math.abs(size), unit = em * (face.fontMatrix?.[0] || 0.001);
+    // Les mêmes formules que pdf.js : une taille négative écrit vers la gauche, tête en bas ; en vertical, écarts et espacement changent de sens.
+    const direction = size < 0 ? -1 : 1, along = scale * direction, em = Math.abs(size), unit = em * (face.fontMatrix?.[0] || 0.001);
     const whole = multiply(ctm, text), across = Math.hypot(whole[0], whole[1]), down = Math.hypot(whole[2], whole[3]);
     const clip = intersect(state.clip, page);
     const painted = (mode & 3) === 3 ? 0 : ((mode & 3) === 1 ? state.strokeAlpha : state.fillAlpha) * state.groupAlpha;
@@ -239,15 +242,14 @@ export function readMarks(list: OperatorList, { width, height, transform, font, 
       if (--budget.glyphs < 0) throw new TooComplexPage();
       if (typeof glyph === 'number') {
         // Un écart de plus d’un cinquième de cadratin sépare deux mots, même sans espace écrite.
-        const gap = -glyph / 1000;
+        const gap = (face.vertical ? glyph : -glyph) / 1000;
         if (gap > 0.2 && !spaced) { seen += ' '; stops.push(advance); spaced = true; }
         advance += gap * em;
         continue;
       }
-      const vertical = face.vertical ? -(glyph?.vmetric?.[0] ?? -1000) : Number(glyph?.width) || 0;
-      const step = vertical * unit * (face.vertical ? 1 : direction) + ((glyph?.isSpace ? state.wordSpacing : 0) + state.charSpacing) * direction;
-      const middle = (advance + step / 2) * scale * direction;
-      const [mx, my] = face.vertical ? at(whole, state.x, state.y - advance - step / 2) : at(whole, state.x + middle, state.y + state.rise + em * 0.3);
+      const size = face.vertical ? -(glyph?.vmetric?.[0] ?? -1000) : Number(glyph?.width) || 0;
+      const spacing = ((glyph?.isSpace ? state.wordSpacing : 0) + state.charSpacing) * direction, step = size * unit + (face.vertical ? -spacing : spacing);
+      const [mx, my] = face.vertical ? at(whole, state.x, state.y + state.rise - (advance + step / 2) * direction) : at(whole, state.x + (advance + step / 2) * along, state.y + state.rise + em * 0.3 * direction);
       const unicode = typeof glyph?.unicode === 'string' ? glyph.unicode : '';
       // Une lettre absente de la police ne se dessine pas ; une espace n’a jamais de dessin.
       const inked = glyph?.isInFont !== false || !unicode.trim() || Boolean(face.missingFile) || Boolean(face.isType3Font);
@@ -264,13 +266,13 @@ export function readMarks(list: OperatorList, { width, height, transform, font, 
       } else if (unicode.trim()) dropped = true;
       advance += step;
     }
-    const from = start * scale * direction, to = end * scale * direction;
-    const [x, y] = face.vertical ? at(whole, state.x, state.y - start) : at(whole, state.x + from, state.y + state.rise);
+    const from = start * along, to = end * along;
+    const [x, y] = face.vertical ? at(whole, state.x, state.y + state.rise - start * direction) : at(whole, state.x + from, state.y + state.rise);
     const reach = em * (face.vertical ? 0.5 : 1);
-    const corners = face.vertical ? [state.x - reach, state.y - end, state.x + reach, state.y - start]
-      : [state.x + from, state.y + state.rise - reach * 0.25, state.x + to, state.y + state.rise + reach * 0.85];
+    const corners = face.vertical ? [state.x - reach, state.y + state.rise - end * direction, state.x + reach, state.y + state.rise - start * direction]
+      : [state.x + from, state.y + state.rise - reach * 0.25 * direction, state.x + to, state.y + state.rise + reach * 0.85 * direction];
     if (face.vertical) state.y -= advance;
-    else state.x += advance * scale * direction;
+    else state.x += advance * along;
     advances.set(op, (face.vertical ? 1 : -1) * advance * 1000 / em);
     if (mode & 4) {
       lettersCut = true;
@@ -286,14 +288,13 @@ export function readMarks(list: OperatorList, { width, height, transform, font, 
     const common = { op, ...place, alpha: painted, blend: state.blend, odd: masked() || state.oddFill || state.cuts.includes(null) };
     const tall = em * down, ratio = face.fontMatrix?.[0] ? face.fontMatrix[0] * 1000 : 1;
     // Des lettres sans correspondance, un texte vertical ou en miroir : seule une image les rend bien.
-    const mirrored = whole[0] * whole[3] - whole[1] * whole[2] > 0;
+    const mirrored = (whole[0] * whole[3] - whole[1] * whole[2]) * scale > 0;
     if (unknown > letters / 4 || face.vertical || mirrored || common.odd || !(across > 0) || !(tall > 0.1)
       // Une lettre démesurée n’est plus un texte.
       || Math.abs(to - from) * across > 2 * (width + height) || tall > 2 * (width + height)) { add({ ...common, kind: 'other' }); return; }
-    const backwards = direction * scale < 0;
     if (unknown) illegible += 1;
-    const ordered = readingOrder(seen), along = scale * direction * across;
-    add({ ...common, kind: 'text', text: ordered, ...(ordered === seen && !backwards && { stops: stops.map(stop => (stop - start) * along) }), x, y, angle: Math.atan2(whole[1], whole[0]) * 180 / Math.PI + (backwards ? 180 : 0),
+    const ordered = readingOrder(seen);
+    add({ ...common, kind: 'text', text: ordered, ...(ordered === seen && { stops: stops.map(stop => (stop - start) * Math.abs(scale) * across) }), x, y, angle: Math.atan2(whole[1], whole[0]) * 180 / Math.PI + (along < 0 ? 180 : 0),
       size: face.isType3Font && ratio > 5 ? tall * ratio : tall, width: Math.abs(to - from) * across,
       color: (mode & 3) === 1 ? state.stroke : state.fill, word: (word ?? Math.abs(end - start)) * Math.abs(scale) * across, open: word === undefined,
       ...(state.clip.x1 - state.clip.x0 < width - 1 || state.clip.y1 - state.clip.y0 < height - 1 ? { frame: state.clip } : {}), ...within(true), bold: Boolean(face.bold || face.black || boldName.test(face.name ?? '')),
@@ -429,4 +430,19 @@ export function readMarks(list: OperatorList, { width, height, transform, font, 
     }
   }
   return { width, height, marks, masks, clippers, advances, unseen, illegible };
+}
+
+/** Gestes à rejouer sans leur encre pour dessiner seulement `kept` : une autre suite d’arguments pour chacun. */
+export function inkless(list: OperatorList, kept: ReadonlySet<number>, { masks, clippers, advances }: Pick<PageMarks, 'masks' | 'clippers' | 'advances'>) {
+  const swaps = new Map<number, unknown[]>();
+  // Un tracé peint et découpant, qui n’est pas de ce reste, découpe encore. Dans un masque, son encre compte : il reste entier.
+  for (const op of clippers) if (!kept.has(op) && !masks.has(op)) swaps.set(op, [O.endPath, ...(list.argsArray[op] as unknown[]).slice(1)]);
+  // Un texte part d’où finit le précédent du même bloc : celui-ci avance sans encre. Un texte gardé a déjà fait remonter ce qui le précède.
+  for (const op of kept) {
+    if (list.fnArray[op] !== O.showText) continue;
+    for (let before = op - 1; before >= 0 && list.fnArray[before] !== O.beginText && !kept.has(before) && !swaps.has(before); before -= 1) {
+      if (list.fnArray[before] === O.showText && !masks.has(before) && advances.has(before)) swaps.set(before, [[advances.get(before)!]]);
+    }
+  }
+  return swaps;
 }

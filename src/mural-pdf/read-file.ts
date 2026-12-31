@@ -7,7 +7,7 @@ import { openPdfDocument, untilAborted } from '../pdf-import';
 import { locale, t } from '../i18n/text.ts';
 import { fitTexts } from './fit-texts';
 import { knownMaker, pageDiagnostic, type PdfDiagnostic } from './diagnostic.ts';
-import { paints, pdfOps, readMarks, TooComplexPage, type Box, type ImageMark, type OperatorList, type PageMarks, type PdfFont } from './marks.ts';
+import { inkless, paints, pdfOps, readMarks, TooComplexPage, type Box, type ImageMark, type OperatorList, type PageMarks, type PdfFont } from './marks.ts';
 import { notesCsvLimits, notesFromCsv } from './notes-csv.ts';
 import { rebuild, type Counts, type Leftover, type RebuiltObject } from './rebuild.ts';
 import { sceneLimits, sceneOf, sceneProblem, type PageScene } from './scene.ts';
@@ -34,6 +34,7 @@ const emptyCounts = (): Counts => ({ sticky: 0, shape: 0, text: 0, line: 0, area
 export async function expand(file: File): Promise<{ files: File[]; left: number }> {
   if (!file.size || file.size > boardFileLimits.bytes || await fileKind(file) !== 'zip') return { files: [file], left: 0 };
   const unpacked = unpackAll(new Uint8Array(await file.arrayBuffer())), files = unpacked.files.map(({ name, bytes }) => new File([bytes as BlobPart], name));
+  if (!files.length && unpacked.left) throw new Error(t('Les fichiers de cette archive dépassent {max} Mio une fois ouverts. Déposez-les un par un.', { max: boardFileLimits.bytes / 1024 ** 2 }));
   if (!files.length) throw new Error(t('Cette archive ne contient ni PDF ni CSV. Dans Mural, choisissez le format « PDF file ».'));
   return { files, left: unpacked.left };
 }
@@ -201,16 +202,7 @@ async function readPage(pdf: PDFDocumentProxy, number: number, signal: AbortSign
 
 /** L’image d’un reste, seul sur un fond transparent. Vide si elle ne tient pas ; `null` si elle ne montre rien. */
 async function snapshot(page: PDFPageProxy, canvas: HTMLCanvasElement, { box, ops }: Leftover, gestures: OperatorList, { masks, clippers, advances }: PageMarks, limit: number, signal: AbortSignal) {
-  const kept = new Set(ops), swaps = new Map<number, unknown[]>();
-  // Un tracé peint et découpant, qui n’est pas de ce reste, découpe encore : il se rejoue sans encre.
-  for (const op of clippers) if (!kept.has(op)) swaps.set(op, [pdfOps.endPath, ...(gestures.argsArray[op] as unknown[]).slice(1)]);
-  // Un texte part d’où finit le précédent du même bloc : celui-ci avance sans encre.
-  for (const op of ops) {
-    if (gestures.fnArray[op] !== pdfOps.showText) continue;
-    for (let before = op - 1; before >= 0 && gestures.fnArray[before] !== pdfOps.beginText && !swaps.has(before); before -= 1) {
-      if (gestures.fnArray[before] === pdfOps.showText && !kept.has(before) && !masks.has(before) && advances.has(before)) swaps.set(before, [[advances.get(before)!]]);
-    }
-  }
+  const kept = new Set(ops), swaps = inkless(gestures, kept, { masks, clippers, advances });
   const w = Math.max(1, box.x1 - box.x0), h = Math.max(1, box.y1 - box.y0);
   let scale = Math.min(3, longestSide / Math.max(w, h));
   for (let attempt = 0; attempt < 5; attempt += 1, scale *= 0.62) {
