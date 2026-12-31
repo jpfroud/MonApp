@@ -775,9 +775,9 @@ test('la commande à coller met à jour l’installation à plusieurs pods, et a
 });
 
 test('l’état de l’installation tenu un instant par un autre programme : la mise à jour attend et finit', async () => {
-  await listen();
   const first = await install('aaaaaaa');
   assert.equal(first.code, 0, first.output);
+  await listen();
   const script = join(root, 'bbbbbbb', 'canevif-kubernetes.ps1'), today = readFileSync(script, 'utf8'), flag = join(root, 'tenu');
   writeFileSync(script, refusing(today, '[IO.File]::Replace($neuf, $fichierEtat, [NullString]::Value)', flag));
   const file = await holdFile(join(profile, 'Canevif-Kubernetes', uid, 'etat.json'), flag);

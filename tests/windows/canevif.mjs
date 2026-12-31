@@ -852,24 +852,37 @@ test('la commande à coller, deux fois dans la même fenêtre : le reste du prem
   assert.equal(done.code, 0, done.output);
   assert.equal(serves(), '1.0.1');
   assert.deepEqual(folders(), ['canevif-1.0.1']);
+  // Le même reste, que le ménage n’a pas pu effacer.
+  rmSync(join(at, 'canevif-1.0.1'), { recursive: true, force: true });
+  const key = 'v1.0.1/installer.ps1', own = '$qui -eq "$PID" -or ';
+  assert.equal(publication.files[key].split(own).length, 2);
+  publication.files[key] = publication.files[key].replace(own, () => '');
+  const direct = await paste();
+  assert.equal(direct.code, 0, direct.output);
+  assert.match(direct.output, /Decompression directement/u);
+  assert.deepEqual(folders(), ['canevif-1.0.1']);
+  assert.ok(marked(join(at, 'canevif-1.0.1')) && !existsSync(join(at, 'canevif-1.0.1', '.en-cours')));
 });
 
 test('la commande à coller : le dossier qu’une autre fenêtre vient de poser n’est ni complété, ni effacé', async () => {
   const create = '[IO.Directory]::CreateDirectory($dossier) | Out-Null';
-  const { at, folders, paste } = pasteFrom('deux-fenetres', text => { assert.equal(text.split(create).length, 2); return refusing(text, move, flag).replace(create, () => `${create}; [IO.File]::WriteAllText((Join-Path $dossier 'a-elle.txt'), 'x')`); });
-  const hold = await holdFolder(at, provisional, flag);
-  try {
-    const { code, output } = await paste();
-    assert.notEqual(code, 0);
-    assert.match(output.replace(/\s+/gu, ' '), /Une autre fenetre/u);
-    assert.doesNotMatch(output, /place sur le disque/u);
-  } finally { await hold.release(); }
-  assert.ok(folders().includes('canevif-1.0.1'));
-  assert.deepEqual(readdirSync(join(at, 'canevif-1.0.1')), ['a-elle.txt']);
+  // Un dossier entier, posé par renommage ; puis un dossier qu’elle est en train de remplir.
+  for (const [place, name] of [['posee', 'a-elle.txt'], ['remplie', '.en-cours']]) {
+    const { at, folders, paste } = pasteFrom(place, text => { assert.equal(text.split(create).length, 2); return refusing(text, move, flag).replace(create, () => `${create}; [IO.File]::WriteAllText((Join-Path $dossier '${name}'), 'x')`); });
+    const hold = await holdFolder(at, provisional, flag);
+    try {
+      const { code, output } = await paste();
+      assert.notEqual(code, 0);
+      assert.match(output.replace(/\s+/gu, ' '), /Coller de nouveau la meme ligne/u);
+      assert.doesNotMatch(output, /place sur le disque/u);
+    } finally { await hold.release(); }
+    assert.ok(folders().includes('canevif-1.0.1'));
+    assert.deepEqual(readdirSync(join(at, 'canevif-1.0.1')), [name]);
+  }
 });
 
 test('la commande à coller : un accès refusé ne se dit pas manque de place, et inversement', async () => {
-  const extract = '[IO.Compression.ZipFile]::ExtractToDirectory($zip, $essai)';
+  const extract = '& $decompresser $essai';
   const failing = code => text => { assert.equal(text.split(extract).length, 2); return text.replace(extract, () => `throw (New-Object System.IO.IOException 'panne', ${code})`); };
   for (const [name, code, says, never] of [['refus', -2147024891, /refuse l acces[^]*Attendre[^]*la meme ligne/u, /place sur le disque/u], ['plein', -2147024784, /place sur le disque/u, /refuse l acces/u]]) {
     const { folders, paste } = pasteFrom(name, failing(code)), { output, code: exit } = await paste();
