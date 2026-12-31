@@ -14,7 +14,7 @@ export type RebuiltObject = BoardObject & { op: number };
 export type Rebuilt = { objects: RebuiltObject[]; formats: { objectId: string; format: BoardLabelTextFormat }[]; leftovers: Leftover[]; counts: Counts;
   /** Textes libres dont chaque ligne est entière : rien ne doit y passer à la ligne. */ unwrapped: string[] };
 export type Counts = { sticky: number; shape: number; text: number; line: number; area: number; picture: number; frozen: number; shadow: number; unseen: number; simplified: number; cutText: number;
-  /** Textes où une lettre illisible manque. */ illegible: number; /** Textes de la couleur de leur fond. */ faint: number; /** Notes et tampons ajoutés au PDF, non repris. */ notes: number };
+  /** Textes où une lettre illisible manque. */ illegible: number; /** Textes de la couleur de leur fond. */ faint: number; /** Textes écrits plus petit pour tenir dans leur forme. */ smaller: number; /** Notes et tampons ajoutés au PDF, non repris. */ notes: number };
 
 type Shape = Outline & { mark: PathMark; op: number; fill?: string; stroke?: string; lineWidth: number; dash: number[]; opacity: number; strokeOpacity: number; shadow: boolean; area: boolean; /** Largeur offerte au texte, si le PDF la donne. */ room?: number; lines: TextLine[]; id: string };
 type Line = { mark: PathMark; points: [number, number][]; curved: boolean; start: boolean; end: boolean; op: number };
@@ -88,7 +88,7 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
   /** Vrai si les points de cette image sont ceux d’une ombre : gris, à demi transparents. */ isShadow?: (mark: ImageMark) => boolean;
   /** Adresse posée sur cette place par le PDF. */ link?: (box: Box) => string | undefined;
 }): Rebuilt {
-  const counts: Counts = { sticky: 0, shape: 0, text: 0, line: 0, area: 0, picture: 0, frozen: 0, shadow: 0, unseen: page.unseen, simplified: 0, cutText: 0, illegible: page.illegible, faint: 0, notes: 0 };
+  const counts: Counts = { sticky: 0, shape: 0, text: 0, line: 0, area: 0, picture: 0, frozen: 0, shadow: 0, unseen: page.unseen, simplified: 0, cutText: 0, illegible: page.illegible, faint: 0, smaller: 0, notes: 0 };
   const whole: Box = { x0: 0, y0: 0, x1: page.width, y1: page.height };
   const shapes: Shape[] = [], lines: Line[] = [], texts: TextMark[] = [], rest: Mark[] = [], heads: { box: Box; op: number; mark: PathMark; points: [number, number][]; used: boolean }[] = [];
   const strokesUnder: { box: Box; op: number; mark: PathMark; used: boolean }[] = [];
@@ -420,7 +420,14 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
     for (const [key, list] of boxes) {
       const lines = joinLines(list, parted, underlined), { frame } = list[0];
       const steps = [...lines].sort(across), close = steps.every((line, index) => !index || line.v - steps[index - 1].v < 3 * line.size);
-      if (key && frame && lines.length && close && frame.x1 - frame.x0 < 0.9 * page.width) framed.push({ lines: steps, frame });
+      if (key && frame && lines.length && close && frame.x1 - frame.x0 < 0.9 * page.width) {
+        // Un texte par taille, chacun à sa place : un objet n’en a qu’une.
+        for (const line of steps) {
+          const last = framed.at(-1), before = last?.frame === frame ? last.lines.at(-1)! : undefined;
+          if (before && Math.max(before.size, line.size) <= 1.2 * Math.min(before.size, line.size)) last!.lines.push(line);
+          else framed.push({ lines: [line], frame });
+        }
+      }
       else for (const line of lines) free.push(line);
     }
   }
@@ -439,7 +446,8 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
     shape.lines = joined.sort(across);
     // Un titre et un corps de tailles différentes : une forme n’a qu’une taille, deux textes libres les gardent.
     if (sizes > 1.2) {
-      if (!isNote(shape)) { shape.lines = []; release(marks); continue; }
+      // Un petit titre et un nombre énorme : une carte, même ombrée, et non un post-it.
+      if (sizes > 1.6 || !isNote(shape)) { shape.lines = []; release(marks); continue; }
       counts.simplified += 1;
     }
     shape.room = marks[0].frame && !shape.angle && contains(grown(boxed(shape), 1), marks[0].frame) ? Math.min(marks[0].frame.x1 - marks[0].frame.x0 - 13, 0.97 * (marks[0].frame.x1 - marks[0].frame.x0)) : undefined;

@@ -14,7 +14,7 @@ import { rich } from '../i18n/rich';
 import './mural-start.css';
 
 type Item = { id: string; fileName: string; file?: File; name: string; state: 'waiting' | 'reading' | 'ready' | 'refused' | 'creating' | 'created'; step?: string; error?: string;
-  prepared?: PreparedFile; preview?: string; boardId?: string; /** Déjà envoyé : le même envoi retrouvera son tableau. */ sent?: boolean };
+  prepared?: PreparedFile; preview?: string; /** Hauteur de l’aperçu pour sa largeur. */ shape?: number; boardId?: string; /** Déjà envoyé : le même envoi retrouvera son tableau. */ sent?: boolean };
 const filesAtOnce = 10;
 const number = (value: number) => value.toLocaleString(locale);
 
@@ -61,13 +61,16 @@ export default function MuralStart({ accountId, files, close, setImporting, open
       if (problem) throw Object.assign(new Error(problem === 'objects'
         ? t('Ce tableau compte plus de {max} objets. Dans Mural, choisissez « Selection » pour l’exporter en plusieurs morceaux.', { max: number(sceneLimits.objects) })
         : t('Ce tableau est trop lourd. Dans Mural, choisissez « Selection » pour l’exporter en plusieurs morceaux.')), { prepared });
-      let preview = '';
+      let preview = '', shape = 0.625;
       try {
-        const drawn = await paint(renderBoardSvg(prepared.objects), { width: 720, height: 450, margin: 12, enlarge: 4 });
+        const drawing = renderBoardSvg(prepared.objects), sides = /\bwidth="([\d.]+)"[^>]*?\bheight="([\d.]+)"/u.exec(await drawing.slice(0, 1000).text());
+        // À la forme du dessin, marges comprises : un tableau très large prend toute la place.
+        if (sides) shape = Math.min(1, Math.max(0.12, Number(sides[2]) / Math.max(1, Number(sides[1])))) || shape;
+        const drawn = await paint(drawing, { width: 2400, height: Math.round(2400 * shape), margin: 30, enlarge: 8 });
         if (drawn) preview = URL.createObjectURL(drawn);
       } catch { /* Sans aperçu, le compte dit encore ce qui sera créé. */ }
       if (signal.aborted) { URL.revokeObjectURL(preview); return; }
-      patch(next.id, { state: 'ready', prepared, preview, name: next.name || prepared.name, file: undefined, step: undefined });
+      patch(next.id, { state: 'ready', prepared, preview, shape, name: next.name || prepared.name, file: undefined, step: undefined });
     } catch (error) {
       if (!signal.aborted) patch(next.id, { state: 'refused', file: undefined, step: undefined, error: error instanceof Error && error.name === 'Error' ? error.message : t('Ce fichier n’a pas pu être lu.'),
         ...(error instanceof Error && 'prepared' in error && { prepared: error.prepared as PreparedFile }) });
@@ -194,9 +197,11 @@ export default function MuralStart({ accountId, files, close, setImporting, open
 }
 
 function FileCard({ item, busy, rename, remove, open }: { item: Item; busy: boolean; rename: (name: string) => void; remove: () => void; open: (id: string) => void }) {
-  const { state, prepared, preview, boardId, fileName, name, step, error, sent } = item;
-  return <li data-state={state}>
-    {preview && <img src={preview} alt={t('Aperçu du tableau')} width={720} height={450}/>}
+  const [large, setLarge] = useState(false);
+  const { state, prepared, preview, shape = 0.625, boardId, fileName, name, step, error, sent } = item;
+  return <li data-state={state} data-wide={shape < 0.45 || large || undefined}>
+    {preview && <div className="mural-preview"><button type="button" aria-expanded={large} aria-label={large ? t('Réduire l’aperçu') : t('Agrandir l’aperçu')} title={large ? t('Réduire l’aperçu') : t('Agrandir l’aperçu')}
+      data-large={large || undefined} onClick={() => setLarge(value => !value)}><img src={preview} alt="" width={2400} height={Math.round(2400 * shape)}/></button></div>}
     <div className="mural-file">
       {state === 'ready' || state === 'creating' ? <label>{t('Nom du tableau')}<input maxLength={120} value={name} disabled={busy || sent} onChange={event => rename(event.currentTarget.value)}/></label>
         : <strong><bdi>{state === 'created' ? name : fileName}</bdi></strong>}
@@ -225,6 +230,7 @@ function Summary({ prepared: { counts, flat, omitted, missingPictures, kind, pag
     counts.frozen > 0 && plural(counts.frozen, '{count} dessin non reconnu, gardé en image à sa place.', '{count} dessins non reconnus, gardés en images à leur place.', { count: number(counts.frozen) }),
     counts.simplified > 0 && plural(counts.simplified, '{count} objet simplifié : tracé d’une flèche, tirets, tailles de texte ou transparence.', '{count} objets simplifiés : tracé d’une flèche, tirets, tailles de texte ou transparence.', { count: number(counts.simplified) }),
     pages > 1 && t('{count} pages, réunies côte à côte.', { count: number(pages) }),
+    counts.smaller > 0 && plural(counts.smaller, '{count} texte écrit plus petit, pour se voir en entier dans sa forme.', '{count} textes écrits plus petit, pour se voir en entier dans leur forme.', { count: number(counts.smaller) }),
     counts.faint > 0 && plural(counts.faint, '{count} texte de la couleur de son fond : relisez-le avant de partager.', '{count} textes de la couleur de leur fond : relisez-les avant de partager.', { count: number(counts.faint) }),
     kind === 'pdf' && !flat && t('La police change. Les post-it prennent l’ombre de Canevif, les autres objets perdent la leur.'),
   ].filter(value => value !== false);

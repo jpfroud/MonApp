@@ -27,8 +27,14 @@ export async function fileKind(file: Blob): Promise<BoardFileKind> {
   return start.length && !start.includes(0) ? 'text' : 'unknown';
 }
 
-export const boardName = (fileName: string) => fileName.replace(/\.(?:pdf|csv|zip|txt)$/iu, '').replace(/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/gu, ' ').replace(/\s+/gu, ' ').trim().slice(0, 120).replace(/\p{Cs}/gu, '') || t('Tableau repris de Mural');
-const emptyCounts = (): Counts => ({ sticky: 0, shape: 0, text: 0, line: 0, area: 0, picture: 0, frozen: 0, shadow: 0, unseen: 0, simplified: 0, cutText: 0, illegible: 0, faint: 0, notes: 0 });
+/** Mural nomme son export « Mots_du_titre_AAAA-MM-JJ_HH-MM-SS.pdf » ; le navigateur y ajoute « (1) ». Le titre seul fait un bon nom. */
+export function boardName(fileName: string) {
+  const whole = fileName.replace(/\.(?:pdf|csv|zip|txt)$/iu, '').replace(/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/gu, ' ');
+  const title = whole.replace(/[_ ]\d{4}-\d{2}-\d{2}[_ ]\d{2}-\d{2}-\d{2}(?: ?\(\d+\))?$/u, ''), dated = title !== whole;
+  const words = (dated || !/\s/u.test(title.trim())) && /[^_]_[^_]/u.test(title) ? title.replaceAll('_', ' ') : title;
+  return words.replace(/\s+/gu, ' ').trim().slice(0, 120).replace(/\p{Cs}/gu, '') || t('Tableau repris de Mural');
+}
+const emptyCounts = (): Counts => ({ sticky: 0, shape: 0, text: 0, line: 0, area: 0, picture: 0, frozen: 0, shadow: 0, unseen: 0, simplified: 0, cutText: 0, illegible: 0, faint: 0, smaller: 0, notes: 0 });
 
 /** Une archive devient les fichiers qu’elle contient ; tout autre fichier reste seul. Une archive dans l’archive ne s’ouvre pas. */
 export async function expand(file: File): Promise<{ files: File[]; left: number }> {
@@ -108,7 +114,8 @@ async function readPdf(file: File, signal: AbortSignal, progress?: ReadingProgre
     const { objects: placed, textFormats } = sceneOf(scenes, number => t('Page {number}', { number }));
     // Trop lourd : inutile de mettre en page des milliers de textes pour l’apprendre.
     if (sceneProblem(placed, textFormats)) throw new Error(t('Ce tableau est trop lourd. Dans Mural, choisissez « Selection » pour l’exporter en plusieurs morceaux.'));
-    const objects = fitTexts(placed, textFormats, new Set(scenes.flatMap(({ unwrapped }) => unwrapped)));
+    const { objects, smaller } = fitTexts(placed, textFormats, new Set(scenes.flatMap(({ unwrapped }) => unwrapped)));
+    counts.smaller = smaller;
     work.throwIfAborted();
     if (!objects.length) throw new Error(t('Ce PDF ne montre rien à reprendre.'));
     return { name: boardName(file.name), kind: 'pdf', objects, textFormats, counts, pages, flat, omitted: pdf.numPages - pages, missingPictures, diagnostic };

@@ -2,7 +2,7 @@
 
 **But.** Demande du propriétaire, 31 décembre 2026 : « t'attaquer au problème de migrer depuis mural. Il faut vraiment que ce soit enfantin de récupérer les boards mural (sans devoir faire appel à un admin mural ou autre) ». Une personne exporte son tableau en PDF, le dépose dans Canevif et retrouve des objets modifiables. Le chemin de l’organisation ([lot 45](45-migration-mural.md)) reste, rangé à part.
 
-> **Un vrai export existe, mais n’a pas encore été converti par ce code.** La session de pilotage en a reçu un du propriétaire, le garde privé, et en a décrit la structure sans aucun contenu. Le reste vient de PDF inventés.
+> **Un vrai export converti, par la session de pilotage qui le garde privé** (31 décembre 2026, Chromium) : 113 objets, aucun refusé, couleurs, places, zones et titres justes. Les écarts relevés sont corrigés ci-dessous et restent à rejouer sur ce fichier. Un seul tableau : les autres essais utilisent des PDF inventés.
 
 ## Ce que dit la documentation publique
 
@@ -44,6 +44,18 @@ Décrit par la session de pilotage, sans contenu. Un seul fichier : d’autres t
 
 `tests/support/pdfkit-board.mjs` refait cette grammaire avec des textes inventés et une police libre. Pour comparer un export sans en montrer le contenu : `node scripts/agent/mural-pdf.mjs <fichier.pdf> --squelette`.
 
+### Écarts corrigés après l’essai réel
+
+| Écart | Cause | Correction |
+|---|---|---|
+| Textes coupés et mots brisés dans les formes et post-it pleins | Seuls les textes libres étaient mesurés. Une taille fixe désactive l’ajustement de Canevif, dont la police et la marge sont plus grandes | Taille du PDF si elle tient avec 4 % de réserve ; sinon la plus grande qui montre tout sans briser un mot, ou « Auto ». Le compte rendu les compte |
+| Nombre de 216 devenu minuscule dans une carte | Une seule taille par objet | Au-delà d’un rapport de 1,6, la forme reste nue et chaque taille a son texte |
+| Trait de longueur nulle | Présent dans le PDF, invisible | Ignoré, sauf s’il a des bouts ronds ou carrés |
+| Nom « Mots_du_titre_AAAA-MM-JJ_HH-MM-SS » | Nom de fichier de Mural | Titre seul, avec ses espaces |
+| Aperçu minuscule d’un tableau très large | Cadre fixe | À la forme du tableau, sur toute la largeur, agrandi au clic |
+
+L’essai « tableau large et dense » compare chaque texte importé à ce que le dessin de Canevif en montre.
+
 ## Décisions prises en autonomie
 
 | Choix | Autre option | Raison et retour |
@@ -59,7 +71,7 @@ Décrit par la session de pilotage, sans contenu. Un seul fichier : d’autres t
 
 ## À confirmer au premier essai réel
 
-1. La conversion du fichier décrit plus haut, comparée à l’original.
+1. Les corrections ci-dessus, rejouées sur ce fichier.
 2. Images, pointes de flèches, rotations, grilles, étiquettes, émojis : quelle signature ?
 3. « Outline » et « Selection » : une page ou plusieurs ?
 4. Ce que « copier » met dans le presse-papiers ; colonnes du CSV ; contenu du ZIP.
