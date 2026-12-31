@@ -80,4 +80,4 @@ Noms gardés, sans marque trouvée sur le nom seul : PESTEL, SIPOC (seul « SIPO
 
 **Après intégration de la 1.0.10 et des lots 147 et 148.** Rejoués : 54 essais produit, 61 parcours sous Chromium, 20 sous Firefox et 20 sous WebKit, tous passés.
 
-**Reste à faire.** Lire la CI, qui n’a pas encore joué ce lot. La 1.0.11 (lot 145) le publie.
+**Reste à faire.** Lire la CI, qui n’a pas encore joué ce lot. La 1.0.11 le publie, avec les lots 147 et 148.

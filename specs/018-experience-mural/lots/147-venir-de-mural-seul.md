@@ -35,7 +35,7 @@ Code : `src/mural-pdf/`. `marks.ts` lit les gestes de dessin donnés par pdf.js,
 
 Décrit par la session de pilotage, sans contenu. Un seul fichier : d’autres tableaux peuvent différer.
 
-- Vectoriel, produit par **PDFKit**, PDF 1.3, une page à la taille du tableau, très large. Texte lisible, police incorporée.
+- Vectoriel, produit par **PDFKit**, PDF 1.3, une page à la taille du tableau (ici plusieurs milliers de points de large). Texte lisible, police incorporée.
 - L’arbre des objets se lit dans les blocs `q … Q` emboîtés : un objet est dans le bloc de son contenant.
 - Un rectangle a quatre côtés et quatre courbes de coin, dégénérées quand le coin est droit. Fond et bordure ont chacun leur opacité ; une bordure peut suivre à part.
 - Chaque texte est écrit morceau par morceau dans sa boîte de découpe : elle dit à quelle forme il est, et où il passe à la ligne. Aucune espace finale ne signale un retour automatique.
