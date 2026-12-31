@@ -345,3 +345,20 @@ test('tableau large et dense : aucun texte coupé, aucun mot brisé, un nom prop
   expect(objects.filter(({ points }) => points)).toHaveLength(0);
   if (process.env.SHOTS) { await button(start(page), 'Ouvrir mon tableau').click(); await expect(page.locator('#connection-status')).toContainText('En direct'); await page.waitForTimeout(3000); await page.screenshot({ path: `${process.env.SHOTS}/mural-dense.png` }); }
 });
+
+test('un fichier choisi à l’instant même où la fenêtre s’ouvre est lu', async ({ page }) => {
+  // Dès que le champ entre dans la page, avant que la fenêtre ait fini de s’installer.
+  await page.addInitScript(body => new MutationObserver((_, observer) => {
+    const input = document.querySelector('.mural-drop input');
+    if (!input) return;
+    observer.disconnect();
+    const data = new DataTransfer();
+    data.items.add(new File([Uint8Array.from(atob(body), letter => letter.charCodeAt(0))], 'Aussitôt.pdf'));
+    input.files = data.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }).observe(document, { childList: true, subtree: true }), pdfFile([new Sheet().note(100, 100, '#ffe27a', ['Un'])]).toString('base64'));
+  await registerByApi(page, 'Camille Martin');
+  await page.goto('/');
+  await button(page.locator('.library-actions'), 'Venir de Mural').click();
+  await expect(start(page).getByLabel('Nom du tableau')).toHaveValue('Aussitôt', { timeout: 30_000 });
+});

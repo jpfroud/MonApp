@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { renderBoardSvg } from '../board-svg';
 import { downloadFile } from '../board-files';
 import { paint } from '../home/board-previews';
@@ -88,16 +88,18 @@ export default function MuralStart({ accountId, files, close, setImporting, open
     void readNext();
   }, [change, readNext]);
 
-  useEffect(() => {
+  // Avant toute peinture : un fichier choisi dans l’instant qui suit l’ouverture trouve une fenêtre prête à le lire.
+  useLayoutEffect(() => {
     const controller = new AbortController();
     life.current = controller;
+    void readNext();
     return () => {
       controller.abort();
       reading.current = null;
       for (const { preview } of queue.current) if (preview) URL.revokeObjectURL(preview);
       queue.current = [];
     };
-  }, []);
+  }, [readNext]);
   const received = useRef<readonly File[]>(undefined);
   useEffect(() => {
     if (!files?.length || received.current === files) return;
