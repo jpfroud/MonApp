@@ -12,6 +12,7 @@ import { after, before, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { prepareHttps } from '../../../server/https.mjs';
 import { fakePublication, pastedCommand, placeUpdater } from '../../windows/fausse-publication.mjs';
+import { holdFile, refusing } from '../../windows/tenir.mjs';
 
 const repository = fileURLToPath(new URL('../../../', import.meta.url));
 const root = mkdtempSync(join(tmpdir(), 'canevif-ps-'));
@@ -19,6 +20,7 @@ const bin = join(root, 'bin'), windows = process.platform === 'win32';
 const versions = { aaaaaaa: 'a'.repeat(40), bbbbbbb: 'b'.repeat(40), ccccccc: 'c'.repeat(40), '1.0.0': 'd'.repeat(40), '1.0.1': 'e'.repeat(40) };
 const uid = '11111111-2222-3333-4444-555555555555';
 let port, server, profile, publication, count = 0;
+let watch = () => {}; // Ce que l’essai fait pendant que le script parle.
 let typed = '\n\n'; // La démonstration attend deux fois Entrée.
 
 const cluster = () => JSON.parse(readFileSync(join(bin, 'cluster.json'), 'utf8'));
@@ -37,7 +39,7 @@ async function run(version, name, ...options) {
   writeFileSync(join(bin, 'pid'), String(child.pid));
   child.stdin.end(typed);
   let output = '';
-  for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', text => { output += text; });
+  for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', text => { output += text; watch(output); });
   const code = await new Promise(resolve => child.on('close', resolve));
   return { code, output };
 }
@@ -770,6 +772,23 @@ test('la commande à coller met à jour l’installation à plusieurs pods, et a
   assert.match(again.output, /Aucun Canevif à mettre à jour/u);
   assert.equal(cluster().pods.version, '1.0.1');
   rmSync(join(root, 'aaaaaaa', 'coller.ps1'));
+});
+
+test('l’état de l’installation tenu un instant par un autre programme : la mise à jour attend et finit', async () => {
+  await listen();
+  const first = await install('aaaaaaa');
+  assert.equal(first.code, 0, first.output);
+  const script = join(root, 'bbbbbbb', 'canevif-kubernetes.ps1'), today = readFileSync(script, 'utf8'), flag = join(root, 'tenu');
+  writeFileSync(script, refusing(today, '[IO.File]::Replace($neuf, $fichierEtat, [NullString]::Value)', flag));
+  const file = await holdFile(join(profile, 'Canevif-Kubernetes', uid, 'etat.json'), flag);
+  let released;
+  watch = text => { if (!released && /Windows refuse encore/u.test(text)) released = file.release(); };
+  try {
+    const done = await install('bbbbbbb');
+    assert.equal(done.code, 0, done.output);
+    assert.ok(released, 'l’état a bien été tenu');
+    assert.match(state().actuelle, /^bbbbbbb/u);
+  } finally { watch = () => {}; await (released ?? file.release()); writeFileSync(script, today); }
 });
 
 test('un processeur trop ancien pour PostgreSQL : dit avant de toucher à la version en place, sur le nœud de sa base', async () => {
