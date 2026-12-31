@@ -70,8 +70,7 @@ Décrit par la session de pilotage, sans contenu. Un seul fichier : d’autres t
 
 - **Cinq passes neuves** : une de qualité et quatre de sécurité, chacune sur les corrections de la précédente. La dernière ne relève aucun point bloquant ; ses trois points importants sont corrigés avec leur essai, sans nouvelle relecture. Bloquants corrigés avec leur essai : texte caché sous un contour peint après lui, soulignement partiel perdu, texte trop long qui faisait refuser le tableau, texte caché par une découpe en lettres et visible dans l’image d’un reste. Importants corrigés aussi : bornes de calcul, moteur PDF muet, découpes irrégulières, ordre des couches des images, images hors de leur zone, réponse du serveur perdue, dépôt à côté du cadre, archive de plusieurs fichiers, accents d’un CSV de tableur.
 - **Essais** : `mural-pdf` (lecture, contenu caché, fichiers faits pour figer la page, grammaire réelle) et `mural-start` (parcours complet à 1440 et 390 px, anglais, Axe, annulation, 4 000 post-it, tableau ouvert intact).
-- **Suite produit** : 4 607 essais, 4 499 réussis, 58 ignorés d’avance. Hors écarts attendus sur PostgreSQL, dix fichiers ont dépassé un délai pendant que les parcours navigateur tournaient ; rejoués seuls, ils passent. Le dernier commit de code n’a rejoué que ses propres essais.
-- **Parcours** : neuf fichiers sous les trois moteurs. Trois dépassements de délai sous WebKit, dans les mêmes conditions ; rejoués seuls, ils passent. La CI n’a pas encore joué cette branche.
+- **Après la fusion de la 1.0.10 figée (`6374e17a`)** : suite produit, 4 610 essais, 4 547 réussis, 58 ignorés d’avance et les cinq écarts attendus sur PostgreSQL ; dix fichiers de parcours sous les trois moteurs, 166 réussis, aucun échec, un ignoré sous Firefox et un sous WebKit, comme avant ce lot. La CI n’a pas encore joué cette branche.
 
 ## Limites connues
 
