@@ -4,7 +4,7 @@
 
 **Où on en est.** La 1.0.10 ([lot 145](../../specs/018-experience-mural/lots/145-version-1-0-10.md)) est dans `main`, `0ffda09d`, gelée sur `fef085cb`. Elle n’est **pas encore en ligne** : la publication attend l’accord sur SQLite, plus bas. En ligne : la [1.0.9](https://github.com/jpfroud/canevif/releases/tag/v1.0.9).
 
-**La 1.0.11**, sur `codex/canevif-suite-v3`, réunit les lots [146](../../specs/018-experience-mural/lots/146-bibliotheque-de-modeles.md), [147](../../specs/018-experience-mural/lots/147-venir-de-mural-seul.md) et [148](../../specs/018-experience-mural/lots/148-lettres-et-essais.md). Elle n’est pas gelée : la session de pilotage essaie d’abord la reprise d’un vrai export Mural.
+**La 1.0.11**, sur `codex/canevif-suite-v3`, réunit les lots [146](../../specs/018-experience-mural/lots/146-bibliotheque-de-modeles.md), [147](../../specs/018-experience-mural/lots/147-venir-de-mural-seul.md) et [148](../../specs/018-experience-mural/lots/148-lettres-et-essais.md). Son gel et ses contrôles sont dans la fiche du lot 148.
 
 ## Ce qui attend une personne
 
@@ -15,7 +15,7 @@
 | Failles acceptées dans les images, jusqu’au 24 mars 2027 | EXC-06 à EXC-10 dans [controls.md](../security/controls.md) |
 | **CVE-2026-159452 dans la bibliothèque SQLite de Node.js**, image de Canevif : accord à donner ou refuser. Aucune version stable de Node ne la corrige le 31 décembre | [EXC-10](../security/controls.md#exceptions), qui ne la couvre pas |
 | Décisions A-145.1 à A-148.1, prises en autonomie | [decisions.md](decisions.md) |
-| Reprise d’un vrai export Mural, à comparer à l’original | [lot 147](../../specs/018-experience-mural/lots/147-venir-de-mural-seul.md) |
+| Reprise de Mural : un seul vrai export essayé, sans image, flèche ni objet tourné. En essayer d’autres | [lot 147](../../specs/018-experience-mural/lots/147-venir-de-mural-seul.md) |
 | Relecture de l’anglais par une personne dont c’est la langue | [lot 69](../../specs/018-experience-mural/lots/69-langues.md) |
 
 **Jamais essayé :** vrai OpenShift, vrai téléphone, vrai Safari, lecteur d’écran, vrai fournisseur d’identité, vrai modèle d’IA ; cette version sur un vrai Docker Desktop ; un fichier « PowerPoint modifiable » dans PowerPoint, ouvert seulement dans LibreOffice.

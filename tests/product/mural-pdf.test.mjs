@@ -214,15 +214,15 @@ test('CSV : colonnes reconnues par leur titre, sinon par leur contenu', () => {
   assert.deepEqual(paragraphs('un\r\ndeux\r\n\r\ntrois'), ['un\ndeux', 'trois']);
 });
 
-test('archive : un PDF d’abord, un CSV sinon, et jamais plus que les limites', () => {
+test('archive : un PDF d’abord, un CSV sinon, et jamais plus que les limites', async () => {
   const files = { 'data/notes.csv': strToU8('text\nUn'), 'page.html': strToU8('<script>1</script>'), 'mural.pdf': strToU8('%PDF-1.7') };
-  assert.equal(unpackAll(zipSync(files)).files[0].name, 'mural.pdf');
-  assert.equal(unpackAll(zipSync({ 'data/notes.csv': files['data/notes.csv'], 'page.html': files['page.html'] })).files[0].name, 'notes.csv');
-  assert.deepEqual(unpackAll(zipSync({ 'un.pdf': files['mural.pdf'], 'deux.pdf': files['mural.pdf'] })).files.map(({ name }) => name), ['un.pdf', 'deux.pdf']);
-  assert.deepEqual(unpackAll(zipSync({ 'page.html': files['page.html'] })).files, []);
-  assert.deepEqual(unpackAll(zipSync(Object.fromEntries(Array.from({ length: 2100 }, (_, index) => [`${index}.csv`, strToU8('a')])))).files, []);
+  assert.equal((await unpackAll(zipSync(files))).files[0].name, 'mural.pdf');
+  assert.equal((await unpackAll(zipSync({ 'data/notes.csv': files['data/notes.csv'], 'page.html': files['page.html'] }))).files[0].name, 'notes.csv');
+  assert.deepEqual((await unpackAll(zipSync({ 'un.pdf': files['mural.pdf'], 'deux.pdf': files['mural.pdf'] }))).files.map(({ name }) => name), ['un.pdf', 'deux.pdf']);
+  assert.deepEqual((await unpackAll(zipSync({ 'page.html': files['page.html'] }))).files, []);
+  assert.deepEqual((await unpackAll(zipSync(Object.fromEntries(Array.from({ length: 2100 }, (_, index) => [`${index}.csv`, strToU8('a')]))))).files, []);
   // Au-delà de dix, le reste est compté.
-  const many = unpackAll(zipSync(Object.fromEntries(Array.from({ length: 14 }, (_, index) => [`${index}.pdf`, strToU8('%PDF')]))));
+  const many = (await unpackAll(zipSync(Object.fromEntries(Array.from({ length: 14 }, (_, index) => [`${index}.pdf`, strToU8('%PDF')])))));
   assert.deepEqual([many.files.length, many.left], [10, 4]);
   // Une archive qui annonce des milliards d’octets, ou bien moins que son contenu.
   for (const size of [0xfffffff0, 4]) {
@@ -230,17 +230,17 @@ test('archive : un PDF d’abord, un CSV sinon, et jamais plus que les limites',
     let end = lying.length - 22;
     const directory = view.getUint32(end + 16, true);
     view.setUint32(directory + 24, size, true);
-    const read = unpackAll(lying).files;
-    assert.ok(read.every(({ bytes }) => bytes.length <= 1_000_000));
+    const read = (await unpackAll(lying)).files;
+    assert.deepEqual(read, [], `taille annoncée : ${size}`);
   }
-  // Une entrée copiée qui annonce moins qu’elle ne contient, un second sommaire ZIP64, et mille entrées qui montrent la même copie.
+  // Une entrée copiée qui annonce moins qu’elle ne contient, un second sommaire ZIP64, et neuf entrées qui montrent la même copie.
   const stored = zipSync({ 'a.pdf': [new Uint8Array(500_000), { level: 0 }] }), entry = view => view.getUint32(view.byteLength - 6, true);
   const short = stored.slice(), shortView = new DataView(short.buffer);
   shortView.setUint32(entry(shortView) + 24, 10, true);
-  assert.deepEqual(unpackAll(short).files, []);
+  assert.deepEqual((await unpackAll(short)).files, []);
   const locator = new Uint8Array(stored.length + 20), cut = stored.length - 22;
   locator.set(stored.subarray(0, cut)); new DataView(locator.buffer).setUint32(cut, 0x07064b50, true); locator.set(stored.subarray(cut), cut + 20);
-  assert.deepEqual(unpackAll(locator).files, []);
+  assert.deepEqual((await unpackAll(locator)).files, []);
   const big = zipSync({ 'a.pdf': [new Uint8Array(30 * 1024 * 1024), { level: 0 }] }), start = entry(new DataView(big.buffer)), record = big.subarray(start, big.length - 22), copies = 9;
   const piled = new Uint8Array(start + record.length * copies + 22);
   piled.set(big.subarray(0, start));
@@ -248,9 +248,19 @@ test('archive : un PDF d’abord, un CSV sinon, et jamais plus que les limites',
   piled.set(big.subarray(big.length - 22), piled.length - 22);
   const piledView = new DataView(piled.buffer), tail = piled.length - 22;
   piledView.setUint16(tail + 8, copies, true); piledView.setUint16(tail + 10, copies, true); piledView.setUint32(tail + 12, record.length * copies, true);
-  const pile = unpackAll(piled);
+  const pile = (await unpackAll(piled));
   assert.deepEqual([pile.files.length, pile.left], [3, 6]);
-  assert.deepEqual(unpackAll(new Uint8Array([0x50, 0x4b, 3, 4])).files, []);
+  assert.deepEqual((await unpackAll(new Uint8Array([0x50, 0x4b, 3, 4]))).files, []);
+  // Deux fichiers du même nom, dans deux dossiers ou au même endroit : aucun ne disparaît sans être dit.
+  assert.deepEqual((await unpackAll(zipSync({ 'a/mural.pdf': strToU8('%PDF un'), 'b/mural.pdf': strToU8('%PDF deux') }))).files.map(({ bytes }) => bytes.length), [7, 9]);
+  // Un seul bloc très comprimé qui annonce un octet : le travail s’arrête au premier morceau, sans dérouler les 60 Mio.
+  const bomb = zipSync({ 'a.pdf': new Uint8Array(60 * 1024 * 1024) }), bombView = new DataView(bomb.buffer);
+  bombView.setUint32(entry(bombView) + 24, 1, true);
+  let pieces = 0;
+  assert.deepEqual(await unpackAll(bomb, () => { pieces += 1; }), { files: [], left: 0, unreadable: true });
+  assert.equal(pieces, 0);
+  // Une annulation arrête la lecture au lieu de passer pour une archive abîmée.
+  await assert.rejects(unpackAll(zipSync({ 'a.pdf': new Uint8Array(20 * 1024 * 1024) }), () => { throw new DOMException('stop', 'AbortError'); }), { name: 'AbortError' });
 });
 
 // Cas trouvés par les relectures.

@@ -44,7 +44,7 @@ export default function MuralStart({ accountId, files, close, setImporting, open
     reading.current = { id: next.id, controller };
     patch(next.id, { state: 'reading' });
     try {
-      const { files: inside, left } = await expand(next.file);
+      const { files: inside, left } = await expand(next.file, signal);
       signal.throwIfAborted();
       if (inside.length !== 1 || inside[0] !== next.file) {
         if (left) setNotice(plural(left, '{count} fichier de l’archive n’est pas repris : dix à la fois, 100 Mio en tout. Déposez-le à part.', '{count} fichiers de l’archive ne sont pas repris : dix à la fois, 100 Mio en tout. Déposez-les à part.', { count: number(left) }));
@@ -202,7 +202,7 @@ function FileCard({ item, busy, rename, remove, open }: { item: Item; busy: bool
   const [large, setLarge] = useState(false);
   const { state, prepared, preview, shape = 0.625, boardId, fileName, name, step, error, sent } = item;
   return <li data-state={state} data-wide={shape < 0.45 || large || undefined}>
-    {preview && <div className="mural-preview"><button type="button" aria-label={large ? t('Réduire l’aperçu') : t('Agrandir l’aperçu')} title={large ? t('Réduire l’aperçu') : t('Agrandir l’aperçu')}
+    {preview && <div className="mural-preview"><button type="button" aria-label={large ? t('Réduire l’aperçu de {name}', { name: name || fileName }) : t('Agrandir l’aperçu de {name}', { name: name || fileName })} title={large ? t('Réduire l’aperçu') : t('Agrandir l’aperçu')}
       data-large={large || undefined} onClick={() => setLarge(value => !value)}><img src={preview} alt="" width={2400} height={Math.round(2400 * shape)}/></button></div>}
     <div className="mural-file">
       {state === 'ready' || state === 'creating' ? <label>{t('Nom du tableau')}<input maxLength={120} value={name} disabled={busy || sent} onChange={event => rename(event.currentTarget.value)}/></label>

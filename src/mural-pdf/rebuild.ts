@@ -652,7 +652,7 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, links = [
   for (const object of objects) if (object.linePattern === undefined) delete object.linePattern;
 
   // 9. Restes : chaque image seule, les tracés voisins ensemble.
-  const leftovers = gather(kept.filter(({ box }) => !isEmpty(box)), objects, new Grid<Placed>(step, whole, { left: rebuildLimits.comparisons }));
+  const leftovers = gather(kept.filter(({ box }) => !isEmpty(box)), objects, new Grid<Placed>(step, whole, { left: comparisons }));
   for (const { picture } of leftovers) counts[picture ? 'picture' : 'frozen'] += 1;
 
   // 10. Couches, puis zones parentes, dans les limites d’un tableau.

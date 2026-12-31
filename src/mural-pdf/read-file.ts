@@ -31,9 +31,10 @@ export async function fileKind(file: Blob): Promise<BoardFileKind> {
 const emptyCounts = (): Counts => ({ sticky: 0, shape: 0, text: 0, line: 0, area: 0, picture: 0, frozen: 0, shadow: 0, unseen: 0, simplified: 0, cutText: 0, illegible: 0, faint: 0, smaller: 0, notes: 0 });
 
 /** Une archive devient les fichiers qu’elle contient ; tout autre fichier reste seul. Une archive dans l’archive ne s’ouvre pas. */
-export async function expand(file: File): Promise<{ files: File[]; left: number }> {
+export async function expand(file: File, signal?: AbortSignal): Promise<{ files: File[]; left: number }> {
   if (!file.size || file.size > boardFileLimits.bytes || await fileKind(file) !== 'zip') return { files: [file], left: 0 };
-  const unpacked = unpackAll(new Uint8Array(await file.arrayBuffer())), files = unpacked.files.map(({ name, bytes }) => new File([bytes as BlobPart], name));
+  const unpacked = await unpackAll(new Uint8Array(await file.arrayBuffer()), breather(signal)), files = unpacked.files.map(({ name, bytes }) => new File([bytes as BlobPart], name));
+  if (unpacked.unreadable) throw new Error(t('Cette archive ne s’ouvre pas ici. Décompressez-la, puis déposez le PDF seul.'));
   if (!files.length && unpacked.left) throw new Error(t('Les fichiers de cette archive dépassent {max} Mio une fois ouverts. Déposez-les un par un.', { max: boardFileLimits.bytes / 1024 ** 2 }));
   if (!files.length) throw new Error(t('Cette archive ne contient ni PDF ni CSV. Dans Mural, choisissez le format « PDF file ».'));
   return { files, left: unpacked.left };
@@ -73,6 +74,10 @@ export async function looksLikeBoard(file: File, signal: AbortSignal) {
     const { counts } = (await analyse(pdf, AbortSignal.any([signal, alive, AbortSignal.timeout(glance.seconds * 1000)]))).result;
     judged.set(file, counts.sticky >= 3);
     return counts.sticky >= 3;
+  } catch (error) {
+    // Trop chargé une fois, il l’est encore au dépôt suivant.
+    if (error instanceof TooComplexPage) judged.set(file, false);
+    throw error;
   } finally { void close().catch(() => {}); }
 }
 
@@ -128,10 +133,10 @@ async function readPdf(file: File, signal: AbortSignal, progress?: ReadingProgre
 }
 
 /** Rend la main à la page toutes les 40 ms, et s’arrête si la personne ou le délai le demande. */
-function breather(signal: AbortSignal) {
+function breather(signal?: AbortSignal) {
   let since = performance.now();
   return () => {
-    signal.throwIfAborted();
+    signal?.throwIfAborted();
     if (performance.now() - since < 40) return;
     return new Promise<void>(resolve => { setTimeout(() => { since = performance.now(); resolve(); }); });
   };
@@ -140,9 +145,13 @@ function breather(signal: AbortSignal) {
 /** Délai compté page visible seulement : dans un onglet caché, le navigateur suspend le dessin, et la lecture reprend au retour. */
 function visibleDeadline(seconds: number) {
   const controller = new AbortController();
-  let spent = 0;
-  const clock = window.setInterval(() => { if (!document.hidden && (spent += 1) >= seconds) controller.abort(); }, 1000);
-  return { signal: controller.signal, stop: () => window.clearInterval(clock) };
+  // Le temps passé, et non les battements : une page occupée en saute.
+  let spent = 0, since = performance.now();
+  const count = () => { const now = performance.now(); if (!document.hidden) spent += now - since; since = now; if (spent >= seconds * 1000) controller.abort(); };
+  const shown = () => { if (document.hidden) spent += performance.now() - since; since = performance.now(); };
+  const clock = window.setInterval(count, 1000);
+  document.addEventListener('visibilitychange', shown);
+  return { signal: controller.signal, stop: () => { window.clearInterval(clock); document.removeEventListener('visibilitychange', shown); } };
 }
 
 async function draw(page: PDFPageProxy, canvas: HTMLCanvasElement, box: Box, scale: number, filter: (index: number, list: OperatorList) => boolean, signal: AbortSignal) {

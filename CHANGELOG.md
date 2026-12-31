@@ -2,7 +2,7 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
-## 1.0.11 · en préparation
+## 1.0.11 · 31 décembre 2026
 
 **En bref**
 
@@ -13,7 +13,7 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 
 ### Nouveau
 
-- **« Venir de Mural »**, sur l’accueil : trois étapes, un aperçu avant de créer, puis un compte rendu de ce qui est modifiable, simplifié ou manquant. Post-it, formes, textes, flèches, tracés et zones redeviennent des objets ; le reste garde sa place en image. Dix fichiers au plus à la fois.
+- **« Venir de Mural »**, sur l’accueil : trois étapes, un aperçu avant de créer, puis un compte rendu de ce qui est modifiable, simplifié ou manquant. Post-it, formes, textes, flèches, tracés et zones redeviennent des objets ; le reste garde sa place en image. Dix fichiers au plus à la fois. Essayé sur un seul vrai export de Mural, sans image, flèche ni objet tourné : comparez le résultat à l’original.
 - **Votre fichier Mural se lit dans votre navigateur** : seul le tableau obtenu s’enregistre dans Canevif.
 - **90 modèles de plus**, prêts à remplir : jardin de l’équipe, matrice de décision, carte des récits utilisateur, pré-mortem, organigramme, logigramme, séance de formation… Tout s’y modifie.
 - **Durée et nombre de personnes** sur chaque modèle et sous sa vignette.

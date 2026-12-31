@@ -42,7 +42,7 @@ for (const width of [1440, 390]) test(`un PDF vectoriel devient un tableau modif
   await expect(card).toContainText('4 post-it, 3 textes, 4 formes, 2 traits ou flèches et 1 zone');
   await expect(card).toContainText('1 image reprise à sa place.');
   await expect(card).toContainText('1 dessin non reconnu, gardé en image à sa place.');
-  await expect(button(card, 'Agrandir l’aperçu')).toBeVisible();
+  await expect(card.getByRole('button', { name: /^Agrandir l’aperçu de /u })).toBeVisible();
   await axe();
   expect(await boards(page)).toHaveLength(0);
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/mural-apercu-${width}.png` });
@@ -182,6 +182,48 @@ test('sur un tableau ouvert, le PDF reste un fichier et un nouveau tableau est p
   await expect(start(page).getByRole('list', { name: 'Fichiers', exact: true }).getByRole('listitem')).toHaveCount(1);
 });
 
+test('le fichier du tableau part encore : « Ouvrir mon tableau » dit pourquoi il attend, et rien ne se perd', async ({ page }) => {
+  await registerByApi(page, 'Camille Martin');
+  const id = await createBoardByApi(page, 'Déjà là');
+  await page.goto(`/?board=${id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  let waiting = 0;
+  await page.route(url => url.pathname.startsWith(`/api/boards/${id}/`), async route => {
+    if (route.request().method() === 'GET') return route.fallback();
+    waiting += 1;
+    await held;
+    return route.fallback();
+  });
+  await drop(page, 'canvas', [pdf('Atelier.pdf', [workshopSheet()])]);
+  await button(page.locator('.mural-offer'), 'Voir l’aperçu').click({ timeout: 30_000 });
+  await button(start(page), 'Créer mon tableau').click({ timeout: 30_000 });
+  expect(waiting, 'l’envoi du fichier est retenu').toBeGreaterThan(0);
+  await button(start(page), 'Ouvrir mon tableau').click();
+  await expect(start(page)).toHaveCount(0);
+  await expect(page.locator('.toast').filter({ hasText: 'avant de quitter le tableau' })).toBeVisible();
+  release();
+  await expect.poll(async () => (await scene(page, id)).map(({ type }) => type)).toEqual(['video']);
+  expect((await boards(page)).map(({ name }) => name).sort()).toEqual(['Atelier', 'Déjà là']);
+});
+
+test('un PDF trop chargé pour un coup d’œil reste un simple fichier du tableau, sans gêner la proposition d’un autre', async ({ page }) => {
+  // Trente post-it, et vingt-cinq mille petits traits : au-delà de ce que la page regarde sans qu’on le lui demande.
+  const sheet = new Sheet(6000, 2000);
+  for (let index = 0; index < 30; index += 1) sheet.note(20 + index * 180, 20, '#ffe27a', [`Note ${index}`]);
+  for (let index = 0; index < 25_000; index += 1) sheet.rect(20 + index % 500 * 10, 300 + Math.floor(index / 500) * 10, 4, 4, { fill: '#334455' });
+  await registerByApi(page, 'Camille Martin');
+  const id = await createBoardByApi(page, 'Déjà là');
+  await page.goto(`/?board=${id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await drop(page, 'canvas', [pdf('Trop chargé.pdf', [sheet]), pdf('Atelier.pdf', [workshopSheet()])]);
+  await button(page.locator('.mural-offer'), 'Voir l’aperçu').click({ timeout: 30_000 });
+  const cards = start(page).getByRole('list', { name: 'Fichiers', exact: true }).getByRole('listitem');
+  await expect(start(page).getByLabel('Nom du tableau')).toHaveValue('Atelier', { timeout: 30_000 });
+  await expect(cards).toHaveCount(1);
+});
+
 test('coller les textes copiés dans Mural en fait des post-it', async ({ page }) => {
   await registerByApi(page, 'Camille Martin');
   await page.goto('/');
@@ -309,12 +351,12 @@ test('tableau large et dense : aucun texte coupé, aucun mot brisé, un nom prop
   await field(page).setInputFiles({ name: 'Bilan_de_la_rentrée_2026-12-31_10-20-30.pdf', mimeType: 'application/pdf', buffer: denseBoard().file() });
   await expect(start(page).getByLabel('Nom du tableau')).toHaveValue('Bilan de la rentrée', { timeout: 30_000 });
   await expect(start(page).getByRole('listitem')).toContainText('pour se voir en entier dans leur forme');
-  const preview = button(start(page), 'Agrandir l’aperçu'), small = await preview.boundingBox();
+  const preview = start(page).getByRole('button', { name: /^Agrandir l’aperçu de /u }), small = await preview.boundingBox();
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/mural-large.png` });
   expect(small.width).toBeGreaterThan(700);
   await preview.focus();
   await page.keyboard.press('Enter');
-  expect((await button(start(page), 'Réduire l’aperçu').boundingBox()).width).toBeGreaterThan(small.width * 1.8);
+  expect((await start(page).getByRole('button', { name: /^Réduire l’aperçu de /u }).boundingBox()).width).toBeGreaterThan(small.width * 1.8);
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/mural-large-grand.png` });
   const drawn = await page.evaluate(async () => {
     const page = new DOMParser().parseFromString((await Promise.all(window.drawings)).at(-1), 'image/svg+xml');

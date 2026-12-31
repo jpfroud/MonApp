@@ -88,10 +88,11 @@ async function apart(objects: BoardObject[], formatOf: ReadonlyMap<string, Board
       return text.base + ((lines - 1) * leading + 0.25) * object.fontSize!;
     };
     let bottom = ink(first);
-    for (let at = rank + 1; at < texts.length && texts[at].top < bottom; at += 1) {
+    for (let at = rank + 1; at < texts.length && texts[at].top < bottom && objects[text.index].fontSize! > 1; at += 1) {
       const below = texts[at];
       // Déjà l’un sur l’autre dans le PDF, ou côte à côte : rien à défendre.
       if (below.top < text.base + first.fontSize! * 0.25 || below.x0 >= text.x1 || below.x1 <= text.x0) continue;
+      await pause();
       let next = objects[text.index];
       for (let step = 0; step < 24 && ink(next) > below.top; step += 1) next = { ...next, fontSize: Math.max(1, next.fontSize! * 0.96) };
       next = { ...next, fontSize: Math.floor(next.fontSize! * 10) / 10 || 1, h: fittedTextHeight(next, format) };
