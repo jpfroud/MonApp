@@ -8,7 +8,7 @@ const formats = [
   ['Visio', 'Importer un dessin Visio'],
   ['Draw.io', 'Importer un dessin Draw.io'],
   ['PDF', 'Importer un PDF'],
-  ['Depuis Mural', 'Importer depuis Mural'],
+  ['Depuis Mural', 'Venir de Mural'],
   ['Diagrammes en lot', 'Importer des diagrammes en lot'],
 ];
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -29,7 +29,7 @@ test('library import exposes seven formats and restores keyboard focus at 390px'
   const creations = page.getByRole('menu', { name: 'Autres créations', exact: true });
   const chooser = dialog(page, 'Choisir un format d’import');
   await trigger.press('Enter');
-  await expect(creations.getByRole('menuitem')).toHaveText(['Tableau vierge', 'Partir d’un modèle', 'Nouveau salon', 'Importer']);
+  await expect(creations.getByRole('menuitem')).toHaveText(['Tableau vierge', 'Partir d’un modèle', 'Nouveau salon', 'Importer', 'Venir de Mural']);
   await openImport(trigger);
   await expect(chooser.locator('.library-import-choices button')).toHaveText(formats.map(([label]) => label));
   await expect(button(chooser, formats[0][0])).toBeFocused();

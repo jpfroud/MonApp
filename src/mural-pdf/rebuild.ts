@@ -11,7 +11,8 @@ import { joinBlocks, joinLines, lineText, onBoard, writeBlock, type TextLine, ty
  */
 export type Leftover = { ops: number[]; box: Box; /** Rang de la dernière marque : sa couche. */ op: number; picture: boolean };
 export type RebuiltObject = BoardObject & { op: number };
-export type Rebuilt = { objects: RebuiltObject[]; formats: { objectId: string; format: BoardLabelTextFormat }[]; leftovers: Leftover[]; counts: Counts };
+export type Rebuilt = { objects: RebuiltObject[]; formats: { objectId: string; format: BoardLabelTextFormat }[]; leftovers: Leftover[]; counts: Counts;
+  /** Textes libres dont chaque ligne est entière : rien ne doit y passer à la ligne. */ unwrapped: string[] };
 export type Counts = { sticky: number; shape: number; text: number; line: number; area: number; picture: number; frozen: number; shadow: number; unseen: number; simplified: number; cutText: number };
 
 type Shape = Outline & { mark: PathMark; op: number; fill?: string; stroke?: string; lineWidth: number; dash: number[]; opacity: number; shadow: boolean; area: boolean; lines: TextLine[]; id: string };
@@ -86,7 +87,7 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
   }
 
   function lineOf(mark: PathMark, path: Subpath) {
-    const points = flatten(path).map(([x, y]): [number, number] => [x, y]);
+    const points = flatten(path, path.segments.length < 4 ? 24 : 8).map(([x, y]): [number, number] => [x, y]);
     const curved = path.segments.some(({ curve }) => curve);
     const box = boxOf(points.flat());
     if (!curved && points.length === 3 && longSide(box) <= Math.max(24, 12 * mark.lineWidth)) heads.push({ box, op: mark.op, mark, points, used: false });
@@ -365,7 +366,7 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
   for (const head of heads) if (!head.used) kept.push(head.mark);
 
   // 8. Objets.
-  const objects: RebuiltObject[] = [], formats: Rebuilt['formats'] = [];
+  const objects: RebuiltObject[] = [], formats: Rebuilt['formats'] = [], unwrapped: string[] = [];
   const opacity = (value: number) => value < 0.99 ? { opacity: Math.round(value * 100) / 100 } : {};
   const pattern = (dash: number[], width: number) => !dash.length ? {} : { linePattern: dash[0] <= 1.6 * width ? 'dotted' as const : 'dashed' as const };
   const linked = (box: Box) => { const linkUrl = link?.(box); return linkUrl ? { linkUrl } : {}; };
@@ -383,7 +384,7 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
         if (format) formats.push({ objectId, format });
       } catch { counts.simplified += 1; }
     }
-    return { text, fontSize: Math.max(1, written.size), textColor: written.color, ...(written.bold && { fontWeight: 'bold' as const }), ...(written.italic && { fontStyle: 'italic' as const }) };
+    return { text, fontSize: Math.max(1, written.size), textColor: written.color, fontWeight: written.bold ? 'bold' as const : 'normal' as const, ...(written.italic && { fontStyle: 'italic' as const }) };
   }
 
   const notes = drawn.filter(shape => isNote(shape));
@@ -448,6 +449,7 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
     const objectId = id(), rotation = ((angle + 180) % 360 + 360) % 360 - 180;
     objects.push({ id: objectId, op: Math.max(...written0.map(line => line.op)), type: 'text', x: centre.x - w / 2, y: centre.y - h / 2, w, h, ...wording(objectId, written), textAlign: written.align,
       ...(Math.abs(rotation) > 0.5 && { rotation, rotationActive: true }), ...linked(lineBox(written0[0])) });
+    if (written.text.split('\n').filter(Boolean).length === written0.length) unwrapped.push(objectId);
     counts.text += 1;
   }
 
@@ -507,7 +509,7 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
       if (own) root.set(object.id, { id: above.id, depth: above.depth + 1 });
     } else if (own) root.set(object.id, { id: object.id, depth: 0 });
   }
-  return { objects, formats, leftovers, counts };
+  return { objects, formats, leftovers, counts, unwrapped };
 }
 
 /** Restes à rendre en images : une seule par dessin, et jamais plus que la limite. */

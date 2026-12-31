@@ -68,6 +68,17 @@ export function boxOf(points: ArrayLike<number>): Box {
 }
 const rectangle = (m: Matrix, [x0, y0, x1, y1]: ArrayLike<number> & Iterable<number>) => boxOf([...at(m, x0, y0), ...at(m, x1, y0), ...at(m, x0, y1), ...at(m, x1, y1)]);
 
+/** Place de chaque image qu’un seul geste pose. */
+function copies(fn: number, args: ArrayLike<any>): Matrix[] {
+  const along = (positions: ArrayLike<number> | undefined, a: number, b: number, c: number, d: number) =>
+    Array.from({ length: Math.floor((positions?.length ?? 0) / 2) }, (_, index) => matrix([a, b, c, d, positions![2 * index], positions![2 * index + 1]]));
+  if (fn === O.paintImageXObjectRepeat) return along(args[3], args[1], 0, 0, args[2]);
+  if (fn === O.paintImageMaskXObjectRepeat) return along(args[5], args[1], args[2] ?? 0, args[3] ?? 0, args[4]);
+  if (fn === O.paintImageMaskXObjectGroup) return Array.from(args[0] ?? [], (image: any) => matrix(image?.transform));
+  if (fn === O.paintInlineImageXObjectGroup) return Array.from(args[1] ?? [], (image: any) => matrix(image?.transform));
+  return [identity];
+}
+
 type State = { ctm: Matrix; clip: Box; fill: string; stroke: string; oddFill: boolean; oddStroke: boolean; fillAlpha: number; strokeAlpha: number; lineWidth: number; dash: number[];
   mask: boolean; groupMask: boolean; groupAlpha: number; font?: PdfFont; size: number; charSpacing: number; wordSpacing: number; scale: number; rise: number; leading: number; mode: number;
   text: Matrix; x: number; y: number; lineX: number; lineY: number };
@@ -309,10 +320,12 @@ export function readMarks(list: OperatorList, { width, height, transform, font, 
       }
       default:
         if (ink && paintedImages.has(fn)) {
-          // Une image occupe le carré unité ; une série d’images identiques, toute sa découpe.
-          const single = fn === O.paintImageXObject || fn === O.paintInlineImageXObject || fn === O.paintImageMaskXObject || fn === O.paintSolidColorImageMask;
-          const place = shown(single ? rectangle(state.ctm, [0, 0, 1, 1]) : state.clip);
-          if (place && state.fillAlpha * state.groupAlpha >= 0.01) add({ kind: 'image', op, ...place, alpha: state.fillAlpha * state.groupAlpha, odd: masked(), ...(fn === O.paintImageXObject && typeof args[0] === 'string' && { image: args[0] }) });
+          // Une image occupe le carré unité. pdf.js réunit plusieurs copies en un geste : chacune garde sa place.
+          const alpha = state.fillAlpha * state.groupAlpha;
+          if (alpha >= 0.01) for (const place of copies(fn, args)) {
+            const seen = shown(rectangle(multiply(state.ctm, place), [0, 0, 1, 1]));
+            if (seen) add({ kind: 'image', op, ...seen, alpha, odd: masked(), ...(typeof args[0] === 'string' && { image: args[0] }) });
+          }
         }
     }
   }

@@ -347,6 +347,7 @@ import TemplatesWindow from './templates/TemplatesWindow';
 import ContentResults, { type SearchResult } from './home/ContentResults';
 import WelcomePanel, { expectWelcome, welcomeDone, welcomeExpected } from './home/WelcomePanel';
 import StandaloneCreateBoard, { CreateBoardDialog, CreateOrganizationDialog, CreateRoomDialog } from './home/CreateDialogs';
+import { useFileDrop } from './mural-pdf/use-file-drop';
 import { administers, countBoards, createsRooms, filterRooms, homeSections, matchesBoard, openedFirst, openedBoards, readOpenings, recentRoomsFirst, rememberOpening, type HomeView, type Organization, type Room, type RoomFilter, type SuspendedSpace } from './home/home-data';
 import { useFirstSteps } from './first-steps/use-first-steps';
 import { helpAddress, openHelp } from './help/help-address';
@@ -598,7 +599,8 @@ const loadDrawioPageInsert = () => import('./DrawioPageInsert');
 const loadOrgChartImport = () => import('./OrgChartImport');
 const loadOfficeBoardImport = () => import('./OfficeBoardImport');
 const loadPdfBoardImport = () => import('./PdfBoardImport');
-const loadPersonalMuralImport = () => import('./mural-import/PersonalMuralImport');
+const BoardPdfOffer = lazy(() => import('./mural-pdf/BoardPdfOffer'));
+const loadMuralStart = () => import('./mural-pdf/MuralStart');
 const loadDiagramBatchImport = () => import('./DiagramBatchImport');
 
 class ApiRequestError extends Error {
@@ -1766,8 +1768,9 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
   const [officeImportModule, officeImportLoadError] = useBoardModule(!!officeImport, loadOfficeBoardImport);
   const [pdfImportTrigger, setPdfImportTrigger] = useState<HTMLButtonElement | null>(null);
   const [pdfImportModule, pdfImportLoadError] = useBoardModule(!!pdfImportTrigger, loadPdfBoardImport);
-  const [muralImportTrigger, setMuralImportTrigger] = useState<HTMLButtonElement | null>(null);
-  const [muralImportModule, muralImportLoadError] = useBoardModule(!!muralImportTrigger, loadPersonalMuralImport);
+  const [muralImportTrigger, setMuralImportTrigger] = useState<HTMLElement | null>(null);
+  const [muralImportModule, muralImportLoadError] = useBoardModule(!!muralImportTrigger, loadMuralStart);
+  const [muralFiles, setMuralFiles] = useState<readonly File[]>();
   const [diagramBatch, setDiagramBatch] = useState<{ trigger: HTMLButtonElement; accountId: string; destination: { label: string; spaceId?: string } } | null>(null);
   const [diagramBatchModule, diagramBatchLoadError] = useBoardModule(!!diagramBatch, loadDiagramBatchImport);
   const cancelDiagramBatch = useRef<(() => void) | null>(null);
@@ -1775,7 +1778,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
   const MermaidImport = mermaidModule?.default;
   const OfficeBoardImport = officeImportModule?.default;
   const PdfBoardImport = pdfImportModule?.default;
-  const PersonalMuralImport = muralImportModule?.default;
+  const MuralStart = muralImportModule?.default;
   const DiagramBatchImport = diagramBatchModule?.default;
   const [inboxOpen, setInboxOpen] = useState(false);
   const [identityTrigger, setIdentityTrigger] = useState<HTMLButtonElement | null>(null);
@@ -2117,6 +2120,14 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
     return boards;
   }
 
+  /** `trigger` : ce qui reprend le focus à la fermeture. */
+  function startFromMural(trigger: HTMLElement | null, files?: readonly File[]) {
+    setError('');
+    setMuralFiles(files);
+    setMuralImportTrigger(trigger ?? document.body);
+  }
+  const droppingFile = useFileDrop(!nativeImporting && !muralImportTrigger, files => startFromMural(document.querySelector<HTMLElement>('#create-more'), files));
+
   const importChoices: { label: string; icon: IconName; disabled?: boolean; open: (trigger: HTMLButtonElement) => void }[] = [
     { label: t('Tableau Canevif (JSON)'), icon: 'upload', open: () => setImportOpen(true) },
     { label: 'Mermaid', icon: 'connector', open: setMermaidTrigger },
@@ -2124,7 +2135,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
     { label: 'Visio', icon: 'connector', open: trigger => setOfficeImport({ format: 'visio', trigger }) },
     { label: t('Draw.io'), icon: 'connector', open: trigger => setOfficeImport({ format: 'drawio', trigger }) },
     { label: 'PDF', icon: 'document', open: setPdfImportTrigger },
-    { label: t('Depuis Mural'), icon: 'boards', open: setMuralImportTrigger },
+    { label: t('Depuis Mural'), icon: 'boards', open: startFromMural },
     { label: t('Diagrammes en lot'), icon: 'layers', disabled: selectedSpace?.canCreate === false, open: trigger => {
       setDiagramBatch({ trigger, accountId: user.id,
         destination: selectedSpace ? { spaceId: selectedSpace.id, label: selectedSpace.name } : { label: t('Mes tableaux personnels') } });
@@ -2319,6 +2330,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
       run: () => { setError(''); templatesTrigger.current = homeMenu.trigger as HTMLButtonElement; setCreateOpen('templates'); } }] : []),
     { label: t('Nouveau salon'), icon: <DoorOpen size={16}/>, run: () => newRoom(homeMenu.trigger) },
     { group: t('Import'), label: t('Importer'), icon: <Upload size={16}/>, run: () => { importButton.current = homeMenu.trigger; setImportChoicesOpen(true); } },
+    { group: t('Import'), label: t('Venir de Mural'), icon: <Upload size={16}/>, run: () => startFromMural(homeMenu.trigger) },
   ] : homeMenu ? [
     ...(identity?.enabled ? [identity.linked
       ? { label: t('Vérifier mon identité d’organisation'), icon: <Link2 size={16}/>, disabled: nativeImporting, run: () => setIdentityVerificationTrigger(homeMenu.trigger) }
@@ -2440,6 +2452,8 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
       <div className="library-intro">
         <div><h1>{titles[place.view]}</h1>{hints[place.view] && <p>{hints[place.view]}</p>}</div>
         <div className="library-actions">
+          {place.view === 'home' && <button type="button" className="button button-secondary" onClick={event => startFromMural(event.currentTarget)}>
+            <Icon name="upload" size={17}/>{' '}{t('Venir de Mural')}</button>}
           {place.view === 'rooms' && !!rooms?.length && <button type="button" className="button button-secondary" onClick={event => newRoom(event.currentTarget)}>
             <Icon name="plus" size={17}/>{' '}{t('Nouveau salon')}</button>}
           {place.view === 'room' && selectedSpace && administers(organizations.items?.find(item => item.id === selectedSpace.organizationId))
@@ -2654,10 +2668,11 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
         : officeImportLoadError ? <p className="form-error" role="alert">{t('Le module d’import n’a pas pu être chargé.')}</p>
           : <p className="field-hint" role="status">{t('Chargement de l’import…')}</p>}
     </Dialog>}
-    {muralImportTrigger && <Dialog title={t('Importer depuis Mural')} icon="upload" wide restoreFocus={muralImportTrigger}
+    {droppingFile && <div className="home-drop" aria-hidden="true">{t('Déposez votre export de Mural')}</div>}
+    {muralImportTrigger && <Dialog title={t('Venir de Mural')} icon="upload" wide restoreFocus={muralImportTrigger}
       dismissible={!nativeImporting} onClose={() => setMuralImportTrigger(null)}>
-      {PersonalMuralImport ? <PersonalMuralImport accountId={user.id} close={() => setMuralImportTrigger(null)} setImporting={setNativeImporting} openBoard={openBoard}
-        importPdf={() => { setMuralImportTrigger(null); setPdfImportTrigger(muralImportTrigger); }} imported={() => setLoadAttempt(value => value + 1)}/>
+      {MuralStart ? <MuralStart accountId={user.id} files={muralFiles} close={() => setMuralImportTrigger(null)} setImporting={setNativeImporting} openBoard={openBoard}
+        importPdf={() => { const trigger = document.querySelector<HTMLButtonElement>('#create-more'); setMuralImportTrigger(null); setPdfImportTrigger(trigger); }} imported={() => setLoadAttempt(value => value + 1)}/>
         : muralImportLoadError ? <p className="form-error" role="alert">{t('Le module d’import n’a pas pu être chargé.')}</p>
           : <p className="field-hint" role="status">{t('Chargement de l’import…')}</p>}
     </Dialog>}
@@ -18680,8 +18695,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (refusal) { setNotice(refusal); return; }
       const left = boardFiles.add(others, images.length ? { x: point.x, y: point.y + 480 } : point, landing.isUnderMouse(point) ? 'mouse' : !landing.isUnaimed(point));
       if (left) setNotice(t('{filesAtOnce} fichiers au plus à la fois : {left} n’ont pas été ajoutés.', { filesAtOnce, left }));
+      const documents = others.filter(file => /\.pdf$/iu.test(file.name));
+      if (documents.length) setPdfOffer(documents);
     };
   });
+  const [pdfOffer, setPdfOffer] = useState<readonly File[]>();
 
   function extractPages(tile: BoardObject) {
     if (!tile.attachmentId) return;
@@ -25154,6 +25172,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         : <p className="field-hint" role={wordImportLoadError ? 'alert' : 'status'}>{wordImportLoadError
           ? t('L’import Word n’a pas pu être chargé. Rechargez le tableau pour réessayer.') : t('Chargement de l’import Word…')}</p>}
     </Dialog>}
+    {pdfOffer && <Suspense fallback={null}><BoardPdfOffer files={pdfOffer} accountId={user.id} openBoard={id => openBoard(id)} done={() => setPdfOffer(undefined)}/></Suspense>}
     {noteClusterConflict ? <div className="toast">
       <span role="status">{noteClusterConflict.message}</span>
       <div className="dialog-actions">

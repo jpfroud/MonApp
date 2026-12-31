@@ -29,7 +29,11 @@ export function joinLines(marks: readonly TextMark[], underlined: (mark: TextMar
     }
     if (!line) { lines.push({ angle: mark.angle, size: mark.size, u0: u, u1: end, v, op: mark.op, pieces: [piece] }); continue; }
     const last = line.pieces.at(-1)!;
-    if (u - line.u1 > 0.15 * line.size && !/\s$/u.test(last.text) && !/^\s/u.test(piece.text)) piece.text = ' ' + piece.text;
+    if (u - line.u1 > 0.15 * line.size && !/\s$/u.test(last.text) && !/^\s/u.test(piece.text)) {
+      // L’espace devinée reste hors du passage souligné.
+      if (piece.underline || piece.strike) last.text += ' ';
+      else piece.text = ' ' + piece.text;
+    }
     if (last.bold === piece.bold && last.italic === piece.italic && last.color === piece.color && last.underline === piece.underline && last.strike === piece.strike) last.text += piece.text;
     else line.pieces.push(piece);
     if (mark.width > 0 && mark.size > line.size) line.size = mark.size;

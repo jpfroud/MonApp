@@ -1,0 +1,249 @@
+import { AnnotationMode, type PDFDocumentProxy, type PDFPageProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { normalizeObjectLink } from '../../server/object-link.mjs';
+import type { BoardLabelTextFormat } from '../../server/board-rich-text.mjs';
+import { encodeCanvas } from '../encode-canvas';
+import type { BoardObject } from '../model';
+import { openPdfDocument } from '../pdf-import';
+import { t } from '../i18n/text.ts';
+import { fitTexts } from './fit-texts';
+import { knownMaker, pageDiagnostic, type PdfDiagnostic } from './diagnostic.ts';
+import { paints, readMarks, TooComplexPage, type Box, type ImageMark, type OperatorList, type PdfFont } from './marks.ts';
+import { notesCsvLimits, notesFromCsv } from './notes-csv.ts';
+import { rebuild, type Counts, type Leftover, type RebuiltObject } from './rebuild.ts';
+import { sceneLimits, sceneOf, type PageScene } from './scene.ts';
+import { unpack } from './unpack.ts';
+
+/** Reconnaît et lit un fichier exporté de Mural, dans le navigateur seulement. Le nom et l’extension ne comptent pas : ses premiers octets décident. */
+export const boardFileLimits = Object.freeze({ bytes: 100 * 1024 * 1024, pages: 30, seconds: 240 });
+export type BoardFileKind = 'pdf' | 'zip' | 'text' | 'unknown';
+export type PreparedFile = { name: string; kind: 'pdf' | 'csv'; objects: BoardObject[]; textFormats: { objectId: string; format: BoardLabelTextFormat }[]; counts: Counts; pages: number;
+  /** Le fichier ne contient qu’une image : rien ne sera modifiable. */ flat: boolean; /** Pages ou post-it laissés de côté, au-delà des limites. */ omitted: number; missingPictures: number; diagnostic?: PdfDiagnostic };
+export type ReadingProgress = (step: { page: number; pages: number; pictures?: { done: number; total: number } }) => void;
+
+export async function fileKind(file: Blob): Promise<BoardFileKind> {
+  const start = new Uint8Array(await file.slice(0, 1024).arrayBuffer());
+  if (new TextDecoder('latin1').decode(start).includes('%PDF-')) return 'pdf';
+  if (start[0] === 0x50 && start[1] === 0x4b && start[2] === 3 && start[3] === 4) return 'zip';
+  return start.length && !start.includes(0) ? 'text' : 'unknown';
+}
+
+export const boardName = (fileName: string) => fileName.replace(/\.(?:pdf|csv|zip|txt)$/iu, '').replace(/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/gu, ' ').replace(/\s+/gu, ' ').trim().slice(0, 120).replace(/\p{Cs}/gu, '') || t('Tableau repris de Mural');
+const emptyCounts = (): Counts => ({ sticky: 0, shape: 0, text: 0, line: 0, area: 0, picture: 0, frozen: 0, shadow: 0, unseen: 0, simplified: 0, cutText: 0 });
+
+export async function readBoardFile(file: File, signal: AbortSignal, progress?: ReadingProgress): Promise<PreparedFile> {
+  if (!file.size) throw new Error(t('Ce fichier est vide.'));
+  if (file.size > boardFileLimits.bytes) throw new Error(t('Ce fichier dépasse {max} Mio. Dans Mural, choisissez « Selection » pour l’exporter en plusieurs morceaux.', { max: boardFileLimits.bytes / 1024 ** 2 }));
+  const kind = await fileKind(file);
+  signal.throwIfAborted();
+  if (kind === 'pdf') return readPdf(file, signal, progress);
+  if (kind === 'zip') {
+    const inside = unpack(new Uint8Array(await file.arrayBuffer()));
+    signal.throwIfAborted();
+    const unpacked = inside && new File([inside.bytes as BlobPart], inside.name);
+    // Une archive dans l’archive ne s’ouvre pas.
+    if (unpacked && await fileKind(unpacked) !== 'zip') return { ...await readBoardFile(unpacked, signal, progress), name: boardName(file.name) };
+    throw new Error(t('Cette archive ne contient ni PDF ni CSV. Dans Mural, choisissez le format « PDF file ».'));
+  }
+  if (kind === 'text' && file.size <= notesCsvLimits.bytes && !/^\s*</u.test(await file.slice(0, 200).text())) {
+    const notes = notesFromCsv(await file.text(), () => crypto.randomUUID());
+    signal.throwIfAborted();
+    if (notes) return { name: boardName(file.name), kind: 'csv', objects: notes.objects, textFormats: [], counts: { ...emptyCounts(), sticky: notes.objects.length }, pages: 1, flat: false, omitted: notes.left, missingPictures: 0 };
+  }
+  throw new Error(t('Ce fichier n’est pas un export de Mural. Dans Mural, choisissez le format « PDF file ».'));
+}
+
+/** Vrai si la première page a l’air d’un tableau : plusieurs post-it. Un rapport ou une facture n’en a pas. */
+export async function looksLikeBoard(file: File, signal: AbortSignal) {
+  if (file.size > boardFileLimits.bytes || await fileKind(file) !== 'pdf') return false;
+  const { pdf, alive, close } = await openPdfDocument(file, signal, { fontDetails: true });
+  try {
+    const { counts } = (await analysed(await pdf.getPage(1), pdf, AbortSignal.any([signal, alive, AbortSignal.timeout(30_000)]))).result;
+    return counts.sticky >= 3;
+  } finally { void close().catch(() => {}); }
+}
+
+const longestSide = 1400, darkShadow = 110;
+
+async function readPdf(file: File, signal: AbortSignal, progress?: ReadingProgress): Promise<PreparedFile> {
+  const started = performance.now();
+  const { pdf, alive, close } = await openPdfDocument(file, signal, { fontDetails: true });
+  const patience = visibleDeadline(boardFileLimits.seconds), deadline = patience.signal, work = AbortSignal.any([signal, alive, deadline]);
+  try {
+    const pages = Math.min(pdf.numPages, boardFileLimits.pages);
+    const info = await pdf.getMetadata().then(({ info }) => info as Record<string, unknown>, () => undefined);
+    const diagnostic: PdfDiagnostic = { format: 'canevif-pdf-diagnostic', version: 1, madeBy: knownMaker(info?.Producer, info?.Creator), pages: pdf.numPages,
+      megabytes: Math.ceil(file.size / 1024 ** 2), seconds: 0, details: [] };
+    const scenes: PageScene[] = [];
+    const counts = emptyCounts();
+    let bytes = 0, pictures = 0, missingPictures = 0, flat = true;
+    for (let number = 1; number <= pages; number += 1) {
+      work.throwIfAborted();
+      progress?.({ page: number, pages });
+      const scene = await readPage(pdf, number, work, diagnostic, (done, total) => progress?.({ page: number, pages, pictures: { done, total } }),
+        // Chaque page restante garde sa part de la place des images.
+        (own: number) => Math.min(Math.floor((sceneLimits.pictures - pictures) / (pages - number + 1)), Math.floor(sceneLimits.bytes * 0.93) - bytes - own));
+      bytes += scene.bytes;
+      pictures += scene.pictureBytes;
+      missingPictures += scene.missing;
+      if (scene.objects.some(({ type }) => type !== 'image')) flat = false;
+      for (const key of Object.keys(counts) as (keyof Counts)[]) counts[key] += scene.counts[key];
+      scenes.push(scene);
+    }
+    diagnostic.seconds = Math.round((performance.now() - started) / 1000);
+    const { objects: placed, textFormats } = sceneOf(scenes, number => t('Page {number}', { number }));
+    const objects = fitTexts(placed, textFormats, new Set(scenes.flatMap(({ unwrapped }) => unwrapped)));
+    work.throwIfAborted();
+    if (!objects.length) throw new Error(t('Ce PDF ne montre rien à reprendre.'));
+    return { name: boardName(file.name), kind: 'pdf', objects, textFormats, counts, pages, flat, omitted: pdf.numPages - pages, missingPictures, diagnostic };
+  } catch (error) {
+    signal.throwIfAborted();
+    if (deadline.aborted) throw new Error(t('Ce tableau est trop long à lire ici. Dans Mural, choisissez « Selection » pour l’exporter en plusieurs morceaux.'));
+    if (error instanceof TooComplexPage) throw new Error(t('Ce tableau est trop chargé pour être lu d’un bloc. Dans Mural, choisissez « Selection » pour l’exporter en plusieurs morceaux.'));
+    throw error instanceof Error && error.name === 'Error' ? error : new Error(t('Le document PDF n’a pas pu être lu.'));
+  } finally {
+    patience.stop();
+    void close().catch(() => {});
+  }
+}
+
+/** Délai compté page visible seulement : dans un onglet caché, le navigateur suspend le dessin, et la lecture reprend au retour. */
+function visibleDeadline(seconds: number) {
+  const controller = new AbortController();
+  let spent = 0;
+  const clock = window.setInterval(() => { if (!document.hidden && (spent += 1) >= seconds) controller.abort(); }, 1000);
+  return { signal: controller.signal, stop: () => window.clearInterval(clock) };
+}
+
+async function draw(page: PDFPageProxy, canvas: HTMLCanvasElement, box: Box, scale: number, filter: (index: number, list: OperatorList) => boolean, signal: AbortSignal) {
+  const canvasContext = canvas.getContext('2d', { willReadFrequently: true });
+  if (!canvasContext) throw new Error(t('Traitement d’image indisponible.'));
+  // Un fond transparent : pdf.js peindrait sinon la page en blanc sous l’image.
+  const task = page.render({ canvas: null, canvasContext, viewport: page.getViewport({ scale, offsetX: -box.x0 * scale, offsetY: -box.y0 * scale }), annotationMode: AnnotationMode.DISABLE,
+    background: 'rgba(0,0,0,0)', operationsFilter: ((index: number, list: OperatorList) => filter(index, list)) as never });
+  const cancel = () => task.cancel();
+  signal.addEventListener('abort', cancel, { once: true });
+  try { await task.promise; }
+  catch (error) { signal.throwIfAborted(); throw error; }
+  finally { signal.removeEventListener('abort', cancel); }
+}
+
+/** Lit une page sans en dessiner aucune image. */
+async function analysed(page: PDFPageProxy, pdf: PDFDocumentProxy, signal: AbortSignal) {
+  const { width, height, transform } = page.getViewport({ scale: 1 });
+  if (![width, height].every(value => Number.isFinite(value) && value > 0 && value <= 1e6)) throw new Error(t('Les dimensions de cette page sont invalides.'));
+  // Un premier passage sans rien peindre : il attend les polices et les images, et montre la suite de gestes que les suivants rejoueront.
+  let list: OperatorList = { fnArray: [], argsArray: [] };
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 1;
+  await draw(page, canvas, { x0: 0, y0: 0, x1: 1, y1: 1 }, 1, (index, seen) => { list = seen; return seen.fnArray[index] === 1; }, signal);
+  signal.throwIfAborted();
+  const layers = await pdf.getOptionalContentConfig({ intent: 'display' });
+  const fonts = new Map<string, PdfFont>();
+  const marks = readMarks(list, { width, height, transform, visible: layer => { try { return layers.isVisible(layer as never); } catch { return false; } },
+    font: name => {
+      const known = fonts.get(name) ?? (page.commonObjs.has(name) ? page.commonObjs.get(name) as PdfFont : undefined);
+      if (known) fonts.set(name, known);
+      return known;
+    } });
+  const links = await linksOf(page), shadows = new Map<string, boolean>();
+  const result = rebuild(marks, { id: () => crypto.randomUUID(), isShadow: mark => shadowed(page, mark, shadows),
+    link: box => links.find(link => (box.x0 + box.x1) / 2 >= link.box.x0 && (box.x0 + box.x1) / 2 <= link.box.x1 && (box.y0 + box.y1) / 2 >= link.box.y0 && (box.y0 + box.y1) / 2 <= link.box.y1)?.url });
+  return { width, height, list, fonts, marks, result };
+}
+
+async function readPage(pdf: PDFDocumentProxy, number: number, signal: AbortSignal, diagnostic: PdfDiagnostic, progress: (done: number, total: number) => void, room: (own: number) => number): Promise<PageScene & { bytes: number }> {
+  const page = await pdf.getPage(number), canvas = document.createElement('canvas');
+  try {
+    const { width, height, list, fonts, marks, result: { objects, formats, leftovers, counts, unwrapped } } = await analysed(page, pdf, signal);
+    diagnostic.details.push(pageDiagnostic(list, marks, fonts, leftovers, counts));
+    const pictures: RebuiltObject[] = [], own = new Blob([JSON.stringify([objects, formats])]).size, budget = Math.max(0, room(own));
+    let used = 0, missing = 0;
+    for (const [index, leftover] of leftovers.entries()) {
+      signal.throwIfAborted();
+      progress(index, leftovers.length);
+      const share = Math.min(sceneLimits.picture, Math.floor(3 * (budget - used) / (leftovers.length - index)), budget - used);
+      const url = await snapshot(page, canvas, leftover, marks.masks, share, signal);
+      const { box, op } = leftover;
+      const place = { id: crypto.randomUUID(), op, x: box.x0, y: box.y0, w: Math.max(1, box.x1 - box.x0), h: Math.max(1, box.y1 - box.y0) };
+      if (url === null) continue;
+      if (url) { used += url.length; pictures.push({ ...place, type: 'image', url }); }
+      else { missing += 1; pictures.push({ ...place, type: 'rect', shape: 'rectangle', fill: '#f1f3f5', stroke: '#868e96', strokeWidth: 1, fontSize: 14, text: t('Image non reprise') }); }
+    }
+    return { width, height, objects: [...objects, ...pictures].sort((a, b) => a.op - b.op), formats, counts, unwrapped, pictureBytes: used, bytes: own + used, missing };
+  } finally {
+    canvas.width = canvas.height = 0;
+    page.cleanup();
+  }
+}
+
+/** L’image d’un reste, seul sur un fond transparent. Vide si elle ne tient pas ; `null` si elle ne montre rien. */
+async function snapshot(page: PDFPageProxy, canvas: HTMLCanvasElement, { box, ops }: Leftover, masks: ReadonlySet<number>, limit: number, signal: AbortSignal) {
+  const kept = new Set(ops), w = Math.max(1, box.x1 - box.x0), h = Math.max(1, box.y1 - box.y0);
+  let scale = Math.min(3, longestSide / Math.max(w, h));
+  for (let attempt = 0; attempt < 5; attempt += 1, scale *= 0.62) {
+    canvas.width = Math.max(1, Math.min(longestSide, Math.ceil(w * scale)));
+    canvas.height = Math.max(1, Math.min(longestSide, Math.ceil(h * scale)));
+    await draw(page, canvas, box, scale, (index, list) => !paints(list, index) || kept.has(index) || masks.has(index), signal);
+    const points = canvas.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, canvas.width, canvas.height).data;
+    let opaque = true, inked = false;
+    for (let index = 3; index < points.length; index += 4) { if (points[index]) inked = true; if (points[index] < 250) opaque = false; }
+    if (!inked) return null;
+    for (const [type, quality] of [['image/webp', 0.86], [opaque ? 'image/jpeg' : 'image/png', 0.82]] as const) {
+      const blob = await encodeCanvas(canvas, type, quality);
+      signal.throwIfAborted();
+      // Un moteur qui n’écrit pas le WebP rend un PNG sans le dire : un JPEG est alors bien plus léger pour une photo.
+      if (!blob || blob.type !== type || 4 * Math.ceil(blob.size / 3) + 30 > limit) continue;
+      return new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(reader.error ?? new Error(t('Ce fichier n’a pas pu être lu.')));
+        reader.readAsDataURL(blob);
+      });
+    }
+  }
+  return '';
+}
+
+/** Vrai si une image n’est qu’une ombre : sombre, grise, jamais opaque, transparente au bord. */
+function shadowed(page: PDFPageProxy, { image, alpha }: ImageMark, known: Map<string, boolean>) {
+  if (!image) return false;
+  const seen = known.get(image);
+  if (seen !== undefined) return seen;
+  let shadow = false;
+  try {
+    const store = image.startsWith('g_') ? page.commonObjs : page.objs;
+    const bitmap = store.has(image) ? (store.get(image) as { bitmap?: ImageBitmap } | null)?.bitmap : undefined;
+    if (bitmap) {
+      const side = 24, sample = document.createElement('canvas');
+      sample.width = sample.height = side;
+      const context = sample.getContext('2d', { willReadFrequently: true });
+      context?.drawImage(bitmap, 0, 0, side, side);
+      const points = context?.getImageData(0, 0, side, side).data;
+      if (points) {
+        shadow = true;
+        let inked = false;
+        for (let index = 0; index < points.length && shadow; index += 4) {
+          const [red, green, blue, opacity] = points.subarray(index, index + 4), column = index / 4 % side, row = Math.floor(index / 4 / side);
+          if (opacity > 12) { inked = true; if (Math.max(red, green, blue) > darkShadow + (opacity < 40 ? 90 : 0) || Math.max(red, green, blue) - Math.min(red, green, blue) > 40) shadow = false; }
+          if (opacity * alpha > 190 || opacity > 60 && (!column || !row || column === side - 1 || row === side - 1)) shadow = false;
+        }
+        shadow &&= inked;
+      }
+      sample.width = sample.height = 0;
+    }
+  } catch { shadow = false; }
+  known.set(image, shadow);
+  return shadow;
+}
+
+/** Liens web du PDF : gardés comme une adresse sur l’objet, jamais demandés. */
+async function linksOf(page: PDFPageProxy) {
+  const annotations = await page.getAnnotations({ intent: 'display' }).catch(() => []);
+  const viewport = page.getViewport({ scale: 1 });
+  return annotations.slice(0, 5000).flatMap((annotation: { subtype?: string; url?: unknown; rect?: number[] }) => {
+    const url = annotation.subtype === 'Link' && typeof annotation.url === 'string' ? normalizeObjectLink(annotation.url) : undefined;
+    if (!url || annotation.rect?.length !== 4) return [];
+    const [ax, ay] = viewport.convertToViewportPoint(annotation.rect[0], annotation.rect[1]), [bx, by] = viewport.convertToViewportPoint(annotation.rect[2], annotation.rect[3]);
+    return [{ url, box: { x0: Math.min(ax, bx), y0: Math.min(ay, by), x1: Math.max(ax, bx), y1: Math.max(ay, by) } }];
+  });
+}
