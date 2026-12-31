@@ -909,4 +909,4 @@ Choisi par les agents, en autonomie, le 31 décembre 2026. **À revoir par le pr
 | A-147.1 | Le PDF de Mural se lit dans le navigateur. Ce qui n’est pas sûr reste une image à sa place ([fiche](../../specs/018-experience-mural/lots/147-venir-de-mural-seul.md)) | Convertir sur le serveur ; deviner davantage |
 | A-148.1 | La fenêtre d’un texte rendu laisse 1,5 seconde à un champ tout juste ouvert, puis recueille ce qui se tape encore | Attendre sans limite que le champ se ferme |
 
-**Accord écrit du propriétaire**, 31 décembre 2026 : CVE-2026-159452 dans l’image PostgreSQL, [EXC-10](../security/controls.md#exceptions). La même bibliothèque dans Node.js n’est **pas** couverte.
+**Accord écrit du propriétaire**, 31 décembre 2026 : CVE-2026-159452 dans l’image PostgreSQL, [EXC-10](../security/controls.md#exceptions). Puis, à 17 h 48 UTC, la même faille dans la bibliothèque SQLite de Node 24.24.0, image de Canevif : EXC-11.

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { deflateRawSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -254,16 +255,14 @@ test('archive : un PDF d’abord, un CSV sinon, et jamais plus que les limites',
   assert.deepEqual((await unpackAll(new Uint8Array([0x50, 0x4b, 3, 4]))).files, []);
   // Deux fichiers du même nom, dans deux dossiers ou au même endroit : aucun ne disparaît sans être dit.
   assert.deepEqual((await unpackAll(zipSync({ 'a/mural.pdf': strToU8('%PDF un'), 'b/mural.pdf': strToU8('%PDF deux') }))).files.map(({ bytes }) => bytes.length), [7, 9]);
-  // Un seul bloc très comprimé : honnête, il s’ouvre en rendant la main ; s’il annonce un octet, tout s’arrête au premier morceau.
+  // Un seul bloc très comprimé : honnête, il s’ouvre en rendant la main ; s’il annonce un octet, il est refusé.
   const bomb = zipSync({ 'a.pdf': new Uint8Array(60 * 1024 * 1024) }), bombView = new DataView(bomb.buffer), refused = { files: [], left: 0, unreadable: true };
   let pieces = 0;
   const pause = () => { pieces += 1; };
   assert.equal((await unpackAll(bomb, pause)).files[0].bytes.length, 60 * 1024 * 1024);
   assert.ok(pieces > 100, `${pieces} morceaux`);
   bombView.setUint32(entry(bombView) + 24, 1, true);
-  pieces = 0;
   assert.deepEqual(await unpackAll(bomb, pause), refused);
-  assert.equal(pieces, 0);
   /** Une archive d’une seule entrée, écrite à la main : son flux, ses tailles et ses drapeaux sont ce que l’essai veut. */
   const archive = (stream, announced, { name = 'a.pdf', flags = 0, size = stream.length, method = 8, comment = '' } = {}) => {
     const label = Buffer.from(name), local = Buffer.alloc(30), row = Buffer.alloc(46), end = Buffer.alloc(22);
@@ -274,6 +273,10 @@ test('archive : un PDF d’abord, un CSV sinon, et jamais plus que les limites',
     return new Uint8Array(Buffer.concat([local, label, stream, row, label, end, Buffer.from(comment)]));
   };
   const sound = Buffer.from('%PDF-1.7 bonjour'), packed = deflateRawSync(sound);
+  // Huit mébioctets qui ne se compriment pas, soit deux mille morceaux, et un seul octet annoncé : la lecture s’arrête au début.
+  pieces = 0;
+  assert.deepEqual(await unpackAll(archive(deflateRawSync(randomBytes(8 << 20)), 1), pause), refused);
+  assert.ok(pieces < 200, `${pieces} morceaux avant l’arrêt`);
   // Ce qu’écrivent les outils courants : tailles données après le contenu, nom en UTF-8 non déclaré, dossier à la manière de Windows, commentaire.
   const usual = await unpackAll(archive(packed, sound.length, { flags: 8, name: 'Dossier\\Réunion.pdf', comment: 'fait ici' }));
   assert.deepEqual(usual.files.map(({ name, bytes }) => [name, Buffer.from(bytes).toString()]), [['Réunion.pdf', sound.toString()]]);

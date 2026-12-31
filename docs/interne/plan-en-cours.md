@@ -1,8 +1,8 @@
 # Plan actif et passage de relais
 
-## 31 décembre 2026 · La 1.0.10 est fusionnée, la 1.0.11 se prépare
+## 31 décembre 2026 · La 1.0.10 est en ligne, la 1.0.11 se prépare
 
-**Où on en est.** La 1.0.10 ([lot 145](../../specs/018-experience-mural/lots/145-version-1-0-10.md)) est dans `main`, `0ffda09d`, gelée sur `fef085cb`. Elle n’est **pas encore en ligne** : la publication attend l’accord sur SQLite, plus bas. En ligne : la [1.0.9](https://github.com/jpfroud/canevif/releases/tag/v1.0.9).
+**Où on en est.** La [1.0.10](https://github.com/jpfroud/canevif/releases/tag/v1.0.10) ([lot 145](../../specs/018-experience-mural/lots/145-version-1-0-10.md)) est publiée depuis le 31 décembre, 17 h 51 UTC, sur le commit `fef085cb` ; `main` est à `0ffda09d`.
 
 **La 1.0.11**, sur `codex/canevif-suite-v3`, réunit les lots [146](../../specs/018-experience-mural/lots/146-bibliotheque-de-modeles.md), [147](../../specs/018-experience-mural/lots/147-venir-de-mural-seul.md) et [148](../../specs/018-experience-mural/lots/148-lettres-et-essais.md). Son gel et ses contrôles sont dans la fiche du lot 148.
 
@@ -12,8 +12,8 @@
 |---|---|
 | Relecture de la sécurité. Seuls des agents d’IA l’ont relue | [modèle de menaces](../security/threat-model.md) |
 | Décisions A-139.1 et A-139.2, prises par délégation, à revoir par le propriétaire | [decisions.md](decisions.md) |
-| Failles acceptées dans les images, jusqu’au 24 mars 2027 | EXC-06 à EXC-10 dans [controls.md](../security/controls.md) |
-| **CVE-2026-159452 dans la bibliothèque SQLite de Node.js**, image de Canevif : accord à donner ou refuser. Aucune version stable de Node ne la corrige le 31 décembre | [EXC-10](../security/controls.md#exceptions), qui ne la couvre pas |
+| Failles acceptées dans les images, jusqu’au 24 mars 2027 | EXC-06 à EXC-11 dans [controls.md](../security/controls.md) |
+| Prendre la première version stable de Node 24 avec SQLite 3.55.0 ou plus | [EXC-11](../security/controls.md#exceptions) |
 | Décisions A-145.1 à A-148.1, prises en autonomie | [decisions.md](decisions.md) |
 | Reprise de Mural : un seul vrai export essayé, sans image, flèche ni objet tourné. En essayer d’autres | [lot 147](../../specs/018-experience-mural/lots/147-venir-de-mural-seul.md) |
 | Relecture de l’anglais par une personne dont c’est la langue | [lot 69](../../specs/018-experience-mural/lots/69-langues.md) |

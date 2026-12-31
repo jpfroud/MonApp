@@ -6,6 +6,8 @@ type Entry = { name: string; locked: boolean; method: number; size: number; anno
 /** `left` : fichiers reconnus mais laissés de côté, au-delà des limites. `unreadable` : abîmée, piégée, ou d’une sorte que Canevif n’ouvre pas. */
 type Contents = { files: Unpacked[]; left: number; unreadable?: true };
 
+/** Assez petit pour qu’un morceau très comprimé ne donne pas plus de quelques mébioctets avant d’être compté. */
+const piece = 4096;
 class Unreadable extends Error {}
 
 /** Beaucoup d’outils écrivent de l’UTF-8 sans le dire. */
@@ -34,8 +36,8 @@ function listed(bytes: Uint8Array): Entry[] {
 }
 
 /**
- * Le contenu d’une entrée, par le décompresseur du navigateur : il travaille à côté de la page et refuse un flux abîmé, coupé ou suivi d’autre chose.
- * La sortie réelle se compte : au premier morceau de trop, l’archive ment sur sa taille et tout s’arrête.
+ * Le contenu d’une entrée, par le décompresseur du navigateur : il refuse un flux abîmé, coupé ou suivi d’autre chose.
+ * Donné par petits morceaux, il rend la main à la page et s’arrête quand la personne le demande. La sortie réelle se compte : au premier morceau de trop, l’archive ment sur sa taille et tout s’arrête.
  */
 async function content(bytes: Uint8Array, { locked, method, size, announced, at }: Entry, pause: () => Promise<void> | undefined) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -45,7 +47,13 @@ async function content(bytes: Uint8Array, { locked, method, size, announced, at 
   if (method === 0) return packed.slice();
   const whole = new Uint8Array(announced);
   let written = 0;
-  const reader = new Blob([packed as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+  let from = 0;
+  const pieces = new ReadableStream<BufferSource>({ async pull(controller) {
+    await pause();
+    if (from >= size) { controller.close(); return; }
+    controller.enqueue(packed.slice(from, from += piece));
+  } }, { highWaterMark: 0 });
+  const reader = pieces.pipeThrough(new DecompressionStream('deflate-raw')).getReader();
   try {
     for (let next = await reader.read(); !next.done; next = await reader.read()) {
       if (written + next.value.length > announced) throw new Unreadable();

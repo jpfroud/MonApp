@@ -25,7 +25,7 @@ export const accordBase = {
 export const accordVim = { ...accordBase, exception: 'EXC-08', critical: [], flaws: [{ id: 'CVE-2026-155333', composant: 'vim', version: '9.1.083-26.el10' }] };
 /** EXC-09 : une autre faille de `vim`, elle seule, aux mêmes conditions. */
 export const accordVi = { ...accordVim, exception: 'EXC-09', flaws: [{ id: 'CVE-2026-160591', composant: 'vim', version: '9.1.083-26.el10' }] };
-/** EXC-10 : une faille de `sqlite`, elle seule, aux mêmes conditions. Ne couvre pas la même bibliothèque dans Node, dans l’image de Canevif. La faille est dans accord-fts.json. */
+/** EXC-10 : une faille de `sqlite`, elle seule, aux mêmes conditions. La même bibliothèque dans Node, image de Canevif, a son accord à part, EXC-11, qu’aucun outil n’a à connaître. La faille est dans accord-fts.json. */
 export const accordFts = { ...accordVim, exception: 'EXC-10', flaws: listed('accord-fts.json') };
 export const accordsBase = [accordBase, accordVim, accordVi, accordFts];
 export const trivy = 'aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36'; // 0.77.0
