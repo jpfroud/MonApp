@@ -1,5 +1,3 @@
-**BROUILLON de la 1.0.10 : contrôles en cours, résultats pas encore acquis. @ATTENTE@**
-
 **Canevif est un tableau blanc collaboratif que votre équipe héberge elle-même** : [ce que l’on y fait, en images](https://github.com/jpfroud/canevif#readme).
 
 **Mise à jour conseillée à tous.** Sous Windows, l’installation ne s’arrête plus quand un antivirus examine encore les fichiers. **Depuis la 1.0.4, personne ne se reconnecte.** La base ne change pas.
@@ -48,6 +46,7 @@ Elle télécharge la dernière version, vérifie sa somme, puis reconnaît ce qu
 
 ## Limites connues
 
+- **Lettres tapées à l’instant exact où s’ouvre la fenêtre d’un texte rendu**, après une coupure : elles peuvent se perdre. Vu une fois, trois lettres ; la 1.0.9 fait de même. Relire son texte quand cette fenêtre s’ouvre.
 - **Avant un usage réel, une personne doit relire la sécurité** et accepter les [risques qui restent](https://github.com/jpfroud/canevif/blob/fef085cb8b6e6c161336ea99b922f12b48014aed/docs/security/threat-model.md). Les relectures faites jusqu’ici l’ont été par des agents d’IA.
 - **Une faille connue, haute, sans correctif** : CVE-2026-146838, dans la bibliothèque C de l’image. Les fichiers où elle se trouve sont retirés. Le propriétaire du projet l’accepte pour les versions 1.0.x, jusqu’au 24 mars 2027.
 - **Le système de l’image de PostgreSQL**, CentOS Stream 10, garde 17 failles, 16 hautes et une critique (CVE-2026-144304), que son éditeur n’a pas encore corrigées. Un agent les a lues une par une, sans trouver de chemin à travers Canevif. Le propriétaire du projet les accepte pour les versions 1.0.x, jusqu’au 24 mars 2027 ou dès qu’une image corrigée existe. La base n’est pas ouverte hors de Docker ou du cluster ; sur Kubernetes, vérifier que vos règles réseau sont appliquées.
@@ -68,11 +67,11 @@ Le guide donne les défauts connus et la taille d’installation mesurée.
 
 ## Vérifications
 
-- **Parcours automatiques** dans le navigateur : @CHR@ réussis avec Chromium, @FF@ avec Firefox, @WK@ avec WebKit. [Passe complète du commit](https://github.com/jpfroud/canevif/actions/runs/52971189613), verte.
-- **Essais du serveur**, sur un vrai PostgreSQL : @SRV@ réussis dans la même passe. Cinq écarts attendus : ils demandent ce que PostgreSQL n’a pas.
+- **Parcours automatiques** dans le navigateur : 3 901 réussis avec Chromium, 3 858 avec Firefox, 3 862 avec WebKit. [Passe complète du commit](https://github.com/jpfroud/canevif/actions/runs/52971189613), verte. Trois travaux y ont échoué une fois, puis réussi sans aucun changement : le détail est à la fin du guide.
+- **Essais du serveur**, sur un vrai PostgreSQL : 4 562 réussis dans la même passe. Cinq écarts attendus : ils demandent ce que PostgreSQL n’a pas.
 - **Un fichier tenu par un autre programme**, sur un vrai Windows, PowerShell 5.1 et 7 : la panne de la 1.0.9 est reproduite avec le même message, puis corrigée. Tenu un instant, tenu jusqu’au bout, installation coupée au milieu : elle aboutit, et un dossier incomplet ne sert jamais.
 - **Mise à jour depuis la 1.0.9**, avec les vrais ZIP, puis retour, puis nouvelle mise à jour : réussie avec Docker, par la ligne à coller et par `-MettreAJour`, puis avec Kubernetes à un et à plusieurs pods.
-- **À plusieurs pods, aucune demande refusée** pendant la mise à jour et le retour : @PODS@ seconde d’attente au plus.
+- **À plusieurs pods, aucune demande refusée** pendant la mise à jour et le retour : 0,2 seconde d’attente au plus.
 - **Pas rejoué** : le code de Canevif est celui de la 1.0.9. Les pages et serveurs de deux versions, le réseau malmené, les gestes au hasard, la charge à 120 personnes et la comparaison des tables gardent les résultats de la [1.0.9](https://github.com/jpfroud/canevif/releases/tag/v1.0.9). Un défaut ancien, sans perte, reste ouvert : dans une carte mentale, annuler un long texte puis pousser la sélection au même instant peut laisser des nœuds écartés.
 - **Relectures** par des agents d’IA : trois à la suite, aucun point bloquant ; les points importants sont corrigés.
 - **Les mises à jour ont été jouées sous Linux**, avec PowerShell 7 et un Kubernetes jetable. Un serveur local y tient la place de GitHub. Sous un vrai Windows, PowerShell 5.1 et 7, les scripts sont joués avec Docker et Kubernetes imités.

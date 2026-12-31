@@ -1,16 +1,18 @@
-**BROUILLON de la 1.0.10 : contrôles en cours, résultats pas encore acquis. @ATTENTE@**
-
 ## Contrôles de cette version
 
-**Parcours automatiques dans le navigateur** ([passe complète du commit](https://github.com/jpfroud/canevif/actions/runs/52971189613)), verte.
+**Parcours automatiques dans le navigateur** ([passe complète du commit](https://github.com/jpfroud/canevif/actions/runs/52971189613)), verte. Trois travaux ont échoué une fois, puis réussi sur le même commit, sans aucun changement :
+
+- **Un parcours à plusieurs, réseau malmené**, Chromium : trois lettres tapées pendant que s’ouvrait la fenêtre d’un texte rendu se sont perdues. Défaut de Canevif, présent aussi dans la 1.0.9, pas corrigé ici.
+- **Un parcours du mode privé**, WebKit : figé 90 secondes. Cause non établie ; rejoué 13 fois à part, réussi.
+- **Un essai de l’arrêt du serveur** : il exige un refus avant que le serveur ait pu recevoir l’ordre de s’arrêter. Défaut de l’essai.
 
 | Moteur | Réussis | Non joués |
 |---|---|---|
-| Chromium, celui de Chrome et d’Edge | @CHR@ | @CHRN@ |
-| Firefox | @FF@ | @FFN@ |
-| WebKit, celui de Safari | @WK@ | @WKN@ |
+| Chromium, celui de Chrome et d’Edge | 3 901 | 3 |
+| Firefox | 3 858 | 46 |
+| WebKit, celui de Safari | 3 862 | 42 |
 
-**Essais du serveur**, sur un vrai PostgreSQL, dans la même passe : @SRV@ réussis, @SRVN@ non joués, faute de certificats ou d’outils dans cette suite. Cinq écarts attendus : ces essais, gardés de l’ancienne base, demandent ce que PostgreSQL n’a pas.
+**Essais du serveur**, sur un vrai PostgreSQL, dans la même passe : 4 562 réussis, 58 non joués, faute de certificats ou d’outils dans cette suite. Cinq écarts attendus : ces essais, gardés de l’ancienne base, demandent ce que PostgreSQL n’a pas.
 
 **Scripts d’installation, sur un vrai Windows**, PowerShell 5.1 et 7, avec Docker et Kubernetes imités : réussis. Un autre programme y tient les fichiers à peine écrits, sans permettre de les effacer. La ligne à coller et `-MettreAJour` aboutissent quand même, qu’il les rende vite ou jamais. Sans la correction, les mêmes essais échouent avec le message vu en 1.0.9 ([fiche](https://github.com/jpfroud/canevif/blob/fef085cb8b6e6c161336ea99b922f12b48014aed/specs/018-experience-mural/lots/145-version-1-0-10.md)).
 
@@ -20,7 +22,7 @@
 |---|---|---|---|
 | Depuis la 1.0.9 | Réussi, par `-MettreAJour` et par la ligne à coller | Réussi, par la ligne à coller | Réussi, par la ligne à coller |
 | Retour, puis nouvelle mise à jour | Réussis | Réussis | Réussis |
-| Plus longue attente sans réponse, mise à jour et retour | Pas mesurée | @UN@ secondes | @PODS@ seconde, aucune demande refusée |
+| Plus longue attente sans réponse, mise à jour et retour | Pas mesurée | 10 à 14 secondes | 0,2 seconde, aucune demande refusée |
 
 - **Jetons et liens visiteurs d’avant** : ils ouvrent encore après la mise à jour, puis après la version suivante.
 - **Reconnexion** : aucune depuis la 1.0.4. Une fois depuis la 1.0.3 ou avant, en HTTPS.
