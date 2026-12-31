@@ -67,3 +67,15 @@ Noms gardés, sans marque trouvée sur le nom seul : PESTEL, SIPOC (seul « SIPO
 - « Pareto » : l’objet graphique fixe la taille de ses étiquettes, petites à côté des autres textes du modèle.
 - Dans un tableau, les cases s’écrivent en haut à gauche (lot 71).
 - Pas de relecture par une personne dont l’anglais est la langue.
+
+## Preuves, le 31 décembre 2026
+
+- **Regard.** Chaque modèle ouvert sur un vrai tableau, en français et en anglais : les 118 dans les deux langues. Une trentaine ont été repris après ce regard. La fenêtre regardée à 1440 et 390 px, dans les deux langues.
+- **Suite produit entière**, PostgreSQL 16.16 jetable : 4 588 essais, 4 521 passés, 58 ignorés d’office, 9 échecs : les 5 écarts attendus de PostgreSQL, 3 essais de durée ou à plusieurs pods qui passent rejoués seuls, et l’essai qui ouvrait toute la bibliothèque avec un seul compte, corrigé puis passé.
+- **Navigateur** : 333 essais passés sur 333, 111 par moteur, sous Chromium, Firefox et WebKit : modèles, fenêtre, bibliothèque et langues. Chaque modèle s’ouvre, change de titre et s’exporte en SVG avec tous ses textes, dans les deux langues ; il se crée aussi depuis l’accueil, se pose et s’annule en une fois. Ces fichiers prennent 4 à 5 minutes de plus par moteur ; ils se partagent maintenant entre les machines de la CI, dont la durée réelle reste à voir.
+- **Poids au premier chargement**, compressé : 0,4 Ko de plus (521,2 à 521,4 Ko de code, 18,6 à 18,8 Ko de styles). La liste des modèles, 65 Ko, ne se lit qu’à l’ouverture de la fenêtre ; chaque dessin, quand il approche de l’écran.
+- **Ouverture de la fenêtre**, serveur local : liste en 0,3 s, premières vignettes en 0,7 s.
+- **Démarrage du serveur** : 0,2 s de plus pour lire 118 modèles dans deux langues, et 2 Mo de mémoire.
+- **Deux relectures indépendantes.** La première : aucun point bloquant, trois importants, vingt-trois mineurs. La seconde, par un agent neuf : aucun point bloquant, un important, onze mineurs. Tous corrigés.
+
+**Reste à faire.** Intégrer `main` et la branche après la publication de la 1.0.10, pousser, puis lire la CI. Le commit de la fin n’a pas encore été joué par elle.
