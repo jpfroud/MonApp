@@ -1,0 +1,522 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Carte de concepts",
+ "description": "Relier des idées par des phrases courtes, pour montrer comment un sujet tient ensemble.",
+ "category": "diagrams",
+ "also": [
+  "learning",
+  "ideas",
+  "research"
+ ],
+ "guide": "20 à 40 min · 1 à 6 personnes",
+ "keywords": "conceptuelle relations liens notions schéma comprendre synthèse réseau",
+ "scene": {
+  "objects": [
+   {
+    "id": "4ec9e5f2-e99d-5649-acd3-49de9247f6a7",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1880,
+    "h": 80,
+    "text": "Carte de concepts",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "da8fabf8-c749-5ba6-a442-dd153ed14ed6",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1880,
+    "h": 37,
+    "text": "Chaque flèche se lit comme une phrase : « les abeilles fécondent les fleurs ». Si la phrase est bancale, changez le mot sur la flèche.",
+    "fontSize": 24
+   },
+   {
+    "id": "5a7b970f-c624-56b0-aa3e-55d66124370c",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 327,
+    "h": 44,
+    "text": "20 à 40 min · 1 à 6 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "14e3c6ba-6dd3-58ac-a815-f9cde4655c3c",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 780,
+    "y": 0,
+    "w": 320,
+    "h": 130,
+    "text": "Abeilles",
+    "fill": "#fff2a8",
+    "stroke": "#5c4a00",
+    "strokeWidth": 3,
+    "textColor": "#5c4a00",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "cc770522-a621-5a8a-aa35-4ffe329aa197",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 200,
+    "y": 260,
+    "w": 280,
+    "h": 110,
+    "text": "Fleurs",
+    "fill": "#f9d3e0",
+    "stroke": "#c2255c",
+    "strokeWidth": 3,
+    "textColor": "#8a1c46",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "1e52e8f5-a5d3-5c13-aab9-25dbc672f57a",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1400,
+    "y": 260,
+    "w": 280,
+    "h": 110,
+    "text": "Miel",
+    "fill": "#ffdcb8",
+    "stroke": "#c25700",
+    "strokeWidth": 3,
+    "textColor": "#7a3b00",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "e87085be-8ba2-581a-a42c-94d72577ff4b",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 800,
+    "y": 330,
+    "w": 280,
+    "h": 110,
+    "text": "Ruche",
+    "fill": "#e3e9ee",
+    "stroke": "#5b7083",
+    "strokeWidth": 3,
+    "textColor": "#33475a",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "2da479e2-edba-52fb-a83c-71c097435509",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 0,
+    "y": 620,
+    "w": 280,
+    "h": 110,
+    "text": "Fruits",
+    "fill": "#c9edcf",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 3,
+    "textColor": "#1d5b2c",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "cdcb3c37-067d-5051-a985-b15940ec6815",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 460,
+    "y": 620,
+    "w": 280,
+    "h": 110,
+    "text": "Graines",
+    "fill": "#c2ece6",
+    "stroke": "#0e7a6f",
+    "strokeWidth": 3,
+    "textColor": "#0b544c",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "db641d62-cd41-5160-a779-cd72ecd52d84",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 960,
+    "y": 700,
+    "w": 280,
+    "h": 110,
+    "text": "Humains",
+    "fill": "#cfe4fb",
+    "stroke": "#1c65c2",
+    "strokeWidth": 3,
+    "textColor": "#143f78",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "43cb4041-5649-5d93-a980-57903d3f4af1",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1420,
+    "y": 620,
+    "w": 280,
+    "h": 110,
+    "text": "Pesticides",
+    "fill": "#e2d6f9",
+    "stroke": "#6f45c9",
+    "strokeWidth": 3,
+    "textColor": "#4a2a8c",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "f5908658-8e03-554b-abd8-d5ad10686f19",
+    "type": "connector",
+    "x": 340,
+    "y": 65,
+    "w": 600,
+    "h": 250,
+    "fromId": "14e3c6ba-6dd3-58ac-a815-f9cde4655c3c",
+    "toId": "cc770522-a621-5a8a-aa35-4ffe329aa197",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 600,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 250
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 3,
+    "text": "fécondent"
+   },
+   {
+    "id": "6ae86f43-40e6-5c45-acbc-a827cdb35139",
+    "type": "connector",
+    "x": 940,
+    "y": 65,
+    "w": 600,
+    "h": 250,
+    "fromId": "14e3c6ba-6dd3-58ac-a815-f9cde4655c3c",
+    "toId": "1e52e8f5-a5d3-5c13-aab9-25dbc672f57a",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 600,
+      "y": 250
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 3,
+    "text": "produisent"
+   },
+   {
+    "id": "c0bcfd3d-32c0-57bd-af4e-40406bf51ac8",
+    "type": "connector",
+    "x": 940,
+    "y": 65,
+    "w": 0,
+    "h": 320,
+    "fromId": "14e3c6ba-6dd3-58ac-a815-f9cde4655c3c",
+    "toId": "e87085be-8ba2-581a-a42c-94d72577ff4b",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 320
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 3,
+    "text": "vivent dans"
+   },
+   {
+    "id": "708c7813-6244-52af-a6ec-0fd55d2ca3a7",
+    "type": "connector",
+    "x": 140,
+    "y": 315,
+    "w": 200,
+    "h": 360,
+    "fromId": "cc770522-a621-5a8a-aa35-4ffe329aa197",
+    "toId": "2da479e2-edba-52fb-a83c-71c097435509",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 200,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 360
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 3,
+    "text": "deviennent"
+   },
+   {
+    "id": "ab1ba185-4fd0-538f-a8d8-939f7c799d24",
+    "type": "connector",
+    "x": 340,
+    "y": 315,
+    "w": 260,
+    "h": 360,
+    "fromId": "cc770522-a621-5a8a-aa35-4ffe329aa197",
+    "toId": "cdcb3c37-067d-5051-a985-b15940ec6815",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 260,
+      "y": 360
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 3,
+    "text": "donnent"
+   },
+   {
+    "id": "225529f9-9767-50d1-ae00-142b4c79b2fd",
+    "type": "connector",
+    "x": 1100,
+    "y": 315,
+    "w": 440,
+    "h": 440,
+    "fromId": "1e52e8f5-a5d3-5c13-aab9-25dbc672f57a",
+    "toId": "db641d62-cd41-5160-a779-cd72ecd52d84",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 440,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 440
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 3,
+    "text": "nourrit"
+   },
+   {
+    "id": "4b9b9ee6-813e-52c7-a51b-78743ff33443",
+    "type": "connector",
+    "x": 1100,
+    "y": 675,
+    "w": 460,
+    "h": 80,
+    "fromId": "db641d62-cd41-5160-a779-cd72ecd52d84",
+    "toId": "43cb4041-5649-5d93-a980-57903d3f4af1",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 80
+     },
+     {
+      "x": 460,
+      "y": 0
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 3,
+    "text": "répandent"
+   },
+   {
+    "id": "9f594ae7-b90a-513e-a97a-4900967a7b11",
+    "type": "connector",
+    "x": 940,
+    "y": 385,
+    "w": 160,
+    "h": 370,
+    "fromId": "e87085be-8ba2-581a-a42c-94d72577ff4b",
+    "toId": "db641d62-cd41-5160-a779-cd72ecd52d84",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 160,
+      "y": 370
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 3,
+    "text": "protégée par"
+   },
+   {
+    "id": "ca328012-02d0-5af6-ad6c-1349b2fbd6af",
+    "type": "frame",
+    "x": 0,
+    "y": 860,
+    "w": 1880,
+    "h": 252,
+    "text": "Idées à relier",
+    "fill": "#f5f7f9",
+    "stroke": "#e3e9ee",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "05b8b840-eb80-51b0-ad01-1bad620a4429",
+    "type": "sticky",
+    "x": 28,
+    "y": 932,
+    "w": 168,
+    "h": 168,
+    "text": "La sécheresse",
+    "fill": "#e3e9ee",
+    "frameParentId": "ca328012-02d0-5af6-ad6c-1349b2fbd6af"
+   },
+   {
+    "id": "efe5ba40-ca0e-5833-a1d0-23540ae8d4a8",
+    "type": "sticky",
+    "x": 232,
+    "y": 932,
+    "w": 168,
+    "h": 168,
+    "text": "Le marché",
+    "fill": "#e3e9ee",
+    "frameParentId": "ca328012-02d0-5af6-ad6c-1349b2fbd6af"
+   },
+   {
+    "id": "803e3c71-92a8-5b15-aa74-07d0b517afe0",
+    "type": "sticky",
+    "x": 436,
+    "y": 932,
+    "w": 168,
+    "h": 168,
+    "text": "Les papillons",
+    "fill": "#e3e9ee",
+    "frameParentId": "ca328012-02d0-5af6-ad6c-1349b2fbd6af"
+   },
+   {
+    "id": "eecb3de2-69ac-5f6e-a29e-a9818b4986df",
+    "type": "sticky",
+    "x": 640,
+    "y": 932,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "ca328012-02d0-5af6-ad6c-1349b2fbd6af"
+   },
+   {
+    "id": "5d512d92-81e8-5c0d-a86a-d722909cda58",
+    "type": "sticky",
+    "x": 844,
+    "y": 932,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "ca328012-02d0-5af6-ad6c-1349b2fbd6af"
+   },
+   {
+    "id": "fa6abbea-f46c-5d96-af71-c50d777a6b97",
+    "type": "sticky",
+    "x": 1048,
+    "y": 932,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "ca328012-02d0-5af6-ad6c-1349b2fbd6af"
+   },
+   {
+    "id": "9102ba9f-4c6b-508e-a698-06d7a91f5921",
+    "type": "sticky",
+    "x": 1252,
+    "y": 932,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "ca328012-02d0-5af6-ad6c-1349b2fbd6af"
+   },
+   {
+    "id": "377295b8-1387-5d77-a1af-365da4bca58a",
+    "type": "sticky",
+    "x": 1456,
+    "y": 932,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "ca328012-02d0-5af6-ad6c-1349b2fbd6af"
+   },
+   {
+    "id": "fa2313ae-62ff-54c0-a576-ca2c75996702",
+    "type": "sticky",
+    "x": 1660,
+    "y": 932,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "ca328012-02d0-5af6-ad6c-1349b2fbd6af"
+   }
+  ]
+ }
+}

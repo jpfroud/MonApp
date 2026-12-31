@@ -148,10 +148,17 @@ export default function TemplatesWindow({ accountId, hint, restoreFocus, choose,
   const seen = new Set<string>();
   // Un favori se montre une fois : dans « Favoris », puis plus dans son propre rayon.
   const chosen = categories.find(({ id }) => id === current);
-  // Les modèles de Canevif se lisent par but ; dans une catégorie, ils tiennent en une section.
+  // Les modèles de Canevif se lisent par but ; dans une catégorie ou une recherche, ils tiennent en une section, les plus proches d’abord :
+  // ceux dont c’est la première catégorie ; ceux dont le nom répond, puis les mots voisins, puis le reste.
+  const rank = ({ category, name, otherNames = '', keywords = '' }: BoardTemplate) => {
+    if (chosen) return category === chosen.id ? 0 : 1;
+    return matchesSearch(`${name} ${otherNames}`, query) ? 0 : matchesSearch(`${name} ${otherNames} ${keywords}`, query) ? 1 : 2;
+  };
+  const closest = (templates: BoardTemplate[]) => [...templates].sort((a, b) => rank(a) - rank(b));
   const sections: Shelf[] = shelves.filter(({ id }) => current === 'all' || current === id || chosen).flatMap(entry => entry.id !== 'canevif' ? [entry]
-    : chosen ? [{ ...entry, name: chosen.goal }]
-      : allCategories.map(({ id, goal }) => ({ id: `goal-${id}`, name: goal, templates: entry.templates.filter(({ category }) => category === id) })));
+    : chosen ? [{ ...entry, name: chosen.goal, templates: closest(entry.templates) }]
+      : query.trim() ? [{ ...entry, templates: closest(entry.templates) }]
+        : allCategories.map(({ id, goal }) => ({ id: `goal-${id}`, name: goal, templates: entry.templates.filter(({ category }) => category === id) })));
   const shown = sections.map(entry => ({ ...entry,
     templates: entry.templates.filter(template => (!chosen || inCategory(template, chosen.id)) && matchesSearch(words(template), query)
       && !seen.has(template.id) && Boolean(seen.add(template.id))) })).filter(({ templates }) => templates.length);
@@ -184,7 +191,7 @@ export default function TemplatesWindow({ accountId, hint, restoreFocus, choose,
     refocus.current = () => (cards()[Math.max(0, index - 1)] ?? search.current)?.focus();
   }
 
-  const pick = (id: string, name: string) => <li key={id}><button type="button" aria-current={current === id ? 'true' : undefined} onClick={() => setShelf(id)}>{name}</button></li>;
+  const pick = (id: string, name: string, count?: number) => <li key={id}><button type="button" data-count={count || undefined} aria-description={count ? plural(count, '1 modèle', '{count} modèles', { count }) : undefined} aria-current={current === id ? 'true' : undefined} onClick={() => setShelf(id)}>{name}</button></li>;
   return <Dialog title={t('Modèles')} wide initialFocus={isTouchScreen() ? undefined : search} restoreFocus={restoreFocus} onClose={close}>
     <div className="templates">
       <PanelSearch ref={search} label={t('Rechercher un modèle')} placeholder={t('Nom, sujet ou catégorie')} value={query} change={value => { setQuery(value); if (value.trim()) setShelf('all'); }} onKeyDown={event => {
@@ -193,9 +200,9 @@ export default function TemplatesWindow({ accountId, hint, restoreFocus, choose,
         cards()[0].focus();
       }}/>
       <nav className="templates__shelves" aria-label={t('Rayons des modèles')}>
-        <ul>{pick('all', t('Tous les modèles'))}{shelves.map(({ id, name }) => pick(id, name))}</ul>
+        <ul>{pick('all', t('Tous les modèles'), list?.templates.length)}{shelves.map(({ id, name, templates }) => pick(id, name, templates.length))}</ul>
         {groups.map(group => <Fragment key={group.id}><h3 id={`template-${group.id}`}>{group.name}</h3>
-          <ul aria-labelledby={`template-${group.id}`}>{group.categories.map(({ id, name }) => pick(id, name))}</ul></Fragment>)}
+          <ul aria-labelledby={`template-${group.id}`}>{group.categories.map(({ id, name }) => pick(id, name, list?.templates.filter(template => inCategory(template, id)).length))}</ul></Fragment>)}
       </nav>
       <div className="templates__results" ref={results} onKeyDown={event => navigateByPlace(event, '[data-template]')}>
         <p className="field-hint">{hint}</p>
@@ -208,11 +215,12 @@ export default function TemplatesWindow({ accountId, hint, restoreFocus, choose,
         {shown.map(entry => <section key={entry.id} aria-labelledby={`templates-${entry.id}`}>
           <h3 id={`templates-${entry.id}`}>{entry.name}</h3>
           <ul className="templates__grid">{entry.templates.map(template => <li key={template.id} className="template-card">
-            <button type="button" className="template-card__choice" data-template={template.id} aria-disabled={template.suspended ?? template.unavailable} aria-describedby={template.suspended || template.unavailable ? `held-${template.id}` : template.description ? `about-${template.id}` : undefined} onClick={() => { if (!template.suspended && !template.unavailable) choose(template); }}>
+            <button type="button" className="template-card__choice" data-template={template.id} aria-disabled={template.suspended ?? template.unavailable} aria-describedby={template.suspended || template.unavailable ? `held-${template.id}` : [template.guide && `guide-${template.id}`, template.description && `about-${template.id}`].filter(Boolean).join(' ') || undefined} onClick={() => { if (!template.suspended && !template.unavailable) choose(template); }}>
               <Drawing accountId={accountId} template={template}/><strong>{template.name}</strong></button>
             {template.suspended && <p id={`held-${template.id}`} className="template-card__held">{t('Suspendu : le tableau d’où il vient ne permet plus la copie. Vous seul le voyez encore ; il reviendra si la restriction est levée.')}</p>}
             {template.unavailable && <p id={`held-${template.id}`} className="template-card__held">{template.withheld ? t('Indisponible pour le moment, il garde sa place dans l’espace. Vous pouvez le retirer, sans voir ce qu’il contient.')
               : t('Ce modèle n’est pas disponible pour le moment.')}</p>}
+            {template.guide && <p id={`guide-${template.id}`} className="template-card__guide">{template.guide}</p>}
             {template.description && <p id={`about-${template.id}`}>{template.description}</p>}
             <div className="template-card__tools">
               {template.manage && <button type="button" className="icon-button" aria-label={t('Actions de « {name} »', { name: template.name })} title={t('Actions')} aria-haspopup="menu" aria-expanded={menu?.template.id === template.id}

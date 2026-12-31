@@ -1,0 +1,562 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Plan sur 30, 60 et 90 jours",
+ "description": "Réussir une prise de poste ou un nouveau départ : comprendre, contribuer, puis transformer.",
+ "category": "planning",
+ "also": [
+  "teams",
+  "learning"
+ ],
+ "guide": "30 à 45 min · 1 à 3 personnes",
+ "keywords": "prise de poste trois mois objectifs nouveau manager feuille de route",
+ "scene": {
+  "objects": [
+   {
+    "id": "c39dfd1a-149f-58df-aaf7-f8bff3c586c4",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1904,
+    "h": 80,
+    "text": "Plan sur 30, 60 et 90 jours",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "46827c8a-9241-5a49-abbc-21bc05c1046b",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1904,
+    "h": 37,
+    "text": "Le premier mois, écoutez plus que vous ne proposez. Choisissez une seule petite victoire visible avant le soixantième jour.",
+    "fontSize": 24
+   },
+   {
+    "id": "f78c1d89-40bf-58b1-a3cb-0db40d2c01cc",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 327,
+    "h": 44,
+    "text": "30 à 45 min · 1 à 3 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "46b010ff-764a-573b-a432-2dfd7aef6565",
+    "type": "rect",
+    "shape": "block-arrow",
+    "x": 0,
+    "y": 0,
+    "w": 592,
+    "h": 130,
+    "text": "30",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 60,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "figure": "arrow-tag"
+   },
+   {
+    "id": "e8d77d8e-d4a2-5029-a312-57f6f10a1874",
+    "type": "frame",
+    "x": 0,
+    "y": 207,
+    "w": 592,
+    "h": 400,
+    "text": "30 jours : comprendre",
+    "fill": "#f0f6fe",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "ca3dd02c-ae73-5052-a455-ef1ef88b2f40",
+    "type": "frame",
+    "x": 0,
+    "y": 631,
+    "w": 592,
+    "h": 230,
+    "text": "C’est réussi si…",
+    "fill": "#f0f6fe",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "432b1456-6fda-518e-a27a-46d936856cbf",
+    "type": "rect",
+    "shape": "block-arrow",
+    "x": 656,
+    "y": 0,
+    "w": 592,
+    "h": 130,
+    "text": "60",
+    "fill": "#c25700",
+    "stroke": "#c25700",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 60,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "figure": "arrow-tag"
+   },
+   {
+    "id": "b103f450-3962-5cd5-a6e0-b862328ad42b",
+    "type": "frame",
+    "x": 656,
+    "y": 207,
+    "w": 592,
+    "h": 400,
+    "text": "60 jours : contribuer",
+    "fill": "#fff5eb",
+    "stroke": "#ffdcb8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "f12037b1-5431-52b7-a92f-5c6ccba76988",
+    "type": "frame",
+    "x": 656,
+    "y": 631,
+    "w": 592,
+    "h": 230,
+    "text": "C’est réussi si…",
+    "fill": "#fff5eb",
+    "stroke": "#ffdcb8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "a996906f-d030-57ac-aefd-1507e7d071cf",
+    "type": "rect",
+    "shape": "block-arrow",
+    "x": 1312,
+    "y": 0,
+    "w": 592,
+    "h": 130,
+    "text": "90",
+    "fill": "#2a7f3f",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 60,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "figure": "arrow-tag"
+   },
+   {
+    "id": "463e26b8-445a-5070-ac90-c43f268d96ae",
+    "type": "frame",
+    "x": 1312,
+    "y": 207,
+    "w": 592,
+    "h": 400,
+    "text": "90 jours : transformer",
+    "fill": "#f1faf2",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "7924e31b-9bb8-51ad-a1d4-f25be031555a",
+    "type": "frame",
+    "x": 1312,
+    "y": 631,
+    "w": 592,
+    "h": 230,
+    "text": "C’est réussi si…",
+    "fill": "#f1faf2",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "8791ed7f-f60f-57a2-add6-15ab1fe3acdd",
+    "type": "table",
+    "x": 0,
+    "y": 885,
+    "w": 1904,
+    "h": 146,
+    "text": "canevif/table\n[[\"Ce que j’attends de mon responsable\",\"Qui peut m’aider\",\"Ce que je m’interdis\"],[\"Un point chaque vendredi\",\"\",\"Tout changer le premier mois\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 640
+     },
+     {
+      "x": 2304257,
+      "y": 640
+     },
+     {
+      "x": 2304513,
+      "y": 624
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 90
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 5992579
+     },
+     {
+      "x": 511,
+      "y": 5992579
+     },
+     {
+      "x": 767,
+      "y": 5992579
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "52eb38ef-201e-54be-a1e6-a30acfdf1fd4",
+    "type": "sticky",
+    "x": 20,
+    "y": 227,
+    "w": 168,
+    "h": 168,
+    "text": "Rencontrer chaque membre de l’équipe",
+    "fill": "#cfe4fb",
+    "frameParentId": "e8d77d8e-d4a2-5029-a312-57f6f10a1874"
+   },
+   {
+    "id": "86f0fb24-9b86-5eda-ab66-6ae0a8e6f602",
+    "type": "sticky",
+    "x": 212,
+    "y": 227,
+    "w": 168,
+    "h": 168,
+    "text": "Lire les trois derniers bilans",
+    "fill": "#cfe4fb",
+    "frameParentId": "e8d77d8e-d4a2-5029-a312-57f6f10a1874"
+   },
+   {
+    "id": "f4705e2b-e1b8-591e-a8de-fbd53d1147fc",
+    "type": "sticky",
+    "x": 404,
+    "y": 227,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "e8d77d8e-d4a2-5029-a312-57f6f10a1874"
+   },
+   {
+    "id": "4e60df1e-476a-5e1e-aff2-f5baacd62983",
+    "type": "sticky",
+    "x": 20,
+    "y": 419,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "e8d77d8e-d4a2-5029-a312-57f6f10a1874"
+   },
+   {
+    "id": "5930aba4-1606-5044-a9db-847b11ef9ad8",
+    "type": "sticky",
+    "x": 212,
+    "y": 419,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "e8d77d8e-d4a2-5029-a312-57f6f10a1874"
+   },
+   {
+    "id": "b6b5056c-1466-59c6-a62d-324bd206b064",
+    "type": "sticky",
+    "x": 404,
+    "y": 419,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "e8d77d8e-d4a2-5029-a312-57f6f10a1874"
+   },
+   {
+    "id": "dd41b7cb-f345-5299-a43a-6e2a8b782b1b",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 24,
+    "y": 707,
+    "w": 544,
+    "h": 104,
+    "text": "Je sais expliquer à quoi sert l’équipe",
+    "fill": "#ffffff",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "ca3dd02c-ae73-5052-a455-ef1ef88b2f40"
+   },
+   {
+    "id": "982b213a-2302-58b4-a8b3-578054411fe5",
+    "type": "sticky",
+    "x": 676,
+    "y": 227,
+    "w": 168,
+    "h": 168,
+    "text": "Mener un premier dossier",
+    "fill": "#ffdcb8",
+    "frameParentId": "b103f450-3962-5cd5-a6e0-b862328ad42b"
+   },
+   {
+    "id": "aafe66ff-aa26-5f3d-a6f7-d7dd99f9d5c7",
+    "type": "sticky",
+    "x": 868,
+    "y": 227,
+    "w": 168,
+    "h": 168,
+    "text": "Une petite victoire visible",
+    "fill": "#ffdcb8",
+    "frameParentId": "b103f450-3962-5cd5-a6e0-b862328ad42b"
+   },
+   {
+    "id": "cd2bb335-64cb-533f-ad76-c4c9e22b5101",
+    "type": "sticky",
+    "x": 1060,
+    "y": 227,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "b103f450-3962-5cd5-a6e0-b862328ad42b"
+   },
+   {
+    "id": "cb3d421c-89db-5750-aae5-014c9a07ca8e",
+    "type": "sticky",
+    "x": 676,
+    "y": 419,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "b103f450-3962-5cd5-a6e0-b862328ad42b"
+   },
+   {
+    "id": "b84a6eeb-bfc0-5c93-af5e-0fba7f75ee72",
+    "type": "sticky",
+    "x": 868,
+    "y": 419,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "b103f450-3962-5cd5-a6e0-b862328ad42b"
+   },
+   {
+    "id": "65fc4dc5-ed66-56f1-a783-83d62d9605dd",
+    "type": "sticky",
+    "x": 1060,
+    "y": 419,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "b103f450-3962-5cd5-a6e0-b862328ad42b"
+   },
+   {
+    "id": "caac2561-3329-55a9-a19c-01414fafc800",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 680,
+    "y": 707,
+    "w": 544,
+    "h": 104,
+    "text": "On me demande mon avis",
+    "fill": "#ffffff",
+    "stroke": "#c25700",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "f12037b1-5431-52b7-a92f-5c6ccba76988"
+   },
+   {
+    "id": "fbbb931f-25d4-5f94-acd3-017929a3fa85",
+    "type": "sticky",
+    "x": 1332,
+    "y": 227,
+    "w": 168,
+    "h": 168,
+    "text": "Proposer deux améliorations",
+    "fill": "#c9edcf",
+    "frameParentId": "463e26b8-445a-5070-ac90-c43f268d96ae"
+   },
+   {
+    "id": "19d6c530-763a-50b9-a8df-16e1e985b1c7",
+    "type": "sticky",
+    "x": 1524,
+    "y": 227,
+    "w": 168,
+    "h": 168,
+    "text": "Fixer les priorités de l’année",
+    "fill": "#c9edcf",
+    "frameParentId": "463e26b8-445a-5070-ac90-c43f268d96ae"
+   },
+   {
+    "id": "f39ba7dc-055b-51ae-a6cb-14aaa0970a41",
+    "type": "sticky",
+    "x": 1716,
+    "y": 227,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "463e26b8-445a-5070-ac90-c43f268d96ae"
+   },
+   {
+    "id": "67100fc7-b2d9-5964-af49-41ffc6e5fbac",
+    "type": "sticky",
+    "x": 1332,
+    "y": 419,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "463e26b8-445a-5070-ac90-c43f268d96ae"
+   },
+   {
+    "id": "6107664e-f7f6-5acb-a832-bb461c996625",
+    "type": "sticky",
+    "x": 1524,
+    "y": 419,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "463e26b8-445a-5070-ac90-c43f268d96ae"
+   },
+   {
+    "id": "dd5e912b-6015-5fd8-a687-f156f6fe6a22",
+    "type": "sticky",
+    "x": 1716,
+    "y": 419,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "463e26b8-445a-5070-ac90-c43f268d96ae"
+   },
+   {
+    "id": "219aa105-ab31-511d-a812-b5d57b9fe8f0",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1336,
+    "y": 707,
+    "w": 544,
+    "h": 104,
+    "text": "L’équipe porte le plan avec moi",
+    "fill": "#ffffff",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "7924e31b-9bb8-51ad-a1d4-f25be031555a"
+   }
+  ],
+  "gridAreas": [
+   {
+    "objectId": "e8d77d8e-d4a2-5029-a312-57f6f10a1874",
+    "noteIds": [
+     "52eb38ef-201e-54be-a1e6-a30acfdf1fd4",
+     "86f0fb24-9b86-5eda-ab66-6ae0a8e6f602",
+     "f4705e2b-e1b8-591e-a8de-fbd53d1147fc",
+     "4e60df1e-476a-5e1e-aff2-f5baacd62983",
+     "5930aba4-1606-5044-a9db-847b11ef9ad8",
+     "b6b5056c-1466-59c6-a62d-324bd206b064"
+    ]
+   },
+   {
+    "objectId": "b103f450-3962-5cd5-a6e0-b862328ad42b",
+    "noteIds": [
+     "982b213a-2302-58b4-a8b3-578054411fe5",
+     "aafe66ff-aa26-5f3d-a6f7-d7dd99f9d5c7",
+     "cd2bb335-64cb-533f-ad76-c4c9e22b5101",
+     "cb3d421c-89db-5750-aae5-014c9a07ca8e",
+     "b84a6eeb-bfc0-5c93-af5e-0fba7f75ee72",
+     "65fc4dc5-ed66-56f1-a783-83d62d9605dd"
+    ]
+   },
+   {
+    "objectId": "463e26b8-445a-5070-ac90-c43f268d96ae",
+    "noteIds": [
+     "fbbb931f-25d4-5f94-acd3-017929a3fa85",
+     "19d6c530-763a-50b9-a8df-16e1e985b1c7",
+     "f39ba7dc-055b-51ae-a6cb-14aaa0970a41",
+     "67100fc7-b2d9-5964-af49-41ffc6e5fbac",
+     "6107664e-f7f6-5acb-a832-bb461c996625",
+     "dd5e912b-6015-5fd8-a687-f156f6fe6a22"
+    ]
+   }
+  ]
+ }
+}

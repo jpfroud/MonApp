@@ -1,0 +1,428 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Les sept questions (QQOQCCP)",
+ "description": "Qui, quoi, où, quand, comment, combien, pourquoi : faire le tour d’une situation sans rien oublier.",
+ "category": "solving",
+ "also": [
+  "project",
+  "research"
+ ],
+ "guide": "20 à 30 min · 1 à 8 personnes",
+ "keywords": "qui quoi où quand comment combien pourquoi analyse cadrage problème 5w2h",
+ "scene": {
+  "objects": [
+   {
+    "id": "b99c1d37-c578-5772-a7f0-e2333543b1b2",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1880,
+    "h": 80,
+    "text": "Les sept questions",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "54923258-4ae7-528d-a259-921c656811e7",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1880,
+    "h": 37,
+    "text": "Répondez par des faits et des chiffres. « On ne sait pas » est une bonne réponse : elle dit quoi aller vérifier.",
+    "fontSize": 24
+   },
+   {
+    "id": "f5072498-e6e1-5ec5-a7ac-c4187cefb542",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 327,
+    "h": 44,
+    "text": "20 à 30 min · 1 à 8 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "64ed4e8b-dcaf-5e92-a545-2ebd2841d836",
+    "type": "frame",
+    "x": 0,
+    "y": 0,
+    "w": 1880,
+    "h": 1110,
+    "text": "La situation, sous tous les angles",
+    "fill": "#f5f7f9",
+    "stroke": "#e3e9ee",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "ca47a5b3-6035-5e9c-a356-b70bcbf102e5",
+    "type": "table",
+    "x": 0,
+    "y": 1142,
+    "w": 1880,
+    "h": 136,
+    "text": "canevif/table\n[[\"Le problème, reformulé en une phrase\",\"Ce qu’il faut aller vérifier\"],[\"\",\"Demander aux enfants pourquoi ils laissent\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 940
+     },
+     {
+      "x": 2304257,
+      "y": 940
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 80
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 5992579
+     },
+     {
+      "x": 511,
+      "y": 5992579
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "eccce3fb-6ca3-5183-a262-d5c75cf5f06b",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 660,
+    "y": 420,
+    "w": 560,
+    "h": 300,
+    "text": "Les plateaux de la cantine partent à moitié pleins à la poubelle",
+    "fill": "#1f3547",
+    "stroke": "#1f3547",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "64ed4e8b-dcaf-5e92-a545-2ebd2841d836"
+   },
+   {
+    "id": "327e76c4-80a8-5011-ad5c-fad3350fc1c8",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 32,
+    "y": 72,
+    "w": 584,
+    "h": 56,
+    "text": "Qui ?",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "64ed4e8b-dcaf-5e92-a545-2ebd2841d836"
+   },
+   {
+    "id": "8dbba1db-daf7-525a-a659-835324ed20ca",
+    "type": "sticky",
+    "x": 32,
+    "y": 140,
+    "w": 286,
+    "h": 190,
+    "text": "Les 6 à 8 ans surtout",
+    "fill": "#cfe4fb",
+    "frameParentId": "64ed4e8b-dcaf-5e92-a545-2ebd2841d836"
+   },
+   {
+    "id": "a2f42d76-9027-5f26-aa3f-f4f991a20a6a",
+    "type": "sticky",
+    "x": 330,
+    "y": 140,
+    "w": 286,
+    "h": 190,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "64ed4e8b-dcaf-5e92-a545-2ebd2841d836"
+   },
+   {
+    "id": "4946c83f-a594-5ecb-a8a0-11c175959128",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 648,
+    "y": 72,
+    "w": 584,
+    "h": 56,
+    "text": "Quoi ?",
+    "fill": "#0e7a6f",
+    "stroke": "#0e7a6f",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "64ed4e8b-dcaf-5e92-a545-2ebd2841d836"
+   },
+   {
+    "id": "4fb9060f-b339-5548-aaf9-b295feceac95",
+    "type": "sticky",
+    "x": 648,
+    "y": 140,
+    "w": 286,
+    "h": 190,
+    "text": "Légumes et pain",
+    "fill": "#c2ece6",
+    "frameParentId": "64ed4e8b-dcaf-5e92-a545-2ebd2841d836"
+   },
+   {
+    "id": "75395832-8d36-58d5-a6fa-393f7e9b4de8",
+    "type": "sticky",
+    "x": 946,
+    "y": 140,
+    "w": 286,
+    "h": 190,
+    "text": "",
+    "fill": "#c2ece6",
+    "frameParentId": "64ed4e8b-dcaf-5e92-a545-2ebd2841d836"
+   },
+   {
+    "id": "b5f9f0eb-9ce1-5409-ab27-7e4ad6f9d32b",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1264,
+    "y": 72,
+    "w": 584,
+    "h": 56,
+    "text": "Où ?",
+    "fill": "#2a7f3f",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "64ed4e8b-dcaf-5e92-a545-2ebd2841d836"
+   },
+   {
+    "id": "535fc3c1-be3c-58f1-acf1-bbcc94aeeb44",
+    "type": "sticky",
+    "x": 1264,
+    "y": 140,
+    "w": 286,
+    "h": 190,
+    "text": "Au premier service",
+    "fill": "#c9edcf",
+    "frameParentId": "64ed4e8b-dcaf-5e92-a545-2ebd2841d836"
+   },
+   {
+    "id": "defde630-6ab6-5067-a9c0-d78a51af9d5c",
+    "type": "sticky",
+    "x": 1562,
+    "y": 140,
+    "w": 286,
+    "h": 190,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "64ed4e8b-dcaf-5e92-a545-2ebd2841d836"
+   },
+   {
+    "id": "48b9eef7-6bf4-56bb-ac98-00c0720fd4c5",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 32,
+    "y": 442,
+    "w": 584,
+    "h": 56,
+    "text": "Quand ?",
+    "fill": "#5c4a00",
+    "stroke": "#5c4a00",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "64ed4e8b-dcaf-5e92-a545-2ebd2841d836"
+   },
+   {
+    "id": "c981c918-caee-5cab-a0b7-e178ab3fcf47",
+    "type": "sticky",
+    "x": 32,
+    "y": 510,
+    "w": 286,
+    "h": 190,
+    "text": "Le lundi et le vendredi",
+    "fill": "#fff2a8",
+    "frameParentId": "64ed4e8b-dcaf-5e92-a545-2ebd2841d836"
+   },
+   {
+    "id": "4ad49c9b-f7b7-59f3-a1f5-23792132a791",
+    "type": "sticky",
+    "x": 330,
+    "y": 510,
+    "w": 286,
+    "h": 190,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "64ed4e8b-dcaf-5e92-a545-2ebd2841d836"
+   },
+   {
+    "id": "126505b7-73d0-5460-ad78-a83f13c30851",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1264,
+    "y": 442,
+    "w": 584,
+    "h": 56,
+    "text": "Combien ?",
+    "fill": "#c2255c",
+    "stroke": "#c2255c",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "64ed4e8b-dcaf-5e92-a545-2ebd2841d836"
+   },
+   {
+    "id": "e35523fe-00a4-5f03-afca-93b1ab8ca238",
+    "type": "sticky",
+    "x": 1264,
+    "y": 510,
+    "w": 286,
+    "h": 190,
+    "text": "110 g par enfant",
+    "fill": "#f9d3e0",
+    "frameParentId": "64ed4e8b-dcaf-5e92-a545-2ebd2841d836"
+   },
+   {
+    "id": "4afa086b-4af6-51e6-a0bd-9f90dd52e5c1",
+    "type": "sticky",
+    "x": 1562,
+    "y": 510,
+    "w": 286,
+    "h": 190,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "64ed4e8b-dcaf-5e92-a545-2ebd2841d836"
+   },
+   {
+    "id": "16d8c908-77df-5eec-aae3-366b361304a6",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 324,
+    "y": 812,
+    "w": 584,
+    "h": 56,
+    "text": "Comment ?",
+    "fill": "#c25700",
+    "stroke": "#c25700",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "64ed4e8b-dcaf-5e92-a545-2ebd2841d836"
+   },
+   {
+    "id": "1c25f80e-5c1e-524a-aea0-342097bed7f4",
+    "type": "sticky",
+    "x": 324,
+    "y": 880,
+    "w": 286,
+    "h": 190,
+    "text": "Portion unique, vingt minutes",
+    "fill": "#ffdcb8",
+    "frameParentId": "64ed4e8b-dcaf-5e92-a545-2ebd2841d836"
+   },
+   {
+    "id": "f35fdabe-c3df-5474-a6dc-bafe6ead370c",
+    "type": "sticky",
+    "x": 622,
+    "y": 880,
+    "w": 286,
+    "h": 190,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "64ed4e8b-dcaf-5e92-a545-2ebd2841d836"
+   },
+   {
+    "id": "12449c83-15b5-5841-aa74-9e645eee1b0c",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 972,
+    "y": 812,
+    "w": 584,
+    "h": 56,
+    "text": "Pourquoi ?",
+    "fill": "#6f45c9",
+    "stroke": "#6f45c9",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "64ed4e8b-dcaf-5e92-a545-2ebd2841d836"
+   },
+   {
+    "id": "e8c6bcb0-9842-5129-a83c-f7bb3847026c",
+    "type": "sticky",
+    "x": 972,
+    "y": 880,
+    "w": 286,
+    "h": 190,
+    "text": "On ne sait pas encore",
+    "fill": "#e2d6f9",
+    "frameParentId": "64ed4e8b-dcaf-5e92-a545-2ebd2841d836"
+   },
+   {
+    "id": "029f7c2b-40a2-517f-a4a1-534af0f4bd76",
+    "type": "sticky",
+    "x": 1270,
+    "y": 880,
+    "w": 286,
+    "h": 190,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "64ed4e8b-dcaf-5e92-a545-2ebd2841d836"
+   }
+  ]
+ }
+}

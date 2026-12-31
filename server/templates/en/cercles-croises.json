@@ -1,0 +1,20 @@
+{
+ "name": "Venn diagram",
+ "description": "Compare three topics: what is unique to each, what pairs share and what they all have in common.",
+ "guide": "15–30 min · 1–8 people",
+ "keywords": "venn sets intersection comparison similarities differences overlap",
+ "texts": {
+  "Cercles croisés": "Venn diagram",
+  "Commencez par les bords, ce qui n’appartient qu’à un seul. Le centre vient en dernier : souvent, il surprend.": "Start with the edges, what belongs to only one. The center comes last: it is often a surprise.",
+  "15 à 30 min · 1 à 8 personnes": "15–30 min · 1–8 people",
+  "Trouver sa place": "Finding your place",
+  "Ce que j’aime faire": "What I enjoy",
+  "Ce que je sais faire": "What I am good at",
+  "Ce dont on a besoin": "What people need",
+  "Raconter des histoires": "Telling stories",
+  "Tenir un budget": "Managing a budget",
+  "Être bien accueilli": "Being welcomed",
+  "Animer un atelier": "Running a workshop",
+  "Ma place ?": "My place?"
+ }
+}

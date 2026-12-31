@@ -1,0 +1,526 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Tables tournantes",
+ "description": "Quatre tables, quatre questions : les groupes changent de table et complètent ce que les autres ont écrit.",
+ "category": "meetings",
+ "also": [
+  "ideas",
+  "learning"
+ ],
+ "guide": "1 h à 1 h 30 · 12 à 32 personnes",
+ "keywords": "grand groupe conversations café rotation participatif concertation",
+ "scene": {
+  "objects": [
+   {
+    "id": "e0f31d61-cf23-50fa-adf6-bbcaa4ff408b",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1960,
+    "h": 80,
+    "text": "Tables tournantes",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "c32b2c84-0946-5340-a972-28f4d022911b",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1960,
+    "h": 37,
+    "text": "Un hôte reste à chaque table et résume aux arrivants. Les autres changent de table toutes les quinze minutes.",
+    "fontSize": 24
+   },
+   {
+    "id": "1deb1baf-6ab8-530e-ac4f-acc89c103401",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 352,
+    "h": 44,
+    "text": "1 h à 1 h 30 · 12 à 32 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "0c817b45-668f-5ad6-aa1b-19428bfbfa8e",
+    "type": "frame",
+    "x": 0,
+    "y": 0,
+    "w": 900,
+    "h": 560,
+    "text": "Table 1",
+    "fill": "#f0f6fe",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "45dea55c-9203-595d-abd4-c044250b56c4",
+    "type": "frame",
+    "x": 1060,
+    "y": 0,
+    "w": 900,
+    "h": 560,
+    "text": "Table 2",
+    "fill": "#f1faf2",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "cd87c2a6-1578-585e-a6f5-2910842b19d1",
+    "type": "frame",
+    "x": 0,
+    "y": 680,
+    "w": 900,
+    "h": 560,
+    "text": "Table 4",
+    "fill": "#fff5eb",
+    "stroke": "#ffdcb8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "b108435b-32e1-5575-a4c4-d65adc46d309",
+    "type": "frame",
+    "x": 1060,
+    "y": 680,
+    "w": 900,
+    "h": 560,
+    "text": "Table 3",
+    "fill": "#f7f3fd",
+    "stroke": "#e2d6f9",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "b112db37-67bf-5048-aac5-fd9e0febf197",
+    "type": "connector",
+    "x": 450,
+    "y": 280,
+    "w": 1060,
+    "h": 0,
+    "fromId": "0c817b45-668f-5ad6-aa1b-19428bfbfa8e",
+    "toId": "45dea55c-9203-595d-abd4-c044250b56c4",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 1060,
+      "y": 0
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 8
+   },
+   {
+    "id": "1af08599-871b-5e3c-a5c6-da6b43d49f98",
+    "type": "connector",
+    "x": 1510,
+    "y": 280,
+    "w": 0,
+    "h": 680,
+    "fromId": "45dea55c-9203-595d-abd4-c044250b56c4",
+    "toId": "b108435b-32e1-5575-a4c4-d65adc46d309",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 680
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 8
+   },
+   {
+    "id": "7ed572dc-8bf3-50d4-a980-cfc39ad40ff2",
+    "type": "connector",
+    "x": 450,
+    "y": 960,
+    "w": 1060,
+    "h": 0,
+    "fromId": "b108435b-32e1-5575-a4c4-d65adc46d309",
+    "toId": "cd87c2a6-1578-585e-a6f5-2910842b19d1",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 1060,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 0
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 8
+   },
+   {
+    "id": "7c661421-6641-5922-a7f6-6aa62a5e1143",
+    "type": "connector",
+    "x": 450,
+    "y": 280,
+    "w": 0,
+    "h": 680,
+    "fromId": "cd87c2a6-1578-585e-a6f5-2910842b19d1",
+    "toId": "0c817b45-668f-5ad6-aa1b-19428bfbfa8e",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 680
+     },
+     {
+      "x": 0,
+      "y": 0
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 8
+   },
+   {
+    "id": "68784951-b312-51de-a765-4833a6400eb5",
+    "type": "frame",
+    "x": 0,
+    "y": 1280,
+    "w": 1960,
+    "h": 280,
+    "text": "Ce que les hôtes retiennent",
+    "fill": "#fffbe6",
+    "stroke": "#fff2a8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "724ed8ee-4959-5138-adf3-f07d921f19be",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 290,
+    "y": 170,
+    "w": 320,
+    "h": 260,
+    "text": "Qu’est-ce qui marche déjà ?",
+    "fill": "#ffffff",
+    "stroke": "#1c65c2",
+    "strokeWidth": 4,
+    "textColor": "#143f78",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "0c817b45-668f-5ad6-aa1b-19428bfbfa8e"
+   },
+   {
+    "id": "70aff349-93fd-5d93-af30-044b59395537",
+    "type": "sticky",
+    "x": 40,
+    "y": 88,
+    "w": 168,
+    "h": 168,
+    "text": "Une idée par post-it",
+    "fill": "#cfe4fb",
+    "frameParentId": "0c817b45-668f-5ad6-aa1b-19428bfbfa8e"
+   },
+   {
+    "id": "48cc0674-865e-58c7-a62f-90764ebf165a",
+    "type": "sticky",
+    "x": 40,
+    "y": 344,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "0c817b45-668f-5ad6-aa1b-19428bfbfa8e"
+   },
+   {
+    "id": "92c3f296-a597-5b29-a720-7cdb0841513c",
+    "type": "sticky",
+    "x": 692,
+    "y": 88,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "0c817b45-668f-5ad6-aa1b-19428bfbfa8e"
+   },
+   {
+    "id": "4bf2bcf5-898d-5221-a6e2-6f1a27c1de29",
+    "type": "sticky",
+    "x": 692,
+    "y": 344,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "0c817b45-668f-5ad6-aa1b-19428bfbfa8e"
+   },
+   {
+    "id": "b2875727-f196-54cf-a541-67801a172711",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1350,
+    "y": 170,
+    "w": 320,
+    "h": 260,
+    "text": "Qu’est-ce qui nous manque ?",
+    "fill": "#ffffff",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 4,
+    "textColor": "#1d5b2c",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "45dea55c-9203-595d-abd4-c044250b56c4"
+   },
+   {
+    "id": "550c8c3a-5fab-5ca3-acbb-2ed4a868a702",
+    "type": "sticky",
+    "x": 1100,
+    "y": 88,
+    "w": 168,
+    "h": 168,
+    "text": "Une idée par post-it",
+    "fill": "#c9edcf",
+    "frameParentId": "45dea55c-9203-595d-abd4-c044250b56c4"
+   },
+   {
+    "id": "7416cda8-8bd3-5f0e-a44d-de95ae9519de",
+    "type": "sticky",
+    "x": 1100,
+    "y": 344,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "45dea55c-9203-595d-abd4-c044250b56c4"
+   },
+   {
+    "id": "cd19d013-2742-56aa-a3bc-7488091c924d",
+    "type": "sticky",
+    "x": 1752,
+    "y": 88,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "45dea55c-9203-595d-abd4-c044250b56c4"
+   },
+   {
+    "id": "30d8d9d4-1a67-5f63-a34d-fd4ead5de285",
+    "type": "sticky",
+    "x": 1752,
+    "y": 344,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "45dea55c-9203-595d-abd4-c044250b56c4"
+   },
+   {
+    "id": "84871f1d-e12d-523c-abd1-31e7b17e2a7d",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 290,
+    "y": 850,
+    "w": 320,
+    "h": 260,
+    "text": "Quel premier pas faire ?",
+    "fill": "#ffffff",
+    "stroke": "#c25700",
+    "strokeWidth": 4,
+    "textColor": "#7a3b00",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "cd87c2a6-1578-585e-a6f5-2910842b19d1"
+   },
+   {
+    "id": "0366dd12-052c-5ceb-a84d-b1eaeebe3f59",
+    "type": "sticky",
+    "x": 40,
+    "y": 768,
+    "w": 168,
+    "h": 168,
+    "text": "Une idée par post-it",
+    "fill": "#ffdcb8",
+    "frameParentId": "cd87c2a6-1578-585e-a6f5-2910842b19d1"
+   },
+   {
+    "id": "1a2f1343-2fd5-5f65-aa61-08229e18fb72",
+    "type": "sticky",
+    "x": 40,
+    "y": 1024,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "cd87c2a6-1578-585e-a6f5-2910842b19d1"
+   },
+   {
+    "id": "cef6948f-7548-575f-ad6b-2dbabf399a79",
+    "type": "sticky",
+    "x": 692,
+    "y": 768,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "cd87c2a6-1578-585e-a6f5-2910842b19d1"
+   },
+   {
+    "id": "6c92e8d6-8a13-5a2e-a3e0-12de4e69f343",
+    "type": "sticky",
+    "x": 692,
+    "y": 1024,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "cd87c2a6-1578-585e-a6f5-2910842b19d1"
+   },
+   {
+    "id": "00163945-4e1e-5868-a5ee-6cbd9ef5781d",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1350,
+    "y": 850,
+    "w": 320,
+    "h": 260,
+    "text": "Qui faut-il associer ?",
+    "fill": "#ffffff",
+    "stroke": "#6f45c9",
+    "strokeWidth": 4,
+    "textColor": "#4a2a8c",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "b108435b-32e1-5575-a4c4-d65adc46d309"
+   },
+   {
+    "id": "c5a386b8-9fdc-5c90-abfe-04f95a865900",
+    "type": "sticky",
+    "x": 1100,
+    "y": 768,
+    "w": 168,
+    "h": 168,
+    "text": "Une idée par post-it",
+    "fill": "#e2d6f9",
+    "frameParentId": "b108435b-32e1-5575-a4c4-d65adc46d309"
+   },
+   {
+    "id": "134514de-d755-5ab7-adc2-ef69ac3dd5ed",
+    "type": "sticky",
+    "x": 1100,
+    "y": 1024,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "b108435b-32e1-5575-a4c4-d65adc46d309"
+   },
+   {
+    "id": "e2a430bb-ebf9-502a-a56d-34695ee814bd",
+    "type": "sticky",
+    "x": 1752,
+    "y": 768,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "b108435b-32e1-5575-a4c4-d65adc46d309"
+   },
+   {
+    "id": "c9fd209f-cd40-5dc2-a992-175cc679170e",
+    "type": "sticky",
+    "x": 1752,
+    "y": 1024,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "b108435b-32e1-5575-a4c4-d65adc46d309"
+   },
+   {
+    "id": "2264891c-21d1-5bf1-a985-b85959f72f89",
+    "type": "sticky",
+    "x": 32,
+    "y": 1356,
+    "w": 462,
+    "h": 172,
+    "text": "Table 1 : l’idée qui revient le plus",
+    "fill": "#cfe4fb",
+    "frameParentId": "68784951-b312-51de-a765-4833a6400eb5"
+   },
+   {
+    "id": "0735051c-45d3-5046-a210-f05e76004758",
+    "type": "sticky",
+    "x": 510,
+    "y": 1356,
+    "w": 462,
+    "h": 172,
+    "text": "Table 2 : l’idée qui revient le plus",
+    "fill": "#c9edcf",
+    "frameParentId": "68784951-b312-51de-a765-4833a6400eb5"
+   },
+   {
+    "id": "8cf86f67-ad86-5f1e-aed1-45cddf3ce3d6",
+    "type": "sticky",
+    "x": 988,
+    "y": 1356,
+    "w": 462,
+    "h": 172,
+    "text": "Table 3 : l’idée qui revient le plus",
+    "fill": "#e2d6f9",
+    "frameParentId": "68784951-b312-51de-a765-4833a6400eb5"
+   },
+   {
+    "id": "2e8c9d55-ecdf-505f-a580-fbf8ccce4469",
+    "type": "sticky",
+    "x": 1466,
+    "y": 1356,
+    "w": 462,
+    "h": 172,
+    "text": "Table 4 : l’idée qui revient le plus",
+    "fill": "#ffdcb8",
+    "frameParentId": "68784951-b312-51de-a765-4833a6400eb5"
+   }
+  ]
+ }
+}

@@ -1,0 +1,25 @@
+{
+ "name": "Improvement cycle (PDCA)",
+ "description": "Plan, do, check, act: one small improvement at a time, then start again.",
+ "guide": "30–45 min · 2–8 people",
+ "keywords": "pdca deming wheel continuous improvement quality cycle kaizen experiment",
+ "texts": {
+  "Boucle d’amélioration": "Improvement cycle",
+  "Choisissez un essai qui tient en deux semaines. Un tour rapide et imparfait apprend plus qu’un grand plan.": "Choose a trial that fits in two weeks. One quick, imperfect turn teaches more than a big plan.",
+  "30 à 45 min · 2 à 8 personnes": "30–45 min · 2–8 people",
+  "Notre tour en cours": "Our current turn",
+  "1. Prévoir": "1. Plan",
+  "Le but : 10 minutes d’attente au lieu de 25": "The aim: a 10-minute wait instead of 25",
+  "Notre pari : trier à l’entrée suffit": "Our bet: sorting at the door is enough",
+  "2. Essayer": "2. Do",
+  "Un agent trie les demandes, le matin": "One person sorts requests, mornings only",
+  "Ce qui s’est passé autrement que prévu": "What happened differently from the plan",
+  "4. Décider": "4. Act",
+  "Garder, ajuster ou abandonner ?": "Keep, adjust or drop?",
+  "Le prochain tour portera sur…": "The next turn will be about…",
+  "3. Mesurer": "3. Check",
+  "Attente : 14 minutes en moyenne": "Wait: 14 minutes on average",
+  "Ce que nous ne savions pas": "What we did not know",
+  "Deux semaines": "Two weeks"
+ }
+}

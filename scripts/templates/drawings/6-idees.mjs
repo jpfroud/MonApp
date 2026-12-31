@@ -5,6 +5,7 @@ export default {
     name: ['Remue-méninges', 'Brainstorm'],
     description: ['Beaucoup d’idées en peu de temps, rapprochées par thème, puis trois pistes à garder.', 'Many ideas in little time, grouped by theme, then three to take forward.'],
     category: 'ideas', also: ['design-thinking', 'meetings'],
+    time: [30, 45], people: [4, 12],
     keywords: ['brainstorming idéation créativité affinités regroupement vote idées', 'brainstorming ideation creativity affinity clustering vote'],
     draw(b) {
       const W = 1720;
@@ -23,13 +24,14 @@ export default {
     name: ['Carte mentale', 'Mind map'],
     description: ['Un sujet au centre, des branches autour : pour déplier une idée ou préparer un document.', 'One topic in the middle, branches around it: to unfold an idea or prepare a document.'],
     category: 'ideas', also: ['learning', 'planning'],
+    time: 30, people: [1, 8],
     keywords: ['mind map arborescence branches plan synthèse schéma heuristique', 'mind map tree branches outline summary'],
     draw(b) {
       const W = 1720;
       b.header(W, ['Carte mentale', 'Mind map'], ['Écrivez le sujet au centre. Choisissez un nœud et cliquez sur son + pour ajouter une branche.', 'Write the topic in the middle. Select a node and click its + to add a branch.']);
       const root = b.node(690, 390, 340, ['Notre sujet', 'Our topic'], undefined, { h: 120, fill: '#1f3547', stroke: '#1f3547', size: 32, bold: true });
       root.textColor = '#ffffff';
-      const branches = [[['Pourquoi ?', 'Why?'], [['Le constat', 'What we see'], ['Le but', 'The goal'], ['Ce qui se passe sinon', 'What happens otherwise']]], [['Pour qui ?', 'For whom?'], [['Les usagers', 'The public'], ['Les équipes', 'Our teams'], ['Les partenaires', 'Partners']]], [['Comment ?', 'How?'], [['Les étapes', 'Steps'], ['Les moyens', 'Resources'], ['Les outils', 'Tools']]],
+      const branches = [[['Pourquoi ?', 'Why?'], [['Le constat', 'What we see'], ['Le but', 'The goal'], ['Et sinon ?', 'And otherwise?']]], [['Pour qui ?', 'For whom?'], [['Les usagers', 'The public'], ['Les équipes', 'Our teams'], ['Les partenaires', 'Partners']]], [['Comment ?', 'How?'], [['Les étapes', 'Steps'], ['Les moyens', 'Resources'], ['Les outils', 'Tools']]],
         [['Quand ?', 'When?'], [['Le premier pas', 'First step'], ['Les dates à tenir', 'Dates to meet'], ['Le bilan', 'Review']]], [['Avec quoi ?', 'With what?'], [['Ce qui existe déjà', 'What already exists'], ['Ce qui manque', 'What is missing'], ['Le budget', 'Budget']]], [['Et si ?', 'What if?'], [['Les risques', 'Risks'], ['Les questions ouvertes', 'Open questions'], ['Le plan B', 'Plan B']]]];
       branches.forEach(([text, leaves], index) => {
         const right = index < 3, y = index % 3 * 312;

@@ -91,7 +91,9 @@ for (const width of [1440, 390, 320]) {
     const folder = await exportFolder(info.outputPath('export'), [{ id: 'm1', title: 'Atelier', email }, { id: 'm2', title: 'Rétrospective', email }]);
     await page.goto('/');
     await chooseLibraryImport(page, 'Depuis Mural');
-    const dialog = page.getByRole('dialog', { name: 'Importer depuis Mural', exact: true });
+    const dialog = page.getByRole('dialog', { name: 'Venir de Mural', exact: true });
+    await dialog.getByText('Autres façons de faire', { exact: true }).click();
+    await button(dialog, 'Importer ce dossier').click();
     const input = dialog.getByLabel('Dossier produit par l’outil d’extraction');
     await input.setInputFiles(folder);
     await dialog.getByLabel(/^Atelier/u).check();

@@ -1,0 +1,28 @@
+{
+ "name": "Positioning map",
+ "description": "Place your offer and others on two axes that matter to people, and spot the open space.",
+ "guide": "30–45 min · 2–8 people",
+ "keywords": "competitors market perception axes comparison difference benchmark",
+ "texts": {
+  "Carte de positionnement": "Positioning map",
+  "Choisissez deux critères qui font vraiment choisir. S’ils vont toujours ensemble, comme prix et qualité, changez-en un.": "Pick two criteria that really drive the choice. If they always go together, like price and quality, change one.",
+  "30 à 45 min · 2 à 8 personnes": "30–45 min · 2–8 people",
+  "Vu par le public": "As people see it",
+  "Sur mesure": "Tailor-made",
+  "Standard": "Standard",
+  "Se fait seul": "Self-service",
+  "Accompagné": "Guided",
+  "Offre A": "Offer A",
+  "Offre B": "Offer B",
+  "Offre C": "Offer C",
+  "Nous": "Us",
+  "Espace libre ?": "Open space?",
+  "Offres à placer": "Offers to place",
+  "Un concurrent direct": "A direct rival",
+  "Ne rien faire du tout": "Doing nothing at all",
+  "Ce que la carte nous dit": "What the map tells us",
+  "Où sont-ils tous ? Pourquoi ?": "Where is everyone? Why?",
+  "L’espace libre l’est-il pour une bonne raison ?": "Is the open space empty for a good reason?",
+  "Vers où voulons-nous bouger ?": "Which way do we want to move?"
+ }
+}

@@ -1,0 +1,27 @@
+{
+ "name": "Force field analysis",
+ "description": "See what drives a change and what holds it back, then choose where to act.",
+ "guide": "30–45 min · 3–10 people",
+ "keywords": "lewin change management driving restraining forces resistance levers",
+ "texts": {
+  "2": "2",
+  "3": "3",
+  "4": "4",
+  "5": "5",
+  "Champ de forces": "Force field analysis",
+  "Donnez à chaque force un poids de 1 à 5. Alléger un frein marche souvent mieux qu’ajouter un moteur.": "Give each force a weight from 1 to 5. Easing a brake often works better than adding a driver.",
+  "30 à 45 min · 3 à 10 personnes": "30–45 min · 3–10 people",
+  "Le changement : passer aux dossiers sans papier": "The change: going paperless",
+  "Ce qui pousse": "What drives it",
+  "Moins de place prise": "Less storage space",
+  "Travail à distance possible": "Remote work possible",
+  "Une demande des usagers": "Users are asking for it",
+  "Ce qui freine": "What holds it back",
+  "La peur de perdre un dossier": "Fear of losing a file",
+  "Des écrans trop petits": "Screens that are too small",
+  "Un logiciel mal connu": "Unfamiliar software",
+  "Le frein que nous allégeons d’abord, et comment": "The brake we ease first, and how",
+  "Le moteur que nous renforçons, et comment": "The driver we strengthen, and how",
+  "Montrer la copie de sauvegarde à toute l’équipe": "Show the whole team how the backup works"
+ }
+}

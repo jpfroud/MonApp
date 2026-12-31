@@ -7,16 +7,16 @@ import type { BoardSummary } from '../model';
 
 export type TemplateCategory = typeof templateCategories[number]['id'];
 const categoryNames: Record<string, string> = {
-  strategy: t('Stratégie'), planning: t('Organisation et suivi'), research: t('Recherche et design'), ideas: t('Idées et ateliers'),
-  prioritizing: t('Priorités'), solving: t('Résolution de problèmes'), meetings: t('Réunions'), reviewing: t('Bilans'),
-  connecting: t('Cohésion d’équipe'), learning: t('Formation'), other: t('Autres'),
+  strategy: t('Stratégie'), planning: t('Organisation et suivi'), product: t('Produit'), research: t('Recherche et design'), ideas: t('Idées et ateliers'),
+  prioritizing: t('Priorités'), solving: t('Amélioration et processus'), teams: t('Organisation des équipes'), meetings: t('Réunions'), reviewing: t('Bilans'),
+  connecting: t('Cohésion d’équipe'), learning: t('Formation'), diagrams: t('Schémas'), other: t('Autres'),
   agile: t('Agile'), 'design-thinking': t('Design thinking'), project: t('Gestion de projet'), services: t('Services aux usagers'),
 };
 /** Titre d’une section de la fenêtre : ce que l’on cherche à faire. */
 const goals: Record<string, string> = {
-  strategy: t('Fixer un cap'), planning: t('Organiser le travail'), research: t('Comprendre les usagers'), ideas: t('Trouver des idées'),
-  prioritizing: t('Choisir par où commencer'), solving: t('Résoudre un problème'), meetings: t('Réussir une réunion'), reviewing: t('Faire le bilan'),
-  connecting: t('Créer du lien'), learning: t('Former et transmettre'), other: t('Autres modèles'),
+  strategy: t('Fixer un cap'), planning: t('Organiser le travail'), product: t('Concevoir un produit'), research: t('Comprendre les usagers'), ideas: t('Trouver des idées'),
+  prioritizing: t('Choisir par où commencer'), solving: t('Résoudre un problème'), teams: t('Faire fonctionner l’équipe'), meetings: t('Réussir une réunion'), reviewing: t('Faire le bilan'),
+  connecting: t('Créer du lien'), learning: t('Former et transmettre'), diagrams: t('Dessiner un schéma'), other: t('Autres modèles'),
   agile: t('Travailler en agile'), 'design-thinking': t('Concevoir avec les usagers'), project: t('Mener un projet'), services: t('Améliorer un service'),
 };
 export const categories = templateCategories.map(({ id, way }) => ({ id, name: categoryNames[id], goal: goals[id], way: Boolean(way) }));
@@ -32,6 +32,10 @@ export type BoardTemplate = {
   id: string; scope: TemplateScope; organizationId?: string; name: string; description: string; category: TemplateCategory;
   /** Ses autres catégories, et les mots qui le trouvent aussi, dans toutes les langues : modèles livrés seulement. */
   also?: TemplateCategory[]; keywords?: string;
+  /** Ses noms dans les autres langues : modèles livrés seulement. */
+  otherNames?: string;
+  /** Durée et nombre de personnes conseillés : modèles livrés seulement. */
+  guide?: string;
   objects: number; bytes: number; w: number; h: number; manage?: true;
   /** Le tableau d’où il vient interdit maintenant la copie. Seul son auteur le voit encore. */
   suspended?: true;

@@ -1,0 +1,442 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Fiche produit en une page",
+ "description": "Le problème, le public, la solution et la mesure du succès : tout ce qu’il faut savoir avant de construire.",
+ "category": "product",
+ "also": [
+  "project",
+  "agile"
+ ],
+ "guide": "45 min à 1 h · 2 à 6 personnes",
+ "keywords": "prd cahier des charges besoin fonctionnalité cadrage spécification note",
+ "scene": {
+  "objects": [
+   {
+    "id": "ac978834-166e-5967-a8c3-0b7472d9472b",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1900,
+    "h": 80,
+    "text": "Fiche produit en une page",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "da7aa533-b8b8-5a52-a0cc-12ca0a34e4e3",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1900,
+    "h": 37,
+    "text": "Restez sur le problème le plus longtemps possible. Si la page déborde, le sujet est trop gros : coupez-le en deux.",
+    "fontSize": 24
+   },
+   {
+    "id": "d38e00ea-806f-55ce-aac1-3d7224bcd2cd",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 331,
+    "h": 44,
+    "text": "45 min à 1 h · 2 à 6 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "934b6091-241d-5db7-a27e-f22b0b587774",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": 0,
+    "w": 340,
+    "h": 110,
+    "text": "En une phrase",
+    "fill": "#6f45c9",
+    "stroke": "#6f45c9",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "83c97a69-5b4e-5085-a57c-7d8b499c1823",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 360,
+    "y": 0,
+    "w": 1540,
+    "h": 110,
+    "text": "Prévenir chaque usager dès que sa demande avance, pour qu’il n’ait plus à appeler",
+    "fill": "#ffffff",
+    "stroke": "#6f45c9",
+    "strokeWidth": 3,
+    "textColor": "#1f3547",
+    "fontSize": 26,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "8bb6dae2-f8b7-520e-a959-a941cbfc9bbc",
+    "type": "frame",
+    "x": 0,
+    "y": 142,
+    "w": 616,
+    "h": 460,
+    "text": "Le problème",
+    "fill": "#fdf3f6",
+    "stroke": "#f9d3e0",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "1a858e03-318d-5735-a873-2112d819075e",
+    "type": "frame",
+    "x": 642,
+    "y": 142,
+    "w": 616,
+    "h": 460,
+    "text": "Pour qui",
+    "fill": "#f0f6fe",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "801848bd-355e-5cce-a2d5-f1a94f436e55",
+    "type": "frame",
+    "x": 1284,
+    "y": 142,
+    "w": 616,
+    "h": 460,
+    "text": "Notre solution",
+    "fill": "#f1faf2",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "70461e6f-dc3a-5dfb-ad27-a509289b2363",
+    "type": "table",
+    "x": 0,
+    "y": 634,
+    "w": 1260,
+    "h": 272,
+    "text": "canevif/table\n[[\"Le succès se mesure à…\",\"Aujourd’hui\",\"Dans trois mois\"],[\"Appels de suivi par semaine\",\"300\",\"100\"],[\"Usagers qui ouvrent le message\",\"\",\"\"],[\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 640
+     },
+     {
+      "x": 2304257,
+      "y": 310
+     },
+     {
+      "x": 2304513,
+      "y": 310
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 72
+     },
+     {
+      "x": 2330113,
+      "y": 72
+     },
+     {
+      "x": 2330369,
+      "y": 72
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 7292361
+     },
+     {
+      "x": 511,
+      "y": 7292361
+     },
+     {
+      "x": 767,
+      "y": 7292361
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1032
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1032
+     },
+     {
+      "x": 5145857,
+      "y": 8
+     },
+     {
+      "x": 5146113,
+      "y": 8
+     },
+     {
+      "x": 5171457,
+      "y": 8
+     },
+     {
+      "x": 5171713,
+      "y": 8
+     },
+     {
+      "x": 5197057,
+      "y": 8
+     },
+     {
+      "x": 5197313,
+      "y": 8
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "1e4840df-0655-543f-a7d8-b8824af3f193",
+    "type": "frame",
+    "x": 1284,
+    "y": 634,
+    "w": 616,
+    "h": 272,
+    "text": "Hors sujet pour l’instant",
+    "fill": "#f5f7f9",
+    "stroke": "#e3e9ee",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "3b18f84f-3a21-5cf8-a247-2d767429a26e",
+    "type": "table",
+    "x": 0,
+    "y": 938,
+    "w": 1900,
+    "h": 200,
+    "text": "canevif/table\n[[\"Questions ouvertes, et qui y répond\",\"Risques, et comment les réduire\"],[\"Le message part-il aussi par courrier ?\",\"Trop de messages : regrouper par jour\"],[\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 950
+     },
+     {
+      "x": 2304257,
+      "y": 950
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 72
+     },
+     {
+      "x": 2330113,
+      "y": 72
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 5992579
+     },
+     {
+      "x": 511,
+      "y": 5992579
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "4fe1f9b1-f2c3-581c-aeef-aa7ca0ae6d75",
+    "type": "sticky",
+    "x": 24,
+    "y": 214,
+    "w": 568,
+    "h": 110.66666666666667,
+    "text": "300 appels par semaine pour « où en est mon dossier ? »",
+    "fill": "#f9d3e0",
+    "frameParentId": "8bb6dae2-f8b7-520e-a959-a941cbfc9bbc"
+   },
+   {
+    "id": "5d0442b5-e749-5bb8-ab18-d0e1460e1973",
+    "type": "sticky",
+    "x": 24,
+    "y": 340.6666666666667,
+    "w": 568,
+    "h": 110.66666666666667,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "8bb6dae2-f8b7-520e-a959-a941cbfc9bbc"
+   },
+   {
+    "id": "4e930efb-8de4-5826-a860-8d2a1d667858",
+    "type": "sticky",
+    "x": 24,
+    "y": 467.33333333333337,
+    "w": 568,
+    "h": 110.66666666666667,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "8bb6dae2-f8b7-520e-a959-a941cbfc9bbc"
+   },
+   {
+    "id": "16f7d0b1-6f61-5d70-a091-2daf82aa1b2f",
+    "type": "sticky",
+    "x": 666,
+    "y": 214,
+    "w": 568,
+    "h": 110.66666666666667,
+    "text": "Les personnes qui attendent une réponse",
+    "fill": "#cfe4fb",
+    "frameParentId": "1a858e03-318d-5735-a873-2112d819075e"
+   },
+   {
+    "id": "e510ccdb-c372-5c32-af5a-19be123f9c29",
+    "type": "sticky",
+    "x": 666,
+    "y": 340.6666666666667,
+    "w": 568,
+    "h": 110.66666666666667,
+    "text": "L’équipe de l’accueil",
+    "fill": "#cfe4fb",
+    "frameParentId": "1a858e03-318d-5735-a873-2112d819075e"
+   },
+   {
+    "id": "7f181ba2-163c-5e8d-a0c9-45bc8a2bf1c8",
+    "type": "sticky",
+    "x": 666,
+    "y": 467.33333333333337,
+    "w": 568,
+    "h": 110.66666666666667,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "1a858e03-318d-5735-a873-2112d819075e"
+   },
+   {
+    "id": "7986e5e0-c2aa-5389-a28a-6bbefa3b70d9",
+    "type": "sticky",
+    "x": 1308,
+    "y": 214,
+    "w": 568,
+    "h": 110.66666666666667,
+    "text": "Un message à chaque étape",
+    "fill": "#c9edcf",
+    "frameParentId": "801848bd-355e-5cce-a2d5-f1a94f436e55"
+   },
+   {
+    "id": "7b31f7a5-15f7-5ddc-a8a6-67fc719ab920",
+    "type": "sticky",
+    "x": 1308,
+    "y": 340.6666666666667,
+    "w": 568,
+    "h": 110.66666666666667,
+    "text": "Une page de suivi sans mot de passe",
+    "fill": "#c9edcf",
+    "frameParentId": "801848bd-355e-5cce-a2d5-f1a94f436e55"
+   },
+   {
+    "id": "2c4c599f-ef38-5a92-a7d2-4cc111fca162",
+    "type": "sticky",
+    "x": 1308,
+    "y": 467.33333333333337,
+    "w": 568,
+    "h": 110.66666666666667,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "801848bd-355e-5cce-a2d5-f1a94f436e55"
+   },
+   {
+    "id": "b029d200-12de-5bbe-a4ca-e3ef1a74fb69",
+    "type": "sticky",
+    "x": 1308,
+    "y": 706,
+    "w": 276,
+    "h": 176,
+    "text": "Une application mobile",
+    "fill": "#e3e9ee",
+    "frameParentId": "1e4840df-0655-543f-a7d8-b8824af3f193"
+   },
+   {
+    "id": "9f428efa-34ca-5cab-a13e-12d3cec9b6e8",
+    "type": "sticky",
+    "x": 1600,
+    "y": 706,
+    "w": 276,
+    "h": 176,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "1e4840df-0655-543f-a7d8-b8824af3f193"
+   }
+  ]
+ }
+}

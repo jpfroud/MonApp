@@ -1,0 +1,25 @@
+{
+ "name": "Expectations and satisfaction (Kano)",
+ "description": "Tell apart the must-haves, what pleases in proportion and what delights, to spend effort wisely.",
+ "guide": "45 min to 1 h · 2–8 people",
+ "keywords": "kano basic performance delighters features customer satisfaction",
+ "texts": {
+  "Attentes et satisfaction": "Expectations and satisfaction",
+  "L’indispensable ne se remarque que lorsqu’il manque. Ce qui enchante aujourd’hui sera attendu demain : revoyez la carte chaque année.": "Must-haves are only noticed when missing. Today’s delight is tomorrow’s expectation: review the map every year.",
+  "45 min à 1 h · 2 à 8 personnes": "45 min to 1 h · 2–8 people",
+  "Comment chaque type agit": "How each type behaves",
+  "Très satisfait": "Very satisfied",
+  "Très mécontent": "Very unhappy",
+  "Absent": "Missing",
+  "Bien fait": "Well done",
+  "Ce qui enchante": "What delights",
+  "Un mot écrit à la main": "A handwritten note",
+  "Plus il y en a, mieux c’est": "The more, the better",
+  "Une réponse rapide": "A quick reply",
+  "L’indispensable": "The must-haves",
+  "Un site qui marche": "A website that works",
+  "Pour savoir où ranger une idée, posez deux questions": "To place an idea, ask two questions",
+  "Si cela existait, qu’en penseriez-vous ?": "If this existed, how would you feel?",
+  "Et si cela n’existait pas ?": "And if it did not exist?"
+ }
+}

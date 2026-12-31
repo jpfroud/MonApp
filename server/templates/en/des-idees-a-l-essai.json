@@ -1,6 +1,7 @@
 {
  "name": "Ideas to try",
  "description": "One question, plenty of ideas, then the smallest test you can run this week.",
+ "guide": "1 h · 4–10 people",
  "keywords": "experiment prototype test hypothesis brainstorming",
  "texts": {
   "Des idées à l’essai": "Ideas to try",
@@ -13,6 +14,7 @@
   "3. À essayer": "3. To try",
   "Le plus petit essai possible": "The smallest possible test",
   "Qui le lance ?": "Who starts it?",
-  "Ce que l’on espère voir, et le jour où l’on regarde le résultat.": "What we hope to see, and the day we’ll look at the result."
+  "Ce que l’on espère voir, et le jour où l’on regarde le résultat.": "What we hope to see, and the day we’ll look at the result.",
+  "1 h · 4 à 10 personnes": "1 h · 4–10 people"
  }
 }

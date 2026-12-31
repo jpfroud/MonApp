@@ -20,7 +20,7 @@
 - **Penser ensemble.** Post-it, formes, flèches, dessin, images, tableaux et cartes mentales sur un espace sans bord. Chacun voit les autres écrire.
 - **Animer.** Minuteur, votes, mode privé, sondages et quiz, présentation que tout le monde suit.
 - **Partager.** Un droit par personne, des liens pour des visiteurs sans compte (en HTTPS), des commentaires avec mentions.
-- **Démarrer vite.** 28 modèles, des imports PDF, Excel, Word, PowerPoint, Visio, Draw.io et Mermaid, des exports PNG, PDF, SVG, PowerPoint et CSV.
+- **Démarrer vite.** 118 modèles, des imports PDF, Excel, Word, PowerPoint, Visio, Draw.io et Mermaid, des exports PNG, PDF, SVG, PowerPoint et CSV.
 - **Administrer.** Espaces et salons, connexion d’entreprise OpenID Connect, annuaire SCIM, journal d’audit. La connexion et l’annuaire s’activent par réglage.
 - **Au choix.** Une IA compatible OpenAI, que vous branchez vous-même. Sans réglage, aucun texte ne part.
 
@@ -88,7 +88,7 @@ Une faille ? Suivez [SECURITY.md](SECURITY.md), sans ouvrir de ticket public. [M
 
 **Vérifié automatiquement** : parcours sous Chromium, Firefox et WebKit ; serveur sur un vrai PostgreSQL 16 ; image et installation Docker sous Linux ; manifestes acceptés par une vraie API Kubernetes ; scripts sous un vrai Windows, avec Docker et Kubernetes imités.
 
-**Vérifié à la main** : un et plusieurs pods sur un Kubernetes jetable, avec 120 personnes simulées et des pannes provoquées ; mise à jour et retour depuis la version d’avant, la 1.0.9, avec Docker, un pod et plusieurs pods, sous Linux. La version `17b1daa` a été installée par une personne sur le Kubernetes de Docker Desktop, sous Windows ; la 1.0.10, pas encore.
+**Vérifié à la main** : un et plusieurs pods sur un Kubernetes jetable, avec 120 personnes simulées et des pannes provoquées ; mise à jour et retour depuis la version d’avant, la 1.0.10, avec Docker, un pod et plusieurs pods, sous Linux. La version `17b1daa` a été installée par une personne sur le Kubernetes de Docker Desktop, sous Windows ; la 1.0.11, pas encore.
 
 **Jamais essayé** : un vrai OpenShift, un cluster de plusieurs vraies machines (trois nœuds simulés l’ont été), un vrai Safari ou un vrai téléphone, un lecteur d’écran, un vrai fournisseur d’identité, un vrai modèle d’IA.
 

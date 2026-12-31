@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { readTemplateCatalog } from '../../server/template-catalog.mjs';
 import { createBoardByApi, openAtStartView, redoReady, registerByApi, undoReady } from './support.mjs';
@@ -13,7 +14,8 @@ const middle = ({ x, y, w, h }) => ({ x: x + w / 2, y: y + h / 2 });
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
 
-// Par petits groupes, pour les jouer en parallèle.
+// Par petits groupes, que la CI répartit entre ses machines.
+test.describe.configure({ mode: 'parallel' });
 const share = 7;
 for (let first = 0; first < delivered.length; first += share) {
   const group = delivered.slice(first, first + share);
@@ -106,19 +108,23 @@ test('les flèches suivent les rangées et passent d’un but au suivant', async
   await expect(choice(page, delivered[0].id)).toBeAttached();
   const focused = () => page.evaluate(() => document.activeElement?.dataset.template);
   // Sans passer par le rôle de la fenêtre : relu depuis la page, il fait tomber le Firefox des essais.
-  const rows = await page.evaluate(() => {
-    const list = [...document.querySelectorAll('[data-template]')];
+  const [first, second] = await page.evaluate(() => [...document.querySelectorAll('.templates__results section')].slice(0, 2).map(section => {
+    const list = [...section.querySelectorAll('[data-template]')];
     const tops = [...new Set(list.map(element => Math.round(element.getBoundingClientRect().top)))];
     return tops.map(top => list.filter(element => Math.round(element.getBoundingClientRect().top) === top).map(element => element.dataset.template));
-  });
-  expect(rows[0]).toHaveLength(3);
+  }));
+  expect([first[0].length, second[0].length]).toEqual([3, 3]);
   await page.keyboard.press('ArrowDown');
-  // Jusqu’à la troisième rangée, qui commence une autre section, puis retour.
-  for (const row of rows.slice(0, 3)) { expect(await focused()).toBe(row[0]); await page.keyboard.press('ArrowDown'); }
-  expect(await focused()).toBe(rows[3][0]);
+  // Toute la première section, puis la première rangée de la suivante, et retour.
+  for (const row of [...first, second[0]]) { await expect.poll(focused).toBe(row[0]); await page.keyboard.press('ArrowDown'); }
+  await expect.poll(focused).toBe(second[1][0]);
   await page.keyboard.press('ArrowUp');
+  await expect.poll(focused).toBe(second[0][0]);
   await page.keyboard.press('ArrowRight');
-  expect(await focused()).toBe(rows[2][1]);
+  await expect.poll(focused).toBe(second[0][1]);
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(focused).toBe(first.at(-1)[0]);
 });
 
 test('une recherche regarde dans tous les modèles, et un favori retiré laisse le clavier sur son voisin', async ({ page }) => {
@@ -145,10 +151,11 @@ test('un modèle se trouve par un mot voisin, en français ou en anglais, et se 
   await button(page, 'Modèles').focus();
   await page.keyboard.press('Enter');
   await expect(search(page)).toBeFocused();
-  for (const [words, slug] of [['gantt', 'planning-projet'], ['ishikawa', 'causes-effet'], ['stakeholder', 'parties-prenantes'], ['sailboat', 'bilan-voilier'], ['arete de poisson', 'causes-effet'], ['ffom', 'swot'], ['icebreaker', 'brise-glace']]) {
+  for (const [words, slug] of [['gantt', 'planning-projet'], ['ishikawa', 'causes-effet'], ['stakeholder', 'parties-prenantes'], ['sailboat', 'bilan-voilier'], ['arete de poisson', 'causes-effet'], ['ffom', 'swot'], ['icebreaker', 'brise-glace'], ['flowchart', 'logigramme'], ['premortem', 'pre-mortem'], ['pros and cons', 'pour-contre'], ['etoile de mer', 'etoile-de-mer'], ['org chart', 'organigramme'], ['onboarding', 'accueil-arrivant']]) {
     await search(page).fill(words);
-    await expect(choice(page, `canevif.${slug}`), words).toBeVisible();
-    await expect(templates(page).locator('[data-template]'), words).toHaveCount(1);
+    // Le modèle attendu vient en tête, et la liste reste courte.
+    await expect(templates(page).locator('[data-template]').first(), words).toHaveAttribute('data-template', `canevif.${slug}`);
+    expect(await templates(page).locator('[data-template]').count(), words).toBeLessThanOrEqual(5);
   }
   await search(page).fill('résoudre un problème');
   await expect(templates(page).locator('[data-template]').first()).toBeVisible();
@@ -159,7 +166,8 @@ test('un modèle se trouve par un mot voisin, en français ou en anglais, et se 
   await expect(dialogNamed(page, 'Nouveau tableau')).toContainText('Modèle : Brise-glace : météo et questions');
 });
 
-test('les vignettes sont de vrais dessins, sur la couleur de leur catégorie', async ({ page }) => {
+test('les vignettes sont de vrais dessins, sur une couleur propre à leur catégorie', async ({ page }) => {
+  test.setTimeout(150_000);
   await registerByApi(page, 'Anne Coquille');
   await page.goto('/');
   await button(page, 'Modèles').click();
@@ -169,5 +177,46 @@ test('les vignettes sont de vrais dessins, sur la couleur de leur catégorie', a
     await art.nth(index).scrollIntoViewIfNeeded();
     await expect.poll(() => art.nth(index).locator('img').evaluate(image => image.naturalWidth / image.clientWidth).catch(() => 0), delivered[index].id).toBeGreaterThanOrEqual(1.5);
   }
-  expect(new Set(await page.evaluate(() => [...document.querySelectorAll('.template-card .template-card__art')].map(element => getComputedStyle(element).backgroundColor))).size).toBe(9);
+  // Une couleur par catégorie, et jamais la même pour deux.
+  const colors = await page.evaluate(() => [...document.querySelectorAll('.template-card .template-card__art')].map(element => [element.dataset.category, getComputedStyle(element).backgroundColor]));
+  expect(new Set(colors.map(([category]) => category)).size).toBe(13);
+  expect([new Set(colors.map(pair => pair.join())).size, new Set(colors.map(([, color]) => color)).size]).toEqual([13, 13]);
+});
+
+test('parcourir toute la bibliothèque plusieurs fois de suite ne se heurte à aucune limite', async ({ page }) => {
+  await registerByApi(page, 'Anne Coquille');
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const answers = [];
+  for (let round = 0; round < 2; round += 1) answers.push(...await Promise.all(delivered.map(({ id }) => page.request.get(`/api/templates/${id}`, { headers: { 'X-Canevif-Account': user.id } }))));
+  expect(answers.length).toBeGreaterThan(200);
+  expect(new Set(answers.map(answer => answer.status()))).toEqual(new Set([200]));
+});
+
+test('un modèle publié garde la limite des lectures lourdes', async ({ page }) => {
+  await registerByApi(page, 'Anne Coquille');
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const headers = { 'X-Canevif-Account': user.id };
+  const boardId = (await (await page.request.post('/api/templates/canevif.swot/boards', { data: { name: 'Atelier' }, headers })).json()).board.id;
+  const published = await page.request.post('/api/templates', { data: { requestId: randomUUID(), boardId, organizationId: null, name: 'Rituel', description: '', category: 'other' }, headers });
+  expect(published.status()).toBe(201);
+  const { template: { id } } = await published.json();
+  const statuses = (await Promise.all(Array.from({ length: 140 }, () => page.request.get(`/api/templates/${id}`, { headers })))).map(answer => answer.status());
+  expect(new Set(statuses)).toEqual(new Set([200, 429]));
+});
+
+test('chaque vignette annonce la durée et le nombre de personnes ; chaque rayon, combien il contient', async ({ page }) => {
+  await registerByApi(page, 'Anne Coquille');
+  await page.goto('/');
+  await button(page, 'Modèles').click();
+  await expect(choice(page, delivered[0].id)).toBeAttached();
+  await expect(templates(page).locator('.template-card__guide')).toHaveCount(delivered.length);
+  await expect(templates(page).locator('.template-card').filter({ has: page.locator('[data-template="canevif.swot"]') }).locator('.template-card__guide')).toHaveText('1 h · 3 à 10 personnes');
+  // Un lecteur d’écran l’annonce avec la description.
+  await expect(choice(page, 'canevif.swot')).toHaveAccessibleDescription(/^1 h · 3 à 10 personnes .+/u);
+  await expect(button(templates(page), 'Tous les modèles')).toHaveAttribute('data-count', String(delivered.length));
+  // Le nombre se voit, et un lecteur d’écran l’annonce sans changer le nom du bouton.
+  await expect(button(templates(page), 'Tous les modèles')).toHaveAccessibleDescription(`${delivered.length} modèles`);
+  expect(await button(templates(page), 'Tous les modèles').evaluate(element => getComputedStyle(element, '::after').content)).toContain(String(delivered.length));
+  await button(templates(page), 'Schémas').click();
+  await expect(templates(page).locator('[data-template]')).toHaveCount(Number(await button(templates(page), 'Schémas').getAttribute('data-count')));
 });

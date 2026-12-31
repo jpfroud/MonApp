@@ -120,11 +120,14 @@ test('chaque modèle livré s’ouvre en tableau et ne se modifie pas', async t 
   const f = await workspace(t);
   const { templates } = await f.list(f.outsider);
   assert.ok(templates.length >= 3 && templates.every(({ scope, manage }) => scope === 'canevif' && !manage));
-  for (const { id, name, objects } of templates) {
-    const { board } = await f.ok(f.outsider, `/api/templates/${id}/boards`, 'POST', { name });
-    assert.equal((await f.ok(f.outsider, `/api/boards/${board.id}`)).objects.length, objects);
-    refused(await f.call(f.outsider, `/api/templates/${id}`, 'PATCH', { name: 'Autre', category: 'ideas' }), 403, 'template_forbidden');
-    refused(await f.call(f.outsider, `/api/templates/${id}`, 'DELETE'), 403, 'template_forbidden');
+  let person = f.outsider;
+  for (const [index, { id, name, objects }] of templates.entries()) {
+    // Une personne n’ouvre pas toute la bibliothèque en une minute : ses envois sont comptés.
+    if (index && index % 20 === 0) person = await account(f.app.url, `Prénom-${index}`);
+    const { board } = await f.ok(person, `/api/templates/${id}/boards`, 'POST', { name });
+    assert.equal((await f.ok(person, `/api/boards/${board.id}`)).objects.length, objects);
+    refused(await f.call(person, `/api/templates/${id}`, 'PATCH', { name: 'Autre', category: 'ideas' }), 403, 'template_forbidden');
+    refused(await f.call(person, `/api/templates/${id}`, 'DELETE'), 403, 'template_forbidden');
   }
 });
 

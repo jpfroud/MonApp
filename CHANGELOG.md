@@ -2,6 +2,30 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
+## 1.0.11 · 31 décembre 2026
+
+**En bref**
+
+- **Venir de Mural, sans administrateur** : exportez votre tableau en PDF, déposez-le dans Canevif, et retrouvez des objets modifiables.
+- **118 modèles au lieu de 28**, en français et en anglais : réunions, bilans, idées, stratégie, projets, produit, usagers, décisions, processus, équipes, formation et schémas.
+
+**À savoir avant de mettre à jour** : la base ne change pas.
+
+### Nouveau
+
+- **« Venir de Mural »**, sur l’accueil : trois étapes, un aperçu avant de créer, puis un compte rendu de ce qui est modifiable, simplifié ou manquant. Post-it, formes, textes, flèches, tracés et zones redeviennent des objets ; le reste garde sa place en image. Dix fichiers au plus à la fois. Essayé sur un seul vrai export de Mural, sans image, flèche ni objet tourné : comparez le résultat à l’original.
+- **Votre fichier Mural se lit dans votre navigateur** : seul le tableau obtenu s’enregistre dans Canevif.
+- **90 modèles de plus**, prêts à remplir : jardin de l’équipe, matrice de décision, carte des récits utilisateur, pré-mortem, organigramme, logigramme, séance de formation… Tout s’y modifie.
+- **Durée et nombre de personnes** sur chaque modèle et sous sa vignette.
+- **Trois catégories de plus** : Produit, Organisation des équipes, Schémas. « Résolution de problèmes » s’appelle maintenant « Amélioration et processus ». Chaque catégorie dit combien de modèles elle contient.
+- **Recherche de modèles** : ceux dont le nom répond viennent d’abord, que vous l’écriviez en français ou en anglais.
+
+### Corrigé
+
+- **Lettres tapées pendant que s’ouvre la fenêtre d’un texte rendu** : elles ne se perdent plus. La fenêtre laisse finir, ou les ajoute à ce qu’elle montre.
+- **Parcourir vite tous les modèles** n’atteint plus la limite de lectures par minute.
+- **Modèles, avec une police un peu large** : la fin de quelques textes ne se perd plus à l’écran ni à l’export.
+
 ## 1.0.10 · 31 décembre 2026
 
 **En bref**

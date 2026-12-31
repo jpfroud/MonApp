@@ -1,0 +1,30 @@
+{
+ "name": "From today to tomorrow",
+ "description": "Describe where you stand and where you want to be, then the steps that lead from one to the other.",
+ "guide": "45 min to 1 h 30 min · 3–12 people",
+ "keywords": "gap analysis target state transformation steps staircase transition",
+ "texts": {
+  "1": "1",
+  "2": "2",
+  "3": "3",
+  "D’aujourd’hui à demain": "From today to tomorrow",
+  "Soyez concret des deux côtés : une journée ordinaire aujourd’hui, la même dans un an. Puis montez marche par marche.": "Be concrete on both sides: an ordinary day today, the same day a year from now. Then climb one step at a time.",
+  "45 min à 1 h 30 · 3 à 12 personnes": "45 min to 1 h 30 min · 3–12 people",
+  "Notre chemin": "Our path",
+  "Aujourd’hui": "Today",
+  "On ressaisit chaque dossier": "Every file is typed in twice",
+  "Dans un mois": "In one month",
+  "Un formulaire unique": "One single form",
+  "Dans trois mois": "In three months",
+  "Un essai avec deux services": "A trial with two teams",
+  "Dans six mois": "In six months",
+  "L’ancien outil s’arrête": "The old tool is switched off",
+  "Dans un an": "In one year",
+  "Un dossier se remplit une seule fois": "Each file is filled in only once",
+  "Comment le fêterons-nous ?": "How will we celebrate?",
+  "Ce qui nous aidera": "What will help",
+  "Une direction qui y croit": "Leaders who believe in it",
+  "Ce qui nous freinera": "What will slow us down",
+  "La peur de perdre ses repères": "Fear of losing what is familiar"
+ }
+}

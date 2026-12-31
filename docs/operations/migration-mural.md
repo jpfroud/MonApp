@@ -1,8 +1,31 @@
 # Venir de Mural : guide
 
-Pour l’organisation qui quitte Mural, et pour une personne seule. Rien ici n’a encore été essayé contre le vrai Mural : les essais utilisent un faux serveur et des tableaux inventés. **Le premier essai réel se fait sur deux ou trois tableaux sans enjeu**, et se compare à l’original.
+| Vous êtes… | Chemin | Il faut |
+|---|---|---|
+| **une personne, avec ses tableaux** | [Le PDF](#pour-soi-en-une-minute) | Être membre du tableau dans Mural |
+| **une organisation entière** | [Le dossier d’extraction](#pour-toute-lorganisation) | Une application Mural, Node.js et un administrateur |
 
-## Avant tout : les conditions de Mural
+Un seul vrai export PDF a été converti et comparé à l’original. Le reste n’a été essayé qu’avec des PDF inventés et un faux serveur. **Le premier essai réel se fait sur deux ou trois tableaux sans enjeu**, et se compare à l’original.
+
+## Pour soi, en une minute
+
+1. Dans Mural, ouvrez le tableau. Cliquez sur la flèche à droite de son titre, puis **Download mural**. Choisissez **PDF file**, gardez **All content**, puis **Download**.
+2. Dans Canevif, à l’accueil, cliquez sur **Venir de Mural** et déposez le fichier. Vous pouvez aussi le lâcher n’importe où sur la page.
+3. Regardez l’aperçu, corrigez le nom, puis **Créer mon tableau**. Vous seul le voyez tant que vous ne le partagez pas.
+
+| Modifiable | Simplifié | Manquant |
+|---|---|---|
+| Post-it, textes, formes, flèches, zones | Images et dessins non reconnus : une image à leur place. Police. Tracé des flèches coudées | Commentaires, votes, auteurs, étiquettes en tant que telles, historique |
+
+- **Pas le droit d’exporter ?** D’après l’aide de Mural, seuls les membres du tableau le peuvent. Demandez le fichier à l’un d’eux.
+- **Très grand tableau** : 10 000 objets et 6 Mio au plus une fois converti, 100 Mio pour le fichier. Au-delà, « Selection », dans la fenêtre d’export de Mural, découpe le tableau.
+- **Copier-coller, CSV** : ils ne reprennent que les textes des post-it. Une archive ZIP n’est utile que si elle contient un PDF ou un CSV.
+- **Confidentialité** : le fichier est lu sur votre appareil et Canevif ne parle jamais à Mural. Un PDF contient tout ce que le tableau montre, **même sous un autre objet**. Relisez avant de partager.
+- **Le résultat déçoit ?** « Le résultat ne ressemble pas à l’original ? » enregistre un diagnostic : des nombres sur la structure du fichier, sans texte, image ni nom. Relisez-le, puis joignez-le à un signalement. N’envoyez pas le PDF.
+
+## Pour toute l’organisation
+
+### Avant tout : les conditions de Mural
 
 L’organisation lit ses conditions et son contrat avec Mural avant de lancer l’outil, puis décide. À vérifier au moins :
 
@@ -12,7 +35,7 @@ L’organisation lit ses conditions et son contrat avec Mural avant de lancer l�
 
 L’option `--conditions-lues` atteste cette lecture. Ne l’ajoutez pas sans l’avoir faite. Canevif ne se connecte jamais à Mural : seul l’outil le fait, sur votre machine, avec votre accès.
 
-## Qui peut lire quoi
+### Qui peut lire quoi
 
 L’outil lit les tableaux dont **la personne qui le lance** est propriétaire ou membre. Mural ne décrit aucun droit de plus pour un administrateur. Avec une clé Entreprise, l’outil compte en plus les tableaux qu’il n’a pas pu lire et note leur propriétaire dans `export.json`.
 
@@ -24,7 +47,7 @@ Pour ces tableaux :
 
 Un tableau dont plus personne n’est membre ne peut être repris que par cette dernière voie.
 
-## 1. Extraire
+### 1. Extraire
 
 Il faut Node.js 24 et une copie du dépôt, sur un poste de confiance.
 
@@ -44,7 +67,7 @@ node tools/mural-export/index.mjs --dossier ~/export-mural --conditions-lues
 
 **Le dossier est confidentiel.** Il contient les textes, les images, les noms et les adresses, et aussi **le texte des éléments cachés dans Mural**, que Canevif n’importe pas. Aucun jeton n’y est écrit. Gardez-le sur un disque chiffré, ne l’envoyez pas par courriel et supprimez-le une fois l’import vérifié. Les comptes rendus téléchargés citent eux aussi des textes.
 
-## 2. Importer pour toute l’organisation
+### 2. Importer pour toute l’organisation
 
 Réservé au propriétaire de l’espace : **Administration › Venir de Mural**.
 
@@ -63,13 +86,13 @@ Réservé au propriétaire de l’espace : **Administration › Venir de Mural**
 
 **Annuler.** « Imports précédents » archive les tableaux d’un import que personne n’a utilisés. Un tableau modifié, partagé, commenté, mis en favori ou ayant servi à un vote ou à une activité reste en place. Leur propriétaire peut restaurer un tableau archivé pendant 90 jours. Si vous réimportez après une annulation puis restaurez l’ancien tableau, vous aurez les deux.
 
-## 3. Importer pour soi
+### 3. Importer un dossier pour soi
 
-À l’accueil, la flèche à côté de « Nouveau tableau », puis **Importer › Depuis Mural**. Choisissez le dossier, puis les tableaux. Ils sont créés à votre nom, sans accès pour personne d’autre. Un tableau déjà repris est signalé ; « Nouvelle copie » en crée un second exprès.
+À l’accueil, **Venir de Mural › Autres façons de faire › Importer ce dossier**. Choisissez le dossier, puis les tableaux. Ils sont créés à votre nom, sans accès pour personne d’autre. Un tableau déjà repris est signalé ; « Nouvelle copie » en crée un second exprès.
 
-Sans dossier : collez le contenu, ou importez un PDF exporté de Mural. Ses pages arrivent comme des images.
+Sans dossier : [le PDF](#pour-soi-en-une-minute).
 
-## Ce qui passe et ce qui ne passe pas
+### Ce qui passe et ce qui ne passe pas
 
 | Repris et modifiable | Simplifié | Non repris |
 |---|---|---|
@@ -82,6 +105,6 @@ Sans dossier : collez le contenu, ou importez un PDF exporté de Mural. Ses page
 
 Chaque import donne un compte rendu avec la place de chaque perte. Un tableau de plus de 6 Mio une fois converti est refusé : scindez-le dans Mural.
 
-## Contrôle après le premier essai réel
+### Contrôle après le premier essai réel
 
 Ouvrez le tableau à côté de l’original et vérifiez : la place et l’inclinaison des objets, les extrémités des flèches, la taille des textes, les étiquettes, le recadrage des images, et surtout **qu’aucun élément caché n’apparaît**. La liste des points que la documentation de Mural laisse ouverts est dans la [fiche du lot](../../specs/018-experience-mural/lots/45-migration-mural.md), « À confirmer au premier essai réel ». Au moindre doute, annulez l’import et gardez le dossier jusqu’à la correction.

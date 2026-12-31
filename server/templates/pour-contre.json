@@ -1,0 +1,555 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Pour et contre",
+ "description": "Peser une décision par écrit : arguments des deux côtés, poids de chacun et ce qui ferait changer d’avis.",
+ "category": "prioritizing",
+ "also": [
+  "meetings"
+ ],
+ "guide": "20 à 30 min · 1 à 10 personnes",
+ "keywords": "avantages inconvénients choix balance arguments décider",
+ "scene": {
+  "objects": [
+   {
+    "id": "d800a7e4-a6cf-5516-acf7-f496383340d9",
+    "type": "text",
+    "x": 0,
+    "y": -261,
+    "w": 1800,
+    "h": 80,
+    "text": "Pour et contre",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "0fe87f6a-b944-5f6b-a4d3-eb1b39440dcf",
+    "type": "text",
+    "x": 0,
+    "y": -177,
+    "w": 1800,
+    "h": 69,
+    "text": "Tout le monde cherche d’abord les « pour », puis tout le monde cherche les « contre ». Donnez ensuite un poids de 1 à 3 à chacun.",
+    "fontSize": 24
+   },
+   {
+    "id": "4332dd53-4e48-5555-a5fa-d0baf6136715",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 340,
+    "h": 44,
+    "text": "20 à 30 min · 1 à 10 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "af62fb2d-e7f9-52bf-ab39-6a4e89c12dd7",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 300,
+    "y": 0,
+    "w": 1200,
+    "h": 100,
+    "text": "Faut-il passer à la semaine de quatre jours ?",
+    "fill": "#1f3547",
+    "stroke": "#1f3547",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 30,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "f5570a9b-c1e1-5387-a376-fe42a909b732",
+    "type": "line",
+    "x": 900,
+    "y": 100,
+    "w": 0,
+    "h": 100,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 100
+     }
+    ],
+    "stroke": "#5b7083",
+    "strokeWidth": 10,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none"
+   },
+   {
+    "id": "fa2ccd79-537f-54f5-ad7f-d0bf42bcbccb",
+    "type": "line",
+    "x": 400,
+    "y": 170,
+    "w": 1000,
+    "h": 0,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 1000,
+      "y": 0
+     }
+    ],
+    "stroke": "#5b7083",
+    "strokeWidth": 10,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none"
+   },
+   {
+    "id": "ba40845f-7821-5715-ac93-9325617c3a33",
+    "type": "line",
+    "x": 420,
+    "y": 170,
+    "w": 0,
+    "h": 62,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 62
+     }
+    ],
+    "stroke": "#5b7083",
+    "strokeWidth": 4,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none"
+   },
+   {
+    "id": "7597c0d8-8c74-5108-af66-0f0b1df0b291",
+    "type": "line",
+    "x": 1380,
+    "y": 170,
+    "w": 0,
+    "h": 62,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 62
+     }
+    ],
+    "stroke": "#5b7083",
+    "strokeWidth": 4,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none"
+   },
+   {
+    "id": "3da8d77e-5539-5875-a51c-1c4aab4862e2",
+    "type": "frame",
+    "x": 0,
+    "y": 232,
+    "w": 880,
+    "h": 700,
+    "text": "Pour",
+    "fill": "#f1faf2",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "47da9046-00a5-5f33-a033-e90c8f05b5b2",
+    "type": "frame",
+    "x": 920,
+    "y": 232,
+    "w": 880,
+    "h": 700,
+    "text": "Contre",
+    "fill": "#fdf3f6",
+    "stroke": "#f9d3e0",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "90310bc8-b139-55d8-a716-92e245f28791",
+    "type": "table",
+    "x": 0,
+    "y": 964,
+    "w": 1800,
+    "h": 166,
+    "text": "canevif/table\n[[\"Notre décision\",\"Ce qui nous ferait changer d’avis\",\"Quand nous la reverrons\"],[\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 600
+     },
+     {
+      "x": 2304257,
+      "y": 600
+     },
+     {
+      "x": 2304513,
+      "y": 600
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 110
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 5992579
+     },
+     {
+      "x": 511,
+      "y": 5992579
+     },
+     {
+      "x": 767,
+      "y": 5992579
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "8b7c711f-5497-5d34-a80e-b8460c85d15a",
+    "type": "sticky",
+    "x": 24,
+    "y": 304,
+    "w": 700,
+    "h": 108,
+    "text": "Une journée sans réunion",
+    "fill": "#c9edcf",
+    "frameParentId": "3da8d77e-5539-5875-a51c-1c4aab4862e2"
+   },
+   {
+    "id": "fa59667f-4e7d-5d45-a36f-f2d475e19b6f",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 744,
+    "y": 304,
+    "w": 108,
+    "h": 108,
+    "text": "3",
+    "fill": "#ffffff",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 3,
+    "textColor": "#1d5b2c",
+    "fontSize": 30,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "3da8d77e-5539-5875-a51c-1c4aab4862e2"
+   },
+   {
+    "id": "caf0e085-dce4-56b0-a120-fbbc6677a332",
+    "type": "sticky",
+    "x": 24,
+    "y": 426,
+    "w": 700,
+    "h": 108,
+    "text": "Plus facile de recruter",
+    "fill": "#c9edcf",
+    "frameParentId": "3da8d77e-5539-5875-a51c-1c4aab4862e2"
+   },
+   {
+    "id": "ceaa4543-4819-50c4-a999-4ce9b03cc4c6",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 744,
+    "y": 426,
+    "w": 108,
+    "h": 108,
+    "text": "2",
+    "fill": "#ffffff",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 3,
+    "textColor": "#1d5b2c",
+    "fontSize": 30,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "3da8d77e-5539-5875-a51c-1c4aab4862e2"
+   },
+   {
+    "id": "f0089ae4-6678-5012-a938-991629ca8a09",
+    "type": "sticky",
+    "x": 24,
+    "y": 548,
+    "w": 700,
+    "h": 108,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "3da8d77e-5539-5875-a51c-1c4aab4862e2"
+   },
+   {
+    "id": "36c390c6-4534-5706-a26a-0d4850668606",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 744,
+    "y": 548,
+    "w": 108,
+    "h": 108,
+    "text": "",
+    "fill": "#ffffff",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 3,
+    "textColor": "#1d5b2c",
+    "fontSize": 30,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "3da8d77e-5539-5875-a51c-1c4aab4862e2"
+   },
+   {
+    "id": "5ef14016-f110-525f-ab66-1108d2a6585e",
+    "type": "sticky",
+    "x": 24,
+    "y": 670,
+    "w": 700,
+    "h": 108,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "3da8d77e-5539-5875-a51c-1c4aab4862e2"
+   },
+   {
+    "id": "fb0a238a-59d3-57da-acd5-cfb511fffee8",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 744,
+    "y": 670,
+    "w": 108,
+    "h": 108,
+    "text": "",
+    "fill": "#ffffff",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 3,
+    "textColor": "#1d5b2c",
+    "fontSize": 30,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "3da8d77e-5539-5875-a51c-1c4aab4862e2"
+   },
+   {
+    "id": "814d698a-8781-5366-a02d-4826dc6e8047",
+    "type": "sticky",
+    "x": 24,
+    "y": 792,
+    "w": 700,
+    "h": 108,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "3da8d77e-5539-5875-a51c-1c4aab4862e2"
+   },
+   {
+    "id": "038e7375-f542-5d00-ac34-22576ffe3d36",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 744,
+    "y": 792,
+    "w": 108,
+    "h": 108,
+    "text": "",
+    "fill": "#ffffff",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 3,
+    "textColor": "#1d5b2c",
+    "fontSize": 30,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "3da8d77e-5539-5875-a51c-1c4aab4862e2"
+   },
+   {
+    "id": "6846949c-cce9-5970-af11-797eb1fd34ac",
+    "type": "sticky",
+    "x": 944,
+    "y": 304,
+    "w": 700,
+    "h": 108,
+    "text": "L’accueil fermé un jour de plus",
+    "fill": "#f9d3e0",
+    "frameParentId": "47da9046-00a5-5f33-a033-e90c8f05b5b2"
+   },
+   {
+    "id": "faaa8556-77ea-5b0c-a2c9-1b061de297e9",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1664,
+    "y": 304,
+    "w": 108,
+    "h": 108,
+    "text": "3",
+    "fill": "#ffffff",
+    "stroke": "#c2255c",
+    "strokeWidth": 3,
+    "textColor": "#8a1c46",
+    "fontSize": 30,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "47da9046-00a5-5f33-a033-e90c8f05b5b2"
+   },
+   {
+    "id": "1e7ecd06-3df4-5b86-ab39-197e5c2e27f8",
+    "type": "sticky",
+    "x": 944,
+    "y": 426,
+    "w": 700,
+    "h": 108,
+    "text": "Des journées plus longues",
+    "fill": "#f9d3e0",
+    "frameParentId": "47da9046-00a5-5f33-a033-e90c8f05b5b2"
+   },
+   {
+    "id": "9cf7b6f7-eab1-5591-a040-67d8c3608ffc",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1664,
+    "y": 426,
+    "w": 108,
+    "h": 108,
+    "text": "1",
+    "fill": "#ffffff",
+    "stroke": "#c2255c",
+    "strokeWidth": 3,
+    "textColor": "#8a1c46",
+    "fontSize": 30,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "47da9046-00a5-5f33-a033-e90c8f05b5b2"
+   },
+   {
+    "id": "10ab3e2f-cb1e-58e9-a0f4-730e87943012",
+    "type": "sticky",
+    "x": 944,
+    "y": 548,
+    "w": 700,
+    "h": 108,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "47da9046-00a5-5f33-a033-e90c8f05b5b2"
+   },
+   {
+    "id": "4bae41d3-f74f-5d85-a8dc-666aa00d555b",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1664,
+    "y": 548,
+    "w": 108,
+    "h": 108,
+    "text": "",
+    "fill": "#ffffff",
+    "stroke": "#c2255c",
+    "strokeWidth": 3,
+    "textColor": "#8a1c46",
+    "fontSize": 30,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "47da9046-00a5-5f33-a033-e90c8f05b5b2"
+   },
+   {
+    "id": "93e5e62f-ff61-55a9-a858-56e7b03bd0fd",
+    "type": "sticky",
+    "x": 944,
+    "y": 670,
+    "w": 700,
+    "h": 108,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "47da9046-00a5-5f33-a033-e90c8f05b5b2"
+   },
+   {
+    "id": "edc50d86-cd13-59cf-ac8b-d2629ab4132b",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1664,
+    "y": 670,
+    "w": 108,
+    "h": 108,
+    "text": "",
+    "fill": "#ffffff",
+    "stroke": "#c2255c",
+    "strokeWidth": 3,
+    "textColor": "#8a1c46",
+    "fontSize": 30,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "47da9046-00a5-5f33-a033-e90c8f05b5b2"
+   },
+   {
+    "id": "f994944b-0644-53d9-adf4-fceea522caa1",
+    "type": "sticky",
+    "x": 944,
+    "y": 792,
+    "w": 700,
+    "h": 108,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "47da9046-00a5-5f33-a033-e90c8f05b5b2"
+   },
+   {
+    "id": "ec02cf8d-b4b5-5305-a04c-e7ab2a247f8a",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1664,
+    "y": 792,
+    "w": 108,
+    "h": 108,
+    "text": "",
+    "fill": "#ffffff",
+    "stroke": "#c2255c",
+    "strokeWidth": 3,
+    "textColor": "#8a1c46",
+    "fontSize": 30,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "47da9046-00a5-5f33-a033-e90c8f05b5b2"
+   }
+  ]
+ }
+}

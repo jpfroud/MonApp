@@ -1,0 +1,425 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Notre offre face aux attentes",
+ "description": "Mettre face à face ce que vivent les gens et ce que vous proposez, pour voir ce qui répond et ce qui manque.",
+ "category": "product",
+ "also": [
+  "research",
+  "strategy"
+ ],
+ "guide": "45 min à 1 h · 2 à 6 personnes",
+ "keywords": "proposition de valeur bénéfices besoins irritants adéquation client",
+ "scene": {
+  "objects": [
+   {
+    "id": "8511bfb2-346b-5e98-a7ec-c14f781ddfb5",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1960,
+    "h": 80,
+    "text": "Notre offre face aux attentes",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "bfa16109-dedc-59f7-a375-a92116a6fa91",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1960,
+    "h": 37,
+    "text": "Remplissez toute la colonne de gauche avant de toucher à celle de droite. Une ligne vide à droite est une découverte.",
+    "fontSize": 24
+   },
+   {
+    "id": "ecf1a42e-29b8-5735-ae4f-7606e186bee2",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 331,
+    "h": 44,
+    "text": "45 min à 1 h · 2 à 6 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "283a4c2d-03b1-5960-a7ef-d929c60384b0",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": 0,
+    "w": 860,
+    "h": 72,
+    "text": "Ce que vivent les gens",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 28,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "53263fed-73cb-58dd-a439-d8134194a57d",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1100,
+    "y": 0,
+    "w": 860,
+    "h": 72,
+    "text": "Ce que nous proposons",
+    "fill": "#2a7f3f",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 28,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "59531566-4316-54d1-a2f2-60d9233dfb18",
+    "type": "frame",
+    "x": 0,
+    "y": 104,
+    "w": 860,
+    "h": 288,
+    "text": "Ce qu’ils essaient de faire",
+    "fill": "#f0f6fe",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "2026da46-e5a3-5cf1-a8c3-4f68398caec1",
+    "type": "frame",
+    "x": 1100,
+    "y": 104,
+    "w": 860,
+    "h": 288,
+    "text": "Ce que nous faisons pour eux",
+    "fill": "#f1faf2",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "8804d0fe-cf96-5ed9-abc4-9b55b9ad46d8",
+    "type": "rect",
+    "shape": "rectangle",
+    "x": 876,
+    "y": 178,
+    "w": 208,
+    "h": 140,
+    "text": "Répond",
+    "fill": "#2a7f3f",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "figure": "arrow-both"
+   },
+   {
+    "id": "68d7c1bd-4895-5d12-af94-ebd6c24ae9b5",
+    "type": "frame",
+    "x": 0,
+    "y": 416,
+    "w": 860,
+    "h": 288,
+    "text": "Ce qui les agace ou les inquiète",
+    "fill": "#fdf3f6",
+    "stroke": "#f9d3e0",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "4df8a064-02d1-5ae4-a7fd-ed1748444564",
+    "type": "frame",
+    "x": 1100,
+    "y": 416,
+    "w": 860,
+    "h": 288,
+    "text": "Comment nous l’évitons",
+    "fill": "#f1faf2",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "c4fe702e-58a2-535f-a406-1a651354e01a",
+    "type": "rect",
+    "shape": "rectangle",
+    "x": 876,
+    "y": 490,
+    "w": 208,
+    "h": 140,
+    "text": "En partie",
+    "fill": "#c25700",
+    "stroke": "#c25700",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "figure": "arrow-both"
+   },
+   {
+    "id": "889e2452-c760-5f5e-a3f1-e8076b375143",
+    "type": "frame",
+    "x": 0,
+    "y": 728,
+    "w": 860,
+    "h": 288,
+    "text": "Ce qui leur ferait plaisir",
+    "fill": "#fffbe6",
+    "stroke": "#fff2a8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "a95c6d90-9bf3-5395-a68a-03e851f0abcb",
+    "type": "frame",
+    "x": 1100,
+    "y": 728,
+    "w": 860,
+    "h": 288,
+    "text": "Le petit plus que nous offrons",
+    "fill": "#f1faf2",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "ee57bb0d-2f76-5f6e-a9c9-0df656d79ee4",
+    "type": "rect",
+    "shape": "rectangle",
+    "x": 876,
+    "y": 802,
+    "w": 208,
+    "h": 140,
+    "text": "Absent",
+    "fill": "#c2255c",
+    "stroke": "#c2255c",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "figure": "arrow-both"
+   },
+   {
+    "id": "dac3b477-e963-584a-a05b-ad27bec8ed82",
+    "type": "table",
+    "x": 0,
+    "y": 1040,
+    "w": 1960,
+    "h": 146,
+    "text": "canevif/table\n[[\"Notre promesse, en une phrase\",\"Ce que nous ajoutons d’abord\"],[\"Inscrire son enfant en cinq minutes, une fois pour toutes\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 980
+     },
+     {
+      "x": 2304257,
+      "y": 980
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 90
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 5992579
+     },
+     {
+      "x": 511,
+      "y": 5992579
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "a663555e-c3c7-56a9-a726-63ff1e3ba01b",
+    "type": "sticky",
+    "x": 24,
+    "y": 180,
+    "w": 400,
+    "h": 186,
+    "text": "Inscrire un enfant à la cantine",
+    "fill": "#cfe4fb",
+    "frameParentId": "59531566-4316-54d1-a2f2-60d9233dfb18"
+   },
+   {
+    "id": "19276330-0d29-50da-a8e1-ae9a89ec7f22",
+    "type": "sticky",
+    "x": 436,
+    "y": 180,
+    "w": 400,
+    "h": 186,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "59531566-4316-54d1-a2f2-60d9233dfb18"
+   },
+   {
+    "id": "dae4c27a-f55a-562c-a912-1d58ac814ff1",
+    "type": "sticky",
+    "x": 1124,
+    "y": 180,
+    "w": 400,
+    "h": 186,
+    "text": "Une inscription en ligne",
+    "fill": "#c9edcf",
+    "frameParentId": "2026da46-e5a3-5cf1-a8c3-4f68398caec1"
+   },
+   {
+    "id": "da97bea8-eb33-5e1c-a79c-eca9d95b1517",
+    "type": "sticky",
+    "x": 1536,
+    "y": 180,
+    "w": 400,
+    "h": 186,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "2026da46-e5a3-5cf1-a8c3-4f68398caec1"
+   },
+   {
+    "id": "3a413fa7-fc7d-5766-abea-10b6ba61ed80",
+    "type": "sticky",
+    "x": 24,
+    "y": 492,
+    "w": 400,
+    "h": 186,
+    "text": "Perdre une demi-journée",
+    "fill": "#f9d3e0",
+    "frameParentId": "68d7c1bd-4895-5d12-af94-ebd6c24ae9b5"
+   },
+   {
+    "id": "549c6e22-0d70-527c-a842-e62ceec42fc1",
+    "type": "sticky",
+    "x": 436,
+    "y": 492,
+    "w": 400,
+    "h": 186,
+    "text": "Ne pas savoir si c’est accepté",
+    "fill": "#f9d3e0",
+    "frameParentId": "68d7c1bd-4895-5d12-af94-ebd6c24ae9b5"
+   },
+   {
+    "id": "80f34e0e-28ae-5e77-a8ca-872acbb166c4",
+    "type": "sticky",
+    "x": 1124,
+    "y": 492,
+    "w": 400,
+    "h": 186,
+    "text": "Ouvert à toute heure",
+    "fill": "#c9edcf",
+    "frameParentId": "4df8a064-02d1-5ae4-a7fd-ed1748444564"
+   },
+   {
+    "id": "5660e655-b2a9-5104-a0a1-8d2c3a1a9cac",
+    "type": "sticky",
+    "x": 1536,
+    "y": 492,
+    "w": 400,
+    "h": 186,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "4df8a064-02d1-5ae4-a7fd-ed1748444564"
+   },
+   {
+    "id": "acf20fc7-7b14-5340-a317-6f358c533aa3",
+    "type": "sticky",
+    "x": 24,
+    "y": 804,
+    "w": 400,
+    "h": 186,
+    "text": "Que ce soit fait pour toute l’année",
+    "fill": "#fff2a8",
+    "frameParentId": "889e2452-c760-5f5e-a3f1-e8076b375143"
+   },
+   {
+    "id": "81418901-c156-5965-af4a-3226fde53df7",
+    "type": "sticky",
+    "x": 436,
+    "y": 804,
+    "w": 400,
+    "h": 186,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "889e2452-c760-5f5e-a3f1-e8076b375143"
+   },
+   {
+    "id": "973136e1-a6af-5986-a310-4babfd9d96d6",
+    "type": "sticky",
+    "x": 1124,
+    "y": 804,
+    "w": 400,
+    "h": 186,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "a95c6d90-9bf3-5395-a68a-03e851f0abcb"
+   },
+   {
+    "id": "0527864e-aa31-5478-a3c9-8d680200aefe",
+    "type": "sticky",
+    "x": 1536,
+    "y": 804,
+    "w": 400,
+    "h": 186,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "a95c6d90-9bf3-5395-a68a-03e851f0abcb"
+   }
+  ]
+ }
+}

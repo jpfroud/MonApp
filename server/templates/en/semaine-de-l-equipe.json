@@ -1,6 +1,7 @@
 {
  "name": "Team week",
  "description": "Priorities, a plan for each day, what’s stuck, and what to remember on Friday.",
+ "guide": "Ongoing · 3–12 people",
  "keywords": "weekly priorities schedule planner monday",
  "texts": {
   "Semaine de l’équipe": "Team week",
@@ -20,6 +21,7 @@
   "Ce qui bloque": "What’s blocking us",
   "Un point à lever": "Something to sort out",
   "Vendredi, on retient": "Friday takeaways",
-  "Une réussite": "A win"
+  "Une réussite": "A win",
+  "Au fil de l’eau · 3 à 12 personnes": "Ongoing · 3–12 people"
  }
 }

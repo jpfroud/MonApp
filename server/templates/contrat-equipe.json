@@ -1,0 +1,557 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Contrat d’équipe",
+ "description": "Se mettre d’accord au départ : pourquoi nous sommes ensemble, qui apporte quoi, et comment nous travaillons.",
+ "category": "teams",
+ "also": [
+  "agile",
+  "project",
+  "connecting"
+ ],
+ "guide": "1 h à 1 h 30 · 3 à 10 personnes",
+ "keywords": "charte règles de vie accords fonctionnement nouvelle équipe canevas",
+ "scene": {
+  "objects": [
+   {
+    "id": "f37708b5-4022-5ad6-ab51-436ee81b0cb1",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1920,
+    "h": 80,
+    "text": "Contrat d’équipe",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "94c0d702-56ab-559e-ae8e-1ebc228af0e5",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1920,
+    "h": 37,
+    "text": "Une règle floue ne sert à rien : « répondre dans la journée » vaut mieux que « bien communiquer ». Relisez-le dans trois mois.",
+    "fontSize": 24
+   },
+   {
+    "id": "a15755a6-eae3-516e-a4b1-1778debb5598",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 339,
+    "h": 44,
+    "text": "1 h à 1 h 30 · 3 à 10 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "f939ef9d-c9cb-5dc0-ad5b-0d25eea2324e",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": 0,
+    "w": 420,
+    "h": 110,
+    "text": "Pourquoi cette équipe ?",
+    "fill": "#6f45c9",
+    "stroke": "#6f45c9",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "5bda6d50-7aae-5ff5-a156-09bf1fc0eb07",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 440,
+    "y": 0,
+    "w": 1480,
+    "h": 110,
+    "text": "Pour que chaque habitant trouve une réponse en un seul contact",
+    "fill": "#ffffff",
+    "stroke": "#6f45c9",
+    "strokeWidth": 3,
+    "textColor": "#1f3547",
+    "fontSize": 26,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "6b98cf50-44c6-54d0-a9ce-be5570c38b13",
+    "type": "table",
+    "x": 0,
+    "y": 142,
+    "w": 1140,
+    "h": 446,
+    "text": "canevif/table\n[[\"Prénom\",\"Ce que j’apporte\",\"Ce qui m’aide\"],[\"Lina\",\"Je connais tous les formulaires\",\"Prévenir la veille\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 300
+     },
+     {
+      "x": 2304257,
+      "y": 420
+     },
+     {
+      "x": 2304513,
+      "y": 420
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 78
+     },
+     {
+      "x": 2330113,
+      "y": 78
+     },
+     {
+      "x": 2330369,
+      "y": 78
+     },
+     {
+      "x": 2330625,
+      "y": 78
+     },
+     {
+      "x": 2330881,
+      "y": 78
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 1861058
+     },
+     {
+      "x": 511,
+      "y": 1861058
+     },
+     {
+      "x": 767,
+      "y": 1861058
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     },
+     {
+      "x": 5145601,
+      "y": 1024
+     },
+     {
+      "x": 5171201,
+      "y": 1024
+     },
+     {
+      "x": 5196801,
+      "y": 1024
+     },
+     {
+      "x": 5222401,
+      "y": 1024
+     },
+     {
+      "x": 5248001,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "495bdd6d-3aaa-59a2-ac86-82b6358f6662",
+    "type": "frame",
+    "x": 1172,
+    "y": 142,
+    "w": 748,
+    "h": 446,
+    "text": "Nos règles, en une phrase chacune",
+    "fill": "#f1faf2",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "0546d9fd-1ebf-5681-a0de-3bb026e7ef8d",
+    "type": "frame",
+    "x": 0,
+    "y": 620,
+    "w": 944,
+    "h": 252,
+    "text": "Quand nous réunissons-nous ?",
+    "fill": "#ecfaf8",
+    "stroke": "#c2ece6",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "86c9de6a-4418-5db2-ae56-1138b69979fb",
+    "type": "frame",
+    "x": 976,
+    "y": 620,
+    "w": 944,
+    "h": 252,
+    "text": "Comment décidons-nous ?",
+    "fill": "#fffbe6",
+    "stroke": "#fff2a8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "62cf9f54-b753-5039-af04-9a8abc26879b",
+    "type": "frame",
+    "x": 0,
+    "y": 896,
+    "w": 944,
+    "h": 252,
+    "text": "Et si nous ne sommes pas d’accord ?",
+    "fill": "#fdf3f6",
+    "stroke": "#f9d3e0",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "097275c7-63ce-51b5-afdb-fd6fa0cf3df4",
+    "type": "frame",
+    "x": 976,
+    "y": 896,
+    "w": 944,
+    "h": 252,
+    "text": "Que fêtons-nous ?",
+    "fill": "#fff5eb",
+    "stroke": "#ffdcb8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "27468840-aa20-5a15-a3be-fb16ac5fbd23",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": 1180,
+    "w": 1920,
+    "h": 80,
+    "text": "Relu et accepté par toute l’équipe le…",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "81dc0f48-2c42-5e7e-a0d2-3d26618969ca",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1196,
+    "y": 246,
+    "w": 44,
+    "h": 44,
+    "text": "1",
+    "fill": "#2a7f3f",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "495bdd6d-3aaa-59a2-ac86-82b6358f6662"
+   },
+   {
+    "id": "04a424ca-2d87-5c47-ac00-37dbf7b40826",
+    "type": "sticky",
+    "x": 1256,
+    "y": 214,
+    "w": 640,
+    "h": 110,
+    "text": "Répondre dans la journée, même brièvement",
+    "fill": "#c9edcf",
+    "frameParentId": "495bdd6d-3aaa-59a2-ac86-82b6358f6662"
+   },
+   {
+    "id": "597927f8-5c05-5835-abd9-9dcafc4c9fe3",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1196,
+    "y": 368,
+    "w": 44,
+    "h": 44,
+    "text": "2",
+    "fill": "#2a7f3f",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "495bdd6d-3aaa-59a2-ac86-82b6358f6662"
+   },
+   {
+    "id": "8bd36fad-842e-5a77-a61a-d80202d2dbb5",
+    "type": "sticky",
+    "x": 1256,
+    "y": 336,
+    "w": 640,
+    "h": 110,
+    "text": "Dire tôt que l’on est bloqué",
+    "fill": "#c9edcf",
+    "frameParentId": "495bdd6d-3aaa-59a2-ac86-82b6358f6662"
+   },
+   {
+    "id": "226e5135-6c96-54ec-a884-b5976bc471b5",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1196,
+    "y": 490,
+    "w": 44,
+    "h": 44,
+    "text": "3",
+    "fill": "#2a7f3f",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "495bdd6d-3aaa-59a2-ac86-82b6358f6662"
+   },
+   {
+    "id": "2f9da237-b6ab-5814-a4b4-3306bbb11d10",
+    "type": "sticky",
+    "x": 1256,
+    "y": 458,
+    "w": 640,
+    "h": 110,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "495bdd6d-3aaa-59a2-ac86-82b6358f6662"
+   },
+   {
+    "id": "4913e605-e866-5443-a5f7-95fe72ff2919",
+    "type": "sticky",
+    "x": 24,
+    "y": 692,
+    "w": 168,
+    "h": 168,
+    "text": "Le lundi matin, un quart d’heure",
+    "fill": "#c2ece6",
+    "frameParentId": "0546d9fd-1ebf-5681-a0de-3bb026e7ef8d"
+   },
+   {
+    "id": "a1ab8d71-912b-5426-af86-e7379ba58885",
+    "type": "sticky",
+    "x": 256,
+    "y": 692,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c2ece6",
+    "frameParentId": "0546d9fd-1ebf-5681-a0de-3bb026e7ef8d"
+   },
+   {
+    "id": "52cfe7cc-8aa9-5952-a9cd-31100b46d832",
+    "type": "sticky",
+    "x": 488,
+    "y": 692,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c2ece6",
+    "frameParentId": "0546d9fd-1ebf-5681-a0de-3bb026e7ef8d"
+   },
+   {
+    "id": "2b5eb09b-246c-5380-a74f-ec4209d02fa5",
+    "type": "sticky",
+    "x": 720,
+    "y": 692,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c2ece6",
+    "frameParentId": "0546d9fd-1ebf-5681-a0de-3bb026e7ef8d"
+   },
+   {
+    "id": "e6a00352-bb31-5b02-ac32-a6497cd8de57",
+    "type": "sticky",
+    "x": 1000,
+    "y": 692,
+    "w": 168,
+    "h": 168,
+    "text": "Qui fait décide, après avis",
+    "fill": "#fff2a8",
+    "frameParentId": "86c9de6a-4418-5db2-ae56-1138b69979fb"
+   },
+   {
+    "id": "3b8104cd-e370-56ac-a4ea-0dd23390f3b4",
+    "type": "sticky",
+    "x": 1232,
+    "y": 692,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "86c9de6a-4418-5db2-ae56-1138b69979fb"
+   },
+   {
+    "id": "acce614e-d937-52b8-a7c6-3b7d21c36f1b",
+    "type": "sticky",
+    "x": 1464,
+    "y": 692,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "86c9de6a-4418-5db2-ae56-1138b69979fb"
+   },
+   {
+    "id": "4f03521d-484e-586c-a59e-1a80ba1a97e9",
+    "type": "sticky",
+    "x": 1696,
+    "y": 692,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "86c9de6a-4418-5db2-ae56-1138b69979fb"
+   },
+   {
+    "id": "f59bf04c-86d5-5838-a636-7698569205d5",
+    "type": "sticky",
+    "x": 24,
+    "y": 968,
+    "w": 168,
+    "h": 168,
+    "text": "On en parle à deux d’abord",
+    "fill": "#f9d3e0",
+    "frameParentId": "62cf9f54-b753-5039-af04-9a8abc26879b"
+   },
+   {
+    "id": "99721938-44f2-523b-a590-3169b4cc4e3a",
+    "type": "sticky",
+    "x": 256,
+    "y": 968,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "62cf9f54-b753-5039-af04-9a8abc26879b"
+   },
+   {
+    "id": "762bd837-2543-5fb0-ab9a-6be28274cc21",
+    "type": "sticky",
+    "x": 488,
+    "y": 968,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "62cf9f54-b753-5039-af04-9a8abc26879b"
+   },
+   {
+    "id": "a606eec6-da2d-5100-a10e-f1411e850bcb",
+    "type": "sticky",
+    "x": 720,
+    "y": 968,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "62cf9f54-b753-5039-af04-9a8abc26879b"
+   },
+   {
+    "id": "aef41ecb-32a1-5241-a42c-6211832409b3",
+    "type": "sticky",
+    "x": 1000,
+    "y": 968,
+    "w": 168,
+    "h": 168,
+    "text": "Chaque premier essai",
+    "fill": "#ffdcb8",
+    "frameParentId": "097275c7-63ce-51b5-afdb-fd6fa0cf3df4"
+   },
+   {
+    "id": "00a9df0b-76cd-5796-abf2-b52f79a1629f",
+    "type": "sticky",
+    "x": 1232,
+    "y": 968,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "097275c7-63ce-51b5-afdb-fd6fa0cf3df4"
+   },
+   {
+    "id": "38c32ce8-acd7-5f98-a1ec-48bcb80248cb",
+    "type": "sticky",
+    "x": 1464,
+    "y": 968,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "097275c7-63ce-51b5-afdb-fd6fa0cf3df4"
+   },
+   {
+    "id": "d5efc174-b53e-5948-aa2d-0dec0d83fdd9",
+    "type": "sticky",
+    "x": 1696,
+    "y": 968,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "097275c7-63ce-51b5-afdb-fd6fa0cf3df4"
+   }
+  ]
+ }
+}

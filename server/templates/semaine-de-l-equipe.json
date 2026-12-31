@@ -3,6 +3,7 @@
  "version": 3,
  "name": "Semaine de l’équipe",
  "description": "Les priorités, le programme de chaque jour, ce qui bloque et ce que l’on retient le vendredi.",
+ "guide": "Au fil de l’eau · 3 à 12 personnes",
  "category": "planning",
  "also": [
   "meetings"
@@ -14,7 +15,7 @@
     "id": "29618722-1a58-5351-976f-b13cc0306a86",
     "type": "text",
     "x": 0,
-    "y": -160,
+    "y": -220,
     "w": 1500,
     "h": 72,
     "text": "Semaine de l’équipe",
@@ -25,11 +26,28 @@
     "id": "7b2ea27b-7a56-5d41-8f8f-bb73d6423258",
     "type": "text",
     "x": 0,
-    "y": -78,
+    "y": -138,
     "w": 1500,
     "h": 40,
     "text": "À remplir le lundi en quinze minutes, à relire le vendredi.",
     "fontSize": 22
+   },
+   {
+    "id": "be4db813-0310-5c3c-ade7-d28ad3cb3c3e",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -84,
+    "w": 362,
+    "h": 44,
+    "text": "Au fil de l’eau · 3 à 12 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
    },
    {
     "id": "fb85d3ab-e19f-554f-8b8b-cc9584ee3392",

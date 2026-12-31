@@ -1,0 +1,425 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Diagramme de Pareto",
+ "description": "Compter les causes d’un problème et repérer les deux ou trois qui en font l’essentiel.",
+ "category": "solving",
+ "also": [
+  "prioritizing",
+  "diagrams"
+ ],
+ "guide": "30 à 45 min · 1 à 6 personnes",
+ "keywords": "80/20 vingt quatre-vingts causes fréquence graphique barres qualité",
+ "scene": {
+  "objects": [
+   {
+    "id": "10f54e16-3d34-5acf-ae9d-3ffa625a12d2",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1880,
+    "h": 80,
+    "text": "Diagramme de Pareto",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "35ef2c1a-37af-569c-af51-473d34e9c2a0",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1880,
+    "h": 37,
+    "text": "Comptez d’abord, pendant une ou deux semaines. Rangez ensuite les causes de la plus fréquente à la plus rare.",
+    "fontSize": 24
+   },
+   {
+    "id": "cefd9b74-590b-5119-a1fa-1f5d58141276",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 327,
+    "h": 44,
+    "text": "30 à 45 min · 1 à 6 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "df95c252-9b62-5820-a40e-c84314875778",
+    "type": "chart",
+    "x": 0,
+    "y": 0,
+    "w": 1120,
+    "h": 760,
+    "text": "canevif/chart\n{\"kind\":\"bar\",\"title\":\"Dossiers renvoyés, par cause\",\"series\":\"Dossiers\",\"unit\":\"\",\"rows\":[{\"label\":\"Pièce manquante\",\"value\":84},{\"label\":\"Case oubliée\",\"value\":58},{\"label\":\"Photo floue\",\"value\":26},{\"label\":\"Mauvais type\",\"value\":18},{\"label\":\"Non signé\",\"value\":9},{\"label\":\"Autre\",\"value\":5}]}",
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1"
+   },
+   {
+    "id": "ab2c80f1-291c-5941-a672-74b25de42788",
+    "type": "table",
+    "x": 1152,
+    "y": 0,
+    "w": 728,
+    "h": 760,
+    "text": "canevif/table\n[[\"Cause\",\"Nombre\",\"Cumul\"],[\"Pièce manquante\",\"84\",\"42 %\"],[\"Case oubliée\",\"58\",\"71 %\"],[\"Photo floue\",\"26\",\"84 %\"],[\"Mauvais type\",\"18\",\"93 %\"],[\"Non signé\",\"9\",\"98 %\"],[\"Autre\",\"5\",\"100 %\"],[\"Total\",\"200\",\"\"],[\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 380
+     },
+     {
+      "x": 2304257,
+      "y": 160
+     },
+     {
+      "x": 2304513,
+      "y": 188
+     },
+     {
+      "x": 2329601,
+      "y": 60
+     },
+     {
+      "x": 2329857,
+      "y": 88
+     },
+     {
+      "x": 2330113,
+      "y": 88
+     },
+     {
+      "x": 2330369,
+      "y": 88
+     },
+     {
+      "x": 2330625,
+      "y": 88
+     },
+     {
+      "x": 2330881,
+      "y": 88
+     },
+     {
+      "x": 2331137,
+      "y": 88
+     },
+     {
+      "x": 2331393,
+      "y": 88
+     },
+     {
+      "x": 2331649,
+      "y": 88
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 5992579
+     },
+     {
+      "x": 511,
+      "y": 5992579
+     },
+     {
+      "x": 767,
+      "y": 5992579
+     },
+     {
+      "x": 25855,
+      "y": 16768184
+     },
+     {
+      "x": 26111,
+      "y": 16768184
+     },
+     {
+      "x": 26367,
+      "y": 16768184
+     },
+     {
+      "x": 51455,
+      "y": 16768184
+     },
+     {
+      "x": 51711,
+      "y": 16768184
+     },
+     {
+      "x": 51967,
+      "y": 16768184
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1032
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1032
+     },
+     {
+      "x": 5145601,
+      "y": 1024
+     },
+     {
+      "x": 5145857,
+      "y": 8
+     },
+     {
+      "x": 5146113,
+      "y": 8
+     },
+     {
+      "x": 5171201,
+      "y": 1024
+     },
+     {
+      "x": 5171457,
+      "y": 8
+     },
+     {
+      "x": 5171713,
+      "y": 8
+     },
+     {
+      "x": 5196801,
+      "y": 1024
+     },
+     {
+      "x": 5197057,
+      "y": 8
+     },
+     {
+      "x": 5197313,
+      "y": 8
+     },
+     {
+      "x": 5222401,
+      "y": 1024
+     },
+     {
+      "x": 5222657,
+      "y": 8
+     },
+     {
+      "x": 5222913,
+      "y": 8
+     },
+     {
+      "x": 5248001,
+      "y": 1024
+     },
+     {
+      "x": 5248257,
+      "y": 8
+     },
+     {
+      "x": 5248513,
+      "y": 8
+     },
+     {
+      "x": 5273601,
+      "y": 1024
+     },
+     {
+      "x": 5273857,
+      "y": 8
+     },
+     {
+      "x": 5274113,
+      "y": 8
+     },
+     {
+      "x": 5299201,
+      "y": 1024
+     },
+     {
+      "x": 5299457,
+      "y": 8
+     },
+     {
+      "x": 5299713,
+      "y": 8
+     },
+     {
+      "x": 5324801,
+      "y": 1024
+     },
+     {
+      "x": 5325057,
+      "y": 8
+     },
+     {
+      "x": 5325313,
+      "y": 8
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "3d5626cf-75fb-5f24-aa46-7db2ac61943e",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": 792,
+    "w": 1880,
+    "h": 84,
+    "text": "Deux causes sur six expliquent 71 % des renvois : c’est là qu’il faut agir d’abord.",
+    "fill": "#fff5eb",
+    "stroke": "#c25700",
+    "strokeWidth": 2,
+    "textColor": "#7a3b00",
+    "fontSize": 26,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "e25d710c-a28b-5b66-abf3-c96f21f759f0",
+    "type": "frame",
+    "x": 0,
+    "y": 908,
+    "w": 932,
+    "h": 252,
+    "text": "Pièce manquante : que faire ?",
+    "fill": "#f0f6fe",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "9e7ef14e-db07-5086-a3ee-89e28f6629fc",
+    "type": "frame",
+    "x": 948,
+    "y": 908,
+    "w": 932,
+    "h": 252,
+    "text": "Case oubliée : que faire ?",
+    "fill": "#ecfaf8",
+    "stroke": "#c2ece6",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "5cfcfd49-8935-53ed-a72d-51141b8842ca",
+    "type": "sticky",
+    "x": 24,
+    "y": 980,
+    "w": 168,
+    "h": 168,
+    "text": "Une liste en tête du formulaire",
+    "fill": "#cfe4fb",
+    "frameParentId": "e25d710c-a28b-5b66-abf3-c96f21f759f0"
+   },
+   {
+    "id": "c07b7941-b29a-5661-a7ff-f4a9c9f515b7",
+    "type": "sticky",
+    "x": 252,
+    "y": 980,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "e25d710c-a28b-5b66-abf3-c96f21f759f0"
+   },
+   {
+    "id": "ed3974b0-82d7-5051-af66-3d619330428e",
+    "type": "sticky",
+    "x": 480,
+    "y": 980,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "e25d710c-a28b-5b66-abf3-c96f21f759f0"
+   },
+   {
+    "id": "b886a2f9-8ac4-527b-a4a0-e5f2e97d3697",
+    "type": "sticky",
+    "x": 708,
+    "y": 980,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "e25d710c-a28b-5b66-abf3-c96f21f759f0"
+   },
+   {
+    "id": "8d82cf8e-290d-53c9-a43e-af53ee14f7c8",
+    "type": "sticky",
+    "x": 972,
+    "y": 980,
+    "w": 168,
+    "h": 168,
+    "text": "Signaler les cases vides",
+    "fill": "#c2ece6",
+    "frameParentId": "9e7ef14e-db07-5086-a3ee-89e28f6629fc"
+   },
+   {
+    "id": "8147ae71-9b54-5d04-a221-4067bb1d2096",
+    "type": "sticky",
+    "x": 1200,
+    "y": 980,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c2ece6",
+    "frameParentId": "9e7ef14e-db07-5086-a3ee-89e28f6629fc"
+   },
+   {
+    "id": "6dea7d64-be4f-5f26-abca-7a6fc50b51ae",
+    "type": "sticky",
+    "x": 1428,
+    "y": 980,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c2ece6",
+    "frameParentId": "9e7ef14e-db07-5086-a3ee-89e28f6629fc"
+   },
+   {
+    "id": "2551d594-cf31-54a9-a451-525a003f4caa",
+    "type": "sticky",
+    "x": 1656,
+    "y": 980,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c2ece6",
+    "frameParentId": "9e7ef14e-db07-5086-a3ee-89e28f6629fc"
+   }
+  ]
+ }
+}

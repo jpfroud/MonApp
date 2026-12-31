@@ -7,6 +7,7 @@ export default {
     name: ['Tableau Kanban', 'Kanban board'],
     description: ['Le travail en cours, visible de tous : chaque tâche avance de colonne en colonne.', 'Work in progress for everyone to see: each task moves from column to column.'],
     category: 'planning', also: ['agile', 'project'],
+    time: 'ongoing', people: [2, 10],
     keywords: ['tâches suivi à faire en cours fait flux planificateur colonnes', 'tasks tracking to do doing done flow planner columns'],
     draw(b) {
       const names = [['À faire', 'To do'], ['En cours', 'In progress'], ['À vérifier', 'To check'], ['Fait', 'Done']];
@@ -26,6 +27,7 @@ export default {
     name: ['Feuille de route', 'Roadmap'],
     description: ['Ce qui se fait maintenant, ensuite et plus tard, pour chaque grand chantier.', 'What happens now, next and later for each main workstream.'],
     category: 'strategy', also: ['planning', 'project', 'agile'],
+    time: 90, people: [3, 10],
     keywords: ['roadmap maintenant ensuite plus tard chantiers trajectoire programme', 'roadmap now next later workstreams program'],
     draw(b) {
       const W = 1960;
@@ -50,6 +52,7 @@ export default {
     name: ['Planning de projet', 'Project timeline'],
     description: ['Douze semaines d’un coup d’œil : les étapes, qui les mène et les jalons à tenir.', 'Twelve weeks at a glance: stages, who leads them and milestones to meet.'],
     category: 'planning', also: ['project'],
+    time: 60, people: [2, 8],
     keywords: ['gantt calendrier jalons étapes semaines échéancier rétroplanning', 'gantt calendar milestones stages weeks schedule'],
     draw(b) {
       const first = 300, step = 124, row = 84, top = 64;
@@ -77,6 +80,7 @@ export default {
     name: ['Planifier une itération', 'Iteration planning'],
     description: ['Un but, le temps dont dispose l’équipe, puis les tâches qu’elle s’engage à finir.', 'One goal, the time the team has, then the tasks it commits to finishing.'],
     category: 'planning', also: ['agile'],
+    time: [60, 90], people: [3, 9],
     keywords: ['sprint planification scrum backlog capacité équipe agile', 'sprint planning scrum backlog capacity team agile'],
     draw(b) {
       const W = 1960;
@@ -96,6 +100,7 @@ export default {
     name: ['Qui fait quoi (RACI)', 'Who does what (RACI)'],
     description: ['Pour chaque activité : qui la réalise, qui en répond, qui est consulté et qui est informé.', 'For each activity: who does it, who answers for it, who is consulted and who is informed.'],
     category: 'planning', also: ['project'],
+    time: 45, people: [3, 8],
     keywords: ['raci responsabilités rôles matrice répartition réalise approuve consulté informé', 'raci responsibilities roles matrix accountable consulted informed'],
     draw(b) {
       const W = 1800;
@@ -117,6 +122,7 @@ export default {
     name: ['Registre des risques', 'Risk register'],
     description: ['Repérer ce qui pourrait gêner le projet, le classer, puis décider d’une parade.', 'Spot what could get in the way of the project, rank it, then decide on a response.'],
     category: 'planning', also: ['project', 'prioritizing'],
+    time: 60, people: [3, 8],
     keywords: ['risques probabilité gravité parade criticité maîtrise', 'risks likelihood impact mitigation severity assessment'],
     draw(b) {
       const W = 2000;
@@ -138,6 +144,7 @@ export default {
     name: ['Processus par couloirs', 'Swimlane process'],
     description: ['Qui fait quoi, dans quel ordre, du dépôt d’une demande à la réponse.', 'Who does what, in what order, from the request to the reply.'],
     category: 'planning', also: ['services', 'project'],
+    time: [60, 90], people: [3, 8],
     keywords: ['couloirs logigramme procédure étapes flux circuit démarche bpmn schéma', 'swimlane flowchart procedure steps workflow bpmn diagram'],
     draw(b) {
       const W = 1960, lane = 250;

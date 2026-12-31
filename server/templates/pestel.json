@@ -1,0 +1,732 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Analyse PESTEL",
+ "description": "Six familles d’évolutions extérieures à surveiller avant de fixer une stratégie ou de lancer un projet long.",
+ "category": "strategy",
+ "also": [
+  "project"
+ ],
+ "guide": "1 h à 1 h 30 · 3 à 10 personnes",
+ "keywords": "politique économique social technologique environnement légal contexte tendances veille",
+ "scene": {
+  "objects": [
+   {
+    "id": "f0a484fa-f338-53a9-aa1f-b185e0e4c8ff",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1880,
+    "h": 80,
+    "text": "Analyse PESTEL",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "cbd40eb9-600f-511c-a5c8-ebe9477173d3",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1880,
+    "h": 37,
+    "text": "Ce que vous ne contrôlez pas, mais qui vous touchera. Notez des faits datés, puis marquez les trois qui comptent le plus.",
+    "fontSize": 24
+   },
+   {
+    "id": "68580099-7b6d-57ef-a857-4add54fa7253",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 339,
+    "h": 44,
+    "text": "1 h à 1 h 30 · 3 à 10 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "4924bbd8-72f2-5430-a704-0c1f466399c5",
+    "type": "frame",
+    "x": 0,
+    "y": 0,
+    "w": 605,
+    "h": 468,
+    "text": "Politique",
+    "fill": "#f7f3fd",
+    "stroke": "#e2d6f9",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "17fa306b-6020-584c-a170-490aeda2e1f2",
+    "type": "frame",
+    "x": 637.5,
+    "y": 0,
+    "w": 605,
+    "h": 468,
+    "text": "Économique",
+    "fill": "#f0f6fe",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "ea77b2be-43d2-50ec-aa88-6474a5727bfa",
+    "type": "frame",
+    "x": 1275,
+    "y": 0,
+    "w": 605,
+    "h": 468,
+    "text": "Social",
+    "fill": "#fdf3f6",
+    "stroke": "#f9d3e0",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "8f41fd5f-67b7-5b2e-aa40-538ccd31b3aa",
+    "type": "frame",
+    "x": 0,
+    "y": 492,
+    "w": 605,
+    "h": 468,
+    "text": "Technologique",
+    "fill": "#ecfaf8",
+    "stroke": "#c2ece6",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "061accda-e557-5d6c-a3ef-1bf992517581",
+    "type": "frame",
+    "x": 637.5,
+    "y": 492,
+    "w": 605,
+    "h": 468,
+    "text": "Écologique",
+    "fill": "#f1faf2",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "9d8de191-2ea1-5602-af0d-ee4a2743f958",
+    "type": "frame",
+    "x": 1275,
+    "y": 492,
+    "w": 605,
+    "h": 468,
+    "text": "Légal",
+    "fill": "#fff5eb",
+    "stroke": "#ffdcb8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "99aa1bcd-cde6-515f-a4fc-1b8dfc27a5c1",
+    "type": "table",
+    "x": 0,
+    "y": 984,
+    "w": 1880,
+    "h": 272,
+    "text": "canevif/table\n[[\"Les trois évolutions qui comptent le plus\",\"Ce qu’elles changent pour nous\",\"Ce que nous faisons dès maintenant\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 760
+     },
+     {
+      "x": 2304257,
+      "y": 560
+     },
+     {
+      "x": 2304513,
+      "y": 560
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 72
+     },
+     {
+      "x": 2330113,
+      "y": 72
+     },
+     {
+      "x": 2330369,
+      "y": 72
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 5992579
+     },
+     {
+      "x": 511,
+      "y": 5992579
+     },
+     {
+      "x": 767,
+      "y": 5992579
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "ab16d1d1-6402-539b-aa55-afeb642401ca",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 513,
+    "y": 12,
+    "w": 76,
+    "h": 60,
+    "text": "P",
+    "fill": "#6f45c9",
+    "stroke": "#6f45c9",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 36,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "4924bbd8-72f2-5430-a704-0c1f466399c5"
+   },
+   {
+    "id": "b81d52fe-159f-5ff4-aa60-9c68c9c2a433",
+    "type": "sticky",
+    "x": 26,
+    "y": 88,
+    "w": 168,
+    "h": 168,
+    "text": "Élections locales au printemps",
+    "fill": "#e2d6f9",
+    "frameParentId": "4924bbd8-72f2-5430-a704-0c1f466399c5"
+   },
+   {
+    "id": "8c5d678e-6c34-5084-adbf-cf7cf566f528",
+    "type": "sticky",
+    "x": 214,
+    "y": 88,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "4924bbd8-72f2-5430-a704-0c1f466399c5"
+   },
+   {
+    "id": "c7a5f9a6-a2dd-5470-aa48-bfd3f255c3ea",
+    "type": "sticky",
+    "x": 402,
+    "y": 88,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "4924bbd8-72f2-5430-a704-0c1f466399c5"
+   },
+   {
+    "id": "ec914708-daed-5684-af3a-bfd8ef957991",
+    "type": "sticky",
+    "x": 26,
+    "y": 276,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "4924bbd8-72f2-5430-a704-0c1f466399c5"
+   },
+   {
+    "id": "7727e332-3d33-5edd-aace-6fcd1df03856",
+    "type": "sticky",
+    "x": 214,
+    "y": 276,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "4924bbd8-72f2-5430-a704-0c1f466399c5"
+   },
+   {
+    "id": "b275d54c-f204-5190-a293-058e21d23dfd",
+    "type": "sticky",
+    "x": 402,
+    "y": 276,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "4924bbd8-72f2-5430-a704-0c1f466399c5"
+   },
+   {
+    "id": "73c5dda0-1fc0-53bd-a3f9-7684c29e847c",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1150.5,
+    "y": 12,
+    "w": 76,
+    "h": 60,
+    "text": "E",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 36,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "17fa306b-6020-584c-a170-490aeda2e1f2"
+   },
+   {
+    "id": "7fdda48f-89cf-516e-a4f4-53a12fd35061",
+    "type": "sticky",
+    "x": 663.5,
+    "y": 88,
+    "w": 168,
+    "h": 168,
+    "text": "Coût de l’énergie en hausse",
+    "fill": "#cfe4fb",
+    "frameParentId": "17fa306b-6020-584c-a170-490aeda2e1f2"
+   },
+   {
+    "id": "b5a71379-d60e-5979-addd-a62a06692ecd",
+    "type": "sticky",
+    "x": 851.5,
+    "y": 88,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "17fa306b-6020-584c-a170-490aeda2e1f2"
+   },
+   {
+    "id": "3733f3d8-8b70-537d-ac50-4a6b8698497b",
+    "type": "sticky",
+    "x": 1039.5,
+    "y": 88,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "17fa306b-6020-584c-a170-490aeda2e1f2"
+   },
+   {
+    "id": "c39f6cb2-092c-5929-a49b-1a8d7608ccea",
+    "type": "sticky",
+    "x": 663.5,
+    "y": 276,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "17fa306b-6020-584c-a170-490aeda2e1f2"
+   },
+   {
+    "id": "94295003-4023-587f-a6e7-c5cae2a8414a",
+    "type": "sticky",
+    "x": 851.5,
+    "y": 276,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "17fa306b-6020-584c-a170-490aeda2e1f2"
+   },
+   {
+    "id": "d9a87581-d3e4-5d3c-a542-a2f8b45e9e70",
+    "type": "sticky",
+    "x": 1039.5,
+    "y": 276,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "17fa306b-6020-584c-a170-490aeda2e1f2"
+   },
+   {
+    "id": "68d52f84-635f-574e-af5e-a97fdaef851d",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1788,
+    "y": 12,
+    "w": 76,
+    "h": 60,
+    "text": "S",
+    "fill": "#c2255c",
+    "stroke": "#c2255c",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 36,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "ea77b2be-43d2-50ec-aa88-6474a5727bfa"
+   },
+   {
+    "id": "61eadae7-b5af-5262-a8e9-505b779d5e7c",
+    "type": "sticky",
+    "x": 1301,
+    "y": 88,
+    "w": 168,
+    "h": 168,
+    "text": "Une population plus âgée",
+    "fill": "#f9d3e0",
+    "frameParentId": "ea77b2be-43d2-50ec-aa88-6474a5727bfa"
+   },
+   {
+    "id": "05ae072d-0430-5d11-abac-ac5632cb3cdb",
+    "type": "sticky",
+    "x": 1489,
+    "y": 88,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "ea77b2be-43d2-50ec-aa88-6474a5727bfa"
+   },
+   {
+    "id": "fb8e4357-a781-5548-ac91-593331d74b58",
+    "type": "sticky",
+    "x": 1677,
+    "y": 88,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "ea77b2be-43d2-50ec-aa88-6474a5727bfa"
+   },
+   {
+    "id": "3369342e-ac5d-52d5-adfc-37547920025e",
+    "type": "sticky",
+    "x": 1301,
+    "y": 276,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "ea77b2be-43d2-50ec-aa88-6474a5727bfa"
+   },
+   {
+    "id": "c3c887b5-f6a1-5812-a8c5-b625bb3fc364",
+    "type": "sticky",
+    "x": 1489,
+    "y": 276,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "ea77b2be-43d2-50ec-aa88-6474a5727bfa"
+   },
+   {
+    "id": "5ce94dbb-a30b-55ff-a220-b145b8ee0211",
+    "type": "sticky",
+    "x": 1677,
+    "y": 276,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "ea77b2be-43d2-50ec-aa88-6474a5727bfa"
+   },
+   {
+    "id": "8e078bf6-9651-595b-aa93-ac0f8f90dfee",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 513,
+    "y": 504,
+    "w": 76,
+    "h": 60,
+    "text": "T",
+    "fill": "#0e7a6f",
+    "stroke": "#0e7a6f",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 36,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "8f41fd5f-67b7-5b2e-aa40-538ccd31b3aa"
+   },
+   {
+    "id": "ca23d9fc-34da-5153-a805-7e33d440f65a",
+    "type": "sticky",
+    "x": 26,
+    "y": 580,
+    "w": 168,
+    "h": 168,
+    "text": "Le mobile avant l’ordinateur",
+    "fill": "#c2ece6",
+    "frameParentId": "8f41fd5f-67b7-5b2e-aa40-538ccd31b3aa"
+   },
+   {
+    "id": "3d9882b3-44a2-5b94-ab36-e9a11674aa58",
+    "type": "sticky",
+    "x": 214,
+    "y": 580,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c2ece6",
+    "frameParentId": "8f41fd5f-67b7-5b2e-aa40-538ccd31b3aa"
+   },
+   {
+    "id": "1fb2c232-e8fa-55f7-a628-5a21a8b44616",
+    "type": "sticky",
+    "x": 402,
+    "y": 580,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c2ece6",
+    "frameParentId": "8f41fd5f-67b7-5b2e-aa40-538ccd31b3aa"
+   },
+   {
+    "id": "48d0286d-43bd-5652-a1db-ec46808fe484",
+    "type": "sticky",
+    "x": 26,
+    "y": 768,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c2ece6",
+    "frameParentId": "8f41fd5f-67b7-5b2e-aa40-538ccd31b3aa"
+   },
+   {
+    "id": "3f40fbc0-95a8-5514-add9-37f8878495e9",
+    "type": "sticky",
+    "x": 214,
+    "y": 768,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c2ece6",
+    "frameParentId": "8f41fd5f-67b7-5b2e-aa40-538ccd31b3aa"
+   },
+   {
+    "id": "a0690ce2-5a99-5c3b-ac21-fb585fe166d3",
+    "type": "sticky",
+    "x": 402,
+    "y": 768,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c2ece6",
+    "frameParentId": "8f41fd5f-67b7-5b2e-aa40-538ccd31b3aa"
+   },
+   {
+    "id": "021d2fca-2eff-581e-a205-057016e7b138",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1150.5,
+    "y": 504,
+    "w": 76,
+    "h": 60,
+    "text": "E",
+    "fill": "#2a7f3f",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 36,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "061accda-e557-5d6c-a3ef-1bf992517581"
+   },
+   {
+    "id": "86ddecee-0799-5c23-aa4f-30d3eee04f42",
+    "type": "sticky",
+    "x": 663.5,
+    "y": 580,
+    "w": 168,
+    "h": 168,
+    "text": "Des étés plus chauds",
+    "fill": "#c9edcf",
+    "frameParentId": "061accda-e557-5d6c-a3ef-1bf992517581"
+   },
+   {
+    "id": "5e4379ff-d2aa-5aee-af3f-785eb60a23a8",
+    "type": "sticky",
+    "x": 851.5,
+    "y": 580,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "061accda-e557-5d6c-a3ef-1bf992517581"
+   },
+   {
+    "id": "1838af75-4f30-50c5-aaca-0d163aacda12",
+    "type": "sticky",
+    "x": 1039.5,
+    "y": 580,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "061accda-e557-5d6c-a3ef-1bf992517581"
+   },
+   {
+    "id": "665c7ae6-44c2-58ec-a4b7-ddd9da7b2c75",
+    "type": "sticky",
+    "x": 663.5,
+    "y": 768,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "061accda-e557-5d6c-a3ef-1bf992517581"
+   },
+   {
+    "id": "2490abdc-570f-5f2f-ab53-35d60f80c96e",
+    "type": "sticky",
+    "x": 851.5,
+    "y": 768,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "061accda-e557-5d6c-a3ef-1bf992517581"
+   },
+   {
+    "id": "9f3e8728-fe57-50e8-a1c0-5a8357ae53f9",
+    "type": "sticky",
+    "x": 1039.5,
+    "y": 768,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "061accda-e557-5d6c-a3ef-1bf992517581"
+   },
+   {
+    "id": "724146c6-2671-5589-a3ea-dfaedd8cf888",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1788,
+    "y": 504,
+    "w": 76,
+    "h": 60,
+    "text": "L",
+    "fill": "#c25700",
+    "stroke": "#c25700",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 36,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "9d8de191-2ea1-5602-af0d-ee4a2743f958"
+   },
+   {
+    "id": "8f11db53-e636-581c-a231-7af318117ee7",
+    "type": "sticky",
+    "x": 1301,
+    "y": 580,
+    "w": 168,
+    "h": 168,
+    "text": "Nouvelle règle d’accessibilité",
+    "fill": "#ffdcb8",
+    "frameParentId": "9d8de191-2ea1-5602-af0d-ee4a2743f958"
+   },
+   {
+    "id": "4d0e74d6-c28c-5b3b-a7fd-bf6eab172c62",
+    "type": "sticky",
+    "x": 1489,
+    "y": 580,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "9d8de191-2ea1-5602-af0d-ee4a2743f958"
+   },
+   {
+    "id": "43fe926a-5477-5367-a1a1-f357020e3bde",
+    "type": "sticky",
+    "x": 1677,
+    "y": 580,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "9d8de191-2ea1-5602-af0d-ee4a2743f958"
+   },
+   {
+    "id": "f8755650-e030-5153-af9b-60d61b1a4a5d",
+    "type": "sticky",
+    "x": 1301,
+    "y": 768,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "9d8de191-2ea1-5602-af0d-ee4a2743f958"
+   },
+   {
+    "id": "7336c177-e34c-5c05-ad94-8c524184294e",
+    "type": "sticky",
+    "x": 1489,
+    "y": 768,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "9d8de191-2ea1-5602-af0d-ee4a2743f958"
+   },
+   {
+    "id": "a8c1dc3b-4db9-5b4b-ace4-c2f1b2a0988f",
+    "type": "sticky",
+    "x": 1677,
+    "y": 768,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "9d8de191-2ea1-5602-af0d-ee4a2743f958"
+   }
+  ]
+ }
+}

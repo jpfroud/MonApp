@@ -1,0 +1,26 @@
+{
+ "name": "Goal tree",
+ "description": "Work down from the aim to objectives and then actions, to check that every action serves a purpose.",
+ "guide": "45 min to 1 h · 2–8 people",
+ "keywords": "goal hierarchy breakdown why how aims actions cascade",
+ "texts": {
+  "Arbre des objectifs": "Goal tree",
+  "En descendant, on répond à « comment ? ». En remontant, à « pourquoi ? ». Une action sans branche est peut-être inutile.": "Going down answers “how?”. Going up answers “why?”. An action with no branch may not be needed.",
+  "45 min à 1 h · 2 à 8 personnes": "45 min to 1 h · 2–8 people",
+  "Notre but : redonner envie de venir à la bibliothèque": "Our aim: make people want to come back to the library",
+  "Ouvrir quand les gens sont libres": "Open when people are free",
+  "Ouvrir le dimanche": "Open on Sundays",
+  "Un casier de retrait": "Pick-up lockers",
+  "Et aussi…": "And also…",
+  "Donner une raison de rester": "Give a reason to stay",
+  "Un coin café": "A coffee corner",
+  "Des tables calmes": "Quiet tables",
+  "Faire savoir ce qui existe": "Let people know what we have",
+  "Une vitrine par mois": "A new display every month",
+  "Un mot dans les écoles": "A note to schools",
+  "Questions pour vérifier l’arbre": "Questions to check the tree",
+  "Si nous faisons tout cela, le but est-il atteint ?": "If we do all this, will we reach the aim?",
+  "Quelle action sert deux objectifs ?": "Which action serves two objectives?",
+  "Laquelle peut-on abandonner sans dommage ?": "Which one could we drop without harm?"
+ }
+}

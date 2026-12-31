@@ -358,6 +358,53 @@ export function stickyLabelOverflows(object: BoardObject, format?: BoardLabelTex
   return Boolean(object.text?.trim()) && stickyLabel(object, format).overflows;
 }
 
+/** Tout le texte se voit, jambages compris, sans mot coupé entre deux lignes ni signe resté seul sur la dernière. */
+export function labelIsWhole(object: BoardObject, format?: BoardLabelTextFormat) {
+  if (!object.text?.trim()) return true;
+  const source = normalizeBoardRichTextLines(object.text);
+  const layout = object.type === 'sticky' ? stickyLabel(object, format) : shapeLayout(object, source, format);
+  const { overflows, lines, offset, leading, baseline, size } = layout;
+  if (overflows) return false;
+  if (object.type !== 'text') {
+    // Le dessin s’arrête au bord de la boîte : une ligne dont la base tient peut encore y perdre le bas de ses lettres.
+    const room = object.type === 'sticky' ? stickyTextBox(object).height : shapeRoom(object).height;
+    if (offset + (lines.length - 1) * leading + baseline + size * 0.22 > room + 0.5) return false;
+  }
+  let read = 0, places: Set<number> | undefined;
+  return lines.every((line, index) => {
+    const shown = (typeof line === 'string' ? line : source.slice(line.start, line.end)).trim();
+    const start = source.indexOf(shown, read);
+    if (start < 0) return true;
+    read = start + shown.length;
+    if (!index || /[\n\r]/u.test(source.slice(source.slice(0, start).trimEnd().length, start))) return true;
+    if (/^[^\p{L}\p{N}]{1,2}$/u.test(shown)) return false;
+    if (/\s/u.test(source[start - 1] ?? ' ')) return true;
+    // Une langue sans espace, un trait d’union, une adresse : seules comptent les coupures que Canevif fait lui-même entre deux mots.
+    if (!places) {
+      places = new Set();
+      let at = 0;
+      for (const paragraph of source.split('\n')) { for (const token of lineTokens(paragraph)) { places.add(at); at += token.length; } at += 1; }
+    }
+    return places.has(start) || wrapsBetweenCharacters(source[start - 1] + shown[0]);
+  });
+}
+
+function shapeRoom(object: BoardObject) {
+  const { padding } = textStyle(object), { box } = shapeLabelArea(object), inset = shapeLabelInset(shapeLabelArea(object), padding);
+  return { width: box.w - inset * 2, height: box.h - inset * 2 };
+}
+
+function shapeLayout(object: BoardObject, source: string, format?: BoardLabelTextFormat) {
+  const { padding, textColor } = textStyle(object), area = object.type === 'text' ? undefined : shapeLabelArea(object), inset = area ? shapeLabelInset(area, padding) : padding;
+  const { w, h } = area?.box ?? object;
+  return richCanvasLayout(object, source, format?.label.basis === source ? format : plainLabelFormat(source), { x: 0, y: 0, width: w - inset * 2, height: area ? h - inset * 2 : Infinity }, textColor);
+}
+
+/** Distance du haut d’un texte libre à sa première ligne d’écriture. */
+export function textBaseline(object: BoardObject, format?: BoardLabelTextFormat) {
+  return textStyle(object).padding + shapeLayout(object, normalizeBoardRichTextLines(object.text ?? ''), format).baseline;
+}
+
 /** Une partie du texte d’une forme ne se voit pas : la forme est trop petite pour la taille choisie. */
 export function shapeLabelOverflows(object: BoardObject, format?: BoardLabelTextFormat) {
   if (!object.text?.trim()) return false;

@@ -1,0 +1,24 @@
+{
+ "name": "Pros and cons",
+ "description": "Weigh a decision in writing: arguments on both sides, how much each one weighs, and what would change your mind.",
+ "guide": "20–30 min · 1–10 people",
+ "keywords": "advantages disadvantages choice scales arguments decide",
+ "texts": {
+  "1": "1",
+  "2": "2",
+  "3": "3",
+  "Pour et contre": "Pros and cons",
+  "Tout le monde cherche d’abord les « pour », puis tout le monde cherche les « contre ». Donnez ensuite un poids de 1 à 3 à chacun.": "Everyone looks for the pros first, then everyone looks for the cons. Then weight each one from 1 to 3.",
+  "20 à 30 min · 1 à 10 personnes": "20–30 min · 1–10 people",
+  "Faut-il passer à la semaine de quatre jours ?": "Should we move to a four-day week?",
+  "Pour": "Pros",
+  "Une journée sans réunion": "A day with no meetings",
+  "Plus facile de recruter": "Easier to hire",
+  "Contre": "Cons",
+  "L’accueil fermé un jour de plus": "Front desk closed one more day",
+  "Des journées plus longues": "Longer days",
+  "Notre décision": "Our decision",
+  "Ce qui nous ferait changer d’avis": "What would change our mind",
+  "Quand nous la reverrons": "When we will review it"
+ }
+}

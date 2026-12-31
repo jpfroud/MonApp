@@ -1,10 +1,12 @@
 {
  "name": "Iteration planning",
  "description": "One goal, the time the team has, then the tasks it commits to finishing.",
+ "guide": "1 h to 1 h 30 min · 3–9 people",
  "keywords": "sprint planning scrum backlog capacity team agile",
  "texts": {
   "Planifier une itération": "Iteration planning",
   "Deux semaines, un seul but. Mieux vaut finir cinq tâches qu’en commencer dix.": "Two weeks, one goal. Better to finish five tasks than to start ten.",
+  "1 h à 1 h 30 · 3 à 9 personnes": "1 h to 1 h 30 min · 3–9 people",
   "1. Notre but": "1. Our goal",
   "À la fin, les usagers pourront…": "By the end, people will be able to…",
   "2. Notre temps disponible": "2. Our available time",

@@ -20,7 +20,7 @@
 - **Think together.** Sticky notes, shapes, arrows, drawing, images, tables and mind maps on a boundless canvas. Everyone sees the others type.
 - **Facilitate.** Timer, voting, private mode, polls and quizzes, and presentations everyone follows.
 - **Share.** One permission per person, links for visitors without an account (over HTTPS), comments with mentions.
-- **Start fast.** 28 templates; imports from PDF, Excel, Word, PowerPoint, Visio, Draw.io and Mermaid; exports to PNG, PDF, SVG, PowerPoint and CSV.
+- **Start fast.** 118 templates; imports from PDF, Excel, Word, PowerPoint, Visio, Draw.io and Mermaid; exports to PNG, PDF, SVG, PowerPoint and CSV.
 - **Administer.** Workspaces and rooms, OpenID Connect single sign-on, SCIM directory, audit log. Sign-on and directory are off until configured.
 - **Optional.** An OpenAI-compatible AI that you connect yourself. Without that setting, no text leaves the server.
 
@@ -88,7 +88,7 @@ Found a vulnerability? Follow [SECURITY.md](SECURITY.md#english) and do not open
 
 **Checked automatically**: user journeys in Chromium, Firefox and WebKit; the server on a real PostgreSQL 16; the image and Docker setup on Linux; manifests accepted by a real Kubernetes API; the scripts on real Windows, with Docker and Kubernetes simulated.
 
-**Checked by hand**: one and several pods on a throwaway Kubernetes, with 120 simulated people and induced failures; update and rollback from the previous version, 1.0.9, with Docker, one pod and several pods, on Linux. One person installed `17b1daa` on Docker Desktop’s Kubernetes, on Windows; nobody has done so with 1.0.10 yet.
+**Checked by hand**: one and several pods on a throwaway Kubernetes, with 120 simulated people and induced failures; update and rollback from the previous version, 1.0.10, with Docker, one pod and several pods, on Linux. One person installed `17b1daa` on Docker Desktop’s Kubernetes, on Windows; nobody has done so with 1.0.11 yet.
 
 **Never tried**: a real OpenShift, a cluster of several real machines (three simulated nodes have been), a real Safari or phone, a screen reader, a real identity provider, a real AI model.
 

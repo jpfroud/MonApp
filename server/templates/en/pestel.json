@@ -1,0 +1,31 @@
+{
+ "name": "PESTEL analysis",
+ "description": "Six families of outside trends to watch before setting a strategy or starting a long project.",
+ "guide": "1 h to 1 h 30 min · 3–10 people",
+ "keywords": "political economic social technological environmental legal context trends scan",
+ "texts": {
+  "Analyse PESTEL": "PESTEL analysis",
+  "Ce que vous ne contrôlez pas, mais qui vous touchera. Notez des faits datés, puis marquez les trois qui comptent le plus.": "What is outside your control but will still affect you. Write dated facts, then mark the three that matter most.",
+  "1 h à 1 h 30 · 3 à 10 personnes": "1 h to 1 h 30 min · 3–10 people",
+  "Politique": "Political",
+  "P": "P",
+  "Élections locales au printemps": "Local elections in the spring",
+  "Économique": "Economic",
+  "E": "E",
+  "Coût de l’énergie en hausse": "Rising energy costs",
+  "Social": "Social",
+  "S": "S",
+  "Une population plus âgée": "An aging population",
+  "Technologique": "Technological",
+  "T": "T",
+  "Le mobile avant l’ordinateur": "Phones before computers",
+  "Écologique": "Environmental",
+  "Des étés plus chauds": "Hotter summers",
+  "Légal": "Legal",
+  "L": "L",
+  "Nouvelle règle d’accessibilité": "New accessibility rule",
+  "Les trois évolutions qui comptent le plus": "The three trends that matter most",
+  "Ce qu’elles changent pour nous": "What they change for us",
+  "Ce que nous faisons dès maintenant": "What we do now"
+ }
+}

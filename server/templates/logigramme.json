@@ -1,0 +1,683 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Logigramme",
+ "description": "Un schéma de décision prêt à reprendre, avec sa légende : début, action, question, document et fin.",
+ "category": "diagrams",
+ "also": [
+  "solving",
+  "services"
+ ],
+ "guide": "20 à 45 min · 1 à 6 personnes",
+ "keywords": "organigramme procédure algorithme étapes diagramme de flux processus",
+ "scene": {
+  "objects": [
+   {
+    "id": "28637af3-047d-5ba0-a668-e48600340709",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1960,
+    "h": 80,
+    "text": "Logigramme",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "879174c2-e6dd-5de8-a115-95bc41f0a9ed",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1960,
+    "h": 37,
+    "text": "Un verbe par action, une question par losange. Tirez une flèche depuis le bord d’une forme : la suivante se crée au bout.",
+    "fontSize": 24
+   },
+   {
+    "id": "4cb848b9-f6ec-530a-ae7c-5f28bed6f27f",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 327,
+    "h": 44,
+    "text": "20 à 45 min · 1 à 6 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "32a8f4ed-2038-5247-a947-5e052312a94d",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": 60,
+    "w": 250,
+    "h": 110,
+    "text": "Demande d’un livre",
+    "fill": "#c9edcf",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 3,
+    "textColor": "#1d5b2c",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "figure": "terminator"
+   },
+   {
+    "id": "e00ab294-f526-5ad4-a703-832cc6d99108",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 310,
+    "y": 60,
+    "w": 250,
+    "h": 110,
+    "text": "Chercher dans le catalogue",
+    "fill": "#f0f6fe",
+    "stroke": "#1c65c2",
+    "strokeWidth": 3,
+    "textColor": "#143f78",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "f2e12f20-7e30-50a7-a6c7-ecc2dd8033c8",
+    "type": "rect",
+    "shape": "diamond",
+    "x": 620,
+    "y": 5,
+    "w": 320,
+    "h": 220,
+    "text": "En rayon ?",
+    "fill": "#fffbe6",
+    "stroke": "#d9b200",
+    "strokeWidth": 3,
+    "textColor": "#5c4a00",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "97c2b89f-2e8c-5019-a406-614e1f04c7d4",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1030,
+    "y": 60,
+    "w": 250,
+    "h": 110,
+    "text": "Prêter le livre",
+    "fill": "#f0f6fe",
+    "stroke": "#1c65c2",
+    "strokeWidth": 3,
+    "textColor": "#143f78",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "e5c796a1-0d3f-5673-ae2e-638b20c77738",
+    "type": "rect",
+    "shape": "rectangle",
+    "x": 1340,
+    "y": 60,
+    "w": 250,
+    "h": 110,
+    "text": "Fiche de prêt",
+    "fill": "#f7f3fd",
+    "stroke": "#6f45c9",
+    "strokeWidth": 3,
+    "textColor": "#4a2a8c",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "figure": "document"
+   },
+   {
+    "id": "1cf87729-d106-5d16-a213-b3e709804ded",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1660,
+    "y": 60,
+    "w": 250,
+    "h": 110,
+    "text": "Livre rendu",
+    "fill": "#f9d3e0",
+    "stroke": "#c2255c",
+    "strokeWidth": 3,
+    "textColor": "#8a1c46",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "figure": "terminator"
+   },
+   {
+    "id": "0e48fbc5-c25a-52a1-a16a-525a44fa71c5",
+    "type": "rect",
+    "shape": "diamond",
+    "x": 620,
+    "y": 330,
+    "w": 320,
+    "h": 220,
+    "text": "Ailleurs ?",
+    "fill": "#fffbe6",
+    "stroke": "#d9b200",
+    "strokeWidth": 3,
+    "textColor": "#5c4a00",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "e352b2a3-2243-52f6-a644-2095da7b4f94",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1030,
+    "y": 385,
+    "w": 250,
+    "h": 110,
+    "text": "Le faire venir",
+    "fill": "#f0f6fe",
+    "stroke": "#1c65c2",
+    "strokeWidth": 3,
+    "textColor": "#143f78",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "4068a0b4-7b43-5a32-aeaa-55a2107e2b6b",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 310,
+    "y": 385,
+    "w": 250,
+    "h": 110,
+    "text": "Proposer un autre titre",
+    "fill": "#f0f6fe",
+    "stroke": "#1c65c2",
+    "strokeWidth": 3,
+    "textColor": "#143f78",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "3a78e3dd-9bd3-5d41-a8ee-49a51eabd830",
+    "type": "connector",
+    "x": 125,
+    "y": 115,
+    "w": 310,
+    "h": 0,
+    "fromId": "32a8f4ed-2038-5247-a947-5e052312a94d",
+    "toId": "e00ab294-f526-5ad4-a703-832cc6d99108",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 310,
+      "y": 0
+     },
+     {
+      "x": 1,
+      "y": 0
+     },
+     {
+      "x": -1,
+      "y": 0
+     }
+    ],
+    "lineRoute": "elbow",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 3
+   },
+   {
+    "id": "5d9222fe-cd48-516b-aa68-05829d08a62e",
+    "type": "connector",
+    "x": 435,
+    "y": 115,
+    "w": 345,
+    "h": 0,
+    "fromId": "e00ab294-f526-5ad4-a703-832cc6d99108",
+    "toId": "f2e12f20-7e30-50a7-a6c7-ecc2dd8033c8",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 345,
+      "y": 0
+     },
+     {
+      "x": 1,
+      "y": 0
+     },
+     {
+      "x": -1,
+      "y": 0
+     }
+    ],
+    "lineRoute": "elbow",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 3
+   },
+   {
+    "id": "33b34805-b2d6-54aa-a95a-1330ffa7f6df",
+    "type": "connector",
+    "x": 780,
+    "y": 115,
+    "w": 375,
+    "h": 0,
+    "fromId": "f2e12f20-7e30-50a7-a6c7-ecc2dd8033c8",
+    "toId": "97c2b89f-2e8c-5019-a406-614e1f04c7d4",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 375,
+      "y": 0
+     },
+     {
+      "x": 1,
+      "y": 0
+     },
+     {
+      "x": -1,
+      "y": 0
+     }
+    ],
+    "lineRoute": "elbow",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 3,
+    "text": "Oui"
+   },
+   {
+    "id": "4034cca7-d34f-5328-a804-e2b82d7478b4",
+    "type": "connector",
+    "x": 1155,
+    "y": 115,
+    "w": 310,
+    "h": 0,
+    "fromId": "97c2b89f-2e8c-5019-a406-614e1f04c7d4",
+    "toId": "e5c796a1-0d3f-5673-ae2e-638b20c77738",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 310,
+      "y": 0
+     },
+     {
+      "x": 1,
+      "y": 0
+     },
+     {
+      "x": -1,
+      "y": 0
+     }
+    ],
+    "lineRoute": "elbow",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 3
+   },
+   {
+    "id": "899137f6-8704-5708-a347-6496340113eb",
+    "type": "connector",
+    "x": 1465,
+    "y": 115,
+    "w": 320,
+    "h": 0,
+    "fromId": "e5c796a1-0d3f-5673-ae2e-638b20c77738",
+    "toId": "1cf87729-d106-5d16-a213-b3e709804ded",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 320,
+      "y": 0
+     },
+     {
+      "x": 1,
+      "y": 0
+     },
+     {
+      "x": -1,
+      "y": 0
+     }
+    ],
+    "lineRoute": "elbow",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 3
+   },
+   {
+    "id": "dac6d7f4-d24a-5d70-a169-90a427abe7a8",
+    "type": "connector",
+    "x": 780,
+    "y": 115,
+    "w": 0,
+    "h": 325,
+    "fromId": "f2e12f20-7e30-50a7-a6c7-ecc2dd8033c8",
+    "toId": "0e48fbc5-c25a-52a1-a16a-525a44fa71c5",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 325
+     },
+     {
+      "x": 0,
+      "y": 1
+     },
+     {
+      "x": 0,
+      "y": -1
+     }
+    ],
+    "lineRoute": "elbow",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 3,
+    "text": "Non"
+   },
+   {
+    "id": "670b940e-9cc8-528c-a05b-d3e2604e2710",
+    "type": "connector",
+    "x": 780,
+    "y": 440,
+    "w": 375,
+    "h": 0,
+    "fromId": "0e48fbc5-c25a-52a1-a16a-525a44fa71c5",
+    "toId": "e352b2a3-2243-52f6-a644-2095da7b4f94",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 375,
+      "y": 0
+     },
+     {
+      "x": 1,
+      "y": 0
+     },
+     {
+      "x": -1,
+      "y": 0
+     }
+    ],
+    "lineRoute": "elbow",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 3,
+    "text": "Oui"
+   },
+   {
+    "id": "2eb31884-b1de-5061-a4f5-7b5519e32deb",
+    "type": "connector",
+    "x": 1155,
+    "y": 115,
+    "w": 0,
+    "h": 325,
+    "fromId": "e352b2a3-2243-52f6-a644-2095da7b4f94",
+    "toId": "97c2b89f-2e8c-5019-a406-614e1f04c7d4",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 325
+     },
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": -1
+     },
+     {
+      "x": 0,
+      "y": 1
+     }
+    ],
+    "lineRoute": "elbow",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 3
+   },
+   {
+    "id": "88d0449b-6e24-5ef3-a0ba-dc8d9801f5b9",
+    "type": "connector",
+    "x": 435,
+    "y": 440,
+    "w": 345,
+    "h": 0,
+    "fromId": "0e48fbc5-c25a-52a1-a16a-525a44fa71c5",
+    "toId": "4068a0b4-7b43-5a32-aeaa-55a2107e2b6b",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 345,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": -1,
+      "y": 0
+     },
+     {
+      "x": 1,
+      "y": 0
+     }
+    ],
+    "lineRoute": "elbow",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 3,
+    "text": "Non"
+   },
+   {
+    "id": "49c78cad-fa73-57a4-a38e-a927519f3bd9",
+    "type": "connector",
+    "x": 435,
+    "y": 115,
+    "w": 0,
+    "h": 325,
+    "fromId": "4068a0b4-7b43-5a32-aeaa-55a2107e2b6b",
+    "toId": "e00ab294-f526-5ad4-a703-832cc6d99108",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 325
+     },
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": -1
+     },
+     {
+      "x": 0,
+      "y": 1
+     }
+    ],
+    "lineRoute": "elbow",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 3,
+    "linePattern": "dashed"
+   },
+   {
+    "id": "93626ea7-edc5-55d5-a1a5-0a64ccb81ea3",
+    "type": "frame",
+    "x": 0,
+    "y": 630,
+    "w": 1960,
+    "h": 230,
+    "text": "Légende, à copier pour vos propres étapes",
+    "fill": "#f5f7f9",
+    "stroke": "#e3e9ee",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "5fc85aa4-b5c7-5291-ab38-ee83da2e8ba6",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 32,
+    "y": 702,
+    "w": 286,
+    "h": 130,
+    "text": "Début, fin",
+    "fill": "#c9edcf",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 3,
+    "textColor": "#1d5b2c",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "93626ea7-edc5-55d5-a1a5-0a64ccb81ea3",
+    "figure": "terminator"
+   },
+   {
+    "id": "a5d277a3-af6a-5dd1-a039-fd4f0dea9b9c",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 354,
+    "y": 702,
+    "w": 286,
+    "h": 130,
+    "text": "Action",
+    "fill": "#f0f6fe",
+    "stroke": "#1c65c2",
+    "strokeWidth": 3,
+    "textColor": "#143f78",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "93626ea7-edc5-55d5-a1a5-0a64ccb81ea3"
+   },
+   {
+    "id": "3bea6518-a72b-5e0f-a457-9d0f91fd991c",
+    "type": "rect",
+    "shape": "diamond",
+    "x": 676,
+    "y": 702,
+    "w": 286,
+    "h": 130,
+    "text": "Question",
+    "fill": "#fffbe6",
+    "stroke": "#d9b200",
+    "strokeWidth": 3,
+    "textColor": "#5c4a00",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "93626ea7-edc5-55d5-a1a5-0a64ccb81ea3"
+   },
+   {
+    "id": "d530b00c-3ddb-5037-a639-70b677386766",
+    "type": "rect",
+    "shape": "rectangle",
+    "x": 998,
+    "y": 702,
+    "w": 286,
+    "h": 130,
+    "text": "Document",
+    "fill": "#f7f3fd",
+    "stroke": "#6f45c9",
+    "strokeWidth": 3,
+    "textColor": "#4a2a8c",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "93626ea7-edc5-55d5-a1a5-0a64ccb81ea3",
+    "figure": "document"
+   },
+   {
+    "id": "cb97d81d-17cb-5a9c-a0f8-f91c5baed7f6",
+    "type": "rect",
+    "shape": "rectangle",
+    "x": 1320,
+    "y": 702,
+    "w": 286,
+    "h": 130,
+    "text": "Données",
+    "fill": "#ecfaf8",
+    "stroke": "#0e7a6f",
+    "strokeWidth": 3,
+    "textColor": "#0b544c",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "93626ea7-edc5-55d5-a1a5-0a64ccb81ea3",
+    "figure": "cylinder"
+   },
+   {
+    "id": "5e415e09-cd7f-57c9-a970-d718a9f69e37",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1642,
+    "y": 702,
+    "w": 286,
+    "h": 130,
+    "text": "Attente",
+    "fill": "#fff5eb",
+    "stroke": "#c25700",
+    "strokeWidth": 3,
+    "textColor": "#7a3b00",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "93626ea7-edc5-55d5-a1a5-0a64ccb81ea3",
+    "figure": "delay"
+   }
+  ]
+ }
+}

@@ -1,0 +1,31 @@
+{
+ "name": "Concept map",
+ "description": "Connect ideas with short phrases to show how a topic holds together.",
+ "guide": "20–40 min · 1–6 people",
+ "keywords": "relationships links knowledge network understand summarize diagram",
+ "texts": {
+  "Carte de concepts": "Concept map",
+  "Chaque flèche se lit comme une phrase : « les abeilles fécondent les fleurs ». Si la phrase est bancale, changez le mot sur la flèche.": "Each arrow reads like a sentence: “bees pollinate flowers”. If the sentence sounds wrong, change the word on the arrow.",
+  "20 à 40 min · 1 à 6 personnes": "20–40 min · 1–6 people",
+  "Abeilles": "Bees",
+  "Fleurs": "Flowers",
+  "Miel": "Honey",
+  "Ruche": "Hive",
+  "Fruits": "Fruit",
+  "Graines": "Seeds",
+  "Humains": "People",
+  "Pesticides": "Pesticides",
+  "fécondent": "pollinate",
+  "produisent": "make",
+  "vivent dans": "live in",
+  "deviennent": "become",
+  "donnent": "produce",
+  "nourrit": "feeds",
+  "répandent": "spread",
+  "protégée par": "protected by",
+  "Idées à relier": "Ideas to connect",
+  "La sécheresse": "Drought",
+  "Le marché": "The market",
+  "Les papillons": "Butterflies"
+ }
+}

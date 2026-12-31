@@ -1,0 +1,632 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "De l’observation à l’idée",
+ "description": "Passer de ce que l’on a vu à ce que cela veut dire, puis à ce que l’on propose, sans sauter d’étape.",
+ "category": "research",
+ "also": [
+  "design-thinking",
+  "product",
+  "services"
+ ],
+ "guide": "1 h à 1 h 30 · 2 à 6 personnes",
+ "keywords": "synthèse recherche enseignements insights verbatims recommandations analyse",
+ "scene": {
+  "objects": [
+   {
+    "id": "80dac0a3-d73b-55af-ad16-25a2774c3658",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 2000,
+    "h": 80,
+    "text": "De l’observation à l’idée",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "e3d75570-d9a9-5c90-acae-ac9ee904b69a",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 2000,
+    "h": 37,
+    "text": "Remplissez ligne par ligne, de gauche à droite. Une idée sans observation à sa gauche est une envie, pas un résultat.",
+    "fontSize": 24
+   },
+   {
+    "id": "54354075-736d-5dbc-a664-cc78ab434ce4",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 327,
+    "h": 44,
+    "text": "1 h à 1 h 30 · 2 à 6 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "2fcd687e-918e-5c43-affa-66fff27ef35f",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": 0,
+    "w": 600,
+    "h": 64,
+    "text": "Ce que nous avons vu",
+    "fill": "#5c4a00",
+    "stroke": "#5c4a00",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "ae9bdcf0-d92e-5bb3-add4-715aea4b00b1",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": 70,
+    "w": 600,
+    "h": 52,
+    "text": "Un fait, une phrase entendue",
+    "fill": "#fffbe6",
+    "stroke": "#d9b200",
+    "strokeWidth": 2,
+    "textColor": "#5c4a00",
+    "fontSize": 20,
+    "textAlign": "center"
+   },
+   {
+    "id": "7882a4bb-0867-5d05-a985-c84cd8d28194",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 630,
+    "y": 0,
+    "w": 560,
+    "h": 64,
+    "text": "Ce que cela veut dire",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "b08d9942-f6fa-5004-a2bf-eb7f2ddc0929",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 630,
+    "y": 70,
+    "w": 560,
+    "h": 52,
+    "text": "Le besoin derrière le geste",
+    "fill": "#f0f6fe",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#143f78",
+    "fontSize": 20,
+    "textAlign": "center"
+   },
+   {
+    "id": "3b261129-c8e3-58cb-a7dd-1bd0221e7f33",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1220,
+    "y": 0,
+    "w": 560,
+    "h": 64,
+    "text": "Ce que nous proposons",
+    "fill": "#2a7f3f",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "e004f220-9b61-56f6-a6f9-b96f6f70804b",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1220,
+    "y": 70,
+    "w": 560,
+    "h": 52,
+    "text": "Une piste à essayer",
+    "fill": "#f1faf2",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 2,
+    "textColor": "#1d5b2c",
+    "fontSize": 20,
+    "textAlign": "center"
+   },
+   {
+    "id": "85b58d9d-1e5f-5cff-a318-a0eb97afd7e0",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1810,
+    "y": 0,
+    "w": 190,
+    "h": 64,
+    "text": "Certitude",
+    "fill": "#6f45c9",
+    "stroke": "#6f45c9",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "1e23b628-e8b2-502a-a291-991258316905",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1810,
+    "y": 70,
+    "w": 190,
+    "h": 52,
+    "text": "Vu chez…",
+    "fill": "#f7f3fd",
+    "stroke": "#6f45c9",
+    "strokeWidth": 2,
+    "textColor": "#4a2a8c",
+    "fontSize": 16,
+    "textAlign": "center"
+   },
+   {
+    "id": "aab1f680-dbaf-5bb6-abfe-ceec0e1a7cd4",
+    "type": "sticky",
+    "x": 0,
+    "y": 150,
+    "w": 600,
+    "h": 176,
+    "text": "Sept personnes notent leur numéro de dossier sur la main",
+    "fill": "#fff2a8"
+   },
+   {
+    "id": "9ce3f2f9-932b-5580-a99a-08a1f364a0b1",
+    "type": "sticky",
+    "x": 630,
+    "y": 150,
+    "w": 560,
+    "h": 176,
+    "text": "Elles ont peur de ne pas le retrouver",
+    "fill": "#cfe4fb"
+   },
+   {
+    "id": "f23afcbc-d32b-51b6-a8c9-9ae2e5b18b88",
+    "type": "sticky",
+    "x": 1220,
+    "y": 150,
+    "w": 560,
+    "h": 176,
+    "text": "L’envoyer par message dès le dépôt",
+    "fill": "#c9edcf"
+   },
+   {
+    "id": "c196c645-aa4b-5ad2-a644-c5ebc6efb8d2",
+    "type": "connector",
+    "x": 300,
+    "y": 238,
+    "w": 610,
+    "h": 0,
+    "fromId": "aab1f680-dbaf-5bb6-abfe-ceec0e1a7cd4",
+    "toId": "9ce3f2f9-932b-5580-a99a-08a1f364a0b1",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 610,
+      "y": 0
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 4
+   },
+   {
+    "id": "ecc78457-0bf8-53bd-a6fe-fc2cf78390a6",
+    "type": "connector",
+    "x": 910,
+    "y": 238,
+    "w": 590,
+    "h": 0,
+    "fromId": "9ce3f2f9-932b-5580-a99a-08a1f364a0b1",
+    "toId": "f23afcbc-d32b-51b6-a8c9-9ae2e5b18b88",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 590,
+      "y": 0
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 4
+   },
+   {
+    "id": "ec3d1223-c612-56f7-aae0-4bd7972d865e",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1830,
+    "y": 163,
+    "w": 150,
+    "h": 150,
+    "text": "7 sur 9",
+    "fill": "#f7f3fd",
+    "stroke": "#6f45c9",
+    "strokeWidth": 3,
+    "textColor": "#4a2a8c",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "fca8a16e-053e-55bf-ad5f-dc95ae9fe73c",
+    "type": "sticky",
+    "x": 0,
+    "y": 350,
+    "w": 600,
+    "h": 176,
+    "text": "« J’ai attendu la réponse sans oser partir en vacances »",
+    "fill": "#fff2a8"
+   },
+   {
+    "id": "71d6db37-2c7c-5e5f-a27b-5e00f4e81bbe",
+    "type": "sticky",
+    "x": 630,
+    "y": 350,
+    "w": 560,
+    "h": 176,
+    "text": "Ne pas savoir est pire qu’attendre",
+    "fill": "#cfe4fb"
+   },
+   {
+    "id": "02c6bd5f-ff67-5204-a711-ed67bb535605",
+    "type": "sticky",
+    "x": 1220,
+    "y": 350,
+    "w": 560,
+    "h": 176,
+    "text": "Afficher un délai habituel",
+    "fill": "#c9edcf"
+   },
+   {
+    "id": "971939ad-23e2-5d44-a1f6-70cebd14a283",
+    "type": "connector",
+    "x": 300,
+    "y": 438,
+    "w": 610,
+    "h": 0,
+    "fromId": "fca8a16e-053e-55bf-ad5f-dc95ae9fe73c",
+    "toId": "71d6db37-2c7c-5e5f-a27b-5e00f4e81bbe",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 610,
+      "y": 0
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 4
+   },
+   {
+    "id": "bb6dfd2a-7ef7-559a-a13b-000274597d21",
+    "type": "connector",
+    "x": 910,
+    "y": 438,
+    "w": 590,
+    "h": 0,
+    "fromId": "71d6db37-2c7c-5e5f-a27b-5e00f4e81bbe",
+    "toId": "02c6bd5f-ff67-5204-a711-ed67bb535605",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 590,
+      "y": 0
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 4
+   },
+   {
+    "id": "0b0c266d-5b42-5bb6-a017-fa189b8724c5",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1830,
+    "y": 363,
+    "w": 150,
+    "h": 150,
+    "text": "4 sur 9",
+    "fill": "#f7f3fd",
+    "stroke": "#6f45c9",
+    "strokeWidth": 3,
+    "textColor": "#4a2a8c",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "237ab08a-ad63-5583-a182-078d7840801d",
+    "type": "sticky",
+    "x": 0,
+    "y": 550,
+    "w": 600,
+    "h": 176,
+    "text": "",
+    "fill": "#fff2a8"
+   },
+   {
+    "id": "10debfbf-fefd-5111-aaa1-8492f4188e16",
+    "type": "sticky",
+    "x": 630,
+    "y": 550,
+    "w": 560,
+    "h": 176,
+    "text": "",
+    "fill": "#cfe4fb"
+   },
+   {
+    "id": "b34d8ffb-131d-557a-a331-4ad055c61999",
+    "type": "sticky",
+    "x": 1220,
+    "y": 550,
+    "w": 560,
+    "h": 176,
+    "text": "",
+    "fill": "#c9edcf"
+   },
+   {
+    "id": "981ae473-e0a2-5356-a340-e76c3fe52b2e",
+    "type": "connector",
+    "x": 300,
+    "y": 638,
+    "w": 610,
+    "h": 0,
+    "fromId": "237ab08a-ad63-5583-a182-078d7840801d",
+    "toId": "10debfbf-fefd-5111-aaa1-8492f4188e16",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 610,
+      "y": 0
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 4
+   },
+   {
+    "id": "932fba26-0a7f-58c8-aea2-bca5cb3c348d",
+    "type": "connector",
+    "x": 910,
+    "y": 638,
+    "w": 590,
+    "h": 0,
+    "fromId": "10debfbf-fefd-5111-aaa1-8492f4188e16",
+    "toId": "b34d8ffb-131d-557a-a331-4ad055c61999",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 590,
+      "y": 0
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 4
+   },
+   {
+    "id": "358b9aed-e1d3-501e-a1cd-204a0f1ce8fb",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1830,
+    "y": 563,
+    "w": 150,
+    "h": 150,
+    "text": "",
+    "fill": "#f7f3fd",
+    "stroke": "#6f45c9",
+    "strokeWidth": 3,
+    "textColor": "#4a2a8c",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "c928d7d0-8be1-501a-af18-635fab7af068",
+    "type": "sticky",
+    "x": 0,
+    "y": 750,
+    "w": 600,
+    "h": 176,
+    "text": "",
+    "fill": "#fff2a8"
+   },
+   {
+    "id": "ad4c9178-7956-58c6-ab7d-e0813460e4a0",
+    "type": "sticky",
+    "x": 630,
+    "y": 750,
+    "w": 560,
+    "h": 176,
+    "text": "",
+    "fill": "#cfe4fb"
+   },
+   {
+    "id": "6af749a3-95ef-5ee6-a5f1-9a102acf2687",
+    "type": "sticky",
+    "x": 1220,
+    "y": 750,
+    "w": 560,
+    "h": 176,
+    "text": "",
+    "fill": "#c9edcf"
+   },
+   {
+    "id": "0803b2f5-1e5a-58a0-ae11-76259f00d609",
+    "type": "connector",
+    "x": 300,
+    "y": 838,
+    "w": 610,
+    "h": 0,
+    "fromId": "c928d7d0-8be1-501a-af18-635fab7af068",
+    "toId": "ad4c9178-7956-58c6-ab7d-e0813460e4a0",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 610,
+      "y": 0
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 4
+   },
+   {
+    "id": "8b7fbdbb-6fb7-54d0-a9a8-288c715e11d7",
+    "type": "connector",
+    "x": 910,
+    "y": 838,
+    "w": 590,
+    "h": 0,
+    "fromId": "ad4c9178-7956-58c6-ab7d-e0813460e4a0",
+    "toId": "6af749a3-95ef-5ee6-a5f1-9a102acf2687",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 590,
+      "y": 0
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 4
+   },
+   {
+    "id": "7934b7d8-9c7b-5f96-a3aa-3a541e48ebb9",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1830,
+    "y": 763,
+    "w": 150,
+    "h": 150,
+    "text": "",
+    "fill": "#f7f3fd",
+    "stroke": "#6f45c9",
+    "strokeWidth": 3,
+    "textColor": "#4a2a8c",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "4b6ee26e-5f57-53a5-a34b-dfbfd383bf23",
+    "type": "frame",
+    "x": 0,
+    "y": 972,
+    "w": 2000,
+    "h": 250,
+    "text": "Les trois choses à dire à ceux qui n’étaient pas là",
+    "fill": "#f5f7f9",
+    "stroke": "#e3e9ee",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "47df7aa0-2fe4-5278-a34c-a4406aa7591b",
+    "type": "sticky",
+    "x": 24,
+    "y": 1044,
+    "w": 642,
+    "h": 154,
+    "text": "Ce qui nous a le plus surpris",
+    "fill": "#e3e9ee",
+    "frameParentId": "4b6ee26e-5f57-53a5-a34b-dfbfd383bf23"
+   },
+   {
+    "id": "cc6ac797-6e3c-5898-a5bd-5d2502e7f4a0",
+    "type": "sticky",
+    "x": 679,
+    "y": 1044,
+    "w": 642,
+    "h": 154,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "4b6ee26e-5f57-53a5-a34b-dfbfd383bf23"
+   },
+   {
+    "id": "207607d7-3eab-5c93-aad1-4681d5e8c820",
+    "type": "sticky",
+    "x": 1334,
+    "y": 1044,
+    "w": 642,
+    "h": 154,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "4b6ee26e-5f57-53a5-a34b-dfbfd383bf23"
+   }
+  ]
+ }
+}

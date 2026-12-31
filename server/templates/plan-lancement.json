@@ -1,0 +1,604 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Plan de lancement",
+ "description": "Tout ce qui doit être prêt avant, le jour même et après, avec un nom en face de chaque tâche.",
+ "category": "product",
+ "also": [
+  "project",
+  "planning"
+ ],
+ "guide": "1 h à 1 h 30 · 3 à 10 personnes",
+ "keywords": "mise en service go live communication marketing calendrier compte à rebours",
+ "scene": {
+  "objects": [
+   {
+    "id": "c461a899-c908-509c-aa02-b2c213998d43",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1976,
+    "h": 80,
+    "text": "Plan de lancement",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "4f012abb-5479-5c1c-a85c-28fb628666e0",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1976,
+    "h": 37,
+    "text": "Fixez la date, puis comptez à rebours. Décidez maintenant de ce qui ferait repousser le lancement : le jour venu, personne n’osera.",
+    "fontSize": 24
+   },
+   {
+    "id": "28f581b3-ab22-5e02-a230-cd582160dd71",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 339,
+    "h": 44,
+    "text": "1 h à 1 h 30 · 3 à 10 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "d074bb81-ffdc-589d-afa0-97903fbb6829",
+    "type": "rect",
+    "shape": "block-arrow",
+    "x": 216,
+    "y": 0,
+    "w": 344,
+    "h": 76,
+    "text": "4 semaines avant",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "figure": "arrow-tag"
+   },
+   {
+    "id": "5f96bf9f-27b8-53ac-ad24-2e66d4af12e4",
+    "type": "rect",
+    "shape": "block-arrow",
+    "x": 568,
+    "y": 0,
+    "w": 344,
+    "h": 76,
+    "text": "2 semaines avant",
+    "fill": "#0e7a6f",
+    "stroke": "#0e7a6f",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "figure": "arrow-tag"
+   },
+   {
+    "id": "df444704-5c19-5e40-acd8-431d16f67b0d",
+    "type": "rect",
+    "shape": "block-arrow",
+    "x": 920,
+    "y": 0,
+    "w": 344,
+    "h": 76,
+    "text": "La veille",
+    "fill": "#c25700",
+    "stroke": "#c25700",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "figure": "arrow-tag"
+   },
+   {
+    "id": "1739db78-8d16-51d2-a21a-333d33664577",
+    "type": "rect",
+    "shape": "block-arrow",
+    "x": 1272,
+    "y": 0,
+    "w": 344,
+    "h": 76,
+    "text": "Le jour J",
+    "fill": "#c2255c",
+    "stroke": "#c2255c",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "figure": "arrow-tag"
+   },
+   {
+    "id": "236c6544-8343-5a8e-aa56-176a721b195b",
+    "type": "rect",
+    "shape": "block-arrow",
+    "x": 1624,
+    "y": 0,
+    "w": 344,
+    "h": 76,
+    "text": "Une semaine après",
+    "fill": "#2a7f3f",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "figure": "arrow-tag"
+   },
+   {
+    "id": "f5be285a-fd1a-5a6e-a509-b89eb8b9fe9a",
+    "type": "frame",
+    "x": 0,
+    "y": 100,
+    "w": 1976,
+    "h": 246,
+    "text": "Le produit",
+    "fill": "#f5f7f9",
+    "stroke": "#e3e9ee",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "efa5191c-d53f-5151-a8f4-f607aec29b02",
+    "type": "frame",
+    "x": 0,
+    "y": 362,
+    "w": 1976,
+    "h": 246,
+    "text": "Les équipes",
+    "fill": "#f5f7f9",
+    "stroke": "#e3e9ee",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "6ca4670d-9c9c-5ed1-ae6b-051c4bf67d25",
+    "type": "frame",
+    "x": 0,
+    "y": 624,
+    "w": 1976,
+    "h": 246,
+    "text": "Le public",
+    "fill": "#f5f7f9",
+    "stroke": "#e3e9ee",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "372bba17-29bf-5ad4-a10a-a0ee37f27d25",
+    "type": "table",
+    "x": 0,
+    "y": 900,
+    "w": 1976,
+    "h": 272,
+    "text": "canevif/table\n[[\"Nous repoussons si…\",\"Qui le vérifie\",\"Quand\"],[\"Une personne sur dix n’arrive pas au bout de l’essai\",\"\",\"La veille à midi\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 980
+     },
+     {
+      "x": 2304257,
+      "y": 498
+     },
+     {
+      "x": 2304513,
+      "y": 498
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 72
+     },
+     {
+      "x": 2330113,
+      "y": 72
+     },
+     {
+      "x": 2330369,
+      "y": 72
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 12723548
+     },
+     {
+      "x": 511,
+      "y": 12723548
+     },
+     {
+      "x": 767,
+      "y": 12723548
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "52b6e4cb-6e51-5d22-a30a-47583a7e2d3a",
+    "type": "sticky",
+    "x": 216,
+    "y": 162,
+    "w": 164,
+    "h": 168,
+    "text": "Essai avec 10 personnes",
+    "fill": "#cfe4fb",
+    "frameParentId": "f5be285a-fd1a-5a6e-a509-b89eb8b9fe9a"
+   },
+   {
+    "id": "cbddbab7-0405-5e39-a63c-8df34adebe7c",
+    "type": "sticky",
+    "x": 388,
+    "y": 162,
+    "w": 164,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "f5be285a-fd1a-5a6e-a509-b89eb8b9fe9a"
+   },
+   {
+    "id": "7b2710cd-a995-566b-ad93-46241df84c94",
+    "type": "sticky",
+    "x": 568,
+    "y": 162,
+    "w": 164,
+    "h": 168,
+    "text": "Corrections finies",
+    "fill": "#c2ece6",
+    "frameParentId": "f5be285a-fd1a-5a6e-a509-b89eb8b9fe9a"
+   },
+   {
+    "id": "ca558bec-eee6-5dab-aa12-5d86c37847d7",
+    "type": "sticky",
+    "x": 740,
+    "y": 162,
+    "w": 164,
+    "h": 168,
+    "text": "",
+    "fill": "#c2ece6",
+    "frameParentId": "f5be285a-fd1a-5a6e-a509-b89eb8b9fe9a"
+   },
+   {
+    "id": "544dd699-f602-5ab4-ab4d-3e87b7e8e0a0",
+    "type": "sticky",
+    "x": 920,
+    "y": 162,
+    "w": 164,
+    "h": 168,
+    "text": "Copie de sauvegarde",
+    "fill": "#ffdcb8",
+    "frameParentId": "f5be285a-fd1a-5a6e-a509-b89eb8b9fe9a"
+   },
+   {
+    "id": "b443e1d2-e730-58d2-a9ed-de16fc296334",
+    "type": "sticky",
+    "x": 1092,
+    "y": 162,
+    "w": 164,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "f5be285a-fd1a-5a6e-a509-b89eb8b9fe9a"
+   },
+   {
+    "id": "3fee0b62-2a27-5099-a0bb-25be2313e5ca",
+    "type": "sticky",
+    "x": 1272,
+    "y": 162,
+    "w": 164,
+    "h": 168,
+    "text": "Ouverture à 9 h",
+    "fill": "#f9d3e0",
+    "frameParentId": "f5be285a-fd1a-5a6e-a509-b89eb8b9fe9a"
+   },
+   {
+    "id": "ced9d20a-3e9d-5fec-a26e-37c49583838a",
+    "type": "sticky",
+    "x": 1444,
+    "y": 162,
+    "w": 164,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "f5be285a-fd1a-5a6e-a509-b89eb8b9fe9a"
+   },
+   {
+    "id": "e4e952fd-7616-555f-a81b-9334537c5c89",
+    "type": "sticky",
+    "x": 1624,
+    "y": 162,
+    "w": 164,
+    "h": 168,
+    "text": "Premières corrections",
+    "fill": "#c9edcf",
+    "frameParentId": "f5be285a-fd1a-5a6e-a509-b89eb8b9fe9a"
+   },
+   {
+    "id": "aa98122d-c90d-5ff3-a5f3-12cea382161d",
+    "type": "sticky",
+    "x": 1796,
+    "y": 162,
+    "w": 164,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "f5be285a-fd1a-5a6e-a509-b89eb8b9fe9a"
+   },
+   {
+    "id": "ddd66fb5-b8f2-5540-a619-b763bd3a4944",
+    "type": "sticky",
+    "x": 216,
+    "y": 424,
+    "w": 164,
+    "h": 168,
+    "text": "Former l’accueil",
+    "fill": "#cfe4fb",
+    "frameParentId": "efa5191c-d53f-5151-a8f4-f607aec29b02"
+   },
+   {
+    "id": "74f48d1d-efdc-54a3-accf-1654840b449a",
+    "type": "sticky",
+    "x": 388,
+    "y": 424,
+    "w": 164,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "efa5191c-d53f-5151-a8f4-f607aec29b02"
+   },
+   {
+    "id": "e36476bb-5df9-5e94-a77f-0e7a72425ff8",
+    "type": "sticky",
+    "x": 568,
+    "y": 424,
+    "w": 164,
+    "h": 168,
+    "text": "Réponses toutes prêtes",
+    "fill": "#c2ece6",
+    "frameParentId": "efa5191c-d53f-5151-a8f4-f607aec29b02"
+   },
+   {
+    "id": "e108252f-99e6-55af-a7e8-00303d3c24a3",
+    "type": "sticky",
+    "x": 740,
+    "y": 424,
+    "w": 164,
+    "h": 168,
+    "text": "",
+    "fill": "#c2ece6",
+    "frameParentId": "efa5191c-d53f-5151-a8f4-f607aec29b02"
+   },
+   {
+    "id": "db91a50d-5af8-5116-aa2f-0c61b7c4db95",
+    "type": "sticky",
+    "x": 920,
+    "y": 424,
+    "w": 164,
+    "h": 168,
+    "text": "Qui est joignable ?",
+    "fill": "#ffdcb8",
+    "frameParentId": "efa5191c-d53f-5151-a8f4-f607aec29b02"
+   },
+   {
+    "id": "340d9b5d-6417-52ed-a623-3d9265ab4cd8",
+    "type": "sticky",
+    "x": 1092,
+    "y": 424,
+    "w": 164,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "efa5191c-d53f-5151-a8f4-f607aec29b02"
+   },
+   {
+    "id": "c7525a3b-014c-5085-aee9-0f1ea246d23b",
+    "type": "sticky",
+    "x": 1272,
+    "y": 424,
+    "w": 164,
+    "h": 168,
+    "text": "Point à midi",
+    "fill": "#f9d3e0",
+    "frameParentId": "efa5191c-d53f-5151-a8f4-f607aec29b02"
+   },
+   {
+    "id": "207f4aee-cea8-522e-a67b-06619dee84bd",
+    "type": "sticky",
+    "x": 1444,
+    "y": 424,
+    "w": 164,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "efa5191c-d53f-5151-a8f4-f607aec29b02"
+   },
+   {
+    "id": "90e3b86c-d88a-5bfc-a1d8-b1f91eacf4a4",
+    "type": "sticky",
+    "x": 1624,
+    "y": 424,
+    "w": 164,
+    "h": 168,
+    "text": "Merci à tous",
+    "fill": "#c9edcf",
+    "frameParentId": "efa5191c-d53f-5151-a8f4-f607aec29b02"
+   },
+   {
+    "id": "c5ea884b-3cdc-53b2-acd2-a6032829af39",
+    "type": "sticky",
+    "x": 1796,
+    "y": 424,
+    "w": 164,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "efa5191c-d53f-5151-a8f4-f607aec29b02"
+   },
+   {
+    "id": "27283948-1a58-5530-ae32-9b6b594ea6f6",
+    "type": "sticky",
+    "x": 216,
+    "y": 686,
+    "w": 164,
+    "h": 168,
+    "text": "Annoncer la date",
+    "fill": "#cfe4fb",
+    "frameParentId": "6ca4670d-9c9c-5ed1-ae6b-051c4bf67d25"
+   },
+   {
+    "id": "2ec6a5ae-8222-58ed-a4a9-76991e4d79d8",
+    "type": "sticky",
+    "x": 388,
+    "y": 686,
+    "w": 164,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "6ca4670d-9c9c-5ed1-ae6b-051c4bf67d25"
+   },
+   {
+    "id": "c61d426f-d9f8-5ae1-ae67-ed2cc9c383b8",
+    "type": "sticky",
+    "x": 568,
+    "y": 686,
+    "w": 164,
+    "h": 168,
+    "text": "Affiches et courriel",
+    "fill": "#c2ece6",
+    "frameParentId": "6ca4670d-9c9c-5ed1-ae6b-051c4bf67d25"
+   },
+   {
+    "id": "7236d776-9535-58ad-a6a3-0308c3030364",
+    "type": "sticky",
+    "x": 740,
+    "y": 686,
+    "w": 164,
+    "h": 168,
+    "text": "",
+    "fill": "#c2ece6",
+    "frameParentId": "6ca4670d-9c9c-5ed1-ae6b-051c4bf67d25"
+   },
+   {
+    "id": "21a3b705-735d-5e4d-abc3-6fd93c5f2573",
+    "type": "sticky",
+    "x": 920,
+    "y": 686,
+    "w": 164,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "6ca4670d-9c9c-5ed1-ae6b-051c4bf67d25"
+   },
+   {
+    "id": "5b65c55c-e07d-5989-aaf5-e30ee3be03e8",
+    "type": "sticky",
+    "x": 1092,
+    "y": 686,
+    "w": 164,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "6ca4670d-9c9c-5ed1-ae6b-051c4bf67d25"
+   },
+   {
+    "id": "2dd139bc-e14e-5bcf-aae3-acf23d525ccd",
+    "type": "sticky",
+    "x": 1272,
+    "y": 686,
+    "w": 164,
+    "h": 168,
+    "text": "Message d’ouverture",
+    "fill": "#f9d3e0",
+    "frameParentId": "6ca4670d-9c9c-5ed1-ae6b-051c4bf67d25"
+   },
+   {
+    "id": "7bde7279-51c9-5ec5-ae10-e93f1214d5ac",
+    "type": "sticky",
+    "x": 1444,
+    "y": 686,
+    "w": 164,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "6ca4670d-9c9c-5ed1-ae6b-051c4bf67d25"
+   },
+   {
+    "id": "e02c3140-2868-5dec-aa43-89856b716456",
+    "type": "sticky",
+    "x": 1624,
+    "y": 686,
+    "w": 164,
+    "h": 168,
+    "text": "Demander des avis",
+    "fill": "#c9edcf",
+    "frameParentId": "6ca4670d-9c9c-5ed1-ae6b-051c4bf67d25"
+   },
+   {
+    "id": "0bebba41-ae7d-56e2-a112-779a2fdc91a6",
+    "type": "sticky",
+    "x": 1796,
+    "y": 686,
+    "w": 164,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "6ca4670d-9c9c-5ed1-ae6b-051c4bf67d25"
+   }
+  ]
+ }
+}

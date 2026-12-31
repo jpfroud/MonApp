@@ -1,0 +1,31 @@
+{
+ "name": "One-on-one meeting",
+ "description": "A regular check-in for two: how things are going, topics from both sides, support needed and what you promise each other.",
+ "guide": "30 min · 2 people",
+ "keywords": "1:1 one on one manager report check-in coaching",
+ "texts": {
+  "Entretien individuel": "One-on-one meeting",
+  "Chacun prépare son côté la veille. La personne accompagnée parle en premier et occupe la plus grande part du temps.": "Each person fills in their side the day before. The team member speaks first and gets most of the time.",
+  "30 min · 2 personnes": "30 min · 2 people",
+  "Comment allez-vous en ce moment ?": "How are you doing these days?",
+  "Épuisé": "Worn out",
+  "Sous pression": "Under pressure",
+  "Ça va": "Fine",
+  "Bien": "Good",
+  "En pleine forme": "In top form",
+  "Déplacez le repère sous votre réponse, puis dites pourquoi, si vous le souhaitez.": "Move the marker under your answer, then say why, if you wish.",
+  "Mes sujets": "My topics",
+  "Une réussite récente": "A recent win",
+  "Ce qui me ralentit": "What slows me down",
+  "Une décision attendue": "A decision I need",
+  "Les sujets de mon responsable": "My manager’s topics",
+  "Un retour précis": "One specific piece of feedback",
+  "Une information à partager": "Some news to share",
+  "Une question ouverte": "An open question",
+  "L’aide dont j’ai besoin": "The support I need",
+  "Du temps, un avis, un contact, une formation…": "Time, advice, a contact, some training…",
+  "Ce que nous nous promettons": "What we promise each other",
+  "Qui": "Who",
+  "Pour quand": "By when"
+ }
+}

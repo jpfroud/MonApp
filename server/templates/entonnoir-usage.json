@@ -1,0 +1,494 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Entonnoir d’usage",
+ "description": "De la découverte à la recommandation : où perd-on les gens, et que peut-on essayer à cet endroit ?",
+ "category": "product",
+ "also": [
+  "strategy"
+ ],
+ "guide": "45 min à 1 h · 2 à 6 personnes",
+ "keywords": "aarrr acquisition activation rétention conversion mesure tunnel ventes",
+ "scene": {
+  "objects": [
+   {
+    "id": "d51ce66c-d29a-5305-a344-669ca4d88ba8",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1900,
+    "h": 80,
+    "text": "Entonnoir d’usage",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "49311a82-3ea0-5886-a3fd-a491c345149a",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1900,
+    "h": 37,
+    "text": "Remplacez les chiffres par les vôtres. Travaillez l’étape où vous perdez le plus de monde, pas celle qui vous plaît le plus.",
+    "fontSize": 24
+   },
+   {
+    "id": "12114217-1ac1-5caa-a19c-a71aefa2453f",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 331,
+    "h": 44,
+    "text": "45 min à 1 h · 2 à 6 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "0b0323e2-757c-59cc-af5c-61cbc8967516",
+    "type": "frame",
+    "x": 0,
+    "y": 0,
+    "w": 1000,
+    "h": 990,
+    "text": "Sur 1 000 personnes",
+    "fill": "#ffffff",
+    "stroke": "#e3e9ee",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "7458424b-c660-53fe-a90e-197fb911209f",
+    "type": "frame",
+    "x": 1032,
+    "y": 0,
+    "w": 426,
+    "h": 990,
+    "text": "Ce qui les fait partir",
+    "fill": "#fdf3f6",
+    "stroke": "#f9d3e0",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "2890ca3f-4069-5a59-acff-56468e8d7a22",
+    "type": "frame",
+    "x": 1474,
+    "y": 0,
+    "w": 426,
+    "h": 990,
+    "text": "Ce que nous essayons",
+    "fill": "#f1faf2",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "47ede82b-e7da-5120-aa57-8a23af0e07c0",
+    "type": "table",
+    "x": 0,
+    "y": 1022,
+    "w": 1900,
+    "h": 128,
+    "text": "canevif/table\n[[\"L’étape que nous améliorons d’abord\",\"Aujourd’hui\",\"Notre but\",\"D’ici le\"],[\"Essayer : passer de la découverte au premier usage\",\"40 %\",\"55 %\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 900
+     },
+     {
+      "x": 2304257,
+      "y": 340
+     },
+     {
+      "x": 2304513,
+      "y": 330
+     },
+     {
+      "x": 2304769,
+      "y": 330
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 72
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 5992579
+     },
+     {
+      "x": 511,
+      "y": 5992579
+     },
+     {
+      "x": 767,
+      "y": 5992579
+     },
+     {
+      "x": 1023,
+      "y": 5992579
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1032
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1032
+     },
+     {
+      "x": 2561023,
+      "y": 16777215
+     },
+     {
+      "x": 5120769,
+      "y": 1024
+     },
+     {
+      "x": 5145857,
+      "y": 8
+     },
+     {
+      "x": 5146113,
+      "y": 8
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "1deecef4-1706-53ea-ac6f-39f0373050ac",
+    "type": "rect",
+    "shape": "trapezoid",
+    "x": 40,
+    "y": 76,
+    "w": 920,
+    "h": 128,
+    "text": "Elles nous découvrent",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "0b0323e2-757c-59cc-af5c-61cbc8967516",
+    "figure": "manual-operation"
+   },
+   {
+    "id": "74a86683-61e2-565f-aa00-419704117650",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 430,
+    "y": 210,
+    "w": 140,
+    "h": 38,
+    "text": "1 000",
+    "fill": "#cfe4fb",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "textColor": "#143f78",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "0b0323e2-757c-59cc-af5c-61cbc8967516"
+   },
+   {
+    "id": "d6f46a33-43ce-5db6-aaf1-c22433d1208a",
+    "type": "rect",
+    "shape": "trapezoid",
+    "x": 130,
+    "y": 256,
+    "w": 740,
+    "h": 128,
+    "text": "Elles essaient",
+    "fill": "#0e7a6f",
+    "stroke": "#0e7a6f",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "0b0323e2-757c-59cc-af5c-61cbc8967516",
+    "figure": "manual-operation"
+   },
+   {
+    "id": "326c7f73-3b97-5ae9-a85c-ddbc87dcb264",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 430,
+    "y": 390,
+    "w": 140,
+    "h": 38,
+    "text": "400",
+    "fill": "#c2ece6",
+    "stroke": "#c2ece6",
+    "strokeWidth": 2,
+    "textColor": "#0b544c",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "0b0323e2-757c-59cc-af5c-61cbc8967516"
+   },
+   {
+    "id": "d769fa16-66d4-524e-a831-e19983892a7c",
+    "type": "rect",
+    "shape": "trapezoid",
+    "x": 210,
+    "y": 436,
+    "w": 580,
+    "h": 128,
+    "text": "Elles réussissent",
+    "fill": "#2a7f3f",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "0b0323e2-757c-59cc-af5c-61cbc8967516",
+    "figure": "manual-operation"
+   },
+   {
+    "id": "05dfc7c8-2b29-53a2-af24-a1abfdfdadf1",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 430,
+    "y": 570,
+    "w": 140,
+    "h": 38,
+    "text": "220",
+    "fill": "#c9edcf",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "textColor": "#1d5b2c",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "0b0323e2-757c-59cc-af5c-61cbc8967516"
+   },
+   {
+    "id": "fe3288a0-23eb-5378-aab8-e6d268e5676c",
+    "type": "rect",
+    "shape": "trapezoid",
+    "x": 280,
+    "y": 616,
+    "w": 440,
+    "h": 128,
+    "text": "Elles reviennent",
+    "fill": "#c25700",
+    "stroke": "#c25700",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "0b0323e2-757c-59cc-af5c-61cbc8967516",
+    "figure": "manual-operation"
+   },
+   {
+    "id": "bab9aae0-9cd7-5e83-a664-df5e15c6bae5",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 430,
+    "y": 750,
+    "w": 140,
+    "h": 38,
+    "text": "90",
+    "fill": "#ffdcb8",
+    "stroke": "#ffdcb8",
+    "strokeWidth": 2,
+    "textColor": "#7a3b00",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "0b0323e2-757c-59cc-af5c-61cbc8967516"
+   },
+   {
+    "id": "b9b04caa-4e5d-5722-a8b8-192f9d424e60",
+    "type": "rect",
+    "shape": "trapezoid",
+    "x": 340,
+    "y": 796,
+    "w": 320,
+    "h": 128,
+    "text": "Elles en parlent",
+    "fill": "#c2255c",
+    "stroke": "#c2255c",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "0b0323e2-757c-59cc-af5c-61cbc8967516",
+    "figure": "manual-operation"
+   },
+   {
+    "id": "bdf9f05b-842c-5377-a406-61e1c63b371e",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 430,
+    "y": 930,
+    "w": 140,
+    "h": 38,
+    "text": "30",
+    "fill": "#f9d3e0",
+    "stroke": "#f9d3e0",
+    "strokeWidth": 2,
+    "textColor": "#8a1c46",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "0b0323e2-757c-59cc-af5c-61cbc8967516"
+   },
+   {
+    "id": "d5650b35-eae5-59a4-a808-28aae2ca1c3c",
+    "type": "sticky",
+    "x": 1052,
+    "y": 76,
+    "w": 386,
+    "h": 162,
+    "text": "Elles nous confondent avec un autre service",
+    "fill": "#f9d3e0",
+    "frameParentId": "7458424b-c660-53fe-a90e-197fb911209f"
+   },
+   {
+    "id": "bc37969b-ecf9-5b36-a77c-a5aca46b18c5",
+    "type": "sticky",
+    "x": 1052,
+    "y": 256,
+    "w": 386,
+    "h": 162,
+    "text": "La première page demande trop",
+    "fill": "#f9d3e0",
+    "frameParentId": "7458424b-c660-53fe-a90e-197fb911209f"
+   },
+   {
+    "id": "ec386a1b-398e-5f99-a358-7d29ec1d137e",
+    "type": "sticky",
+    "x": 1052,
+    "y": 436,
+    "w": 386,
+    "h": 162,
+    "text": "Le résultat arrive trop tard",
+    "fill": "#f9d3e0",
+    "frameParentId": "7458424b-c660-53fe-a90e-197fb911209f"
+   },
+   {
+    "id": "aa3cd6ee-5572-52f0-a37d-b2ea9bcf56f3",
+    "type": "sticky",
+    "x": 1052,
+    "y": 616,
+    "w": 386,
+    "h": 162,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "7458424b-c660-53fe-a90e-197fb911209f"
+   },
+   {
+    "id": "fa415dd5-424c-5456-aba2-6f40557da2e4",
+    "type": "sticky",
+    "x": 1052,
+    "y": 796,
+    "w": 386,
+    "h": 162,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "7458424b-c660-53fe-a90e-197fb911209f"
+   },
+   {
+    "id": "497d4e42-92c3-54dd-a4ac-72e434d2c73c",
+    "type": "sticky",
+    "x": 1494,
+    "y": 76,
+    "w": 386,
+    "h": 162,
+    "text": "Une phrase claire en haut",
+    "fill": "#c9edcf",
+    "frameParentId": "2890ca3f-4069-5a59-acff-56468e8d7a22"
+   },
+   {
+    "id": "8353026c-52fc-5e69-a918-b72286821aa1",
+    "type": "sticky",
+    "x": 1494,
+    "y": 256,
+    "w": 386,
+    "h": 162,
+    "text": "Trois questions au lieu de dix",
+    "fill": "#c9edcf",
+    "frameParentId": "2890ca3f-4069-5a59-acff-56468e8d7a22"
+   },
+   {
+    "id": "5ae6ae20-f345-542c-aed5-a479878a3b41",
+    "type": "sticky",
+    "x": 1494,
+    "y": 436,
+    "w": 386,
+    "h": 162,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "2890ca3f-4069-5a59-acff-56468e8d7a22"
+   },
+   {
+    "id": "a1308d31-ad33-59cb-ae8c-284c7ac7546c",
+    "type": "sticky",
+    "x": 1494,
+    "y": 616,
+    "w": 386,
+    "h": 162,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "2890ca3f-4069-5a59-acff-56468e8d7a22"
+   },
+   {
+    "id": "48e47434-d160-5927-aa80-3f4bcaab2b30",
+    "type": "sticky",
+    "x": 1494,
+    "y": 796,
+    "w": 386,
+    "h": 162,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "2890ca3f-4069-5a59-acff-56468e8d7a22"
+   }
+  ]
+ }
+}

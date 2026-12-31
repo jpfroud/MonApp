@@ -41,7 +41,7 @@ test('every import window reads in English, from home and from the board', async
   await open(page);
   await page.goto('/');
   for (const [format, title] of [['Mermaid', 'Import a Mermaid diagram'], ['PowerPoint', 'Import a PowerPoint presentation'], ['Visio', 'Import a Visio drawing'],
-    ['Draw.io', 'Import a Draw.io drawing'], ['PDF', 'Import a PDF'], ['From Mural', 'Import from Mural'], ['Batch of diagrams', 'Import a batch of diagrams']]) {
+    ['Draw.io', 'Import a Draw.io drawing'], ['PDF', 'Import a PDF'], ['From Mural', 'Move from Mural'], ['Batch of diagrams', 'Import a batch of diagrams']]) {
     await button(page, 'More ways to create').click();
     await page.getByRole('menuitem', { name: 'Import', exact: true }).click();
     await page.getByRole('dialog', { name: 'Choose an import format' }).getByRole('button', { name: format, exact: true }).click();

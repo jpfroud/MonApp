@@ -1,10 +1,10 @@
 # Plan actif et passage de relais
 
-## 30 décembre 2026 · La 1.0.9 est en ligne
+## 31 décembre 2026 · La 1.0.10 est en ligne, la 1.0.11 se prépare
 
-**Où on en est.** La [1.0.9](https://github.com/jpfroud/canevif/releases/tag/v1.0.9) est publiée depuis le 30 décembre, 18 h 07 UTC, sur le commit `d4cbfc23` ; `main` est à `cd51c53d`. Elle vient du [lot 144](../../specs/018-experience-mural/lots/144-apres-1-0-8.md). Aucune version suivante n’est commencée, et aucun lot n’est ouvert. Le [tableau des lots](../../specs/018-experience-mural/tasks.md) dit ce qui est livré, lot par lot ; les [nouveautés](../../CHANGELOG.md), ce que chaque version change.
+**Où on en est.** La [1.0.10](https://github.com/jpfroud/canevif/releases/tag/v1.0.10) ([lot 145](../../specs/018-experience-mural/lots/145-version-1-0-10.md)) est publiée depuis le 31 décembre, 17 h 51 UTC, sur le commit `fef085cb` ; `main` est à `0ffda09d`.
 
-La branche de travail reste `codex/canevif-suite-v3`. Après la 1.0.9, elle ne porte que des textes : [faiblesses corrigées](../security/corrigees.md), et ce plan.
+**La 1.0.11**, sur `codex/canevif-suite-v3`, réunit les lots [146](../../specs/018-experience-mural/lots/146-bibliotheque-de-modeles.md), [147](../../specs/018-experience-mural/lots/147-venir-de-mural-seul.md) et [148](../../specs/018-experience-mural/lots/148-lettres-et-essais.md). Son gel et ses contrôles sont dans la fiche du lot 148.
 
 ## Ce qui attend une personne
 
@@ -12,14 +12,17 @@ La branche de travail reste `codex/canevif-suite-v3`. Après la 1.0.9, elle ne p
 |---|---|
 | Relecture de la sécurité. Seuls des agents d’IA l’ont relue | [modèle de menaces](../security/threat-model.md) |
 | Décisions A-139.1 et A-139.2, prises par délégation, à revoir par le propriétaire | [decisions.md](decisions.md) |
-| Failles acceptées dans les images, jusqu’au 24 mars 2027 | EXC-06 à EXC-09 dans [controls.md](../security/controls.md) |
+| Failles acceptées dans les images, jusqu’au 24 mars 2027 | EXC-06 à EXC-11 dans [controls.md](../security/controls.md) |
+| Prendre la première version stable de Node 24 avec SQLite 3.55.0 ou plus | [EXC-11](../security/controls.md#exceptions) |
+| Décisions A-145.1 à A-148.1, prises en autonomie | [decisions.md](decisions.md) |
+| Reprise de Mural : un seul vrai export essayé, sans image, flèche ni objet tourné. En essayer d’autres | [lot 147](../../specs/018-experience-mural/lots/147-venir-de-mural-seul.md) |
 | Relecture de l’anglais par une personne dont c’est la langue | [lot 69](../../specs/018-experience-mural/lots/69-langues.md) |
 
 **Jamais essayé :** vrai OpenShift, vrai téléphone, vrai Safari, lecteur d’écran, vrai fournisseur d’identité, vrai modèle d’IA ; cette version sur un vrai Docker Desktop ; un fichier « PowerPoint modifiable » dans PowerPoint, ouvert seulement dans LibreOffice.
 
 ## Ce qui reste connu
 
-- Les défauts et limites sont dans le [guide d’installation](../operations/installation.md#défauts-connus), et les restes du dernier lot dans sa [fiche](../../specs/018-experience-mural/lots/144-apres-1-0-8.md#reste).
+- Les défauts et limites sont dans le [guide d’installation](../operations/installation.md#défauts-connus), et les restes du dernier lot dans sa [fiche](../../specs/018-experience-mural/lots/148-lettres-et-essais.md#reste).
 - Dans une carte mentale, annuler un long texte puis pousser la sélection au même instant peut laisser des nœuds écartés. Sans perte ; pas corrigé. Trouvé par `scripts/agent/hasard.mjs`, graine 21033, 30 objets, plusieurs navigateurs à la fois.
 - `pod-trials` a dépassé une fois sa limite d’attente, 10,9 s pour 10, dans la suite entière ; vert trois fois seul. À suivre.
 

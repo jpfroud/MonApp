@@ -1,0 +1,686 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Diagramme de séquence",
+ "description": "Montrer qui parle à qui, et dans quel ordre, quand une personne ou un système demande quelque chose.",
+ "category": "diagrams",
+ "also": [
+  "product",
+  "services"
+ ],
+ "guide": "30 à 45 min · 1 à 5 personnes",
+ "keywords": "échanges messages système api technique interactions lignes de vie",
+ "scene": {
+  "objects": [
+   {
+    "id": "bd019b41-9743-552b-a35a-43f9499f81fa",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1880,
+    "h": 80,
+    "text": "Diagramme de séquence",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "071d6883-ac9c-58a9-ac9d-237660d5a35e",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1880,
+    "h": 37,
+    "text": "Lisez de haut en bas : le temps descend. Trait plein pour une demande, pointillé pour une réponse.",
+    "fontSize": 24
+   },
+   {
+    "id": "204fa4c6-1e88-50d5-aa90-9909269ca7ae",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 327,
+    "h": 44,
+    "text": "30 à 45 min · 1 à 5 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "7a1fda65-2ff3-562b-a3d0-99c4c91e5639",
+    "type": "frame",
+    "x": 0,
+    "y": 0,
+    "w": 1880,
+    "h": 1060,
+    "text": "Payer la cantine en ligne",
+    "fill": "#ffffff",
+    "stroke": "#e3e9ee",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "29b7cbed-abce-5027-a8c5-1abad300134a",
+    "type": "frame",
+    "x": 0,
+    "y": 1092,
+    "w": 1880,
+    "h": 252,
+    "text": "Et si cela échoue ?",
+    "fill": "#fdf3f6",
+    "stroke": "#f9d3e0",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "b234da6e-83b6-5afd-a5c3-317cd53a5cfd",
+    "type": "line",
+    "x": 220,
+    "y": 148,
+    "w": 0,
+    "h": 872,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 872
+     }
+    ],
+    "stroke": "#8b9aa6",
+    "strokeWidth": 3,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "linePattern": "dashed",
+    "frameParentId": "7a1fda65-2ff3-562b-a3d0-99c4c91e5639"
+   },
+   {
+    "id": "ee090c33-9156-50bb-a1ef-e36cd662e154",
+    "type": "line",
+    "x": 700,
+    "y": 148,
+    "w": 0,
+    "h": 872,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 872
+     }
+    ],
+    "stroke": "#8b9aa6",
+    "strokeWidth": 3,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "linePattern": "dashed",
+    "frameParentId": "7a1fda65-2ff3-562b-a3d0-99c4c91e5639"
+   },
+   {
+    "id": "b9876631-3d72-56c7-a2c0-ea4a3da7dc5a",
+    "type": "line",
+    "x": 1180,
+    "y": 148,
+    "w": 0,
+    "h": 872,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 872
+     }
+    ],
+    "stroke": "#8b9aa6",
+    "strokeWidth": 3,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "linePattern": "dashed",
+    "frameParentId": "7a1fda65-2ff3-562b-a3d0-99c4c91e5639"
+   },
+   {
+    "id": "9b6eef0f-d769-5897-a7e2-1e4d905a904d",
+    "type": "line",
+    "x": 1660,
+    "y": 148,
+    "w": 0,
+    "h": 872,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 872
+     }
+    ],
+    "stroke": "#8b9aa6",
+    "strokeWidth": 3,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "linePattern": "dashed",
+    "frameParentId": "7a1fda65-2ff3-562b-a3d0-99c4c91e5639"
+   },
+   {
+    "id": "47c8760a-f32d-528d-ac93-d23d6c917875",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 90,
+    "y": 76,
+    "w": 260,
+    "h": 72,
+    "text": "Parent",
+    "fill": "#c25700",
+    "stroke": "#c25700",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "7a1fda65-2ff3-562b-a3d0-99c4c91e5639"
+   },
+   {
+    "id": "10e1dfb9-b941-5a8e-a58f-4ae1842a5b9e",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 570,
+    "y": 76,
+    "w": 260,
+    "h": 72,
+    "text": "Site",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "7a1fda65-2ff3-562b-a3d0-99c4c91e5639"
+   },
+   {
+    "id": "dfe92e95-f774-5277-a3f7-7b8b03c25262",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1050,
+    "y": 76,
+    "w": 260,
+    "h": 72,
+    "text": "Banque",
+    "fill": "#6f45c9",
+    "stroke": "#6f45c9",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "7a1fda65-2ff3-562b-a3d0-99c4c91e5639"
+   },
+   {
+    "id": "7a65e092-7f27-5e57-ac31-a7a18421c7f1",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1530,
+    "y": 76,
+    "w": 260,
+    "h": 72,
+    "text": "Cantine",
+    "fill": "#2a7f3f",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "7a1fda65-2ff3-562b-a3d0-99c4c91e5639"
+   },
+   {
+    "id": "6f1492c3-cae3-5ab4-a47c-f31bee665325",
+    "type": "rect",
+    "shape": "rectangle",
+    "x": 208,
+    "y": 190,
+    "w": 24,
+    "h": 770,
+    "text": "",
+    "fill": "#ffdcb8",
+    "stroke": "#c25700",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "7a1fda65-2ff3-562b-a3d0-99c4c91e5639"
+   },
+   {
+    "id": "365f4a8e-112e-55fa-ae98-5f40bea10932",
+    "type": "rect",
+    "shape": "rectangle",
+    "x": 688,
+    "y": 220,
+    "w": 24,
+    "h": 700,
+    "text": "",
+    "fill": "#cfe4fb",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "7a1fda65-2ff3-562b-a3d0-99c4c91e5639"
+   },
+   {
+    "id": "5e287ab2-5833-59f1-a71f-f8eef7e035bf",
+    "type": "rect",
+    "shape": "rectangle",
+    "x": 1168,
+    "y": 400,
+    "w": 24,
+    "h": 240,
+    "text": "",
+    "fill": "#e2d6f9",
+    "stroke": "#6f45c9",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "7a1fda65-2ff3-562b-a3d0-99c4c91e5639"
+   },
+   {
+    "id": "870ce6b8-cb8b-5d45-aee7-55bed491c18f",
+    "type": "rect",
+    "shape": "rectangle",
+    "x": 1648,
+    "y": 670,
+    "w": 24,
+    "h": 130,
+    "text": "",
+    "fill": "#c9edcf",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "7a1fda65-2ff3-562b-a3d0-99c4c91e5639"
+   },
+   {
+    "id": "2d6226e2-a362-5eaf-a880-96aed5fe9f46",
+    "type": "line",
+    "x": 234,
+    "y": 240,
+    "w": 452,
+    "h": 0,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 452,
+      "y": 0
+     }
+    ],
+    "stroke": "#1f3547",
+    "strokeWidth": 4,
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "frameParentId": "7a1fda65-2ff3-562b-a3d0-99c4c91e5639"
+   },
+   {
+    "id": "59978162-805f-5724-aed1-79e8de068674",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 300,
+    "y": 194,
+    "w": 320,
+    "h": 38,
+    "text": "Choisit les repas",
+    "fill": "#ffffff",
+    "stroke": "#ffffff",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "7a1fda65-2ff3-562b-a3d0-99c4c91e5639"
+   },
+   {
+    "id": "bd1cd568-132b-5102-a358-dc288cbe0abc",
+    "type": "line",
+    "x": 234,
+    "y": 330,
+    "w": 452,
+    "h": 0,
+    "points": [
+     {
+      "x": 452,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 0
+     }
+    ],
+    "stroke": "#1f3547",
+    "strokeWidth": 4,
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "linePattern": "dashed",
+    "frameParentId": "7a1fda65-2ff3-562b-a3d0-99c4c91e5639"
+   },
+   {
+    "id": "8e46f84a-4c76-5bd6-acdf-488e58885b7f",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 300,
+    "y": 284,
+    "w": 320,
+    "h": 38,
+    "text": "Affiche le total",
+    "fill": "#ffffff",
+    "stroke": "#ffffff",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "7a1fda65-2ff3-562b-a3d0-99c4c91e5639"
+   },
+   {
+    "id": "05045d09-e785-51fc-ad32-8673ad021a77",
+    "type": "line",
+    "x": 714,
+    "y": 420,
+    "w": 452,
+    "h": 0,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 452,
+      "y": 0
+     }
+    ],
+    "stroke": "#1f3547",
+    "strokeWidth": 4,
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "frameParentId": "7a1fda65-2ff3-562b-a3d0-99c4c91e5639"
+   },
+   {
+    "id": "6fb7a71c-5af1-5256-a2b3-3d337ee10bb9",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 780,
+    "y": 374,
+    "w": 320,
+    "h": 38,
+    "text": "Demande le paiement",
+    "fill": "#ffffff",
+    "stroke": "#ffffff",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "7a1fda65-2ff3-562b-a3d0-99c4c91e5639"
+   },
+   {
+    "id": "f9b48557-d742-5b15-a1c5-1ac116fdf150",
+    "type": "line",
+    "x": 234,
+    "y": 510,
+    "w": 932,
+    "h": 0,
+    "points": [
+     {
+      "x": 932,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 0
+     }
+    ],
+    "stroke": "#1f3547",
+    "strokeWidth": 4,
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "frameParentId": "7a1fda65-2ff3-562b-a3d0-99c4c91e5639"
+   },
+   {
+    "id": "83d3c53f-104d-5645-a0f2-e350c8e24f7d",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 300,
+    "y": 464,
+    "w": 320,
+    "h": 38,
+    "text": "Demande de confirmer",
+    "fill": "#ffffff",
+    "stroke": "#ffffff",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "7a1fda65-2ff3-562b-a3d0-99c4c91e5639"
+   },
+   {
+    "id": "8ba5991c-1f56-5222-a58b-990f3e5ae0ab",
+    "type": "line",
+    "x": 714,
+    "y": 600,
+    "w": 452,
+    "h": 0,
+    "points": [
+     {
+      "x": 452,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 0
+     }
+    ],
+    "stroke": "#1f3547",
+    "strokeWidth": 4,
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "linePattern": "dashed",
+    "frameParentId": "7a1fda65-2ff3-562b-a3d0-99c4c91e5639"
+   },
+   {
+    "id": "4117c55f-9786-5ec6-ad1e-766d0fdf02bc",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 780,
+    "y": 554,
+    "w": 320,
+    "h": 38,
+    "text": "Paiement accepté",
+    "fill": "#ffffff",
+    "stroke": "#ffffff",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "7a1fda65-2ff3-562b-a3d0-99c4c91e5639"
+   },
+   {
+    "id": "827d66a7-6f5e-5d98-ae6f-af469daa27ec",
+    "type": "line",
+    "x": 714,
+    "y": 690,
+    "w": 932,
+    "h": 0,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 932,
+      "y": 0
+     }
+    ],
+    "stroke": "#1f3547",
+    "strokeWidth": 4,
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "frameParentId": "7a1fda65-2ff3-562b-a3d0-99c4c91e5639"
+   },
+   {
+    "id": "3933cc30-9bda-5abd-ace1-3d5d29f50f00",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 780,
+    "y": 644,
+    "w": 320,
+    "h": 38,
+    "text": "Inscrit l’enfant",
+    "fill": "#ffffff",
+    "stroke": "#ffffff",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "7a1fda65-2ff3-562b-a3d0-99c4c91e5639"
+   },
+   {
+    "id": "455dbc41-be09-5b24-ab68-b84bc06db9a3",
+    "type": "line",
+    "x": 714,
+    "y": 780,
+    "w": 932,
+    "h": 0,
+    "points": [
+     {
+      "x": 932,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 0
+     }
+    ],
+    "stroke": "#1f3547",
+    "strokeWidth": 4,
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "linePattern": "dashed",
+    "frameParentId": "7a1fda65-2ff3-562b-a3d0-99c4c91e5639"
+   },
+   {
+    "id": "43ac3616-1489-548d-a4d3-68ecd36c69be",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1020,
+    "y": 734,
+    "w": 320,
+    "h": 38,
+    "text": "Place réservée",
+    "fill": "#ffffff",
+    "stroke": "#ffffff",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "7a1fda65-2ff3-562b-a3d0-99c4c91e5639"
+   },
+   {
+    "id": "7bdba9a8-6a47-53d5-a072-b2d9ac348e24",
+    "type": "line",
+    "x": 234,
+    "y": 870,
+    "w": 452,
+    "h": 0,
+    "points": [
+     {
+      "x": 452,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 0
+     }
+    ],
+    "stroke": "#1f3547",
+    "strokeWidth": 4,
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "linePattern": "dashed",
+    "frameParentId": "7a1fda65-2ff3-562b-a3d0-99c4c91e5639"
+   },
+   {
+    "id": "46f77e16-531b-566d-a63c-5045e92dfbc7",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 300,
+    "y": 824,
+    "w": 320,
+    "h": 38,
+    "text": "Envoie le reçu",
+    "fill": "#ffffff",
+    "stroke": "#ffffff",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "7a1fda65-2ff3-562b-a3d0-99c4c91e5639"
+   },
+   {
+    "id": "a342f1ee-c276-595a-ae0e-1818fe7e52fe",
+    "type": "sticky",
+    "x": 24,
+    "y": 1164,
+    "w": 600,
+    "h": 156,
+    "text": "La banque refuse : garder le panier",
+    "fill": "#f9d3e0",
+    "frameParentId": "29b7cbed-abce-5027-a8c5-1abad300134a"
+   },
+   {
+    "id": "40489870-4c89-5a47-ad90-2d00352cb98f",
+    "type": "sticky",
+    "x": 640,
+    "y": 1164,
+    "w": 600,
+    "h": 156,
+    "text": "La cantine est pleine : prévenir avant de payer",
+    "fill": "#f9d3e0",
+    "frameParentId": "29b7cbed-abce-5027-a8c5-1abad300134a"
+   },
+   {
+    "id": "6e5806f0-d33f-5b22-a514-7c965622c7b3",
+    "type": "sticky",
+    "x": 1256,
+    "y": 1164,
+    "w": 600,
+    "h": 156,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "29b7cbed-abce-5027-a8c5-1abad300134a"
+   }
+  ]
+ }
+}
