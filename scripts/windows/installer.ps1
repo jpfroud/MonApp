@@ -55,6 +55,22 @@
       Start-Sleep -Milliseconds 500
     }
   }
+  # Sans ExtractToDirectory : celui de Windows PowerShell 5.1 rouvre chaque fichier pour sa date, ce qu un antivirus peut refuser.
+  $decompresser = {
+    param($vers)
+    $racine = [IO.Path]::GetFullPath((Join-Path $vers '.')).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+    $archive = & $insister { [IO.Compression.ZipFile]::OpenRead($zip) }
+    try {
+      foreach ($piece in $archive.Entries) {
+        $cible = [IO.Path]::GetFullPath((Join-Path $vers $piece.FullName))
+        if (-not $cible.StartsWith($racine, [StringComparison]::Ordinal)) { throw 'Le ZIP nomme un fichier hors de son dossier.' }
+        if ($piece.FullName.EndsWith('/')) { [IO.Directory]::CreateDirectory($cible) | Out-Null; continue }
+        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($cible)) | Out-Null
+        $entree = $piece.Open()
+        try { $sortie = [IO.File]::Open($cible, 'CreateNew', 'Write', 'None'); try { $entree.CopyTo($sortie) } finally { $sortie.Dispose() } } finally { $entree.Dispose() }
+      }
+    } finally { $archive.Dispose() }
+  }
   $lignes = @(curl.exe @curl -sS "$source/SHA256SUMS.txt")
   if ($LASTEXITCODE) { throw 'Telechargement rate : rien n a ete lance. Verifier l acces a Internet, et le proxy s il y en a un.' }
   $attendue = "$(@($lignes | Where-Object { $_ -cmatch "^[0-9a-f]{64}  $([regex]::Escape($nom))$" }) | Select-Object -First 1)"
@@ -84,13 +100,13 @@
         # Sous un nom provisoire : une decompression coupee ne laisse pas un dossier incomplet sous le nom de la version.
         # Un reste de cette meme fenetre, encore tenu : ne rien y meler.
         if (-not (Test-Path -LiteralPath $essai)) {
-          [IO.Compression.ZipFile]::ExtractToDirectory($zip, $essai)
+          & $decompresser $essai
           [IO.File]::WriteAllText((Join-Path $essai '.zip-verifie'), $attendue)
-          try { & $insister { [IO.Directory]::Move($essai, $dossier) }; $pret = $true } catch { if (-not (& $refuse $_)) { throw } }
+          try { & $insister { [IO.Directory]::Move($essai, $dossier) }; $pret = $true } catch { if (-not (& $refuse $_) -and -not (Test-Path -LiteralPath $dossier)) { throw } }
         }
         if (-not $pret) {
-          # Le refus dure : decompresser droit dans le dossier final, sans rien a renommer. Sa marque vient en dernier : coupe, il ne ressert pas.
-          Write-Host 'Le refus dure : decompression directement dans le dossier final...'
+          # Le refus dure, ou une autre fenetre a pris ce nom : decompresser droit dans le dossier final, sans rien a renommer. Sa marque vient en dernier : coupe, il ne ressert pas.
+          Write-Host 'Decompression directement dans le dossier final...'
           Remove-Item -LiteralPath $essai -Recurse -Force -ErrorAction SilentlyContinue
           for (; Test-Path -LiteralPath $dossier; $rang++) { $dossier = "$base-$rang" }
           [IO.Directory]::CreateDirectory($dossier) | Out-Null
@@ -101,7 +117,7 @@
             # Une autre fenetre a pu poser son dossier entier juste avant : il est a elle.
             $mien = @(Get-ChildItem -LiteralPath $dossier -Force).Count -eq 1
             if (-not $mien) { throw 'Une autre fenetre vient de creer ce dossier.' }
-            [IO.Compression.ZipFile]::ExtractToDirectory($zip, $dossier)
+            & $decompresser $dossier
             if (-not (& $insister { & $entier $dossier })) { throw 'Un fichier decompresse differe de sa somme.' }
             [IO.File]::WriteAllText((Join-Path $dossier '.zip-verifie'), $attendue)
             $pret = $true

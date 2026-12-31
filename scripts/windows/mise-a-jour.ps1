@@ -114,12 +114,27 @@ function Dossier-Conforme([string]$zip, [string]$dossier) {
 function Retirer-Restes([string]$lieu) {
   foreach ($reste in @(Get-ChildItem -LiteralPath $lieu | Where-Object { $_.Name -cmatch '^canevif-\d+\.\d+\.\d+(\.zip\.[0-9a-f]{32}\.partiel|(-\d+)?\.neuf-(?<qui>\d+))$' })) {
     $null = $reste.Name -cmatch '\.neuf-(?<qui>\d+)$'
-    if ($reste.PSIsContainer) { if (Get-Process -Id ([int]$Matches['qui']) -ErrorAction SilentlyContinue) { continue } }
+    if ($reste.PSIsContainer) { if ([int]$Matches['qui'] -ne $PID -and (Get-Process -Id ([int]$Matches['qui']) -ErrorAction SilentlyContinue)) { continue } }
     else { try { [IO.File]::Open($reste.FullName, 'Open', 'ReadWrite', 'None').Dispose() } catch { continue } }
     Remove-Item -LiteralPath $reste.FullName -Recurse -Force -ErrorAction SilentlyContinue
   }
 }
 
+# Sans ExtractToDirectory : celui de Windows PowerShell 5.1 rouvre chaque fichier pour sa date, ce qu'un antivirus peut refuser.
+function Decompresser([string]$zip, [string]$vers) {
+  $racine = [IO.Path]::GetFullPath((Join-Path $vers '.')).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+  $archive = Insister { [IO.Compression.ZipFile]::OpenRead($zip) }
+  try {
+    foreach ($piece in $archive.Entries) {
+      $cible = [IO.Path]::GetFullPath((Join-Path $vers $piece.FullName))
+      if (-not $cible.StartsWith($racine, [StringComparison]::Ordinal)) { throw "Le ZIP nomme un fichier hors de son dossier. Rien n'a été installé." }
+      if ($piece.FullName.EndsWith('/')) { [IO.Directory]::CreateDirectory($cible) | Out-Null; continue }
+      [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($cible)) | Out-Null
+      $entree = $piece.Open()
+      try { $sortie = [IO.File]::Open($cible, 'CreateNew', 'Write', 'None'); try { $entree.CopyTo($sortie) } finally { $sortie.Dispose() } } finally { $entree.Dispose() }
+    }
+  } finally { $archive.Dispose() }
+}
 # Un seul programme remplit un dossier : le second ne peut pas y créer .en-cours, et n'y efface rien. Ce fichier part avec celui qui le tient.
 function Remplir-Dossier([string]$zip, [string]$dossier) {
   if (Test-Path -LiteralPath $dossier) { throw "Le dossier $dossier vient d'être créé par une autre fenêtre. Rien n'a été installé. La laisser finir, puis relancer la même commande." }
@@ -130,7 +145,7 @@ function Remplir-Dossier([string]$zip, [string]$dossier) {
     # Une autre fenêtre a pu poser son dossier entier juste avant : il est à elle.
     $mien = @(Get-ChildItem -LiteralPath $dossier -Force).Count -eq 1
     if (-not $mien) { throw "Le dossier $dossier vient d'être créé par une autre fenêtre. Rien n'a été installé. La laisser finir, puis relancer la même commande." }
-    [IO.Compression.ZipFile]::ExtractToDirectory($zip, $dossier)
+    Decompresser $zip $dossier
     if (-not (Insister { Dossier-Conforme $zip $dossier })) { throw "Le dossier $dossier ne correspond pas au ZIP. Rien n'a été installé. Recommencer." }
     $entier = $true
   } finally {
@@ -176,12 +191,14 @@ function Recuperer-Version([string]$nouvelle) {
     Dire 'Décompression…'
     $essai = "$dossier.neuf-$PID"
     try {
-      [IO.Compression.ZipFile]::ExtractToDirectory($zip, $essai)
+      # Un reste de cette même fenêtre, encore tenu : ne rien y mêler.
+      if (Test-Path -LiteralPath $essai) { Remplir-Dossier $zip $dossier; return $dossier }
+      Decompresser $zip $essai
       try { Insister { [IO.Directory]::Move($essai, $dossier) } }
       catch {
-        if (-not (Acces-Refuse $_)) { throw }
+        if (-not (Acces-Refuse $_) -and -not (Test-Path -LiteralPath $dossier)) { throw }
         # Le refus dure : décompresser droit dans le dossier final, sans rien à renommer. Coupé, il n'est pas conforme au ZIP : la fois suivante l'écarte.
-        Dire 'Le refus dure : décompression directement dans le dossier final…'
+        Dire 'Décompression directement dans le dossier final…'
         Remove-Item -LiteralPath $essai -Recurse -Force -ErrorAction SilentlyContinue
         Remplir-Dossier $zip $dossier
       }
