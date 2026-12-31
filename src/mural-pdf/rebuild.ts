@@ -495,8 +495,8 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
     const ratio = shape.w / shape.h;
     if (ratio < 0.4 || ratio > 3 || Math.min(shape.w, shape.h) < Math.max(12, 0.35 * usual)) return false;
     if (shape.shadow && (shape.lines.length > 0 || luminance(shape.fill) < 250)) return true;
-    // Un carré coloré sans contour ni mot : un post-it vide.
-    if (!shape.stroke && shape.shape !== 'ellipse' && Math.abs(ratio - 1) < 0.02 && !isGrey(shape.fill) && luminance(shape.fill) > 90) return true;
+    // Un post-it vide, coloré et sans contour, se reconnaît à ses proportions : carré, ou 5 sur 3, celles mesurées sur un export réel.
+    if (!shape.stroke && shape.shape !== 'ellipse' && (Math.abs(ratio - 1) < 0.02 || Math.abs(ratio - 5 / 3) < 0.03) && !isGrey(shape.fill) && luminance(shape.fill) > 90) return true;
     // Sans ombre ni contour : un fond clair et coloré, avec des mots.
     return !shape.stroke && shape.shape !== 'ellipse' && shape.lines.length > 0 && luminance(shape.fill) > 90 && !(isGrey(shape.fill) && luminance(shape.fill) > 235);
   }

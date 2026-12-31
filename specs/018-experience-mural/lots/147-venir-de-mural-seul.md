@@ -2,7 +2,7 @@
 
 **But.** Demande du propriétaire, 31 décembre 2026 : « t'attaquer au problème de migrer depuis mural. Il faut vraiment que ce soit enfantin de récupérer les boards mural (sans devoir faire appel à un admin mural ou autre) ». Une personne exporte son tableau en PDF, le dépose dans Canevif et retrouve des objets modifiables. Le chemin de l’organisation ([lot 45](45-migration-mural.md)) reste, rangé à part.
 
-> **Rien n’a encore été essayé sur un vrai export de Mural.** Tous les essais utilisent des PDF inventés. Ils prouvent la lecture d’un PDF vectoriel, pas que celui de Mural leur ressemble.
+> **Un vrai export existe, mais n’a pas encore été converti par ce code.** La session de pilotage en a reçu un du propriétaire, le garde privé, et en a décrit la structure sans aucun contenu. Le reste vient de PDF inventés.
 
 ## Ce que dit la documentation publique
 
@@ -31,6 +31,19 @@ Une page de formation de Mural, plus ancienne, annonce un envoi par courriel. L�
 
 Code : `src/mural-pdf/`. `marks.ts` lit les gestes de dessin donnés par pdf.js, `shapes.ts` et `text-lines.ts` reconnaissent, `rebuild.ts` assemble, `scene.ts` réunit les pages, `read-file.ts` pilote le tout dans le navigateur. Aucune dépendance nouvelle, aucun changement du serveur ni du schéma.
 
+## Ce que montre un export réel
+
+Décrit par la session de pilotage, sans contenu. Un seul fichier : d’autres tableaux peuvent différer.
+
+- Vectoriel, produit par **PDFKit**, PDF 1.3, une page à la taille du tableau (ici 8 929 × 1 747 points). Texte lisible, police incorporée.
+- L’arbre des objets se lit dans les blocs `q … Q` emboîtés : un objet est dans le bloc de son contenant.
+- Un rectangle a quatre côtés et quatre courbes de coin, dégénérées quand le coin est droit. Fond et bordure ont chacun leur opacité ; une bordure peut suivre à part.
+- Chaque texte est écrit morceau par morceau dans sa boîte de découpe : elle dit à quelle forme il est, et où il passe à la ligne. Aucune espace finale ne signale un retour automatique.
+- Post-it sans bord ni ombre, de 138 × 138 ou 230 × 138, avec ou sans texte.
+- **Non vus** : images, pointes de flèches, rotations, liens, tableaux, émojis. Ils restent couverts par des PDF inventés seulement.
+
+`tests/support/pdfkit-board.mjs` refait cette grammaire avec des textes inventés et une police libre. Pour comparer un export sans en montrer le contenu : `node scripts/agent/mural-pdf.mjs <fichier.pdf> --squelette`.
+
 ## Décisions prises en autonomie
 
 | Choix | Autre option | Raison et retour |
@@ -38,7 +51,7 @@ Code : `src/mural-pdf/`. `marks.ts` lit les gestes de dessin donnés par pdf.js,
 | Lire les gestes de dessin de pdf.js, déjà présent | Une bibliothèque de conversion en SVG | Pas de dépendance de plus, couleurs et ordre exacts |
 | Tout se passe dans le navigateur ; le serveur revérifie par l’import existant | Convertir sur le serveur | Aucun fichier hostile sur le serveur, rien n’est gardé |
 | Ce qui n’est pas sûr reste une image | Deviner davantage | Une forme fausse se remarque moins qu’une image |
-| Post-it : fond coloré sans contour, avec des mots ou une ombre | Tout rendre en rectangles | À régler dès le premier vrai export (`isNote`) |
+| Post-it : fond coloré sans contour, avec des mots, une ombre, ou les proportions 1:1 et 5:3 | Tout rendre en rectangles | Proportions mesurées sur un export réel (`isNote`) |
 | Une ligne pleine est tenue pour coupée par la largeur | Garder chaque retour | Un PDF ne le dit pas ; le texte se remet en forme |
 | ZIP : prendre le PDF, sinon le CSV | Interpréter le HTML | Contenu non documenté, et aucun HTML brut |
 | Collage : textes seuls, en post-it | Promettre place et couleur | Format inconnu |
@@ -46,9 +59,9 @@ Code : `src/mural-pdf/`. `marks.ts` lit les gestes de dessin donnés par pdf.js,
 
 ## À confirmer au premier essai réel
 
-1. Le PDF est-il vectoriel, avec des lettres lisibles ? Le diagnostic le dit : `marks.text`, `fonts`, `leftovers`.
-2. Ombre et bord des post-it, zones, pointes de flèches, grilles, étiquettes : quelle signature ?
-3. Une page unique ou plusieurs ? Quelle taille pour un post-it ordinaire ?
+1. La conversion du fichier décrit plus haut, comparée à l’original.
+2. Images, pointes de flèches, rotations, grilles, étiquettes, émojis : quelle signature ?
+3. « Outline » et « Selection » : une page ou plusieurs ?
 4. Ce que « copier » met dans le presse-papiers ; colonnes du CSV ; contenu du ZIP.
 
 **Pour essayer** : exporter un tableau sans enjeu, le déposer, comparer. Si le résultat déçoit, « Le résultat ne ressemble pas à l’original ? » enregistre le diagnostic, qui suffit pour corriger. Un export réel reste privé : jamais dans le dépôt, un commit, un essai ou une capture.

@@ -325,7 +325,9 @@ test('grammaire d’un export réel, décrite sans son contenu : arbre d’objet
   const page = await read(retrospectiveBoard().file());
   const named = text => page.objects.find(object => object.text === text);
   const { sticky, shape, text, line, area, frozen, shadow, faint } = page.counts;
-  assert.deepEqual({ sticky, shape, text, line, area, frozen, shadow, faint }, { sticky: 2, shape: 8, text: 4, line: 2, area: 2, frozen: 0, shadow: 1, faint: 0 });
+  assert.deepEqual({ sticky, shape, text, line, area, frozen, shadow, faint }, { sticky: 5, shape: 9, text: 4, line: 2, area: 2, frozen: 1, shadow: 1, faint: 0 });
+  assert.deepEqual([page.leftovers[0].ops.length, page.counts.unseen, named('Carré').type, named('Large').type, named('Un bandeau').type], [2, 0, 'sticky', 'sticky', 'rect']);
+  assert.equal(page.objects.filter(({ type, w, h, text }) => type === 'sticky' && w === 230 && h === 138 && !text).length, 1);
   assert.equal(page.width, 4000);
   const [outer, inner] = page.objects.filter(({ type }) => type === 'frame');
   assert.deepEqual([outer.text, outer.fill, outer.stroke, outer.strokeWidth, inner.frameParentId], ['Ce qui a marché', '#e8f0fe33', '#5b7cfa', 3, outer.id]);

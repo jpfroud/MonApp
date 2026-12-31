@@ -126,6 +126,12 @@ export function retrospectiveBoard() {
   board.stroke(1800, 400, '0 0 m 0 900 l', { width: 48, color: '#5b7cfa' }).stroke(1900, 400, '0 0 m 500 0 l').stroke(1900, 500, '0 0 m 80 -60 160 90 260 20 c 300 0 340 40 400 10 c', { color: '#cc00cc', width: 6 });
   board.words(1980, 480, 80, 60, ['3'], { size: 32 });
   board.object(2500, 400, card => card.outline(408, 308, { fill: '#000000', fillAlpha: 0.1, at: -4 }).outline(400, 300, { fill: '#ffffff' }));
+  // Post-it sans bord : carrés et 5 sur 3, avec ou sans mots ; à côté, un bandeau coloré qui n’en est pas un.
+  board.shape(2500, 1100, 138, 138, { fill: '#a9e8c1' }, ['Carré'], { size: 20 }).shape(2660, 1100, 230, 138, { fill: '#ffb9c9' }, ['Large'], { size: 20 }).shape(2910, 1100, 230, 138, { fill: '#ffb9c9' });
+  board.shape(2500, 1300, 535, 130, { fill: '#bcd9ff' }, ['Un bandeau'], { size: 32 });
+  // Tracés invisibles, puis une icône faite de deux dessins pleins.
+  board.object(3300, 400, empty => empty.write('0 0 m 200 0 l 200 90 l h', '0 w', '/DeviceRGB CS 0 0 0 SCN', '/Gt0 gs', '/DeviceRGB cs 0 0 0 scn', '/Gs0 gs', 'S'));
+  board.object(3300, 600, icon => icon.write('/DeviceRGB cs 0 0 0 scn', '/Gs100 gs', '0 0 m 47 10 l 30 30 l 44 69 l 12 50 l h f', '10 60 m 40 0 90 40 60 70 c 50 90 20 95 30 80 c 5 78 12 70 10 60 c h f'));
   board.words(2500, 800, 460, 200, ['Un texte libre qui passe à la', 'ligne tout seul.', 'Puis un vrai retour.'], { size: 32 });
   return board;
 }

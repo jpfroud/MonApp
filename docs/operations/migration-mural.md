@@ -5,7 +5,7 @@
 | **une personne, avec ses tableaux** | [Le PDF](#pour-soi-en-une-minute) | Être membre du tableau dans Mural |
 | **une organisation entière** | [Le dossier d’extraction](#pour-toute-lorganisation) | Une application Mural, Node.js et un administrateur |
 
-Rien ici n’a encore été essayé contre le vrai Mural : les essais utilisent des PDF inventés et un faux serveur. **Le premier essai réel se fait sur deux ou trois tableaux sans enjeu**, et se compare à l’original.
+La structure d’un vrai export PDF a été relevée, mais sa conversion n’a pas encore été comparée à l’original. Le reste n’a été essayé qu’avec des PDF inventés et un faux serveur. **Le premier essai réel se fait sur deux ou trois tableaux sans enjeu**, et se compare à l’original.
 
 ## Pour soi, en une minute
 
