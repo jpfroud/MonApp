@@ -3,7 +3,7 @@
 // node scripts/templates/build.mjs [nom…]
 import { readdirSync, writeFileSync } from 'node:fs';
 import { readTemplateFile, templateFolder, translateTemplate } from '../../server/template-catalog.mjs';
-import { both, Drawing, guidance } from './kit.mjs';
+import { Drawing, guidance, pair } from './kit.mjs';
 import { overlaps } from './overlaps.mjs';
 
 const folder = new URL('./drawings/', import.meta.url);
@@ -14,12 +14,12 @@ export async function builtTemplates() {
   const lists = await Promise.all(files.map(file => import(new URL(file, folder).href)));
   const problems = [];
   const built = lists.flatMap(({ default: templates }) => Object.entries(templates)).map(([slug, { category, also = [], time, people, draw, ...words }]) => {
-    const [name, description, keywords] = [words.name, words.description, words.keywords].map(both);
+    const [name, description, keywords] = [words.name, words.description, words.keywords].map(pair);
     const guide = guidance(time, people);
     const drawing = new Drawing(slug, guide);
     try { draw(drawing); }
     catch (error) { throw new Error(`${slug} : ${error.message}`, { cause: error }); }
-    drawing.problems.push(...overlaps(drawing.painted()));
+    drawing.problems.push(...overlaps(drawing.painted(), new Set(drawing.gridAreas.map(({ objectId }) => objectId))));
     if (drawing.problems.length) { problems.push(slug, ...drawing.problems); return []; }
     const french = JSON.stringify({ format: 'canevif-board', version: 3, name: name[0], description: description[0], category, ...(also.length && { also }), guide: guide[0], keywords: keywords[0],
       scene: { objects: drawing.painted(), ...(drawing.gridAreas.length && { gridAreas: drawing.gridAreas }) } }, null, 1);

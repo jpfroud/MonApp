@@ -1,0 +1,577 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Trimestre à plusieurs équipes",
+ "description": "Aligner plusieurs équipes sur un trimestre et rendre visibles les travaux qui dépendent les uns des autres.",
+ "category": "planning",
+ "also": [
+  "agile",
+  "project"
+ ],
+ "guide": "2 h à 4 h · 6 à 30 personnes",
+ "keywords": "dépendances planification incrément agile à l’échelle synchronisation sprints",
+ "scene": {
+  "objects": [
+   {
+    "id": "bf3defc6-aac0-523a-a3e7-fe7da774c6e7",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 2000,
+    "h": 80,
+    "text": "Trimestre à plusieurs équipes",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "f89e86ef-06b1-595e-a5b4-523a04b8ef66",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 2000,
+    "h": 37,
+    "text": "Chaque équipe remplit sa ligne. Reliez ensuite ce dont vous avez besoin à qui le fournit : une flèche vers la gauche est une alerte.",
+    "fontSize": 24
+   },
+   {
+    "id": "e54beac8-c980-53a5-a79a-9489ee256e78",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 306,
+    "h": 44,
+    "text": "2 h à 4 h · 6 à 30 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "e8a50601-db00-53d4-a6e1-55f505621914",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 220,
+    "y": 0,
+    "w": 336,
+    "h": 60,
+    "text": "Sem. 1 à 3",
+    "fill": "#5b7083",
+    "stroke": "#5b7083",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "7902c566-07b5-58b6-a229-ebd86f2e6b8b",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 570,
+    "y": 0,
+    "w": 336,
+    "h": 60,
+    "text": "Sem. 4 à 6",
+    "fill": "#5b7083",
+    "stroke": "#5b7083",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "cb805d3b-dd63-5687-ae03-36491ca4b00f",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 920,
+    "y": 0,
+    "w": 336,
+    "h": 60,
+    "text": "Sem. 7 à 9",
+    "fill": "#5b7083",
+    "stroke": "#5b7083",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "4c6729b2-04ed-5a11-ab5c-144a22d46599",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1270,
+    "y": 0,
+    "w": 336,
+    "h": 60,
+    "text": "Sem. 10 à 12",
+    "fill": "#5b7083",
+    "stroke": "#5b7083",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "9fefbb34-6e9b-5bd4-ab8d-e3896e05979d",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1620,
+    "y": 0,
+    "w": 380,
+    "h": 60,
+    "text": "Notre but",
+    "fill": "#6f45c9",
+    "stroke": "#6f45c9",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "74bb2869-5900-5096-a9c6-a00c5b4596eb",
+    "type": "frame",
+    "x": 0,
+    "y": 84,
+    "w": 2000,
+    "h": 236,
+    "text": "Équipe Accueil",
+    "fill": "#f0f6fe",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "1abe1767-afea-5cb1-a944-b1e85146d446",
+    "type": "frame",
+    "x": 0,
+    "y": 340,
+    "w": 2000,
+    "h": 236,
+    "text": "Équipe Site",
+    "fill": "#ecfaf8",
+    "stroke": "#c2ece6",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "6968cbd5-38cd-5200-aef2-31073a8c5773",
+    "type": "frame",
+    "x": 0,
+    "y": 596,
+    "w": 2000,
+    "h": 236,
+    "text": "Équipe Données",
+    "fill": "#fff5eb",
+    "stroke": "#ffdcb8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "7360d159-0425-5075-a243-24831118b421",
+    "type": "frame",
+    "x": 0,
+    "y": 864,
+    "w": 980,
+    "h": 252,
+    "text": "Ce qui peut nous bloquer",
+    "fill": "#fdf3f6",
+    "stroke": "#f9d3e0",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "227b63bf-441f-502a-aca9-75b284db5700",
+    "type": "table",
+    "x": 1012,
+    "y": 864,
+    "w": 988,
+    "h": 252,
+    "text": "canevif/table\n[[\"Ce dont nous avons besoin\",\"De qui, et quand\"],[\"L’état de chaque dossier\",\"Données, semaine 5\"],[\"Des réponses relues\",\"Accueil, semaine 6\"],[\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 560
+     },
+     {
+      "x": 2304257,
+      "y": 428
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 65
+     },
+     {
+      "x": 2330113,
+      "y": 65
+     },
+     {
+      "x": 2330369,
+      "y": 66
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 12723548
+     },
+     {
+      "x": 511,
+      "y": 12723548
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "f9febf9d-ff19-5166-a2e8-89fe8a5415d3",
+    "type": "sticky",
+    "x": 220,
+    "y": 152,
+    "w": 240,
+    "h": 144,
+    "text": "Écouter 20 appels",
+    "fill": "#cfe4fb",
+    "frameParentId": "74bb2869-5900-5096-a9c6-a00c5b4596eb"
+   },
+   {
+    "id": "43ff0e7f-3457-5d88-a318-73c2dbbc6395",
+    "type": "sticky",
+    "x": 570,
+    "y": 152,
+    "w": 240,
+    "h": 144,
+    "text": "Écrire les réponses",
+    "fill": "#cfe4fb",
+    "frameParentId": "74bb2869-5900-5096-a9c6-a00c5b4596eb"
+   },
+   {
+    "id": "8ef5b0c1-25e0-5e52-a84e-048f52362a8f",
+    "type": "sticky",
+    "x": 920,
+    "y": 152,
+    "w": 240,
+    "h": 144,
+    "text": "Former l’équipe",
+    "fill": "#cfe4fb",
+    "frameParentId": "74bb2869-5900-5096-a9c6-a00c5b4596eb"
+   },
+   {
+    "id": "1fbec66c-6c63-5254-a2b8-cce45a85c7ea",
+    "type": "sticky",
+    "x": 1270,
+    "y": 152,
+    "w": 240,
+    "h": 144,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "74bb2869-5900-5096-a9c6-a00c5b4596eb"
+   },
+   {
+    "id": "d6632021-66de-5c5c-a267-72cb10c5337e",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1628,
+    "y": 152,
+    "w": 348,
+    "h": 144,
+    "text": "Moins d’appels répétés",
+    "fill": "#ffffff",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "74bb2869-5900-5096-a9c6-a00c5b4596eb"
+   },
+   {
+    "id": "6d7f22ed-1fb8-53db-a9b1-8cd4fc776b45",
+    "type": "sticky",
+    "x": 220,
+    "y": 408,
+    "w": 240,
+    "h": 144,
+    "text": "Page de suivi",
+    "fill": "#c2ece6",
+    "frameParentId": "1abe1767-afea-5cb1-a944-b1e85146d446"
+   },
+   {
+    "id": "bb5960fa-83bc-5590-a5e9-3e712784cb45",
+    "type": "sticky",
+    "x": 570,
+    "y": 408,
+    "w": 240,
+    "h": 144,
+    "text": "Brancher les messages",
+    "fill": "#c2ece6",
+    "frameParentId": "1abe1767-afea-5cb1-a944-b1e85146d446"
+   },
+   {
+    "id": "afa46b5d-ce25-5c0a-a960-7f8f7a74e66a",
+    "type": "sticky",
+    "x": 920,
+    "y": 408,
+    "w": 240,
+    "h": 144,
+    "text": "Essais",
+    "fill": "#c2ece6",
+    "frameParentId": "1abe1767-afea-5cb1-a944-b1e85146d446"
+   },
+   {
+    "id": "363cfa09-a54f-5799-ad08-609cde9e6b52",
+    "type": "sticky",
+    "x": 1270,
+    "y": 408,
+    "w": 240,
+    "h": 144,
+    "text": "Ouverture",
+    "fill": "#c2ece6",
+    "frameParentId": "1abe1767-afea-5cb1-a944-b1e85146d446"
+   },
+   {
+    "id": "ac394e8e-eaba-56cd-aa47-0a60c3aa12fc",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1628,
+    "y": 408,
+    "w": 348,
+    "h": 144,
+    "text": "Suivi en ligne pour tous",
+    "fill": "#ffffff",
+    "stroke": "#0e7a6f",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "1abe1767-afea-5cb1-a944-b1e85146d446"
+   },
+   {
+    "id": "0b8c614e-2afe-5c74-a062-5e7256b19ad6",
+    "type": "sticky",
+    "x": 220,
+    "y": 664,
+    "w": 240,
+    "h": 144,
+    "text": "Nettoyer les dossiers",
+    "fill": "#ffdcb8",
+    "frameParentId": "6968cbd5-38cd-5200-aef2-31073a8c5773"
+   },
+   {
+    "id": "e3ab806a-c821-592d-afeb-0e07c97ab1ad",
+    "type": "sticky",
+    "x": 570,
+    "y": 664,
+    "w": 240,
+    "h": 144,
+    "text": "Donner l’état d’un dossier",
+    "fill": "#ffdcb8",
+    "frameParentId": "6968cbd5-38cd-5200-aef2-31073a8c5773"
+   },
+   {
+    "id": "25d93bf0-8908-5a14-ad7b-71da46d27643",
+    "type": "sticky",
+    "x": 920,
+    "y": 664,
+    "w": 240,
+    "h": 144,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "6968cbd5-38cd-5200-aef2-31073a8c5773"
+   },
+   {
+    "id": "316e5d9c-70eb-5d04-ab4c-149b9901b313",
+    "type": "sticky",
+    "x": 1270,
+    "y": 664,
+    "w": 240,
+    "h": 144,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "6968cbd5-38cd-5200-aef2-31073a8c5773"
+   },
+   {
+    "id": "40273676-77a1-5b5d-a9ef-00d1655f1924",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1628,
+    "y": 664,
+    "w": 348,
+    "h": 144,
+    "text": "Un état fiable",
+    "fill": "#ffffff",
+    "stroke": "#c25700",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "6968cbd5-38cd-5200-aef2-31073a8c5773"
+   },
+   {
+    "id": "3804b928-84b9-568a-a7ca-6efa386f63c4",
+    "type": "connector",
+    "x": 690,
+    "y": 480,
+    "w": 0,
+    "h": 256,
+    "fromId": "e3ab806a-c821-592d-afeb-0e07c97ab1ad",
+    "toId": "bb5960fa-83bc-5590-a5e9-3e712784cb45",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 256
+     },
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": -1
+     },
+     {
+      "x": 0,
+      "y": 1
+     }
+    ],
+    "lineRoute": "elbow",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#c2255c",
+    "strokeWidth": 5
+   },
+   {
+    "id": "881821c4-f402-5561-a0b4-23032b900f3b",
+    "type": "connector",
+    "x": 1040,
+    "y": 224,
+    "w": 0,
+    "h": 256,
+    "fromId": "afa46b5d-ce25-5c0a-a960-7f8f7a74e66a",
+    "toId": "8ef5b0c1-25e0-5e52-a84e-048f52362a8f",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 256
+     },
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": -1
+     },
+     {
+      "x": 0,
+      "y": 1
+     }
+    ],
+    "lineRoute": "elbow",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#c2255c",
+    "strokeWidth": 5
+   },
+   {
+    "id": "26b2c06d-70a3-51d3-ab17-3df02238165e",
+    "type": "sticky",
+    "x": 24,
+    "y": 936,
+    "w": 168,
+    "h": 168,
+    "text": "L’état des dossiers arrive trop tard",
+    "fill": "#f9d3e0",
+    "frameParentId": "7360d159-0425-5075-a243-24831118b421"
+   },
+   {
+    "id": "a79f987e-6596-52d7-a403-bdeebe3fb11a",
+    "type": "sticky",
+    "x": 216,
+    "y": 936,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "7360d159-0425-5075-a243-24831118b421"
+   },
+   {
+    "id": "d5f1bdd2-2be8-5aa5-ab61-4f5874b6efa7",
+    "type": "sticky",
+    "x": 408,
+    "y": 936,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "7360d159-0425-5075-a243-24831118b421"
+   },
+   {
+    "id": "30ad2e0a-2ef5-5bba-a2fc-c25cb0e4fd3e",
+    "type": "sticky",
+    "x": 600,
+    "y": 936,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "7360d159-0425-5075-a243-24831118b421"
+   },
+   {
+    "id": "b7254e58-35e5-5937-a86b-2119ad4bcefd",
+    "type": "sticky",
+    "x": 792,
+    "y": 936,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "7360d159-0425-5075-a243-24831118b421"
+   }
+  ]
+ }
+}

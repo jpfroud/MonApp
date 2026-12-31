@@ -30,7 +30,7 @@
     "y": -145,
     "w": 1900,
     "h": 37,
-    "text": "Tout le monde adopte le même regard en même temps, cinq minutes chacun. On ne défend rien : on écrit ce que cette personne dirait.",
+    "text": "Tout le monde adopte le même regard en même temps, cinq minutes chacun. On ne défend rien : on écrit ce que cette personne dirait.",
     "fontSize": 24
    },
    {
@@ -41,7 +41,7 @@
     "y": -88,
     "w": 327,
     "h": 44,
-    "text": "30 à 45 min · 3 à 8 personnes",
+    "text": "30 à 45 min · 3 à 8 personnes",
     "fill": "#e6edf4",
     "stroke": "#e6edf4",
     "strokeWidth": 2,
@@ -64,162 +64,6 @@
     "shape": "rectangle",
     "fontSize": 28,
     "fontWeight": "bold"
-   },
-   {
-    "id": "97bfe159-f5fc-5209-a167-b89dce64f2c6",
-    "type": "connector",
-    "x": 328,
-    "y": 346,
-    "w": 622,
-    "h": 244,
-    "fromId": "d5bd59ca-46cc-587e-a73a-7614f8fdca2f",
-    "toId": "ea3fa974-86d3-54bd-ad07-b8374ccea5fa",
-    "lineAnchors": "outline",
-    "points": [
-     {
-      "x": 0,
-      "y": 0
-     },
-     {
-      "x": 622,
-      "y": 244
-     }
-    ],
-    "lineRoute": "straight",
-    "lineStartArrow": "none",
-    "lineEndArrow": "none",
-    "stroke": "#1c65c2",
-    "strokeWidth": 5
-   },
-   {
-    "id": "5c976f34-5805-5d93-a23d-4757440e8601",
-    "type": "connector",
-    "x": 950,
-    "y": 346,
-    "w": 0,
-    "h": 244,
-    "fromId": "df7fd6eb-6cc0-53c6-a8ef-212bce0e4f3e",
-    "toId": "ea3fa974-86d3-54bd-ad07-b8374ccea5fa",
-    "lineAnchors": "outline",
-    "points": [
-     {
-      "x": 0,
-      "y": 0
-     },
-     {
-      "x": 0,
-      "y": 244
-     }
-    ],
-    "lineRoute": "straight",
-    "lineStartArrow": "none",
-    "lineEndArrow": "none",
-    "stroke": "#c25700",
-    "strokeWidth": 5
-   },
-   {
-    "id": "da151849-5465-5084-ac31-342db585fafb",
-    "type": "connector",
-    "x": 950,
-    "y": 346,
-    "w": 622,
-    "h": 244,
-    "fromId": "91d7d084-4c61-5ec7-aeff-39383937cf86",
-    "toId": "ea3fa974-86d3-54bd-ad07-b8374ccea5fa",
-    "lineAnchors": "outline",
-    "points": [
-     {
-      "x": 622,
-      "y": 0
-     },
-     {
-      "x": 0,
-      "y": 244
-     }
-    ],
-    "lineRoute": "straight",
-    "lineStartArrow": "none",
-    "lineEndArrow": "none",
-    "stroke": "#2a7f3f",
-    "strokeWidth": 5
-   },
-   {
-    "id": "72c3b220-1dfa-5a46-ad8e-3703603be035",
-    "type": "connector",
-    "x": 328,
-    "y": 590,
-    "w": 622,
-    "h": 166,
-    "fromId": "f235087a-fddf-5ffa-a811-ba6dea004cc2",
-    "toId": "ea3fa974-86d3-54bd-ad07-b8374ccea5fa",
-    "lineAnchors": "outline",
-    "points": [
-     {
-      "x": 0,
-      "y": 166
-     },
-     {
-      "x": 622,
-      "y": 0
-     }
-    ],
-    "lineRoute": "straight",
-    "lineStartArrow": "none",
-    "lineEndArrow": "none",
-    "stroke": "#c2255c",
-    "strokeWidth": 5
-   },
-   {
-    "id": "635d52b5-04b8-5a5a-acc8-c45f0c7c2f93",
-    "type": "connector",
-    "x": 950,
-    "y": 590,
-    "w": 0,
-    "h": 166,
-    "fromId": "7fe80be6-a74a-51a2-aff0-86652d94e701",
-    "toId": "ea3fa974-86d3-54bd-ad07-b8374ccea5fa",
-    "lineAnchors": "outline",
-    "points": [
-     {
-      "x": 0,
-      "y": 166
-     },
-     {
-      "x": 0,
-      "y": 0
-     }
-    ],
-    "lineRoute": "straight",
-    "lineStartArrow": "none",
-    "lineEndArrow": "none",
-    "stroke": "#5b7083",
-    "strokeWidth": 5
-   },
-   {
-    "id": "cf2d67d3-966c-59d0-a01e-c9503aeef9c1",
-    "type": "connector",
-    "x": 950,
-    "y": 590,
-    "w": 622,
-    "h": 166,
-    "fromId": "0892eef1-ec48-5fbd-a031-db506bc84e81",
-    "toId": "ea3fa974-86d3-54bd-ad07-b8374ccea5fa",
-    "lineAnchors": "outline",
-    "points": [
-     {
-      "x": 622,
-      "y": 166
-     },
-     {
-      "x": 0,
-      "y": 0
-     }
-    ],
-    "lineRoute": "straight",
-    "lineStartArrow": "none",
-    "lineEndArrow": "none",
-    "stroke": "#6f45c9",
-    "strokeWidth": 5
    },
    {
     "id": "360660d4-45cb-5669-af1d-873056980510",
@@ -324,7 +168,7 @@
     "y": 148,
     "w": 168,
     "h": 168,
-    "text": "Est-ce que cela me simplifie la vie ?",
+    "text": "Est-ce que cela me simplifie la vie ?",
     "fill": "#cfe4fb",
     "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
    },
@@ -368,6 +212,32 @@
     "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
    },
    {
+    "id": "97bfe159-f5fc-5209-a167-b89dce64f2c6",
+    "type": "connector",
+    "x": 328,
+    "y": 346,
+    "w": 622,
+    "h": 244,
+    "fromId": "d5bd59ca-46cc-587e-a73a-7614f8fdca2f",
+    "toId": "ea3fa974-86d3-54bd-ad07-b8374ccea5fa",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 622,
+      "y": 244
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "stroke": "#1c65c2",
+    "strokeWidth": 5
+   },
+   {
     "id": "3cfbd8b4-0007-5cd7-a78a-d539581ba0a1",
     "type": "rect",
     "shape": "rounded-rectangle",
@@ -392,7 +262,7 @@
     "y": 148,
     "w": 168,
     "h": 168,
-    "text": "Avec quel temps, quel matériel ?",
+    "text": "Avec quel temps, quel matériel ?",
     "fill": "#ffdcb8",
     "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
    },
@@ -436,6 +306,32 @@
     "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
    },
    {
+    "id": "5c976f34-5805-5d93-a23d-4757440e8601",
+    "type": "connector",
+    "x": 950,
+    "y": 346,
+    "w": 0,
+    "h": 244,
+    "fromId": "df7fd6eb-6cc0-53c6-a8ef-212bce0e4f3e",
+    "toId": "ea3fa974-86d3-54bd-ad07-b8374ccea5fa",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 244
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "stroke": "#c25700",
+    "strokeWidth": 5
+   },
+   {
     "id": "64b54421-64ab-555f-a80c-91e00fe0d80f",
     "type": "rect",
     "shape": "rounded-rectangle",
@@ -460,7 +356,7 @@
     "y": 148,
     "w": 168,
     "h": 168,
-    "text": "Que coûte l’idée la troisième année ?",
+    "text": "Que coûte l’idée la troisième année ?",
     "fill": "#c9edcf",
     "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
    },
@@ -504,6 +400,32 @@
     "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
    },
    {
+    "id": "da151849-5465-5084-ac31-342db585fafb",
+    "type": "connector",
+    "x": 950,
+    "y": 346,
+    "w": 622,
+    "h": 244,
+    "fromId": "91d7d084-4c61-5ec7-aeff-39383937cf86",
+    "toId": "ea3fa974-86d3-54bd-ad07-b8374ccea5fa",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 622,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 244
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 5
+   },
+   {
     "id": "4b024b93-a468-58d9-ac4c-9c847fda233c",
     "type": "rect",
     "shape": "rounded-rectangle",
@@ -528,7 +450,7 @@
     "y": 862,
     "w": 168,
     "h": 168,
-    "text": "Que vais-je devoir abandonner ?",
+    "text": "Que vais-je devoir abandonner ?",
     "fill": "#f9d3e0",
     "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
    },
@@ -572,6 +494,32 @@
     "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
    },
    {
+    "id": "72c3b220-1dfa-5a46-ad8e-3703603be035",
+    "type": "connector",
+    "x": 328,
+    "y": 590,
+    "w": 622,
+    "h": 166,
+    "fromId": "f235087a-fddf-5ffa-a811-ba6dea004cc2",
+    "toId": "ea3fa974-86d3-54bd-ad07-b8374ccea5fa",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 166
+     },
+     {
+      "x": 622,
+      "y": 0
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "stroke": "#c2255c",
+    "strokeWidth": 5
+   },
+   {
     "id": "98ec22c8-a52a-5ff9-ac79-35ced621bd0a",
     "type": "rect",
     "shape": "rounded-rectangle",
@@ -596,7 +544,7 @@
     "y": 862,
     "w": 168,
     "h": 168,
-    "text": "Pourquoi cela marcherait-il cette fois ?",
+    "text": "Pourquoi cela marcherait-il cette fois ?",
     "fill": "#e3e9ee",
     "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
    },
@@ -640,6 +588,32 @@
     "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
    },
    {
+    "id": "635d52b5-04b8-5a5a-acc8-c45f0c7c2f93",
+    "type": "connector",
+    "x": 950,
+    "y": 590,
+    "w": 0,
+    "h": 166,
+    "fromId": "7fe80be6-a74a-51a2-aff0-86652d94e701",
+    "toId": "ea3fa974-86d3-54bd-ad07-b8374ccea5fa",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 166
+     },
+     {
+      "x": 0,
+      "y": 0
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "stroke": "#5b7083",
+    "strokeWidth": 5
+   },
+   {
     "id": "79b23991-7b46-53f3-af15-db4e294d4df1",
     "type": "rect",
     "shape": "rounded-rectangle",
@@ -664,7 +638,7 @@
     "y": 862,
     "w": 168,
     "h": 168,
-    "text": "Qu’est-ce qui aura mal vieilli ?",
+    "text": "Qu’est-ce qui aura mal vieilli ?",
     "fill": "#e2d6f9",
     "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
    },
@@ -706,6 +680,32 @@
     "fontSize": 20,
     "textAlign": "center",
     "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
+   },
+   {
+    "id": "cf2d67d3-966c-59d0-a01e-c9503aeef9c1",
+    "type": "connector",
+    "x": 950,
+    "y": 590,
+    "w": 622,
+    "h": 166,
+    "fromId": "0892eef1-ec48-5fbd-a031-db506bc84e81",
+    "toId": "ea3fa974-86d3-54bd-ad07-b8374ccea5fa",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 622,
+      "y": 166
+     },
+     {
+      "x": 0,
+      "y": 0
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "stroke": "#6f45c9",
+    "strokeWidth": 5
    }
   ]
  }

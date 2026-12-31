@@ -41,7 +41,7 @@
     "y": -88,
     "w": 274,
     "h": 44,
-    "text": "1 h 30 · 3 à 8 personnes",
+    "text": "1 h 30 · 3 à 8 personnes",
     "fill": "#e6edf4",
     "stroke": "#e6edf4",
     "strokeWidth": 2,
@@ -169,110 +169,6 @@
     "fontSize": 20,
     "textColor": "#1f3547",
     "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
-   },
-   {
-    "id": "6551df1c-5ae8-5e44-a33a-7d207d96ed21",
-    "type": "connector",
-    "x": 392,
-    "y": 588,
-    "w": 344,
-    "h": 44,
-    "fromId": "bf9bbcd3-6f0c-5aff-aeed-b492d40dcdf8",
-    "toId": "96528ed3-95fa-542f-a5ee-9a87501c674f",
-    "lineAnchors": "outline",
-    "points": [
-     {
-      "x": 0,
-      "y": 44
-     },
-     {
-      "x": 344,
-      "y": 0
-     }
-    ],
-    "lineRoute": "curve",
-    "lineStartArrow": "none",
-    "lineEndArrow": "none",
-    "stroke": "#6f45c9",
-    "strokeWidth": 4
-   },
-   {
-    "id": "cda2e89e-8859-5f4f-a92d-18535b9e5a67",
-    "type": "connector",
-    "x": 736,
-    "y": 588,
-    "w": 344,
-    "h": 76,
-    "fromId": "96528ed3-95fa-542f-a5ee-9a87501c674f",
-    "toId": "928f8ae8-8ce0-5faf-a662-a977ef9d8cd7",
-    "lineAnchors": "outline",
-    "points": [
-     {
-      "x": 0,
-      "y": 0
-     },
-     {
-      "x": 344,
-      "y": 76
-     }
-    ],
-    "lineRoute": "curve",
-    "lineStartArrow": "none",
-    "lineEndArrow": "none",
-    "stroke": "#6f45c9",
-    "strokeWidth": 4
-   },
-   {
-    "id": "17d3deda-1ba7-5c66-a354-af91c18ab653",
-    "type": "connector",
-    "x": 1080,
-    "y": 664,
-    "w": 344,
-    "h": 16,
-    "fromId": "928f8ae8-8ce0-5faf-a662-a977ef9d8cd7",
-    "toId": "1887164b-ea32-579f-a1a4-742dd842cdd6",
-    "lineAnchors": "outline",
-    "points": [
-     {
-      "x": 0,
-      "y": 0
-     },
-     {
-      "x": 344,
-      "y": 16
-     }
-    ],
-    "lineRoute": "curve",
-    "lineStartArrow": "none",
-    "lineEndArrow": "none",
-    "stroke": "#6f45c9",
-    "strokeWidth": 4
-   },
-   {
-    "id": "05b3d964-c694-5d37-aa2c-8619027156b2",
-    "type": "connector",
-    "x": 1424,
-    "y": 584,
-    "w": 344,
-    "h": 96,
-    "fromId": "1887164b-ea32-579f-a1a4-742dd842cdd6",
-    "toId": "4243983f-2d08-55b8-aa9d-faae7df22191",
-    "lineAnchors": "outline",
-    "points": [
-     {
-      "x": 0,
-      "y": 96
-     },
-     {
-      "x": 344,
-      "y": 0
-     }
-    ],
-    "lineRoute": "curve",
-    "lineStartArrow": "none",
-    "lineEndArrow": "none",
-    "stroke": "#6f45c9",
-    "strokeWidth": 4
    },
    {
     "id": "2ac26773-354e-5c4f-a19f-7613b7b7ca61",
@@ -1198,6 +1094,110 @@
      "y": 0.32
     },
     "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
+   },
+   {
+    "id": "6551df1c-5ae8-5e44-a33a-7d207d96ed21",
+    "type": "connector",
+    "x": 392,
+    "y": 588,
+    "w": 344,
+    "h": 44,
+    "fromId": "bf9bbcd3-6f0c-5aff-aeed-b492d40dcdf8",
+    "toId": "96528ed3-95fa-542f-a5ee-9a87501c674f",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 44
+     },
+     {
+      "x": 344,
+      "y": 0
+     }
+    ],
+    "lineRoute": "curve",
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "stroke": "#6f45c9",
+    "strokeWidth": 4
+   },
+   {
+    "id": "cda2e89e-8859-5f4f-a92d-18535b9e5a67",
+    "type": "connector",
+    "x": 736,
+    "y": 588,
+    "w": 344,
+    "h": 76,
+    "fromId": "96528ed3-95fa-542f-a5ee-9a87501c674f",
+    "toId": "928f8ae8-8ce0-5faf-a662-a977ef9d8cd7",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 344,
+      "y": 76
+     }
+    ],
+    "lineRoute": "curve",
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "stroke": "#6f45c9",
+    "strokeWidth": 4
+   },
+   {
+    "id": "17d3deda-1ba7-5c66-a354-af91c18ab653",
+    "type": "connector",
+    "x": 1080,
+    "y": 664,
+    "w": 344,
+    "h": 16,
+    "fromId": "928f8ae8-8ce0-5faf-a662-a977ef9d8cd7",
+    "toId": "1887164b-ea32-579f-a1a4-742dd842cdd6",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 344,
+      "y": 16
+     }
+    ],
+    "lineRoute": "curve",
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "stroke": "#6f45c9",
+    "strokeWidth": 4
+   },
+   {
+    "id": "05b3d964-c694-5d37-aa2c-8619027156b2",
+    "type": "connector",
+    "x": 1424,
+    "y": 584,
+    "w": 344,
+    "h": 96,
+    "fromId": "1887164b-ea32-579f-a1a4-742dd842cdd6",
+    "toId": "4243983f-2d08-55b8-aa9d-faae7df22191",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 96
+     },
+     {
+      "x": 344,
+      "y": 0
+     }
+    ],
+    "lineRoute": "curve",
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "stroke": "#6f45c9",
+    "strokeWidth": 4
    }
   ]
  }

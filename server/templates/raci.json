@@ -29,7 +29,7 @@
     "y": -145,
     "w": 1800,
     "h": 37,
-    "text": "Une lettre par case. Un seul A par ligne : une activité a une seule personne qui en répond.",
+    "text": "Une lettre par case. Un seul A par ligne : une activité a une seule personne qui en répond.",
     "fontSize": 24
    },
    {
@@ -40,7 +40,7 @@
     "y": -88,
     "w": 283,
     "h": 44,
-    "text": "45 min · 3 à 8 personnes",
+    "text": "45 min · 3 à 8 personnes",
     "fill": "#e6edf4",
     "stroke": "#e6edf4",
     "strokeWidth": 2,
@@ -580,7 +580,7 @@
     "y": 812,
     "w": 1800,
     "h": 31,
-    "text": "Ligne sans R : personne ne fait. Ligne sans A : personne ne décide. Trop de C : tout ralentit.",
+    "text": "Ligne sans R : personne ne fait. Ligne sans A : personne ne décide. Trop de C : tout ralentit.",
     "fontSize": 20
    }
   ]

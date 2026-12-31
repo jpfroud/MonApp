@@ -1,0 +1,29 @@
+{
+ "name": "Five forces of an industry",
+ "description": "Gauge the pressure from rivals, customers, suppliers, newcomers and substitutes.",
+ "guide": "1 h to 1 h 30 min · 2–8 people",
+ "keywords": "porter competition market industry bargaining power entrants substitutes",
+ "texts": {
+  "1": "1",
+  "2": "2",
+  "3": "3",
+  "4": "4",
+  "5": "5",
+  "Les cinq forces d’un secteur": "Five forces of an industry",
+  "Pour chaque force : qui, avec quel pouvoir, et cela augmente-t-il ? Notez la pression de 1 (faible) à 5 (forte).": "For each force: who, with how much power, and is it growing? Rate the pressure from 1 (low) to 5 (high).",
+  "1 h à 1 h 30 · 2 à 8 personnes": "1 h to 1 h 30 min · 2–8 people",
+  "Nouveaux venus": "Newcomers",
+  "Une plateforme venue d’un autre métier": "A platform from another trade",
+  "Pression": "Pressure",
+  "Fournisseurs": "Suppliers",
+  "Un seul fabricant de la pièce clé": "Only one maker of the key part",
+  "Concurrents actuels": "Current rivals",
+  "Trois acteurs, des prix proches": "Three players, similar prices",
+  "Clients": "Customers",
+  "Ils comparent en deux minutes": "They compare in two minutes",
+  "Solutions de remplacement": "Substitutes",
+  "Louer au lieu d’acheter": "Renting instead of buying",
+  "Pression forte partout ? Cherchez un terrain où elle baisse : un public oublié, un service en plus, une alliance.": "High pressure everywhere? Look for ground where it drops: an overlooked audience, an extra service, an alliance.",
+  "Notre conclusion : la force qui pèse le plus, et ce que nous en faisons.": "Our conclusion: the force that weighs most, and what we do about it."
+ }
+}

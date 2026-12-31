@@ -40,7 +40,7 @@
     "y": -88,
     "w": 339,
     "h": 44,
-    "text": "1 h à 1 h 30 · 4 à 14 personnes",
+    "text": "1 h à 1 h 30 · 4 à 14 personnes",
     "fill": "#e6edf4",
     "stroke": "#e6edf4",
     "strokeWidth": 2,
@@ -210,136 +210,6 @@
     "lineEndArrow": "none",
     "linePattern": "dashed",
     "frameParentId": "3ceeebc3-c9cc-5b0b-aa2e-93a9bfd3b801"
-   },
-   {
-    "id": "396b3a56-26dc-5027-a7a0-52f8955ef43e",
-    "type": "connector",
-    "x": 260,
-    "y": 690,
-    "w": 260,
-    "h": 70,
-    "fromId": "8cc6945b-8e22-5c4b-adb7-910938aa17f3",
-    "toId": "12019c65-2700-5e61-abfa-4288fcc26a40",
-    "lineAnchors": "outline",
-    "points": [
-     {
-      "x": 0,
-      "y": 70
-     },
-     {
-      "x": 260,
-      "y": 0
-     }
-    ],
-    "lineRoute": "straight",
-    "lineStartArrow": "none",
-    "lineEndArrow": "none",
-    "stroke": "#c25700",
-    "strokeWidth": 5
-   },
-   {
-    "id": "fec8afcf-a2fb-5fdd-a782-36a07071d786",
-    "type": "connector",
-    "x": 520,
-    "y": 690,
-    "w": 300,
-    "h": 160,
-    "fromId": "12019c65-2700-5e61-abfa-4288fcc26a40",
-    "toId": "8c35489e-dd31-57f6-a4d1-6bbca0d52d53",
-    "lineAnchors": "outline",
-    "points": [
-     {
-      "x": 0,
-      "y": 0
-     },
-     {
-      "x": 300,
-      "y": 160
-     }
-    ],
-    "lineRoute": "straight",
-    "lineStartArrow": "none",
-    "lineEndArrow": "none",
-    "stroke": "#c25700",
-    "strokeWidth": 5
-   },
-   {
-    "id": "ceac9266-15ca-56f9-a65f-a80854bc7ccc",
-    "type": "connector",
-    "x": 820,
-    "y": 850,
-    "w": 320,
-    "h": 30,
-    "fromId": "8c35489e-dd31-57f6-a4d1-6bbca0d52d53",
-    "toId": "23d298d6-17eb-54eb-a086-6dcf287a3b96",
-    "lineAnchors": "outline",
-    "points": [
-     {
-      "x": 0,
-      "y": 0
-     },
-     {
-      "x": 320,
-      "y": 30
-     }
-    ],
-    "lineRoute": "straight",
-    "lineStartArrow": "none",
-    "lineEndArrow": "none",
-    "stroke": "#c25700",
-    "strokeWidth": 5
-   },
-   {
-    "id": "2d270961-8df9-545e-a9cb-1c73be2baf0b",
-    "type": "connector",
-    "x": 1140,
-    "y": 760,
-    "w": 320,
-    "h": 120,
-    "fromId": "23d298d6-17eb-54eb-a086-6dcf287a3b96",
-    "toId": "ae6ddb7e-fae6-58b4-a7ed-33fbad58dfa4",
-    "lineAnchors": "outline",
-    "points": [
-     {
-      "x": 0,
-      "y": 120
-     },
-     {
-      "x": 320,
-      "y": 0
-     }
-    ],
-    "lineRoute": "straight",
-    "lineStartArrow": "none",
-    "lineEndArrow": "none",
-    "stroke": "#c25700",
-    "strokeWidth": 5
-   },
-   {
-    "id": "790404d1-0c97-5857-aa6b-e833ee303a06",
-    "type": "connector",
-    "x": 1460,
-    "y": 670,
-    "w": 400,
-    "h": 90,
-    "fromId": "ae6ddb7e-fae6-58b4-a7ed-33fbad58dfa4",
-    "toId": "daee6901-6bcf-5790-aa0c-bfeba8d059c4",
-    "lineAnchors": "outline",
-    "points": [
-     {
-      "x": 0,
-      "y": 90
-     },
-     {
-      "x": 400,
-      "y": 0
-     }
-    ],
-    "lineRoute": "straight",
-    "lineStartArrow": "none",
-    "lineEndArrow": "none",
-    "stroke": "#c25700",
-    "strokeWidth": 5
    },
    {
     "id": "6343635b-38c7-57c3-a09a-4857d357bece",
@@ -669,6 +539,136 @@
     "fontSize": 20,
     "textAlign": "center",
     "frameParentId": "3ceeebc3-c9cc-5b0b-aa2e-93a9bfd3b801"
+   },
+   {
+    "id": "396b3a56-26dc-5027-a7a0-52f8955ef43e",
+    "type": "connector",
+    "x": 260,
+    "y": 690,
+    "w": 260,
+    "h": 70,
+    "fromId": "8cc6945b-8e22-5c4b-adb7-910938aa17f3",
+    "toId": "12019c65-2700-5e61-abfa-4288fcc26a40",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 70
+     },
+     {
+      "x": 260,
+      "y": 0
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "stroke": "#c25700",
+    "strokeWidth": 5
+   },
+   {
+    "id": "fec8afcf-a2fb-5fdd-a782-36a07071d786",
+    "type": "connector",
+    "x": 520,
+    "y": 690,
+    "w": 300,
+    "h": 160,
+    "fromId": "12019c65-2700-5e61-abfa-4288fcc26a40",
+    "toId": "8c35489e-dd31-57f6-a4d1-6bbca0d52d53",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 300,
+      "y": 160
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "stroke": "#c25700",
+    "strokeWidth": 5
+   },
+   {
+    "id": "ceac9266-15ca-56f9-a65f-a80854bc7ccc",
+    "type": "connector",
+    "x": 820,
+    "y": 850,
+    "w": 320,
+    "h": 30,
+    "fromId": "8c35489e-dd31-57f6-a4d1-6bbca0d52d53",
+    "toId": "23d298d6-17eb-54eb-a086-6dcf287a3b96",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 320,
+      "y": 30
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "stroke": "#c25700",
+    "strokeWidth": 5
+   },
+   {
+    "id": "2d270961-8df9-545e-a9cb-1c73be2baf0b",
+    "type": "connector",
+    "x": 1140,
+    "y": 760,
+    "w": 320,
+    "h": 120,
+    "fromId": "23d298d6-17eb-54eb-a086-6dcf287a3b96",
+    "toId": "ae6ddb7e-fae6-58b4-a7ed-33fbad58dfa4",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 120
+     },
+     {
+      "x": 320,
+      "y": 0
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "stroke": "#c25700",
+    "strokeWidth": 5
+   },
+   {
+    "id": "790404d1-0c97-5857-aa6b-e833ee303a06",
+    "type": "connector",
+    "x": 1460,
+    "y": 670,
+    "w": 400,
+    "h": 90,
+    "fromId": "ae6ddb7e-fae6-58b4-a7ed-33fbad58dfa4",
+    "toId": "daee6901-6bcf-5790-aa0c-bfeba8d059c4",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 90
+     },
+     {
+      "x": 400,
+      "y": 0
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "stroke": "#c25700",
+    "strokeWidth": 5
    },
    {
     "id": "fdae1110-c165-5d5d-a101-4ed69dfb8bdc",

@@ -40,7 +40,7 @@
     "y": -88,
     "w": 283,
     "h": 44,
-    "text": "30 min · 2 à 6 personnes",
+    "text": "30 min · 2 à 6 personnes",
     "fill": "#e6edf4",
     "stroke": "#e6edf4",
     "strokeWidth": 2,
@@ -88,7 +88,7 @@
     "y": 48,
     "w": 312,
     "h": 31,
-    "text": "Pourquoi est-ce arrivé ?",
+    "text": "Pourquoi est-ce arrivé ?",
     "fontSize": 20,
     "fontWeight": "bold"
    },
@@ -101,32 +101,6 @@
     "h": 150,
     "text": "Parce que…",
     "fill": "#cfe4fb"
-   },
-   {
-    "id": "01d1fd95-1dfa-5bcd-a2d5-ccb046e97a39",
-    "type": "connector",
-    "x": 210,
-    "y": 171,
-    "w": 396,
-    "h": 20,
-    "fromId": "bc72e094-abcc-514a-a968-589865b4533d",
-    "toId": "d140c39b-a65f-5e28-a12d-aad868837179",
-    "lineAnchors": "outline",
-    "points": [
-     {
-      "x": 0,
-      "y": 20
-     },
-     {
-      "x": 396,
-      "y": 0
-     }
-    ],
-    "lineRoute": "elbow",
-    "lineStartArrow": "none",
-    "lineEndArrow": "arrow",
-    "stroke": "#1c65c2",
-    "strokeWidth": 3
    },
    {
     "id": "4fd39a29-134f-5e59-a3b2-ec859e30a8e4",
@@ -152,7 +126,7 @@
     "y": 198,
     "w": 312,
     "h": 31,
-    "text": "Et pourquoi cela ?",
+    "text": "Et pourquoi cela ?",
     "fontSize": 20,
     "fontWeight": "bold"
    },
@@ -216,7 +190,7 @@
     "y": 348,
     "w": 312,
     "h": 31,
-    "text": "Pourquoi encore ?",
+    "text": "Pourquoi encore ?",
     "fontSize": 20,
     "fontWeight": "bold"
    },
@@ -280,7 +254,7 @@
     "y": 498,
     "w": 312,
     "h": 31,
-    "text": "Qu’y a-t-il derrière ?",
+    "text": "Qu’y a-t-il derrière ?",
     "fontSize": 20,
     "fontWeight": "bold"
    },
@@ -344,7 +318,7 @@
     "y": 648,
     "w": 312,
     "h": 31,
-    "text": "Quelle est l’origine ?",
+    "text": "Quelle est l’origine ?",
     "fontSize": 20,
     "fontWeight": "bold"
    },
@@ -409,6 +383,32 @@
     "text": "Ce que l’on a constaté, où et quand",
     "fill": "#f9d3e0",
     "frameParentId": "0dcefab8-a916-5be5-a0e7-59180218ab77"
+   },
+   {
+    "id": "01d1fd95-1dfa-5bcd-a2d5-ccb046e97a39",
+    "type": "connector",
+    "x": 210,
+    "y": 171,
+    "w": 396,
+    "h": 20,
+    "fromId": "bc72e094-abcc-514a-a968-589865b4533d",
+    "toId": "d140c39b-a65f-5e28-a12d-aad868837179",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 20
+     },
+     {
+      "x": 396,
+      "y": 0
+     }
+    ],
+    "lineRoute": "elbow",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#1c65c2",
+    "strokeWidth": 3
    },
    {
     "id": "e7b95441-7d39-57ff-a79f-79abe96cc443",

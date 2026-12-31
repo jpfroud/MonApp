@@ -1,0 +1,511 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Fiche de lancement d’un projet",
+ "description": "Se mettre d’accord sur une page avant de commencer : le but, les limites, l’équipe, le budget et les risques.",
+ "category": "planning",
+ "also": [
+  "project",
+  "meetings"
+ ],
+ "guide": "1 h à 1 h 30 · 3 à 10 personnes",
+ "keywords": "charte projet lettre de mission cadrage lancement kick-off périmètre",
+ "scene": {
+  "objects": [
+   {
+    "id": "aa1de1de-93e1-5151-a0e6-14430ef47be3",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1920,
+    "h": 80,
+    "text": "Fiche de lancement d’un projet",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "406152b0-a73f-5f88-a8da-7128e67592c1",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1920,
+    "h": 37,
+    "text": "Remplissez-la avec la personne qui commande le projet. Ce qui reste flou ici coûtera cher plus tard.",
+    "fontSize": 24
+   },
+   {
+    "id": "c44b3db5-80d6-51c8-a27e-fb8490865d57",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 339,
+    "h": 44,
+    "text": "1 h à 1 h 30 · 3 à 10 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "24a5fe1e-c8c9-5d6a-abcd-24a6de278e30",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": 0,
+    "w": 340,
+    "h": 110,
+    "text": "Le but",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 28,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "c88554ef-316e-566a-a3f4-b1cfcba890db",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 360,
+    "y": 0,
+    "w": 1560,
+    "h": 110,
+    "text": "Ouvrir une maison des associations dans l’ancienne école avant la fin de l’année",
+    "fill": "#ffffff",
+    "stroke": "#1c65c2",
+    "strokeWidth": 3,
+    "textColor": "#1f3547",
+    "fontSize": 26,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "c70afef6-2954-5358-a02d-3213d76993de",
+    "type": "frame",
+    "x": 0,
+    "y": 142,
+    "w": 944,
+    "h": 252,
+    "text": "Dans le projet",
+    "fill": "#f1faf2",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "208ba1cb-4f0e-52d8-a714-d6fe0aaf9dbf",
+    "type": "frame",
+    "x": 976,
+    "y": 142,
+    "w": 944,
+    "h": 252,
+    "text": "Hors du projet",
+    "fill": "#fdf3f6",
+    "stroke": "#f9d3e0",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "0d0afde0-f7d7-5038-ae56-7a3f95764ef5",
+    "type": "table",
+    "x": 0,
+    "y": 426,
+    "w": 940,
+    "h": 328,
+    "text": "canevif/table\n[[\"Rôle\",\"Qui\"],[\"Commande le projet et tranche\",\"\"],[\"Pilote au quotidien\",\"\"],[\"Réalise\",\"\"],[\"Donne son avis\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 470
+     },
+     {
+      "x": 2304257,
+      "y": 470
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 68
+     },
+     {
+      "x": 2330113,
+      "y": 68
+     },
+     {
+      "x": 2330369,
+      "y": 68
+     },
+     {
+      "x": 2330625,
+      "y": 68
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 1861058
+     },
+     {
+      "x": 511,
+      "y": 1861058
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 5145601,
+      "y": 1024
+     },
+     {
+      "x": 5171201,
+      "y": 1024
+     },
+     {
+      "x": 5196801,
+      "y": 1024
+     },
+     {
+      "x": 5222401,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "6c7e6a93-edb1-50af-ab4a-ab0b84bfb5e9",
+    "type": "table",
+    "x": 976,
+    "y": 426,
+    "w": 944,
+    "h": 328,
+    "text": "canevif/table\n[[\"Étape clé\",\"Date\"],[\"Plans validés\",\"15 mars\"],[\"Travaux finis\",\"30 septembre\"],[\"Ouverture\",\"1er décembre\"],[\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 600
+     },
+     {
+      "x": 2304257,
+      "y": 344
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 68
+     },
+     {
+      "x": 2330113,
+      "y": 68
+     },
+     {
+      "x": 2330369,
+      "y": 68
+     },
+     {
+      "x": 2330625,
+      "y": 68
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 7292361
+     },
+     {
+      "x": 511,
+      "y": 7292361
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 5145601,
+      "y": 1024
+     },
+     {
+      "x": 5171201,
+      "y": 1024
+     },
+     {
+      "x": 5196801,
+      "y": 1024
+     },
+     {
+      "x": 5222401,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "6685fd94-b317-53da-ac35-3bad83440d79",
+    "type": "frame",
+    "x": 0,
+    "y": 786,
+    "w": 618,
+    "h": 260,
+    "text": "Budget",
+    "fill": "#fff5eb",
+    "stroke": "#ffdcb8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "dc63b9af-676a-5b2b-a6ae-b23fc38ab5e6",
+    "type": "frame",
+    "x": 651,
+    "y": 786,
+    "w": 618,
+    "h": 260,
+    "text": "C’est réussi si…",
+    "fill": "#f1faf2",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "67b348c6-9fb0-54b9-aa8a-6b82113773c3",
+    "type": "frame",
+    "x": 1302,
+    "y": 786,
+    "w": 618,
+    "h": 260,
+    "text": "Ce qui peut mal tourner",
+    "fill": "#fdf3f6",
+    "stroke": "#f9d3e0",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "124a74f3-f2c9-52ba-a661-a4084439d726",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": 1078,
+    "w": 1920,
+    "h": 76,
+    "text": "Lu et approuvé par… le…",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "b870c8a9-76f2-5e47-a518-595ff2a496ff",
+    "type": "sticky",
+    "x": 24,
+    "y": 214,
+    "w": 168,
+    "h": 168,
+    "text": "Trois salles à réserver",
+    "fill": "#c9edcf",
+    "frameParentId": "c70afef6-2954-5358-a02d-3213d76993de"
+   },
+   {
+    "id": "8a4ad8b0-3f3f-5250-a1f9-a12f6bc33e46",
+    "type": "sticky",
+    "x": 256,
+    "y": 214,
+    "w": 168,
+    "h": 168,
+    "text": "Un accueil le samedi",
+    "fill": "#c9edcf",
+    "frameParentId": "c70afef6-2954-5358-a02d-3213d76993de"
+   },
+   {
+    "id": "c2fab688-4b97-54ae-aa68-d1bbcb28496f",
+    "type": "sticky",
+    "x": 488,
+    "y": 214,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "c70afef6-2954-5358-a02d-3213d76993de"
+   },
+   {
+    "id": "6cdc9e77-4380-5396-ab37-a94f939d8eb2",
+    "type": "sticky",
+    "x": 720,
+    "y": 214,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "c70afef6-2954-5358-a02d-3213d76993de"
+   },
+   {
+    "id": "07207095-8c1b-56ab-a218-46ed7d140e94",
+    "type": "sticky",
+    "x": 1000,
+    "y": 214,
+    "w": 168,
+    "h": 168,
+    "text": "La cour et le parking",
+    "fill": "#f9d3e0",
+    "frameParentId": "208ba1cb-4f0e-52d8-a714-d6fe0aaf9dbf"
+   },
+   {
+    "id": "23f2f138-3f03-5517-ab4a-94ef767eddc5",
+    "type": "sticky",
+    "x": 1232,
+    "y": 214,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "208ba1cb-4f0e-52d8-a714-d6fe0aaf9dbf"
+   },
+   {
+    "id": "64f3a1a7-31ec-5d23-a6d6-704aebae4d6c",
+    "type": "sticky",
+    "x": 1464,
+    "y": 214,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "208ba1cb-4f0e-52d8-a714-d6fe0aaf9dbf"
+   },
+   {
+    "id": "46f1403c-784a-5ee6-a878-f0b4168459db",
+    "type": "sticky",
+    "x": 1696,
+    "y": 214,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "208ba1cb-4f0e-52d8-a714-d6fe0aaf9dbf"
+   },
+   {
+    "id": "ce67f30b-8cdb-544e-aa3c-beb71ae29088",
+    "type": "sticky",
+    "x": 24,
+    "y": 858,
+    "w": 277,
+    "h": 178,
+    "text": "80 000 €, dont 10 % de marge",
+    "fill": "#ffdcb8",
+    "frameParentId": "6685fd94-b317-53da-ac35-3bad83440d79"
+   },
+   {
+    "id": "b70aaa9c-5db6-51bc-a7ec-fac2ed9ddca7",
+    "type": "sticky",
+    "x": 317,
+    "y": 858,
+    "w": 277,
+    "h": 178,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "6685fd94-b317-53da-ac35-3bad83440d79"
+   },
+   {
+    "id": "021f8ebf-acd1-51dd-a501-954e2dbd890a",
+    "type": "sticky",
+    "x": 675,
+    "y": 858,
+    "w": 277,
+    "h": 178,
+    "text": "20 associations inscrites en six mois",
+    "fill": "#c9edcf",
+    "frameParentId": "dc63b9af-676a-5b2b-a6ae-b23fc38ab5e6"
+   },
+   {
+    "id": "663f156d-bca9-590c-a994-1b57c14be9d7",
+    "type": "sticky",
+    "x": 968,
+    "y": 858,
+    "w": 277,
+    "h": 178,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "dc63b9af-676a-5b2b-a6ae-b23fc38ab5e6"
+   },
+   {
+    "id": "dd476f9c-5b63-540c-a891-7628480c56b0",
+    "type": "sticky",
+    "x": 1326,
+    "y": 858,
+    "w": 277,
+    "h": 178,
+    "text": "De l’amiante dans les plafonds",
+    "fill": "#f9d3e0",
+    "frameParentId": "67b348c6-9fb0-54b9-aa8a-6b82113773c3"
+   },
+   {
+    "id": "9ec18d37-eff6-54e4-a6cb-a4a864bdced3",
+    "type": "sticky",
+    "x": 1619,
+    "y": 858,
+    "w": 277,
+    "h": 178,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "67b348c6-9fb0-54b9-aa8a-6b82113773c3"
+   }
+  ]
+ }
+}

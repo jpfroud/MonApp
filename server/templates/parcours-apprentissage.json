@@ -1,0 +1,500 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Parcours d’apprentissage",
+ "description": "Monter en compétence étape par étape : ce que l’on lit, ce que l’on pratique et ce qui prouve le progrès.",
+ "category": "learning",
+ "also": [
+  "teams",
+  "planning"
+ ],
+ "guide": "30 à 45 min · 1 à 3 personnes",
+ "keywords": "plan de formation progression niveaux autoformation tutorat montée en compétence",
+ "scene": {
+  "objects": [
+   {
+    "id": "acb58318-dbf1-5d18-a87d-3a5d8a2b4401",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1960,
+    "h": 80,
+    "text": "Parcours d’apprentissage",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "507a5b24-b6b1-5409-a64e-7604e2e6e36f",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1960,
+    "h": 37,
+    "text": "Prévoyez plus de pratique que de lecture, et une personne à qui poser ses questions à chaque étape.",
+    "fontSize": 24
+   },
+   {
+    "id": "d3bb3e4c-6216-52dc-a82f-4eab8913b8a8",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 327,
+    "h": 44,
+    "text": "30 à 45 min · 1 à 3 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "77d40272-ea8d-5100-a707-aa10a6427314",
+    "type": "frame",
+    "x": 0,
+    "y": 0,
+    "w": 1960,
+    "h": 900,
+    "text": "Devenir à l’aise à l’oral",
+    "fill": "#f4fbfa",
+    "stroke": "#c2ece6",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "bfae99d7-f5de-5e7b-a3ae-f5ae9d9f4254",
+    "type": "table",
+    "x": 0,
+    "y": 932,
+    "w": 1960,
+    "h": 272,
+    "text": "canevif/table\n[[\"Étape\",\"Je découvre\",\"Je pratique\",\"La preuve\",\"Qui m’aide\"],[\"1\",\"Un podcast sur la voix\",\"Trois répétitions, seul\",\"Deux minutes sans notes\",\"\"],[\"2\",\"\",\"\",\"\",\"\"],[\"3\",\"\",\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 260
+     },
+     {
+      "x": 2304257,
+      "y": 460
+     },
+     {
+      "x": 2304513,
+      "y": 520
+     },
+     {
+      "x": 2304769,
+      "y": 420
+     },
+     {
+      "x": 2305025,
+      "y": 300
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 72
+     },
+     {
+      "x": 2330113,
+      "y": 72
+     },
+     {
+      "x": 2330369,
+      "y": 72
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 948847
+     },
+     {
+      "x": 511,
+      "y": 948847
+     },
+     {
+      "x": 767,
+      "y": 948847
+     },
+     {
+      "x": 1023,
+      "y": 948847
+     },
+     {
+      "x": 1279,
+      "y": 948847
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1032
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     },
+     {
+      "x": 2561023,
+      "y": 16777215
+     },
+     {
+      "x": 5120769,
+      "y": 1024
+     },
+     {
+      "x": 2561279,
+      "y": 16777215
+     },
+     {
+      "x": 5121025,
+      "y": 1024
+     },
+     {
+      "x": 5145601,
+      "y": 8
+     },
+     {
+      "x": 5171201,
+      "y": 8
+     },
+     {
+      "x": 5196801,
+      "y": 8
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "7f1c0ae6-4320-56c0-a86b-fd882b1275cf",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 50,
+    "y": 630,
+    "w": 150,
+    "h": 150,
+    "text": "Départ",
+    "fill": "#5b7083",
+    "stroke": "#ffffff",
+    "strokeWidth": 5,
+    "textColor": "#ffffff",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "77d40272-ea8d-5100-a707-aa10a6427314"
+   },
+   {
+    "id": "f8c9aa5c-d1f3-589d-a9ce-798a53d83bd8",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 430,
+    "y": 460,
+    "w": 150,
+    "h": 150,
+    "text": "Étape 1",
+    "fill": "#1c65c2",
+    "stroke": "#ffffff",
+    "strokeWidth": 5,
+    "textColor": "#ffffff",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "77d40272-ea8d-5100-a707-aa10a6427314"
+   },
+   {
+    "id": "e6959a5d-eeb5-508c-af89-76f13c0f23f8",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 810,
+    "y": 580,
+    "w": 150,
+    "h": 150,
+    "text": "Étape 2",
+    "fill": "#0e7a6f",
+    "stroke": "#ffffff",
+    "strokeWidth": 5,
+    "textColor": "#ffffff",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "77d40272-ea8d-5100-a707-aa10a6427314"
+   },
+   {
+    "id": "c9c7a229-76d7-5bfb-a783-5002bab26ed3",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1190,
+    "y": 350,
+    "w": 150,
+    "h": 150,
+    "text": "Étape 3",
+    "fill": "#c25700",
+    "stroke": "#ffffff",
+    "strokeWidth": 5,
+    "textColor": "#ffffff",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "77d40272-ea8d-5100-a707-aa10a6427314"
+   },
+   {
+    "id": "daad690e-3c52-5890-a91a-6b352ce9af9c",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1590,
+    "y": 230,
+    "w": 150,
+    "h": 150,
+    "text": "Arrivée",
+    "fill": "#2a7f3f",
+    "stroke": "#ffffff",
+    "strokeWidth": 5,
+    "textColor": "#ffffff",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "77d40272-ea8d-5100-a707-aa10a6427314"
+   },
+   {
+    "id": "37953ce4-4240-558a-ae64-670143514d36",
+    "type": "connector",
+    "x": 125,
+    "y": 535,
+    "w": 380,
+    "h": 170,
+    "fromId": "7f1c0ae6-4320-56c0-a86b-fd882b1275cf",
+    "toId": "f8c9aa5c-d1f3-589d-a9ce-798a53d83bd8",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 170
+     },
+     {
+      "x": 380,
+      "y": 0
+     },
+     {
+      "x": 1,
+      "y": 0
+     },
+     {
+      "x": -1,
+      "y": 0
+     }
+    ],
+    "lineRoute": "curve",
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "stroke": "#5b7083",
+    "strokeWidth": 10,
+    "linePattern": "dashed"
+   },
+   {
+    "id": "0d1dc25c-8f8f-5caa-a458-5ca1f59bc56c",
+    "type": "connector",
+    "x": 505,
+    "y": 535,
+    "w": 380,
+    "h": 120,
+    "fromId": "f8c9aa5c-d1f3-589d-a9ce-798a53d83bd8",
+    "toId": "e6959a5d-eeb5-508c-af89-76f13c0f23f8",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 380,
+      "y": 120
+     },
+     {
+      "x": 1,
+      "y": 0
+     },
+     {
+      "x": -1,
+      "y": 0
+     }
+    ],
+    "lineRoute": "curve",
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "stroke": "#5b7083",
+    "strokeWidth": 10,
+    "linePattern": "dashed"
+   },
+   {
+    "id": "aef63fb9-aa9f-5094-a0ed-fb16de4013d2",
+    "type": "connector",
+    "x": 885,
+    "y": 425,
+    "w": 380,
+    "h": 230,
+    "fromId": "e6959a5d-eeb5-508c-af89-76f13c0f23f8",
+    "toId": "c9c7a229-76d7-5bfb-a783-5002bab26ed3",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 230
+     },
+     {
+      "x": 380,
+      "y": 0
+     },
+     {
+      "x": 1,
+      "y": 0
+     },
+     {
+      "x": -1,
+      "y": 0
+     }
+    ],
+    "lineRoute": "curve",
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "stroke": "#5b7083",
+    "strokeWidth": 10,
+    "linePattern": "dashed"
+   },
+   {
+    "id": "03f8d98f-f8c9-55b0-ac7f-4c9b4d7550e5",
+    "type": "connector",
+    "x": 1265,
+    "y": 305,
+    "w": 400,
+    "h": 120,
+    "fromId": "c9c7a229-76d7-5bfb-a783-5002bab26ed3",
+    "toId": "daad690e-3c52-5890-a91a-6b352ce9af9c",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 120
+     },
+     {
+      "x": 400,
+      "y": 0
+     },
+     {
+      "x": 1,
+      "y": 0
+     },
+     {
+      "x": -1,
+      "y": 0
+     }
+    ],
+    "lineRoute": "curve",
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "stroke": "#5b7083",
+    "strokeWidth": 10,
+    "linePattern": "dashed"
+   },
+   {
+    "id": "edf9934c-2f3e-58eb-a346-3842b8372a31",
+    "type": "sticky",
+    "x": 30,
+    "y": 414,
+    "w": 260,
+    "h": 200,
+    "text": "Aujourd’hui : j’évite de parler",
+    "fill": "#e3e9ee",
+    "frameParentId": "77d40272-ea8d-5100-a707-aa10a6427314"
+   },
+   {
+    "id": "c79b4083-3835-5d9a-a248-e0a5976a142f",
+    "type": "sticky",
+    "x": 410,
+    "y": 244,
+    "w": 260,
+    "h": 200,
+    "text": "Présenter deux minutes à l’équipe",
+    "fill": "#cfe4fb",
+    "frameParentId": "77d40272-ea8d-5100-a707-aa10a6427314"
+   },
+   {
+    "id": "5794c134-c707-5653-ae7f-2986f3ed4954",
+    "type": "sticky",
+    "x": 790,
+    "y": 364,
+    "w": 260,
+    "h": 200,
+    "text": "Animer une réunion à quatre",
+    "fill": "#c2ece6",
+    "frameParentId": "77d40272-ea8d-5100-a707-aa10a6427314"
+   },
+   {
+    "id": "2cc87df0-e9a5-5015-a866-96d1faf9a0bb",
+    "type": "sticky",
+    "x": 1170,
+    "y": 134,
+    "w": 260,
+    "h": 200,
+    "text": "Répondre à une question imprévue",
+    "fill": "#ffdcb8",
+    "frameParentId": "77d40272-ea8d-5100-a707-aa10a6427314"
+   },
+   {
+    "id": "a1348e2b-c574-51fa-a926-489334b9d36c",
+    "type": "sticky",
+    "x": 1570,
+    "y": 392,
+    "w": 260,
+    "h": 200,
+    "text": "Parler dix minutes devant cinquante personnes",
+    "fill": "#c9edcf",
+    "frameParentId": "77d40272-ea8d-5100-a707-aa10a6427314"
+   },
+   {
+    "id": "344b6beb-b8b1-5444-aa7d-a14c9469d2e6",
+    "type": "rect",
+    "shape": "star",
+    "x": 1760,
+    "y": 130,
+    "w": 110,
+    "h": 104,
+    "text": "",
+    "fill": "#ffd23f",
+    "stroke": "#e8a400",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "77d40272-ea8d-5100-a707-aa10a6427314"
+   }
+  ]
+ }
+}

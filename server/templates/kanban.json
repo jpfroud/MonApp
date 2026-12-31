@@ -19,7 +19,7 @@
     "y": -177,
     "w": 1688,
     "h": 69,
-    "text": "Glissez une tâche dans la colonne suivante dès qu’elle avance : elle s’y range et prend son étiquette. Finissez avant de commencer.",
+    "text": "Glissez une tâche dans la colonne suivante dès qu’elle avance : elle s’y range et prend son étiquette. Finissez avant de commencer.",
     "fontSize": 24
    },
    {
@@ -310,7 +310,7 @@
     "y": 135,
     "w": 168,
     "h": 168,
-    "text": "Terminé : plus rien à faire dessus",
+    "text": "Terminé : plus rien à faire dessus",
     "fill": "#c9edcf",
     "frameParentId": "0d11e068-9a17-5cbe-a665-14020ec8dcf1",
     "tags": [

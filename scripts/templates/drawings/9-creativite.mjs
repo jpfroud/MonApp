@@ -37,7 +37,7 @@ export default {
     draw(b) {
       const W = 1840;
       b.header(W, 'Huit esquisses en huit minutes|Eight sketches in eight minutes', 'Une minute par cadre, au crayon ou avec des formes. Des traits et des mots suffisent : on cherche des idées, pas de beaux dessins.|One minute per frame, with the pen or with shapes. Lines and words are enough: you want ideas, not pretty drawings.');
-      const nudges = ['La première idée|Your first idea', 'La plus simple|The simplest one', 'Sans aucun écran|No screen at all', 'Pour un enfant|For a child', 'Avec un budget illimité|With no budget limit', 'En dix secondes|In ten seconds', 'L’inverse de la première|The opposite of the first', 'La plus folle|The wildest one'];
+      const nudges = ['La première idée|Your first idea', 'La plus simple|The simplest one', 'Sans aucun écran|No screen at all', 'Pour un enfant|For a child', 'Avec un budget illimité|With no budget limit', 'En dix secondes|In ten seconds', 'L’exact inverse|The exact opposite', 'La plus folle|The wildest one'];
       nudges.forEach((text, index) => {
         const hue = ['blue', 'teal', 'green', 'yellow', 'orange', 'pink', 'purple', 'gray'][index];
         const x = index % 4 * 465, y = Math.floor(index / 4) * 432;
@@ -87,7 +87,7 @@ export default {
     draw(b) {
       const size = 9, cell = 148, W = size * cell + 48;
       b.header(W, 'Fleur de lotus|Lotus blossom', 'Écrivez le sujet au centre et huit thèmes autour. Recopiez chaque thème au cœur du pétale de même couleur, puis remplissez ses huit cases.|Write the topic in the middle and eight themes around it. Copy each theme to the heart of the petal of the same color, then fill its eight squares.');
-      const themes = [['Accueil|Welcome', 'pink'], ['Horaires|Hours', 'orange'], ['Lieux|Places', 'yellow'], ['Livres|Books', 'green'], null, ['Ateliers|Events', 'teal'], ['Jeunes|Young people', 'blue'], ['En ligne|Online', 'purple'], ['Voisins|Neighbors', 'gray']];
+      const themes = [['Accueil|Welcome', 'pink'], ['Horaires|Hours', 'orange'], ['Lieux|Places', 'yellow'], ['Livres|Books', 'green'], null, ['Ateliers|Events', 'teal'], ['Jeunes|Young people', 'blue'], ['En ligne|Online', 'purple'], ['Quartier|Area', 'gray']];
       const flower = b.zone(0, 0, W, size * cell + 96, 'Notre bibliothèque de quartier|Our neighborhood library', 'gray', { fill: '#ffffff' });
       const example = ['Un café à l’entrée|Coffee at the door', 'Un plan clair|A clear map'];
       for (let block = 0; block < 9; block += 1) for (let square = 0; square < 9; square += 1) {

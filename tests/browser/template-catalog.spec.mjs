@@ -13,7 +13,8 @@ const middle = ({ x, y, w, h }) => ({ x: x + w / 2, y: y + h / 2 });
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
 
-// Par petits groupes, pour les jouer en parallèle.
+// Par petits groupes, que la CI répartit entre ses machines.
+test.describe.configure({ mode: 'parallel' });
 const share = 7;
 for (let first = 0; first < delivered.length; first += share) {
   const group = delivered.slice(first, first + share);
@@ -145,10 +146,11 @@ test('un modèle se trouve par un mot voisin, en français ou en anglais, et se 
   await button(page, 'Modèles').focus();
   await page.keyboard.press('Enter');
   await expect(search(page)).toBeFocused();
-  for (const [words, slug] of [['gantt', 'planning-projet'], ['ishikawa', 'causes-effet'], ['stakeholder', 'parties-prenantes'], ['sailboat', 'bilan-voilier'], ['arete de poisson', 'causes-effet'], ['ffom', 'swot'], ['icebreaker', 'brise-glace']]) {
+  for (const [words, slug] of [['gantt', 'planning-projet'], ['ishikawa', 'causes-effet'], ['stakeholder', 'parties-prenantes'], ['sailboat', 'bilan-voilier'], ['arete de poisson', 'causes-effet'], ['ffom', 'swot'], ['icebreaker', 'brise-glace'], ['flowchart', 'logigramme'], ['premortem', 'pre-mortem'], ['pros and cons', 'pour-contre'], ['etoile de mer', 'etoile-de-mer'], ['org chart', 'organigramme'], ['onboarding', 'accueil-arrivant']]) {
     await search(page).fill(words);
-    await expect(choice(page, `canevif.${slug}`), words).toBeVisible();
-    await expect(templates(page).locator('[data-template]'), words).toHaveCount(1);
+    // Le modèle attendu vient en tête, et la liste reste courte.
+    await expect(templates(page).locator('[data-template]').first(), words).toHaveAttribute('data-template', `canevif.${slug}`);
+    expect(await templates(page).locator('[data-template]').count(), words).toBeLessThanOrEqual(5);
   }
   await search(page).fill('résoudre un problème');
   await expect(templates(page).locator('[data-template]').first()).toBeVisible();
@@ -169,5 +171,26 @@ test('les vignettes sont de vrais dessins, sur la couleur de leur catégorie', a
     await art.nth(index).scrollIntoViewIfNeeded();
     await expect.poll(() => art.nth(index).locator('img').evaluate(image => image.naturalWidth / image.clientWidth).catch(() => 0), delivered[index].id).toBeGreaterThanOrEqual(1.5);
   }
-  expect(new Set(await page.evaluate(() => [...document.querySelectorAll('.template-card .template-card__art')].map(element => getComputedStyle(element).backgroundColor))).size).toBe(9);
+  expect(new Set(await page.evaluate(() => [...document.querySelectorAll('.template-card .template-card__art')].map(element => getComputedStyle(element).backgroundColor))).size).toBe(13);
+});
+
+test('parcourir toute la bibliothèque plusieurs fois de suite ne se heurte à aucune limite', async ({ page }) => {
+  await registerByApi(page, 'Anne Coquille');
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const answers = [];
+  for (let round = 0; round < 2; round += 1) answers.push(...await Promise.all(delivered.map(({ id }) => page.request.get(`/api/templates/${id}`, { headers: { 'X-Canevif-Account': user.id } }))));
+  expect(answers.length).toBeGreaterThan(200);
+  expect(new Set(answers.map(answer => answer.status()))).toEqual(new Set([200]));
+});
+
+test('chaque vignette annonce la durée et le nombre de personnes ; chaque rayon, combien il contient', async ({ page }) => {
+  await registerByApi(page, 'Anne Coquille');
+  await page.goto('/');
+  await button(page, 'Modèles').click();
+  await expect(choice(page, delivered[0].id)).toBeAttached();
+  await expect(templates(page).locator('.template-card__guide')).toHaveCount(delivered.length);
+  await expect(templates(page).locator('.template-card').filter({ has: page.locator('[data-template="canevif.swot"]') }).locator('.template-card__guide')).toHaveText('1 h · 3 à 10 personnes');
+  await expect(button(templates(page), 'Tous les modèles')).toHaveAttribute('data-count', String(delivered.length));
+  await button(templates(page), 'Schémas').click();
+  await expect(templates(page).locator('[data-template]')).toHaveCount(Number(await button(templates(page), 'Schémas').getAttribute('data-count')));
 });

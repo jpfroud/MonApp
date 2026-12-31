@@ -16,7 +16,7 @@
     "id": "abc48c9d-7140-5c93-a104-26ea5f412284",
     "type": "text",
     "x": 0,
-    "y": -229,
+    "y": -261,
     "w": 1720,
     "h": 80,
     "text": "Priorités MoSCoW",
@@ -27,9 +27,9 @@
     "id": "8413d755-c4a2-5d26-a6d7-baae4f75515a",
     "type": "text",
     "x": 0,
-    "y": -145,
+    "y": -177,
     "w": 1720,
-    "h": 37,
+    "h": 69,
     "text": "Pour chaque demande, posez la question de la colonne. Si l’indispensable dépasse la moitié du temps prévu, recommencez.",
     "fontSize": 24
    },
@@ -41,7 +41,7 @@
     "y": -88,
     "w": 331,
     "h": 44,
-    "text": "45 min à 1 h · 3 à 8 personnes",
+    "text": "45 min à 1 h · 3 à 8 personnes",
     "fill": "#e6edf4",
     "stroke": "#e6edf4",
     "strokeWidth": 2,
@@ -57,7 +57,7 @@
     "y": 0,
     "w": 392,
     "h": 31,
-    "text": "Sans cela, peut-on ouvrir ? Non.",
+    "text": "Sans cela, peut-on ouvrir ? Non.",
     "fontSize": 20
    },
    {
@@ -82,7 +82,7 @@
     "y": 0,
     "w": 392,
     "h": 58,
-    "text": "Peut-on ouvrir sans ? Oui, avec une gêne réelle.",
+    "text": "Peut-on ouvrir sans ? Oui, avec une gêne réelle.",
     "fontSize": 20
    },
    {
@@ -107,7 +107,7 @@
     "y": 0,
     "w": 392,
     "h": 58,
-    "text": "Est-ce un plus, si le temps le permet ?",
+    "text": "Est-ce un plus, si le temps le permet ?",
     "fontSize": 20
    },
    {
@@ -132,7 +132,7 @@
     "y": 0,
     "w": 392,
     "h": 58,
-    "text": "Peut-on le dire clairement à ceux qui le demandent ?",
+    "text": "Peut-on le dire clairement à ceux qui le demandent ?",
     "fontSize": 20
    },
    {

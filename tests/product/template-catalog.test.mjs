@@ -8,18 +8,22 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { readTemplateCatalog, readTemplateFile, templateFolder, translateTemplate } from '../../server/template-catalog.mjs';
 import { frameContentTop, frameTitleInside } from '../../server/frame-appearance.mjs';
+import { textWidth } from './letter-widths.mjs';
 import { templateCategories, templateLimits } from '../../server/template-categories.mjs';
 
 test('chaque modèle livré se lit, reste léger et ne désigne personne', () => {
   const files = readdirSync(templateFolder).filter(file => file.endsWith('.json'));
   const catalog = readTemplateCatalog();
   assert.deepEqual(catalog.map(({ id }) => id), files.sort().map(file => `canevif.${file.slice(0, -5)}`));
-  assert.ok(catalog.length >= 28);
+  assert.ok(catalog.length >= 100);
   assert.equal(new Set(catalog.map(({ name }) => name)).size, catalog.length);
   // Une catégorie proposée a de quoi montrer, sauf celles que chacun remplit.
   const filled = new Set(catalog.flatMap(({ category, also = [] }) => [category, ...also]));
   assert.deepEqual(templateCategories.filter(({ id }) => !filled.has(id)).map(({ id }) => id), ['other']);
-  for (const { id, name, description, category, objects, payload } of catalog) {
+  for (const { id, name, description, guide, category, objects, payload } of catalog) {
+    // Durée et nombre de personnes : dans la fenêtre et sur le tableau.
+    assert.match(guide, /^(?:Au fil de l’eau|\d.*(?:h|min|\d)) · \d+(?: à \d+)? personnes?$/u, id);
+    assert.ok(JSON.parse(payload).objects.some(({ text }) => text?.replaceAll('\u00a0', ' ') === guide), id);
     assert.ok(name.length <= templateLimits.name && description.length <= templateLimits.description, id);
     assert.ok(templateCategories.some(entry => entry.id === category), id);
     const scene = JSON.parse(payload);
@@ -31,7 +35,9 @@ test('chaque modèle livré se lit, reste léger et ne désigne personne', () =>
     for (const zone of scene.objects.filter(({ type }) => type === 'frame')) {
       assert.ok(frameTitleInside(zone) && zone.fontSize >= (grids.has(zone.id) && zone.points ? 20 : 28), `${id} : ${zone.text}`);
       for (const child of scene.objects.filter(({ frameParentId }) => frameParentId === zone.id)) {
-        assert.ok(child.y >= (grids.has(zone.id) ? zone.y : frameContentTop(zone)) && child.y + child.h <= zone.y + zone.h, `${id} : ${child.text}`);
+        // Une pastille ou une durée peut se tenir à droite du titre, dans sa bande.
+        const beside = child.x >= zone.x + 16 + textWidth(zone.text, zone.fontSize) && child.x + child.w <= zone.x + zone.w && child.y >= zone.y;
+        assert.ok((child.y >= (grids.has(zone.id) ? zone.y : frameContentTop(zone)) || beside) && child.y + child.h <= zone.y + zone.h, `${id} : ${child.text}`);
       }
     }
     // Les textes de départ guident sans rien reprendre d’un autre produit.
@@ -47,9 +53,10 @@ test('chaque modèle livré existe dans chaque langue, avec le même dessin et t
     for (const language of languages) {
       const other = translations[language];
       assert.equal(other.id, id);
+      if (language === 'en') assert.match(other.guide, /^(?:Ongoing|\d.*(?:h|min)) · \d+(?:–\d+)? (?:people|person)$/u, id);
       const drawing = text => JSON.parse(text).objects.map(({ text: _text, tags, ...rest }) => ({ ...rest, tags: tags?.length }));
       assert.deepEqual(drawing(other.payload), drawing(payload), id);
-      if (language === 'en') assert.doesNotMatch(other.payload + other.name + other.description, /[À-ÿ«»]/u, id);
+      if (language === 'en') assert.doesNotMatch(other.payload + other.name + other.description, /[À-ÖØ-öø-ÿ«»]/u, id);
       // Un texte retiré du modèle ne garde pas sa traduction.
       const file = `${id.slice('canevif.'.length)}.json`;
       const { texts } = JSON.parse(readFileSync(new URL(`${language}/${file}`, templateFolder), 'utf8'));

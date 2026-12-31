@@ -1,0 +1,631 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Score RICE",
+ "description": "Classer des projets avec quatre chiffres : personnes touchées, effet, confiance et effort.",
+ "category": "prioritizing",
+ "also": [
+  "product",
+  "agile"
+ ],
+ "guide": "30 min à 1 h · 2 à 8 personnes",
+ "keywords": "portée impact confiance effort calcul note backlog produit classement",
+ "scene": {
+  "objects": [
+   {
+    "id": "d9c4aef1-3cd2-5387-a9b8-fd9540d63c45",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1920,
+    "h": 80,
+    "text": "Score RICE",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "22512003-fd2d-54ae-aa40-9ae5881eeebc",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1920,
+    "h": 37,
+    "text": "Un chiffre honnête vaut mieux qu’un chiffre exact. Score = R × I × C ÷ E. Remplissez une colonne à la fois, pour toutes les idées.",
+    "fontSize": 24
+   },
+   {
+    "id": "d89c63c6-b8ac-57d4-aa66-e9fed809c27a",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 331,
+    "h": 44,
+    "text": "30 min à 1 h · 2 à 8 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "2d4a6a11-6b17-572a-a3c6-3e411162bcd3",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": 0,
+    "w": 96,
+    "h": 150,
+    "text": "R",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 56,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "a59a5378-075e-5431-aa56-d7d4e9129bc2",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 104,
+    "y": 0,
+    "w": 348,
+    "h": 56,
+    "text": "Portée",
+    "fill": "#f0f6fe",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#143f78",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "1dfe3616-7ce8-59ac-aacb-f6efb577d6a3",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 104,
+    "y": 62,
+    "w": 348,
+    "h": 88,
+    "text": "Combien de personnes en trois mois ?",
+    "fill": "#f0f6fe",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#143f78",
+    "fontSize": 18,
+    "textAlign": "center"
+   },
+   {
+    "id": "35b6bd6f-1ec1-5437-a4d8-9af1470a46b1",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 484,
+    "y": 0,
+    "w": 96,
+    "h": 150,
+    "text": "I",
+    "fill": "#2a7f3f",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 56,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "2b597a2e-5c34-5e13-a92e-971f778437a2",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 588,
+    "y": 0,
+    "w": 348,
+    "h": 56,
+    "text": "Effet",
+    "fill": "#f1faf2",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 2,
+    "textColor": "#1d5b2c",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "194b5a4c-8816-5b91-a3eb-8e130c873352",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 588,
+    "y": 62,
+    "w": 348,
+    "h": 88,
+    "text": "3 énorme · 2 fort · 1 moyen · 0,5 faible",
+    "fill": "#f1faf2",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 2,
+    "textColor": "#1d5b2c",
+    "fontSize": 18,
+    "textAlign": "center"
+   },
+   {
+    "id": "118991a3-5474-501e-ac0d-a933756b97c4",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 968,
+    "y": 0,
+    "w": 96,
+    "h": 150,
+    "text": "C",
+    "fill": "#6f45c9",
+    "stroke": "#6f45c9",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 56,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "35e13895-31e0-59fd-ac1a-f4f339a9f3ca",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1072,
+    "y": 0,
+    "w": 348,
+    "h": 56,
+    "text": "Confiance",
+    "fill": "#f7f3fd",
+    "stroke": "#6f45c9",
+    "strokeWidth": 2,
+    "textColor": "#4a2a8c",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "9eb49eab-6aa6-56df-acdd-2757a3159907",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1072,
+    "y": 62,
+    "w": 348,
+    "h": 88,
+    "text": "100 % des preuves · 80 % des indices · 50 % une intuition",
+    "fill": "#f7f3fd",
+    "stroke": "#6f45c9",
+    "strokeWidth": 2,
+    "textColor": "#4a2a8c",
+    "fontSize": 18,
+    "textAlign": "center"
+   },
+   {
+    "id": "94bea421-6dce-5a08-a363-020565020151",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1452,
+    "y": 0,
+    "w": 96,
+    "h": 150,
+    "text": "E",
+    "fill": "#c25700",
+    "stroke": "#c25700",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 56,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "a34b6beb-222d-556e-ac9c-f23113345132",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1556,
+    "y": 0,
+    "w": 348,
+    "h": 56,
+    "text": "Effort",
+    "fill": "#fff5eb",
+    "stroke": "#c25700",
+    "strokeWidth": 2,
+    "textColor": "#7a3b00",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "d8a98ec4-dbef-5e87-a526-66b5b3730201",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1556,
+    "y": 62,
+    "w": 348,
+    "h": 88,
+    "text": "Semaines de travail, toute l’équipe",
+    "fill": "#fff5eb",
+    "stroke": "#c25700",
+    "strokeWidth": 2,
+    "textColor": "#7a3b00",
+    "fontSize": 18,
+    "textAlign": "center"
+   },
+   {
+    "id": "f29e5298-78f6-5d39-a0ad-5a8d58a6c6ed",
+    "type": "table",
+    "x": 0,
+    "y": 190,
+    "w": 1920,
+    "h": 564,
+    "text": "canevif/table\n[[\"Idée\",\"Portée\",\"Effet\",\"Confiance\",\"Effort\",\"Score\"],[\"Suivi de la demande par SMS\",\"4 000\",\"2\",\"80 %\",\"4\",\"1 600\"],[\"Formulaire en deux étapes\",\"6 000\",\"1\",\"80 %\",\"6\",\"800\"],[\"Traduction du site\",\"900\",\"3\",\"50 %\",\"5\",\"270\"],[\"\",\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 640
+     },
+     {
+      "x": 2304257,
+      "y": 256
+     },
+     {
+      "x": 2304513,
+      "y": 256
+     },
+     {
+      "x": 2304769,
+      "y": 256
+     },
+     {
+      "x": 2305025,
+      "y": 256
+     },
+     {
+      "x": 2305281,
+      "y": 256
+     },
+     {
+      "x": 2329601,
+      "y": 60
+     },
+     {
+      "x": 2329857,
+      "y": 72
+     },
+     {
+      "x": 2330113,
+      "y": 72
+     },
+     {
+      "x": 2330369,
+      "y": 72
+     },
+     {
+      "x": 2330625,
+      "y": 72
+     },
+     {
+      "x": 2330881,
+      "y": 72
+     },
+     {
+      "x": 2331137,
+      "y": 72
+     },
+     {
+      "x": 2331393,
+      "y": 72
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 5992579
+     },
+     {
+      "x": 511,
+      "y": 5992579
+     },
+     {
+      "x": 767,
+      "y": 5992579
+     },
+     {
+      "x": 1023,
+      "y": 5992579
+     },
+     {
+      "x": 1279,
+      "y": 5992579
+     },
+     {
+      "x": 1535,
+      "y": 5992579
+     },
+     {
+      "x": 27135,
+      "y": 11132852
+     },
+     {
+      "x": 52735,
+      "y": 13233615
+     },
+     {
+      "x": 78335,
+      "y": 15005414
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1032
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1032
+     },
+     {
+      "x": 2561023,
+      "y": 16777215
+     },
+     {
+      "x": 5120769,
+      "y": 1032
+     },
+     {
+      "x": 2561279,
+      "y": 16777215
+     },
+     {
+      "x": 5121025,
+      "y": 1032
+     },
+     {
+      "x": 2561535,
+      "y": 16777215
+     },
+     {
+      "x": 5121281,
+      "y": 1032
+     },
+     {
+      "x": 5145601,
+      "y": 1024
+     },
+     {
+      "x": 5145857,
+      "y": 8
+     },
+     {
+      "x": 5146113,
+      "y": 8
+     },
+     {
+      "x": 5146369,
+      "y": 8
+     },
+     {
+      "x": 5146625,
+      "y": 8
+     },
+     {
+      "x": 5146881,
+      "y": 8
+     },
+     {
+      "x": 5171201,
+      "y": 1024
+     },
+     {
+      "x": 5171457,
+      "y": 8
+     },
+     {
+      "x": 5171713,
+      "y": 8
+     },
+     {
+      "x": 5171969,
+      "y": 8
+     },
+     {
+      "x": 5172225,
+      "y": 8
+     },
+     {
+      "x": 5172481,
+      "y": 8
+     },
+     {
+      "x": 5196801,
+      "y": 1024
+     },
+     {
+      "x": 5197057,
+      "y": 8
+     },
+     {
+      "x": 5197313,
+      "y": 8
+     },
+     {
+      "x": 5197569,
+      "y": 8
+     },
+     {
+      "x": 5197825,
+      "y": 8
+     },
+     {
+      "x": 5198081,
+      "y": 8
+     },
+     {
+      "x": 5222401,
+      "y": 1024
+     },
+     {
+      "x": 5222657,
+      "y": 8
+     },
+     {
+      "x": 5222913,
+      "y": 8
+     },
+     {
+      "x": 5223169,
+      "y": 8
+     },
+     {
+      "x": 5223425,
+      "y": 8
+     },
+     {
+      "x": 5223681,
+      "y": 8
+     },
+     {
+      "x": 5248001,
+      "y": 1024
+     },
+     {
+      "x": 5248257,
+      "y": 8
+     },
+     {
+      "x": 5248513,
+      "y": 8
+     },
+     {
+      "x": 5248769,
+      "y": 8
+     },
+     {
+      "x": 5249025,
+      "y": 8
+     },
+     {
+      "x": 5249281,
+      "y": 8
+     },
+     {
+      "x": 5273601,
+      "y": 1024
+     },
+     {
+      "x": 5273857,
+      "y": 8
+     },
+     {
+      "x": 5274113,
+      "y": 8
+     },
+     {
+      "x": 5274369,
+      "y": 8
+     },
+     {
+      "x": 5274625,
+      "y": 8
+     },
+     {
+      "x": 5274881,
+      "y": 8
+     },
+     {
+      "x": 5299201,
+      "y": 1024
+     },
+     {
+      "x": 5299457,
+      "y": 8
+     },
+     {
+      "x": 5299713,
+      "y": 8
+     },
+     {
+      "x": 5299969,
+      "y": 8
+     },
+     {
+      "x": 5300225,
+      "y": 8
+     },
+     {
+      "x": 5300481,
+      "y": 8
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 22,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "ced7d101-2053-550a-a27d-31349732f422",
+    "type": "frame",
+    "x": 0,
+    "y": 786,
+    "w": 1920,
+    "h": 252,
+    "text": "Le score ne dit pas tout",
+    "fill": "#fffbe6",
+    "stroke": "#fff2a8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "7a36b9fa-147b-5512-abc6-c7c53904b142",
+    "type": "sticky",
+    "x": 24,
+    "y": 858,
+    "w": 614,
+    "h": 156,
+    "text": "Une obligation passe devant, quel que soit le score",
+    "fill": "#fff2a8",
+    "frameParentId": "ced7d101-2053-550a-a27d-31349732f422"
+   },
+   {
+    "id": "7159a8b0-ab48-5043-ab77-81dd88cd274b",
+    "type": "sticky",
+    "x": 652,
+    "y": 858,
+    "w": 614,
+    "h": 156,
+    "text": "Une idée qui en débloque trois autres",
+    "fill": "#fff2a8",
+    "frameParentId": "ced7d101-2053-550a-a27d-31349732f422"
+   },
+   {
+    "id": "7e2e1ed9-271e-5901-a05b-36c4af66eef8",
+    "type": "sticky",
+    "x": 1280,
+    "y": 858,
+    "w": 614,
+    "h": 156,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "ced7d101-2053-550a-a27d-31349732f422"
+   }
+  ]
+ }
+}

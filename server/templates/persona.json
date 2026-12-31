@@ -30,7 +30,7 @@
     "y": -145,
     "w": 1760,
     "h": 37,
-    "text": "Un personnage inventé, mais des besoins réels : appuyez chaque ligne sur au moins deux entretiens.",
+    "text": "Un personnage inventé, mais des besoins réels : appuyez chaque ligne sur au moins deux entretiens.",
     "fontSize": 24
    },
    {
@@ -41,7 +41,7 @@
     "y": -88,
     "w": 283,
     "h": 44,
-    "text": "45 min · 2 à 6 personnes",
+    "text": "45 min · 2 à 6 personnes",
     "fill": "#e6edf4",
     "stroke": "#e6edf4",
     "strokeWidth": 2,
@@ -57,7 +57,7 @@
     "y": 0,
     "w": 520,
     "h": 933,
-    "text": "Qui est-ce ?",
+    "text": "Qui est-ce ?",
     "fill": "#ecfaf8",
     "stroke": "#c2ece6",
     "strokeWidth": 2,
@@ -72,7 +72,7 @@
     "y": 53,
     "w": 592,
     "h": 400,
-    "text": "Ce qui compte pour cette personne",
+    "text": "Ce qui compte pour elle",
     "fill": "#f1faf2",
     "stroke": "#c9edcf",
     "strokeWidth": 2,
@@ -235,7 +235,7 @@
     "y": 516,
     "w": 456,
     "h": 31,
-    "text": "Première demande ? Habitué ?",
+    "text": "Première demande ? Habitué ?",
     "fontSize": 20,
     "textColor": "#1f3547",
     "frameParentId": "ae92dc4d-9abc-5a00-a29b-90a6e27c1831"
@@ -272,7 +272,7 @@
     "y": 662,
     "w": 456,
     "h": 239,
-    "text": "« Une phrase qui lui ressemble »",
+    "text": "« Une phrase qui lui ressemble »",
     "fill": "#c2ece6",
     "frameParentId": "ae92dc4d-9abc-5a00-a29b-90a6e27c1831"
    },

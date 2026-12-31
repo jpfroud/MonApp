@@ -6,7 +6,7 @@
  "texts": {
   "Mon mode d’emploi": "My user manual",
   "Dix minutes pour l’écrire, trois pour le présenter. Dites seulement ce que vous avez envie de partager.": "Ten minutes to write, three to present. Share only what you are comfortable sharing.",
-  "20 à 30 min · 1 à 10 personnes": "20–30 min · 1–10 people",
+  "20 à 30 min · 1 à 10 personnes": "20–30 min · 1–10 people",
   "Moi": "Me",
   "Votre photo ou un dessin": "Your photo or a drawing",
   "Prénom": "First name",
@@ -17,12 +17,12 @@
   "Ce qui me coûte": "What drains me",
   "Une demande urgente sans contexte": "An urgent request without context",
   "Pour me joindre": "How to reach me",
-  "Un message suffit ; appelez si c’est urgent": "A message is fine; call if it is urgent",
+  "Un message suffit ; appelez si c’est urgent": "A message is fine; call if it is urgent",
   "Mes horaires": "My hours",
-  "De 8 h 30 à 17 h, absent le mercredi": "8:30 am to 5 pm, off on Wednesdays",
-  "Pour me faire un retour": "How to give me feedback",
+  "De 8 h 30 à 17 h, absent le mercredi": "8:30 am to 5 pm, off on Wednesdays",
+  "Me faire un retour": "Giving me feedback",
   "En tête-à-tête, avec un exemple précis": "In private, with a specific example",
-  "On me sous-estime sur…": "You may not know I can…",
+  "Je sais aussi…": "I can also…",
   "Tenir un micro, réparer un vélo…": "Host an event, fix a bike…"
  }
 }

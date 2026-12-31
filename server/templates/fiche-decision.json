@@ -1,0 +1,456 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Fiche de décision",
+ "description": "Garder la trace d’un choix important : le contexte, les options écartées, qui a tranché et ce qui en découle.",
+ "category": "prioritizing",
+ "also": [
+  "project",
+  "agile",
+  "meetings"
+ ],
+ "guide": "20 à 30 min · 1 à 6 personnes",
+ "keywords": "relevé décision adr trace arbitrage historique qui décide",
+ "scene": {
+  "objects": [
+   {
+    "id": "ce509583-4886-5898-a19f-94a98fe0a51f",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1800,
+    "h": 80,
+    "text": "Fiche de décision",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "ccd6fc6b-7bee-54d5-a7a8-bc222b9bc303",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1800,
+    "h": 37,
+    "text": "Une fiche par décision. Dans un an, quelqu’un demandera « pourquoi avons-nous fait cela ? » : répondez-lui maintenant.",
+    "fontSize": 24
+   },
+   {
+    "id": "87149ad7-f956-5e0f-a32f-f8950c48ad3e",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 327,
+    "h": 44,
+    "text": "20 à 30 min · 1 à 6 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "cfbef37a-5126-5473-aa99-e8816e974d96",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": 0,
+    "w": 420,
+    "h": 100,
+    "text": "La décision",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 28,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "f4260e7c-cb70-5202-ab25-3366d7612f4b",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 440,
+    "y": 0,
+    "w": 1360,
+    "h": 100,
+    "text": "Nous gardons un accueil téléphonique, en plus du site",
+    "fill": "#ffffff",
+    "stroke": "#1c65c2",
+    "strokeWidth": 3,
+    "textColor": "#1f3547",
+    "fontSize": 28,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "999a4015-edb3-504b-a0ce-06069531481b",
+    "type": "table",
+    "x": 0,
+    "y": 124,
+    "w": 1800,
+    "h": 124,
+    "text": "canevif/table\n[[\"État\",\"Prise le\",\"Qui a tranché\",\"Qui a été consulté\"],[\"Proposée, prise ou remplacée\",\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 450
+     },
+     {
+      "x": 2304257,
+      "y": 450
+     },
+     {
+      "x": 2304513,
+      "y": 450
+     },
+     {
+      "x": 2304769,
+      "y": 450
+     },
+     {
+      "x": 2329601,
+      "y": 52
+     },
+     {
+      "x": 2329857,
+      "y": 72
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 5992579
+     },
+     {
+      "x": 511,
+      "y": 5992579
+     },
+     {
+      "x": 767,
+      "y": 5992579
+     },
+     {
+      "x": 1023,
+      "y": 5992579
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     },
+     {
+      "x": 2561023,
+      "y": 16777215
+     },
+     {
+      "x": 5120769,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "e3d3dd5e-9294-5994-a0e8-8cfdf38b554e",
+    "type": "frame",
+    "x": 0,
+    "y": 280,
+    "w": 884,
+    "h": 300,
+    "text": "Pourquoi fallait-il choisir ?",
+    "fill": "#fffbe6",
+    "stroke": "#fff2a8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "8c399a37-67b9-5675-a134-1ef1fcbcd582",
+    "type": "frame",
+    "x": 916,
+    "y": 280,
+    "w": 884,
+    "h": 300,
+    "text": "Ce qui a fait pencher la balance",
+    "fill": "#f1faf2",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "1ab2bef3-a665-5786-a820-1508c64be388",
+    "type": "table",
+    "x": 0,
+    "y": 612,
+    "w": 1800,
+    "h": 284,
+    "text": "canevif/table\n[[\"Options étudiées\",\"Pour\",\"Contre\",\"Retenue ?\"],[\"Fermer le téléphone\",\"Moins cher\",\"Des usagers perdus\",\"Non\"],[\"Garder les deux\",\"Chacun choisit\",\"Deux équipes à former\",\"Oui\"],[\"\",\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 560
+     },
+     {
+      "x": 2304257,
+      "y": 440
+     },
+     {
+      "x": 2304513,
+      "y": 440
+     },
+     {
+      "x": 2304769,
+      "y": 360
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 76
+     },
+     {
+      "x": 2330113,
+      "y": 76
+     },
+     {
+      "x": 2330369,
+      "y": 76
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 1861058
+     },
+     {
+      "x": 511,
+      "y": 1861058
+     },
+     {
+      "x": 767,
+      "y": 1861058
+     },
+     {
+      "x": 1023,
+      "y": 1861058
+     },
+     {
+      "x": 26623,
+      "y": 16372704
+     },
+     {
+      "x": 52223,
+      "y": 13233615
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     },
+     {
+      "x": 2561023,
+      "y": 16777215
+     },
+     {
+      "x": 5120769,
+      "y": 1032
+     },
+     {
+      "x": 5146369,
+      "y": 8
+     },
+     {
+      "x": 5171969,
+      "y": 8
+     },
+     {
+      "x": 5197569,
+      "y": 8
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "c3f3a120-6baf-5fa5-a161-5770609f373c",
+    "type": "table",
+    "x": 0,
+    "y": 928,
+    "w": 1800,
+    "h": 192,
+    "text": "canevif/table\n[[\"Ce que nous décidons\",\"Qui s’en charge\",\"Pour quand\"],[\"Annoncer la décision aux deux équipes\",\"\",\"\"],[\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 1160
+     },
+     {
+      "x": 2304257,
+      "y": 340
+     },
+     {
+      "x": 2304513,
+      "y": 300
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 68
+     },
+     {
+      "x": 2330113,
+      "y": 68
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 5992579
+     },
+     {
+      "x": 511,
+      "y": 5992579
+     },
+     {
+      "x": 767,
+      "y": 5992579
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "51c01544-e8e6-54a0-ad33-de0604c121bf",
+    "type": "sticky",
+    "x": 24,
+    "y": 352,
+    "w": 408,
+    "h": 204,
+    "text": "Un usager sur cinq n’utilise pas le site",
+    "fill": "#fff2a8",
+    "frameParentId": "e3d3dd5e-9294-5994-a0e8-8cfdf38b554e"
+   },
+   {
+    "id": "3b361e04-c595-5fa2-a166-0d43f27d405d",
+    "type": "sticky",
+    "x": 452,
+    "y": 352,
+    "w": 408,
+    "h": 204,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "e3d3dd5e-9294-5994-a0e8-8cfdf38b554e"
+   },
+   {
+    "id": "c662effa-f302-510e-a3b8-71629f900509",
+    "type": "sticky",
+    "x": 940,
+    "y": 352,
+    "w": 408,
+    "h": 204,
+    "text": "Personne ne doit être laissé de côté",
+    "fill": "#c9edcf",
+    "frameParentId": "8c399a37-67b9-5675-a134-1ef1fcbcd582"
+   },
+   {
+    "id": "07a7dabc-ac74-5a3f-ad04-9e23b248e58f",
+    "type": "sticky",
+    "x": 1368,
+    "y": 352,
+    "w": 408,
+    "h": 204,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "8c399a37-67b9-5675-a134-1ef1fcbcd582"
+   }
+  ]
+ }
+}

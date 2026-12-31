@@ -1,0 +1,560 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Attentes et satisfaction (Kano)",
+ "description": "Distinguer l’indispensable, ce qui plaît à proportion et ce qui enchante, pour bien répartir l’effort.",
+ "category": "product",
+ "also": [
+  "prioritizing",
+  "research"
+ ],
+ "guide": "45 min à 1 h · 2 à 8 personnes",
+ "keywords": "kano indispensable performance enchantement fonctions satisfaction clients",
+ "scene": {
+  "objects": [
+   {
+    "id": "2e9df3c7-ec8f-50e0-a24d-aaa5721a2ad2",
+    "type": "text",
+    "x": 0,
+    "y": -261,
+    "w": 1900,
+    "h": 80,
+    "text": "Attentes et satisfaction",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "7f303c67-a4a6-5d10-a8f0-8ca8df8d9899",
+    "type": "text",
+    "x": 0,
+    "y": -177,
+    "w": 1900,
+    "h": 69,
+    "text": "L’indispensable ne se remarque que lorsqu’il manque. Ce qui enchante aujourd’hui sera attendu demain : revoyez la carte chaque année.",
+    "fontSize": 24
+   },
+   {
+    "id": "8045404f-5da2-571e-a9eb-0a405faa2c2e",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 331,
+    "h": 44,
+    "text": "45 min à 1 h · 2 à 8 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "ea5f6e99-9c70-5d75-ab32-63903ad56447",
+    "type": "frame",
+    "x": 0,
+    "y": 0,
+    "w": 900,
+    "h": 900,
+    "text": "Comment chaque type agit",
+    "fill": "#ffffff",
+    "stroke": "#e3e9ee",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "1d52f588-a38a-5420-a8f5-34c42c69dc48",
+    "type": "line",
+    "x": 60,
+    "y": 470,
+    "w": 790,
+    "h": 0,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 790,
+      "y": 0
+     }
+    ],
+    "stroke": "#1f3547",
+    "strokeWidth": 4,
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "frameParentId": "ea5f6e99-9c70-5d75-ab32-63903ad56447"
+   },
+   {
+    "id": "74abdab8-54bc-5dee-a675-e5a578f43d3a",
+    "type": "line",
+    "x": 450,
+    "y": 90,
+    "w": 0,
+    "h": 760,
+    "points": [
+     {
+      "x": 0,
+      "y": 760
+     },
+     {
+      "x": 0,
+      "y": 0
+     }
+    ],
+    "stroke": "#1f3547",
+    "strokeWidth": 4,
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "frameParentId": "ea5f6e99-9c70-5d75-ab32-63903ad56447"
+   },
+   {
+    "id": "5e055cbe-05b5-5801-a533-5344691720c1",
+    "type": "line",
+    "x": 130,
+    "y": 150,
+    "w": 670,
+    "h": 640,
+    "points": [
+     {
+      "x": 0,
+      "y": 640
+     },
+     {
+      "x": 670,
+      "y": 0
+     }
+    ],
+    "stroke": "#1c65c2",
+    "strokeWidth": 8,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "frameParentId": "ea5f6e99-9c70-5d75-ab32-63903ad56447"
+   },
+   {
+    "id": "e9d08978-2790-5294-a1a0-efa9e1dd922d",
+    "type": "line",
+    "x": 150,
+    "y": 130,
+    "w": 490,
+    "h": 310,
+    "points": [
+     {
+      "x": 0,
+      "y": 310
+     },
+     {
+      "x": 490,
+      "y": 0
+     }
+    ],
+    "stroke": "#6f45c9",
+    "strokeWidth": 8,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "lineRoute": "curve",
+    "bend": {
+     "x": 0,
+     "y": 0.22
+    },
+    "frameParentId": "ea5f6e99-9c70-5d75-ab32-63903ad56447"
+   },
+   {
+    "id": "cbceb250-e852-5915-aff7-dae92b3c0d9e",
+    "type": "line",
+    "x": 270,
+    "y": 540,
+    "w": 540,
+    "h": 270,
+    "points": [
+     {
+      "x": 0,
+      "y": 270
+     },
+     {
+      "x": 540,
+      "y": 0
+     }
+    ],
+    "stroke": "#c2255c",
+    "strokeWidth": 8,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "lineRoute": "curve",
+    "bend": {
+     "x": 0,
+     "y": -0.22
+    },
+    "frameParentId": "ea5f6e99-9c70-5d75-ab32-63903ad56447"
+   },
+   {
+    "id": "8d03cbb1-2ce5-5bc5-ac33-3e3d8cde7e78",
+    "type": "frame",
+    "x": 932,
+    "y": 0,
+    "w": 968,
+    "h": 288,
+    "text": "Ce qui enchante",
+    "fill": "#f7f3fd",
+    "stroke": "#e2d6f9",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "cc4d4821-43fe-52cc-a0cb-fda75d6d6071",
+    "type": "frame",
+    "x": 932,
+    "y": 306,
+    "w": 968,
+    "h": 288,
+    "text": "Plus il y en a, mieux c’est",
+    "fill": "#f0f6fe",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "6c9ed2da-94f9-56f5-a179-74101820f413",
+    "type": "frame",
+    "x": 932,
+    "y": 612,
+    "w": 968,
+    "h": 288,
+    "text": "L’indispensable",
+    "fill": "#fdf3f6",
+    "stroke": "#f9d3e0",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "38464804-de9b-5c71-aa24-0aac5283abbd",
+    "type": "frame",
+    "x": 0,
+    "y": 932,
+    "w": 1900,
+    "h": 196,
+    "text": "Pour savoir où ranger une idée, posez deux questions",
+    "fill": "#fffbe6",
+    "stroke": "#fff2a8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "992e4185-779f-52c1-a3a0-84436186af15",
+    "type": "text",
+    "x": 480,
+    "y": 70,
+    "w": 300,
+    "h": 31,
+    "text": "Très satisfait",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textColor": "#1f3547",
+    "frameParentId": "ea5f6e99-9c70-5d75-ab32-63903ad56447"
+   },
+   {
+    "id": "8e9e3f66-5138-5127-a814-a9cd916bf22d",
+    "type": "text",
+    "x": 480,
+    "y": 836,
+    "w": 300,
+    "h": 31,
+    "text": "Très mécontent",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textColor": "#1f3547",
+    "frameParentId": "ea5f6e99-9c70-5d75-ab32-63903ad56447"
+   },
+   {
+    "id": "7ee6d411-ce38-5ca8-a2b8-f438cb194733",
+    "type": "text",
+    "x": 40,
+    "y": 484,
+    "w": 200,
+    "h": 31,
+    "text": "Absent",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textColor": "#1f3547",
+    "frameParentId": "ea5f6e99-9c70-5d75-ab32-63903ad56447"
+   },
+   {
+    "id": "589333da-1283-5aa4-acc9-8c4df787b927",
+    "type": "text",
+    "x": 690,
+    "y": 426,
+    "w": 180,
+    "h": 31,
+    "text": "Bien fait",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textColor": "#1f3547",
+    "textAlign": "right",
+    "frameParentId": "ea5f6e99-9c70-5d75-ab32-63903ad56447"
+   },
+   {
+    "id": "8c4dd65a-9b0e-5496-a258-19c7373e88db",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1844,
+    "y": 22,
+    "w": 32,
+    "h": 32,
+    "text": "",
+    "fill": "#6f45c9",
+    "stroke": "#6f45c9",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "8d03cbb1-2ce5-5bc5-ac33-3e3d8cde7e78"
+   },
+   {
+    "id": "cd45a9de-b196-5a69-a100-80ae3522e8a0",
+    "type": "sticky",
+    "x": 948,
+    "y": 92,
+    "w": 168,
+    "h": 168,
+    "text": "Un mot écrit à la main",
+    "fill": "#e2d6f9",
+    "frameParentId": "8d03cbb1-2ce5-5bc5-ac33-3e3d8cde7e78"
+   },
+   {
+    "id": "2b342b9e-a6f0-559e-ae25-d70913cb6678",
+    "type": "sticky",
+    "x": 1136,
+    "y": 92,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "8d03cbb1-2ce5-5bc5-ac33-3e3d8cde7e78"
+   },
+   {
+    "id": "1fce8646-1524-5c9a-a63c-ac2fe6f9050a",
+    "type": "sticky",
+    "x": 1324,
+    "y": 92,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "8d03cbb1-2ce5-5bc5-ac33-3e3d8cde7e78"
+   },
+   {
+    "id": "2ced3d34-81c7-5eea-a2c3-242c643d6b85",
+    "type": "sticky",
+    "x": 1512,
+    "y": 92,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "8d03cbb1-2ce5-5bc5-ac33-3e3d8cde7e78"
+   },
+   {
+    "id": "83159a14-720f-5077-ac6d-8366ac2bb7cc",
+    "type": "sticky",
+    "x": 1700,
+    "y": 92,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "8d03cbb1-2ce5-5bc5-ac33-3e3d8cde7e78"
+   },
+   {
+    "id": "64be20b5-8047-555e-a9ca-17eb1e5a15c9",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1844,
+    "y": 328,
+    "w": 32,
+    "h": 32,
+    "text": "",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "cc4d4821-43fe-52cc-a0cb-fda75d6d6071"
+   },
+   {
+    "id": "15146058-3ff7-5dd1-aa3a-7ada8b3f3c2e",
+    "type": "sticky",
+    "x": 948,
+    "y": 398,
+    "w": 168,
+    "h": 168,
+    "text": "Une réponse rapide",
+    "fill": "#cfe4fb",
+    "frameParentId": "cc4d4821-43fe-52cc-a0cb-fda75d6d6071"
+   },
+   {
+    "id": "4c639f27-3b70-5e8e-a36f-06d02180cc63",
+    "type": "sticky",
+    "x": 1136,
+    "y": 398,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "cc4d4821-43fe-52cc-a0cb-fda75d6d6071"
+   },
+   {
+    "id": "13e8708d-3202-5d36-a2e7-3edaeb8d2753",
+    "type": "sticky",
+    "x": 1324,
+    "y": 398,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "cc4d4821-43fe-52cc-a0cb-fda75d6d6071"
+   },
+   {
+    "id": "6d0231cc-f2d9-5441-a0c5-bc2291b62602",
+    "type": "sticky",
+    "x": 1512,
+    "y": 398,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "cc4d4821-43fe-52cc-a0cb-fda75d6d6071"
+   },
+   {
+    "id": "79a9509a-cf18-5259-a671-376b39491382",
+    "type": "sticky",
+    "x": 1700,
+    "y": 398,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "cc4d4821-43fe-52cc-a0cb-fda75d6d6071"
+   },
+   {
+    "id": "d6eae7be-e435-5554-a8f3-da5942d284f0",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1844,
+    "y": 634,
+    "w": 32,
+    "h": 32,
+    "text": "",
+    "fill": "#c2255c",
+    "stroke": "#c2255c",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "6c9ed2da-94f9-56f5-a179-74101820f413"
+   },
+   {
+    "id": "fec6d0b0-5043-5cd0-a413-b69161867c9a",
+    "type": "sticky",
+    "x": 948,
+    "y": 704,
+    "w": 168,
+    "h": 168,
+    "text": "Un site qui marche",
+    "fill": "#f9d3e0",
+    "frameParentId": "6c9ed2da-94f9-56f5-a179-74101820f413"
+   },
+   {
+    "id": "15afdb96-177b-5865-aed0-da41a9233cb3",
+    "type": "sticky",
+    "x": 1136,
+    "y": 704,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "6c9ed2da-94f9-56f5-a179-74101820f413"
+   },
+   {
+    "id": "3f83657e-273c-567c-a831-f7379c6d42cf",
+    "type": "sticky",
+    "x": 1324,
+    "y": 704,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "6c9ed2da-94f9-56f5-a179-74101820f413"
+   },
+   {
+    "id": "cac49fbb-ca7b-58bf-a9b1-72bcc4d1678e",
+    "type": "sticky",
+    "x": 1512,
+    "y": 704,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "6c9ed2da-94f9-56f5-a179-74101820f413"
+   },
+   {
+    "id": "1eb02ad9-8d7d-50ea-a610-72c421aaa028",
+    "type": "sticky",
+    "x": 1700,
+    "y": 704,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "6c9ed2da-94f9-56f5-a179-74101820f413"
+   },
+   {
+    "id": "a7604e7a-a73e-5169-a89a-7004d13d28bf",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 24,
+    "y": 1004,
+    "w": 918,
+    "h": 100,
+    "text": "Si cela existait, qu’en penseriez-vous ?",
+    "fill": "#ffffff",
+    "stroke": "#d9b200",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 26,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "38464804-de9b-5c71-aa24-0aac5283abbd"
+   },
+   {
+    "id": "c6454a24-68ec-5ef3-a2e9-b547cbf3a269",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 958,
+    "y": 1004,
+    "w": 918,
+    "h": 100,
+    "text": "Et si cela n’existait pas ?",
+    "fill": "#ffffff",
+    "stroke": "#d9b200",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 26,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "38464804-de9b-5c71-aa24-0aac5283abbd"
+   }
+  ]
+ }
+}

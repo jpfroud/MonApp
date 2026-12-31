@@ -1,0 +1,32 @@
+{
+ "name": "Org chart",
+ "description": "Show who works with whom, and what everyone does, on a chart you can move and extend.",
+ "guide": "15–30 min · 1–4 people",
+ "keywords": "structure hierarchy department team roles reporting lines organization",
+ "texts": {
+  "Organigramme": "Org chart",
+  "Remplacez les fonctions par les vôtres. Pour ajouter une personne, sélectionnez sa case parente et ajoutez une branche.": "Replace the roles with your own. To add someone, select the parent box and add a branch.",
+  "15 à 30 min · 1 à 4 personnes": "15–30 min · 1–4 people",
+  "Direction\nQui ? Pour quoi ?": "Management\nWho? For what?",
+  "Accueil\nResponsable :": "Front desk\nLead:",
+  "Guichet": "Counter",
+  "Téléphone": "Phone line",
+  "Instruction\nResponsable :": "Case team\nLead:",
+  "Familles": "Families",
+  "Logement": "Housing",
+  "Numérique\nResponsable :": "Digital\nLead:",
+  "Site": "Website",
+  "Assistance": "Support",
+  "Moyens\nResponsable :": "Resources\nLead:",
+  "Budget": "Budget",
+  "Personnel": "Staff",
+  "Pour une question sur…": "For a question about…",
+  "Je m’adresse à…": "I go to…",
+  "Et en son absence…": "And when they are away…",
+  "Réponse attendue sous…": "Reply expected within…",
+  "Un congé": "Time off",
+  "2 jours": "2 days",
+  "Un mot de passe perdu": "A lost password",
+  "1 heure": "1 hour"
+ }
+}

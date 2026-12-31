@@ -40,7 +40,7 @@
     "y": -88,
     "w": 258,
     "h": 44,
-    "text": "1 h · 3 à 10 personnes",
+    "text": "1 h · 3 à 10 personnes",
     "fill": "#e6edf4",
     "stroke": "#e6edf4",
     "strokeWidth": 2,
@@ -116,7 +116,7 @@
     "y": 578,
     "w": 1592,
     "h": 296,
-    "text": "Et maintenant ?",
+    "text": "Et maintenant ?",
     "fill": "#f7f3fd",
     "stroke": "#e2d6f9",
     "strokeWidth": 2,
@@ -307,7 +307,7 @@
     "y": 658,
     "w": 364,
     "h": 184,
-    "text": "Quelle force saisit cette opportunité ?",
+    "text": "Quelle force saisit cette opportunité ?",
     "fill": "#e2d6f9",
     "frameParentId": "52ebc8f5-8add-5d5b-a3d6-7cbddb4824ad"
    },
@@ -318,7 +318,7 @@
     "y": 658,
     "w": 364,
     "h": 184,
-    "text": "Quelle force répond à cette menace ?",
+    "text": "Quelle force répond à cette menace ?",
     "fill": "#e2d6f9",
     "frameParentId": "52ebc8f5-8add-5d5b-a3d6-7cbddb4824ad"
    },
@@ -329,7 +329,7 @@
     "y": 658,
     "w": 364,
     "h": 184,
-    "text": "Quelle faiblesse corriger d’abord ?",
+    "text": "Quelle faiblesse corriger d’abord ?",
     "fill": "#e2d6f9",
     "frameParentId": "52ebc8f5-8add-5d5b-a3d6-7cbddb4824ad"
    },
@@ -340,7 +340,7 @@
     "y": 658,
     "w": 364,
     "h": 184,
-    "text": "Quelle est la prochaine étape ?",
+    "text": "Quelle est la prochaine étape ?",
     "fill": "#e2d6f9",
     "frameParentId": "52ebc8f5-8add-5d5b-a3d6-7cbddb4824ad"
    }

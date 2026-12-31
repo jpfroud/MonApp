@@ -30,7 +30,7 @@
     "y": -145,
     "w": 1960,
     "h": 37,
-    "text": "Cinq minutes par tour. Au signal, descendez d’une ligne : lisez ce qui s’y trouve et prolongez, détournez ou combinez.",
+    "text": "Cinq minutes par tour. Au signal, descendez d’une ligne : lisez ce qui s’y trouve et prolongez, détournez ou combinez.",
     "fontSize": 24
    },
    {
@@ -41,7 +41,7 @@
     "y": -88,
     "w": 327,
     "h": 44,
-    "text": "20 à 30 min · 4 à 6 personnes",
+    "text": "20 à 30 min · 4 à 6 personnes",
     "fill": "#e6edf4",
     "stroke": "#e6edf4",
     "strokeWidth": 2,
@@ -58,7 +58,7 @@
     "y": 0,
     "w": 1960,
     "h": 72,
-    "text": "Notre question : comment réduire les déchets de la cantine ?",
+    "text": "Notre question : comment réduire les déchets de la cantine ?",
     "fill": "#0e7a6f",
     "stroke": "#0e7a6f",
     "strokeWidth": 2,

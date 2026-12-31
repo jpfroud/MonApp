@@ -1,0 +1,507 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Carte des hypothèses",
+ "description": "Repérer ce que l’on croit sans l’avoir vérifié, et tester d’abord ce qui ferait tout tomber.",
+ "category": "product",
+ "also": [
+  "design-thinking",
+  "prioritizing",
+  "project"
+ ],
+ "guide": "45 min à 1 h · 3 à 8 personnes",
+ "keywords": "suppositions risques preuves tester lean incertitude validation",
+ "scene": {
+  "objects": [
+   {
+    "id": "052d56be-23a4-57b5-aaa7-0646b01c4de9",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1900,
+    "h": 80,
+    "text": "Carte des hypothèses",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "8ff1b531-b074-5405-af42-929d6e00b526",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1900,
+    "h": 37,
+    "text": "Commencez chaque post-it par « Nous croyons que… ». En haut à droite se cachent les paris dangereux : testez-les cette semaine.",
+    "fontSize": 24
+   },
+   {
+    "id": "2bd853e0-ff43-58c3-a2da-8839b78049e7",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 331,
+    "h": 44,
+    "text": "45 min à 1 h · 3 à 8 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "7479b8e6-4a0c-5616-aade-f3583cb7e600",
+    "type": "frame",
+    "x": 0,
+    "y": 53,
+    "w": 400,
+    "h": 976,
+    "text": "Nous croyons que…",
+    "fill": "#fffbe6",
+    "stroke": "#fff2a8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "15e760c0-999b-5cd7-aa78-76df9dfa490f",
+    "type": "frame",
+    "x": 520,
+    "y": 0,
+    "w": 680,
+    "h": 440,
+    "text": "On le sait : à surveiller",
+    "fill": "#f0f6fe",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "c695a8d9-2df1-5dac-ad3f-9b0dcce41b2a",
+    "type": "frame",
+    "x": 1220,
+    "y": 0,
+    "w": 680,
+    "h": 440,
+    "text": "À tester tout de suite",
+    "fill": "#fdf3f6",
+    "stroke": "#f9d3e0",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "98556a89-4102-5e32-ad41-127f99873e31",
+    "type": "frame",
+    "x": 520,
+    "y": 460,
+    "w": 680,
+    "h": 440,
+    "text": "Rien à faire",
+    "fill": "#f5f7f9",
+    "stroke": "#e3e9ee",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "90c4f9b0-0292-5a35-afc8-bf0d5d9e2079",
+    "type": "frame",
+    "x": 1220,
+    "y": 460,
+    "w": 680,
+    "h": 440,
+    "text": "Plus tard, peut-être",
+    "fill": "#fff5eb",
+    "stroke": "#ffdcb8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "9471e600-069b-5b2f-a3c1-090812a6582a",
+    "type": "line",
+    "x": 500,
+    "y": 0,
+    "w": 0,
+    "h": 900,
+    "points": [
+     {
+      "x": 0,
+      "y": 900
+     },
+     {
+      "x": 0,
+      "y": 0
+     }
+    ],
+    "stroke": "#1f3547",
+    "strokeWidth": 4,
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow"
+   },
+   {
+    "id": "5697c439-2e9e-5039-a257-e9d5515f62c7",
+    "type": "text",
+    "x": 410,
+    "y": 0,
+    "w": 80,
+    "h": 31,
+    "text": "Vital",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "right"
+   },
+   {
+    "id": "9b40614e-455a-5adf-a91f-91b397e70041",
+    "type": "text",
+    "x": 410,
+    "y": 846,
+    "w": 80,
+    "h": 58,
+    "text": "Peu vital",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "right"
+   },
+   {
+    "id": "ee5b229f-2864-5993-a4bb-fa069aaf01cd",
+    "type": "text",
+    "x": 520,
+    "y": 912,
+    "w": 100,
+    "h": 31,
+    "text": "Prouvé",
+    "fontSize": 20,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "389a4fff-e0e9-5bb0-a6c2-00e74af97347",
+    "type": "line",
+    "x": 640,
+    "y": 926,
+    "w": 1090,
+    "h": 0,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 1090,
+      "y": 0
+     }
+    ],
+    "stroke": "#1f3547",
+    "strokeWidth": 4,
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow"
+   },
+   {
+    "id": "f667c8c1-88c9-5495-a626-6340250ea9e6",
+    "type": "text",
+    "x": 1750,
+    "y": 912,
+    "w": 150,
+    "h": 31,
+    "text": "Sans preuve",
+    "fontSize": 20,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "4ab16405-0041-5512-a3a9-59e706ec5c7e",
+    "type": "table",
+    "x": 0,
+    "y": 1061,
+    "w": 1900,
+    "h": 272,
+    "text": "canevif/table\n[[\"Hypothèse à tester\",\"Le test le plus simple\",\"Vrai si…\",\"Résultat\"],[\"Ils ont un téléphone récent\",\"Demander à 20 personnes à l’accueil\",\"15 sur 20 disent oui\",\"\"],[\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 560
+     },
+     {
+      "x": 2304257,
+      "y": 560
+     },
+     {
+      "x": 2304513,
+      "y": 460
+     },
+     {
+      "x": 2304769,
+      "y": 320
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 72
+     },
+     {
+      "x": 2330113,
+      "y": 72
+     },
+     {
+      "x": 2330369,
+      "y": 72
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 12723548
+     },
+     {
+      "x": 511,
+      "y": 12723548
+     },
+     {
+      "x": 767,
+      "y": 12723548
+     },
+     {
+      "x": 1023,
+      "y": 12723548
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     },
+     {
+      "x": 2561023,
+      "y": 16777215
+     },
+     {
+      "x": 5120769,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "e4ab05a8-49f9-597e-ab0b-7d2bb589fb42",
+    "type": "sticky",
+    "x": 20,
+    "y": 73,
+    "w": 168,
+    "h": 168,
+    "text": "Les gens liront le message",
+    "fill": "#fff2a8",
+    "frameParentId": "7479b8e6-4a0c-5616-aade-f3583cb7e600"
+   },
+   {
+    "id": "76b4b072-9104-54db-a0e8-d177c55eac00",
+    "type": "sticky",
+    "x": 212,
+    "y": 73,
+    "w": 168,
+    "h": 168,
+    "text": "Le service aura le temps",
+    "fill": "#fff2a8",
+    "frameParentId": "7479b8e6-4a0c-5616-aade-f3583cb7e600"
+   },
+   {
+    "id": "f0569469-4711-5f53-a48f-8d4e72b8f990",
+    "type": "sticky",
+    "x": 20,
+    "y": 265,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "7479b8e6-4a0c-5616-aade-f3583cb7e600"
+   },
+   {
+    "id": "94a80c50-0cda-5f5e-aa24-989bc99d6e26",
+    "type": "sticky",
+    "x": 212,
+    "y": 265,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "7479b8e6-4a0c-5616-aade-f3583cb7e600"
+   },
+   {
+    "id": "fc3ddbed-2df9-5215-aa34-f5126b5f42e5",
+    "type": "sticky",
+    "x": 20,
+    "y": 457,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "7479b8e6-4a0c-5616-aade-f3583cb7e600"
+   },
+   {
+    "id": "959da19a-103d-526b-ab7c-2fe632d0b0ec",
+    "type": "sticky",
+    "x": 212,
+    "y": 457,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "7479b8e6-4a0c-5616-aade-f3583cb7e600"
+   },
+   {
+    "id": "c377b76d-ddb2-5537-a11c-2e1175a5648b",
+    "type": "sticky",
+    "x": 20,
+    "y": 649,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "7479b8e6-4a0c-5616-aade-f3583cb7e600"
+   },
+   {
+    "id": "b9234607-1e06-5787-a6c1-7894ab1736a9",
+    "type": "sticky",
+    "x": 212,
+    "y": 649,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "7479b8e6-4a0c-5616-aade-f3583cb7e600"
+   },
+   {
+    "id": "678b3be7-db60-5254-a1ab-1f42a3a15b78",
+    "type": "sticky",
+    "x": 20,
+    "y": 841,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "7479b8e6-4a0c-5616-aade-f3583cb7e600"
+   },
+   {
+    "id": "91f4cb88-0892-5111-a661-007464f4b78a",
+    "type": "sticky",
+    "x": 212,
+    "y": 841,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "7479b8e6-4a0c-5616-aade-f3583cb7e600"
+   },
+   {
+    "id": "4c1e1f92-2551-5a6c-a06c-eb07b54b75e7",
+    "type": "text",
+    "x": 544,
+    "y": 60,
+    "w": 632,
+    "h": 31,
+    "text": "Vital, mais prouvé",
+    "fontSize": 20,
+    "textColor": "#143f78",
+    "frameParentId": "15e760c0-999b-5cd7-aa78-76df9dfa490f"
+   },
+   {
+    "id": "8e988713-92d1-53fd-a290-c40cee3a0d74",
+    "type": "text",
+    "x": 1244,
+    "y": 60,
+    "w": 632,
+    "h": 31,
+    "text": "Vital, et sans preuve",
+    "fontSize": 20,
+    "textColor": "#8a1c46",
+    "frameParentId": "c695a8d9-2df1-5dac-ad3f-9b0dcce41b2a"
+   },
+   {
+    "id": "2a7cc553-b295-5adc-a08a-7291db0d163f",
+    "type": "sticky",
+    "x": 1520,
+    "y": 130,
+    "w": 168,
+    "h": 168,
+    "text": "Les gens ont un téléphone récent",
+    "fill": "#f9d3e0",
+    "frameParentId": "c695a8d9-2df1-5dac-ad3f-9b0dcce41b2a"
+   },
+   {
+    "id": "3dab92e9-5f0a-54d3-ad04-c16a78c730ec",
+    "type": "text",
+    "x": 544,
+    "y": 520,
+    "w": 632,
+    "h": 31,
+    "text": "Prouvé, et peu important",
+    "fontSize": 20,
+    "textColor": "#33475a",
+    "frameParentId": "98556a89-4102-5e32-ad41-127f99873e31"
+   },
+   {
+    "id": "ddfdbda4-b4da-5d44-a067-30c8dca77fdf",
+    "type": "text",
+    "x": 1244,
+    "y": 520,
+    "w": 632,
+    "h": 31,
+    "text": "Sans preuve, mais sans danger",
+    "fontSize": 20,
+    "textColor": "#7a3b00",
+    "frameParentId": "90c4f9b0-0292-5a35-afc8-bf0d5d9e2079"
+   }
+  ],
+  "gridAreas": [
+   {
+    "objectId": "7479b8e6-4a0c-5616-aade-f3583cb7e600",
+    "noteIds": [
+     "e4ab05a8-49f9-597e-ab0b-7d2bb589fb42",
+     "76b4b072-9104-54db-a0e8-d177c55eac00",
+     "f0569469-4711-5f53-a48f-8d4e72b8f990",
+     "94a80c50-0cda-5f5e-aa24-989bc99d6e26",
+     "fc3ddbed-2df9-5215-aa34-f5126b5f42e5",
+     "959da19a-103d-526b-ab7c-2fe632d0b0ec",
+     "c377b76d-ddb2-5537-a11c-2e1175a5648b",
+     "b9234607-1e06-5787-a6c1-7894ab1736a9",
+     "678b3be7-db60-5254-a1ab-1f42a3a15b78",
+     "91f4cb88-0892-5111-a661-007464f4b78a"
+    ]
+   }
+  ]
+ }
+}

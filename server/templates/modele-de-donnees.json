@@ -1,0 +1,632 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Modèle de données",
+ "description": "Décrire les informations que l’on garde et les liens entre elles, avec des mots compris de tous.",
+ "category": "diagrams",
+ "also": [
+  "product"
+ ],
+ "guide": "45 min à 1 h · 1 à 5 personnes",
+ "keywords": "base de données entité association tables champs relations schéma mcd",
+ "scene": {
+  "objects": [
+   {
+    "id": "dd6ae4e2-af8d-52fc-a0d3-823d30b917cf",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1880,
+    "h": 80,
+    "text": "Modèle de données",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "262b89cf-7906-511e-a646-93d5a8737844",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1880,
+    "h": 37,
+    "text": "Une table par chose que l’on compte ou que l’on suit. Sur la liaison, dites combien : une personne a plusieurs emprunts.",
+    "fontSize": 24
+   },
+   {
+    "id": "9550889b-27d6-5d08-ae0e-cb1629bdd1f1",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 331,
+    "h": 44,
+    "text": "45 min à 1 h · 1 à 5 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "d2364967-e857-56e8-adc6-37c23546575f",
+    "type": "table",
+    "x": 0,
+    "y": 0,
+    "w": 400,
+    "h": 268,
+    "text": "canevif/table\n[[\"Personne\",\"\"],[\"numéro\",\"clé\"],[\"nom\",\"texte\"],[\"courriel\",\"texte\"],[\"inscrite le\",\"date\"]]",
+    "points": [
+     {
+      "x": 0,
+      "y": -102
+     },
+     {
+      "x": 2304001,
+      "y": 200
+     },
+     {
+      "x": 2304257,
+      "y": 200
+     },
+     {
+      "x": 2329601,
+      "y": 60
+     },
+     {
+      "x": 2329857,
+      "y": 52
+     },
+     {
+      "x": 2330113,
+      "y": 52
+     },
+     {
+      "x": 2330369,
+      "y": 52
+     },
+     {
+      "x": 2330625,
+      "y": 52
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 1861058
+     },
+     {
+      "x": 511,
+      "y": 1861058
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "da1c9c1f-441e-591f-a6b1-9cb69cba4974",
+    "type": "table",
+    "x": 740,
+    "y": 0,
+    "w": 400,
+    "h": 268,
+    "text": "canevif/table\n[[\"Emprunt\",\"\"],[\"numéro\",\"clé\"],[\"personne\",\"lien\"],[\"exemplaire\",\"lien\"],[\"rendu le\",\"date\"]]",
+    "points": [
+     {
+      "x": 0,
+      "y": -102
+     },
+     {
+      "x": 2304001,
+      "y": 200
+     },
+     {
+      "x": 2304257,
+      "y": 200
+     },
+     {
+      "x": 2329601,
+      "y": 60
+     },
+     {
+      "x": 2329857,
+      "y": 52
+     },
+     {
+      "x": 2330113,
+      "y": 52
+     },
+     {
+      "x": 2330369,
+      "y": 52
+     },
+     {
+      "x": 2330625,
+      "y": 52
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 7292361
+     },
+     {
+      "x": 511,
+      "y": 7292361
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "b1dc7372-7d9e-508b-a27a-2317ab6ec8fc",
+    "type": "table",
+    "x": 1480,
+    "y": 0,
+    "w": 400,
+    "h": 268,
+    "text": "canevif/table\n[[\"Exemplaire\",\"\"],[\"code-barres\",\"clé\"],[\"livre\",\"lien\"],[\"état\",\"liste\"],[\"\",\"\"]]",
+    "points": [
+     {
+      "x": 0,
+      "y": -102
+     },
+     {
+      "x": 2304001,
+      "y": 200
+     },
+     {
+      "x": 2304257,
+      "y": 200
+     },
+     {
+      "x": 2329601,
+      "y": 60
+     },
+     {
+      "x": 2329857,
+      "y": 52
+     },
+     {
+      "x": 2330113,
+      "y": 52
+     },
+     {
+      "x": 2330369,
+      "y": 52
+     },
+     {
+      "x": 2330625,
+      "y": 52
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 948847
+     },
+     {
+      "x": 511,
+      "y": 948847
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "1e197608-d814-5773-a30e-96a6d6223b2b",
+    "type": "table",
+    "x": 1480,
+    "y": 480,
+    "w": 400,
+    "h": 268,
+    "text": "canevif/table\n[[\"Livre\",\"\"],[\"ISBN\",\"clé\"],[\"titre\",\"texte\"],[\"auteur\",\"lien\"],[\"année\",\"nombre\"]]",
+    "points": [
+     {
+      "x": 0,
+      "y": -102
+     },
+     {
+      "x": 2304001,
+      "y": 200
+     },
+     {
+      "x": 2304257,
+      "y": 200
+     },
+     {
+      "x": 2329601,
+      "y": 60
+     },
+     {
+      "x": 2329857,
+      "y": 52
+     },
+     {
+      "x": 2330113,
+      "y": 52
+     },
+     {
+      "x": 2330369,
+      "y": 52
+     },
+     {
+      "x": 2330625,
+      "y": 52
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 2785087
+     },
+     {
+      "x": 511,
+      "y": 2785087
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "be7b844e-a729-5e86-afa5-91bf73377e86",
+    "type": "table",
+    "x": 740,
+    "y": 480,
+    "w": 400,
+    "h": 268,
+    "text": "canevif/table\n[[\"Auteur\",\"\"],[\"numéro\",\"clé\"],[\"nom\",\"texte\"],[\"pays\",\"texte\"],[\"\",\"\"]]",
+    "points": [
+     {
+      "x": 0,
+      "y": -102
+     },
+     {
+      "x": 2304001,
+      "y": 200
+     },
+     {
+      "x": 2304257,
+      "y": 200
+     },
+     {
+      "x": 2329601,
+      "y": 60
+     },
+     {
+      "x": 2329857,
+      "y": 52
+     },
+     {
+      "x": 2330113,
+      "y": 52
+     },
+     {
+      "x": 2330369,
+      "y": 52
+     },
+     {
+      "x": 2330625,
+      "y": 52
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 12736256
+     },
+     {
+      "x": 511,
+      "y": 12736256
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "482269c4-f5d8-56f1-ae09-8576866a5794",
+    "type": "connector",
+    "x": 200,
+    "y": 134,
+    "w": 740,
+    "h": 0,
+    "fromId": "d2364967-e857-56e8-adc6-37c23546575f",
+    "toId": "da1c9c1f-441e-591f-a6b1-9cb69cba4974",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 740,
+      "y": 0
+     },
+     {
+      "x": 1,
+      "y": 0
+     },
+     {
+      "x": -1,
+      "y": 0
+     }
+    ],
+    "lineRoute": "elbow",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 4,
+    "endTip": "diamond",
+    "text": "a plusieurs"
+   },
+   {
+    "id": "6e86d629-8426-5866-a178-b36153560f9d",
+    "type": "connector",
+    "x": 940,
+    "y": 134,
+    "w": 740,
+    "h": 0,
+    "fromId": "b1dc7372-7d9e-508b-a27a-2317ab6ec8fc",
+    "toId": "da1c9c1f-441e-591f-a6b1-9cb69cba4974",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 740,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": -1,
+      "y": 0
+     },
+     {
+      "x": 1,
+      "y": 0
+     }
+    ],
+    "lineRoute": "elbow",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 4,
+    "endTip": "diamond",
+    "text": "sort dans"
+   },
+   {
+    "id": "667f4f78-fa68-59d2-afd6-f0af0419b375",
+    "type": "connector",
+    "x": 1680,
+    "y": 134,
+    "w": 0,
+    "h": 480,
+    "fromId": "1e197608-d814-5773-a30e-96a6d6223b2b",
+    "toId": "b1dc7372-7d9e-508b-a27a-2317ab6ec8fc",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 480
+     },
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": -1
+     },
+     {
+      "x": 0,
+      "y": 1
+     }
+    ],
+    "lineRoute": "elbow",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 4,
+    "endTip": "diamond",
+    "text": "existe en"
+   },
+   {
+    "id": "2908bc36-4613-5059-ad3c-dc08bcd8bdb1",
+    "type": "connector",
+    "x": 940,
+    "y": 614,
+    "w": 740,
+    "h": 0,
+    "fromId": "be7b844e-a729-5e86-afa5-91bf73377e86",
+    "toId": "1e197608-d814-5773-a30e-96a6d6223b2b",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 740,
+      "y": 0
+     },
+     {
+      "x": 1,
+      "y": 0
+     },
+     {
+      "x": -1,
+      "y": 0
+     }
+    ],
+    "lineRoute": "elbow",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 4,
+    "endTip": "diamond",
+    "text": "a écrit"
+   },
+   {
+    "id": "02f69b4f-c695-581b-a829-1726d4b5b084",
+    "type": "frame",
+    "x": 0,
+    "y": 480,
+    "w": 600,
+    "h": 268,
+    "text": "À décider ensemble",
+    "fill": "#fffbe6",
+    "stroke": "#fff2a8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "5be177c7-b2f1-5bd6-a466-b068aaea78f4",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": 790,
+    "w": 1880,
+    "h": 80,
+    "text": "Ne gardez que ce qui sert : chaque champ sur une personne doit avoir une raison et une date d’effacement.",
+    "fill": "#f5f7f9",
+    "stroke": "#5b7083",
+    "strokeWidth": 2,
+    "textColor": "#33475a",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "b17cbf31-b5e1-5c0c-aa19-567b4f0acd99",
+    "type": "sticky",
+    "x": 24,
+    "y": 552,
+    "w": 270,
+    "h": 180,
+    "text": "Combien de temps garder un emprunt rendu ?",
+    "fill": "#fff2a8",
+    "frameParentId": "02f69b4f-c695-581b-a829-1726d4b5b084"
+   },
+   {
+    "id": "6bcf3e7f-3cc5-5133-a553-807b56040bf3",
+    "type": "sticky",
+    "x": 306,
+    "y": 552,
+    "w": 270,
+    "h": 180,
+    "text": "Qui peut voir les emprunts ?",
+    "fill": "#fff2a8",
+    "frameParentId": "02f69b4f-c695-581b-a829-1726d4b5b084"
+   }
+  ]
+ }
+}

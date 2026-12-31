@@ -30,7 +30,7 @@
     "y": -145,
     "w": 2000,
     "h": 37,
-    "text": "Commencez par le résultat attendu, puis remontez. Gardez dix minutes d’avance : une séquence déborde toujours.",
+    "text": "Commencez par le résultat attendu, puis remontez. Gardez dix minutes d’avance : une séquence déborde toujours.",
     "fontSize": 24
    },
    {
@@ -41,7 +41,7 @@
     "y": -88,
     "w": 331,
     "h": 44,
-    "text": "30 min à 1 h · 1 à 4 personnes",
+    "text": "30 min à 1 h · 1 à 4 personnes",
     "fill": "#e6edf4",
     "stroke": "#e6edf4",
     "strokeWidth": 2,
@@ -102,7 +102,7 @@
     "y": 268,
     "w": 2000,
     "h": 632,
-    "text": "canevif/table\n[[\"Heure\",\"Durée\",\"But\",\"Ce que l’on fait\",\"Matériel\",\"Qui anime\"],[\"9 h 00\",\"10 min\",\"Accueillir\",\"Le but, les règles, une question pour se lancer\",\"Musique, badges\",\"\"],[\"9 h 10\",\"20 min\",\"Partager les faits\",\"Trois chiffres, puis les questions du groupe\",\"Une page imprimée\",\"\"],[\"9 h 30\",\"30 min\",\"Trouver des idées\",\"Seul cinq minutes, puis par groupes de quatre\",\"Post-it, feutres\",\"\"],[\"10 h 00\",\"15 min\",\"Faire une pause\",\"\",\"Café, eau\",\"\"],[\"10 h 15\",\"30 min\",\"Choisir\",\"Trois votes par personne, puis on discute les écarts\",\"Gommettes\",\"\"],[\"10 h 45\",\"15 min\",\"Conclure\",\"Qui fait quoi, pour quand, et un mot de la fin\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\",\"\"]]",
+    "text": "canevif/table\n[[\"Heure\",\"Durée\",\"But\",\"Ce que l’on fait\",\"Matériel\",\"Qui anime\"],[\"9 h 00\",\"10 min\",\"Accueillir\",\"Le but, les règles, une question pour se lancer\",\"Musique, badges\",\"\"],[\"9 h 10\",\"20 min\",\"Partager les faits\",\"Trois chiffres, puis les questions du groupe\",\"Une page imprimée\",\"\"],[\"9 h 30\",\"30 min\",\"Trouver des idées\",\"Seul cinq minutes, puis par groupes de quatre\",\"Post-it, feutres\",\"\"],[\"10 h 00\",\"15 min\",\"Faire une pause\",\"\",\"Café, eau\",\"\"],[\"10 h 15\",\"30 min\",\"Choisir\",\"Trois votes par personne, puis on discute les écarts\",\"Gommettes\",\"\"],[\"10 h 45\",\"15 min\",\"Conclure\",\"Qui fait quoi, pour quand, et un mot de la fin\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\",\"\"]]",
     "points": [
      {
       "x": 2304001,

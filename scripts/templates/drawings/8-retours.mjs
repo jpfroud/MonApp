@@ -32,7 +32,7 @@ export default {
       const [cx, cy] = [W / 2, 640];
       const at = (angle, radius) => [cx + Math.sin(angle * Math.PI / 180) * radius, cy - Math.cos(angle * Math.PI / 180) * radius];
       for (const angle of [36, 108, 180, 252, 324]) { const [x, y] = at(angle, angle === 180 ? 570 : angle % 144 === 108 ? 450 : 620); b.line(cx, cy, x, y, { color: '#0e7a6f', width: 5, pattern: 'dashed', zone: sea }); }
-      b.shape(cx - 130, cy - 124, 260, 248, 'Notre équipe|Our team', { shape: 'star', fill: '#ffb27a', stroke: '#c25700', color: '#5c2a00', size: 22, bold: true, zone: sea });
+      b.shape(cx - 130, cy - 124, 260, 248, 'Notre équipe|Our team', { shape: 'star', fill: '#ffb27a', stroke: '#c25700', color: '#5c2a00', size: 20, bold: true, zone: sea });
       const arms = [['Garder|Keep', 'green', cx, 80, 'Ce qui marche et que l’on protège|What works and is worth protecting'], ['Faire plus|Do more', 'blue', cx + 590, 330, 'Utile, mais trop rare|Useful, but too rare'], ['Commencer|Start', 'purple', cx + 400, 812, 'Une idée à essayer un mois|An idea to try for a month'], ['Arrêter|Stop', 'pink', cx - 400, 812, 'Ce qui n’aide plus personne|What no longer helps anyone'], ['Faire moins|Do less', 'orange', cx - 590, 330, 'Utile, mais trop lourd|Useful, but too heavy']];
       for (const [title, hue, x, y, hint] of arms) {
         b.band(x - 180, y, 360, 52, title, hue, { zone: sea });

@@ -1,0 +1,477 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Pré-mortem",
+ "description": "Imaginer que le projet a échoué et raconter pourquoi, pendant qu’il est encore temps de l’éviter.",
+ "category": "planning",
+ "also": [
+  "project",
+  "solving",
+  "prioritizing"
+ ],
+ "guide": "45 min à 1 h · 4 à 12 personnes",
+ "keywords": "premortem risques échec anticiper prévention projet scénario catastrophe",
+ "scene": {
+  "objects": [
+   {
+    "id": "48227dd2-8cfd-5d3a-a1d4-e24fe05b8dd4",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1880,
+    "h": 80,
+    "text": "Pré-mortem",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "31415ab0-14a2-5df0-ac3b-00fb9f2a0643",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1880,
+    "h": 37,
+    "text": "Tout le monde a le droit de tout dire, surtout ce que l’on tait d’habitude. Écrivez au passé : « c’est arrivé parce que… ».",
+    "fontSize": 24
+   },
+   {
+    "id": "faefeefe-ef47-59ff-a5c1-9071f4d79658",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 344,
+    "h": 44,
+    "text": "45 min à 1 h · 4 à 12 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "cad061b9-09d7-5e7f-a918-ad05ea0de831",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": 0,
+    "w": 1880,
+    "h": 130,
+    "text": "Nous sommes dans un an. Le projet est un échec complet. Que s’est-il passé ?",
+    "fill": "#1f3547",
+    "stroke": "#1f3547",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 32,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "bf5992d6-430e-59d5-a5d3-7ec2b95e7675",
+    "type": "frame",
+    "x": 0,
+    "y": 215,
+    "w": 976,
+    "h": 592,
+    "text": "C’est arrivé parce que…",
+    "fill": "#fdf3f6",
+    "stroke": "#f9d3e0",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "72825151-7997-546c-ae2d-e36b02b13b98",
+    "type": "frame",
+    "x": 1008,
+    "y": 162,
+    "w": 872,
+    "h": 645,
+    "text": "Le plus probable et le plus grave",
+    "fill": "#fff5eb",
+    "stroke": "#ffdcb8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "f0c04707-296a-54d2-a0c5-17c1612733ac",
+    "type": "table",
+    "x": 0,
+    "y": 839,
+    "w": 1880,
+    "h": 284,
+    "text": "canevif/table\n[[\"Pour l’éviter, dès maintenant\",\"Le signe qui nous alertera\",\"Qui surveille\",\"Prochaine vérification\"],[\"Un point « mauvaises nouvelles » par semaine\",\"Trois semaines sans aucun problème signalé\",\"\",\"\"],[\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 560
+     },
+     {
+      "x": 2304257,
+      "y": 640
+     },
+     {
+      "x": 2304513,
+      "y": 320
+     },
+     {
+      "x": 2304769,
+      "y": 360
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 76
+     },
+     {
+      "x": 2330113,
+      "y": 76
+     },
+     {
+      "x": 2330369,
+      "y": 76
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 2785087
+     },
+     {
+      "x": 511,
+      "y": 2785087
+     },
+     {
+      "x": 767,
+      "y": 2785087
+     },
+     {
+      "x": 1023,
+      "y": 2785087
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     },
+     {
+      "x": 2561023,
+      "y": 16777215
+     },
+     {
+      "x": 5120769,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "39aea652-c88b-57fd-aa91-5dce0b7ad00a",
+    "type": "sticky",
+    "x": 20,
+    "y": 235,
+    "w": 168,
+    "h": 168,
+    "text": "Personne n’osait dire que l’on était en retard",
+    "fill": "#f9d3e0",
+    "frameParentId": "bf5992d6-430e-59d5-a5d3-7ec2b95e7675"
+   },
+   {
+    "id": "a954ee19-03b9-58c0-af90-e8f758920526",
+    "type": "sticky",
+    "x": 212,
+    "y": 235,
+    "w": 168,
+    "h": 168,
+    "text": "Le seul expert est parti",
+    "fill": "#f9d3e0",
+    "frameParentId": "bf5992d6-430e-59d5-a5d3-7ec2b95e7675"
+   },
+   {
+    "id": "30e49466-f4c7-5df8-adcf-e70b7981561b",
+    "type": "sticky",
+    "x": 404,
+    "y": 235,
+    "w": 168,
+    "h": 168,
+    "text": "On a oublié de former l’accueil",
+    "fill": "#f9d3e0",
+    "frameParentId": "bf5992d6-430e-59d5-a5d3-7ec2b95e7675"
+   },
+   {
+    "id": "7d152cdd-6446-53b2-ab4c-facc1ff533a8",
+    "type": "sticky",
+    "x": 596,
+    "y": 235,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "bf5992d6-430e-59d5-a5d3-7ec2b95e7675"
+   },
+   {
+    "id": "d103f903-5034-52a6-ad49-99dbb9ea00ab",
+    "type": "sticky",
+    "x": 788,
+    "y": 235,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "bf5992d6-430e-59d5-a5d3-7ec2b95e7675"
+   },
+   {
+    "id": "6e1b0a9f-3dc7-50de-a724-a7eb96a5fec9",
+    "type": "sticky",
+    "x": 20,
+    "y": 427,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "bf5992d6-430e-59d5-a5d3-7ec2b95e7675"
+   },
+   {
+    "id": "efeca308-0fc7-51e7-a10c-84515cffc709",
+    "type": "sticky",
+    "x": 212,
+    "y": 427,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "bf5992d6-430e-59d5-a5d3-7ec2b95e7675"
+   },
+   {
+    "id": "c786d2de-eda6-5de3-a994-9e414d56d870",
+    "type": "sticky",
+    "x": 404,
+    "y": 427,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "bf5992d6-430e-59d5-a5d3-7ec2b95e7675"
+   },
+   {
+    "id": "fe2249cf-4817-5cda-a271-e47476eabfbc",
+    "type": "sticky",
+    "x": 596,
+    "y": 427,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "bf5992d6-430e-59d5-a5d3-7ec2b95e7675"
+   },
+   {
+    "id": "b9e8f245-9eb7-50b7-aadc-84b053d72bc9",
+    "type": "sticky",
+    "x": 788,
+    "y": 427,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "bf5992d6-430e-59d5-a5d3-7ec2b95e7675"
+   },
+   {
+    "id": "11d33d07-c61d-53f2-ab31-47a14d6dff3c",
+    "type": "sticky",
+    "x": 20,
+    "y": 619,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "bf5992d6-430e-59d5-a5d3-7ec2b95e7675"
+   },
+   {
+    "id": "9a091f3c-9a6a-5754-a7e3-b5ab0facba38",
+    "type": "sticky",
+    "x": 212,
+    "y": 619,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "bf5992d6-430e-59d5-a5d3-7ec2b95e7675"
+   },
+   {
+    "id": "1e274f45-a3cf-5ab3-a83f-3b5a53c30d33",
+    "type": "sticky",
+    "x": 404,
+    "y": 619,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "bf5992d6-430e-59d5-a5d3-7ec2b95e7675"
+   },
+   {
+    "id": "e68799ec-c199-508e-a06e-dae35edca340",
+    "type": "sticky",
+    "x": 596,
+    "y": 619,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "bf5992d6-430e-59d5-a5d3-7ec2b95e7675"
+   },
+   {
+    "id": "707695d9-eac8-58d6-a584-7fe422b6d811",
+    "type": "sticky",
+    "x": 788,
+    "y": 619,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "bf5992d6-430e-59d5-a5d3-7ec2b95e7675"
+   },
+   {
+    "id": "bd0a4ba9-9968-5186-ae77-11438186b17e",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1032,
+    "y": 290,
+    "w": 44,
+    "h": 44,
+    "text": "1",
+    "fill": "#c25700",
+    "stroke": "#c25700",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "72825151-7997-546c-ae2d-e36b02b13b98"
+   },
+   {
+    "id": "d238bbc8-7515-5b1b-a757-06f0a267a056",
+    "type": "sticky",
+    "x": 1096,
+    "y": 238,
+    "w": 760,
+    "h": 160,
+    "text": "Personne ne disait les retards",
+    "fill": "#ffdcb8",
+    "frameParentId": "72825151-7997-546c-ae2d-e36b02b13b98"
+   },
+   {
+    "id": "0fa45515-2c86-5cef-af5f-15ffaa851cba",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1032,
+    "y": 468,
+    "w": 44,
+    "h": 44,
+    "text": "2",
+    "fill": "#c25700",
+    "stroke": "#c25700",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "72825151-7997-546c-ae2d-e36b02b13b98"
+   },
+   {
+    "id": "e70ce37f-616c-5cbb-ab5e-ed459e472415",
+    "type": "sticky",
+    "x": 1096,
+    "y": 416,
+    "w": 760,
+    "h": 160,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "72825151-7997-546c-ae2d-e36b02b13b98"
+   },
+   {
+    "id": "621e944d-bde5-5fc5-a8dd-dd4e014f4f5d",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1032,
+    "y": 646,
+    "w": 44,
+    "h": 44,
+    "text": "3",
+    "fill": "#c25700",
+    "stroke": "#c25700",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "72825151-7997-546c-ae2d-e36b02b13b98"
+   },
+   {
+    "id": "bc7c7382-5744-59ee-a14c-95d465c27ae4",
+    "type": "sticky",
+    "x": 1096,
+    "y": 594,
+    "w": 760,
+    "h": 160,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "72825151-7997-546c-ae2d-e36b02b13b98"
+   }
+  ],
+  "gridAreas": [
+   {
+    "objectId": "bf5992d6-430e-59d5-a5d3-7ec2b95e7675",
+    "noteIds": [
+     "39aea652-c88b-57fd-aa91-5dce0b7ad00a",
+     "a954ee19-03b9-58c0-af90-e8f758920526",
+     "30e49466-f4c7-5df8-adcf-e70b7981561b",
+     "7d152cdd-6446-53b2-ab4c-facc1ff533a8",
+     "d103f903-5034-52a6-ad49-99dbb9ea00ab",
+     "6e1b0a9f-3dc7-50de-a724-a7eb96a5fec9",
+     "efeca308-0fc7-51e7-a10c-84515cffc709",
+     "c786d2de-eda6-5de3-a994-9e414d56d870",
+     "fe2249cf-4817-5cda-a271-e47476eabfbc",
+     "b9e8f245-9eb7-50b7-aadc-84b053d72bc9",
+     "11d33d07-c61d-53f2-ab31-47a14d6dff3c",
+     "9a091f3c-9a6a-5754-a7e3-b5ab0facba38",
+     "1e274f45-a3cf-5ab3-a83f-3b5a53c30d33",
+     "e68799ec-c199-508e-a06e-dae35edca340",
+     "707695d9-eac8-58d6-a584-7fe422b6d811"
+    ]
+   }
+  ]
+ }
+}

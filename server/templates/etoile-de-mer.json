@@ -29,7 +29,7 @@
     "y": -145,
     "w": 1900,
     "h": 37,
-    "text": "Entre « garder » et « arrêter », il y a des nuances. Placez vos post-it dans la bonne branche, puis choisissez une seule chose à changer.",
+    "text": "Entre « garder » et « arrêter », il y a des nuances. Placez vos post-it dans la bonne branche, puis choisissez une seule chose à changer.",
     "fontSize": 24
    },
    {
@@ -40,7 +40,7 @@
     "y": -88,
     "w": 344,
     "h": 44,
-    "text": "45 min à 1 h · 4 à 12 personnes",
+    "text": "45 min à 1 h · 4 à 12 personnes",
     "fill": "#e6edf4",
     "stroke": "#e6edf4",
     "strokeWidth": 2,
@@ -230,7 +230,7 @@
     "stroke": "#c25700",
     "strokeWidth": 2,
     "textColor": "#5c2a00",
-    "fontSize": 22,
+    "fontSize": 20,
     "fontWeight": "bold",
     "textAlign": "center",
     "frameParentId": "76509b48-a2de-5d21-ac62-91fd77fdbd95"

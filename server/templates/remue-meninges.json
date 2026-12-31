@@ -41,7 +41,7 @@
     "y": -88,
     "w": 340,
     "h": 44,
-    "text": "30 à 45 min · 4 à 12 personnes",
+    "text": "30 à 45 min · 4 à 12 personnes",
     "fill": "#e6edf4",
     "stroke": "#e6edf4",
     "strokeWidth": 2,
@@ -154,7 +154,7 @@
     "x": 1370,
     "y": 6,
     "w": 350,
-    "h": 31,
+    "h": 58,
     "text": "Votez, puis gardez trois pistes.",
     "fontSize": 20
    },
@@ -166,7 +166,7 @@
     "y": 100,
     "w": 1720,
     "h": 132,
-    "text": "Comment pourrions-nous… pour… ?",
+    "text": "Comment pourrions-nous… pour… ?",
     "fill": "#fff2a8",
     "stroke": "#d9b200",
     "strokeWidth": 2,
@@ -521,7 +521,7 @@
     "y": 1029,
     "w": 536,
     "h": 184,
-    "text": "Piste 1 : l’idée, qui l’essaie, le premier pas",
+    "text": "Piste 1 : l’idée, qui l’essaie, le premier pas",
     "fill": "#c9edcf",
     "frameParentId": "a8bac25a-5173-5ad4-ae87-129fd2cadced"
    },
@@ -532,7 +532,7 @@
     "y": 1029,
     "w": 536,
     "h": 184,
-    "text": "Piste 2 : l’idée, qui l’essaie, le premier pas",
+    "text": "Piste 2 : l’idée, qui l’essaie, le premier pas",
     "fill": "#c9edcf",
     "frameParentId": "a8bac25a-5173-5ad4-ae87-129fd2cadced"
    },
@@ -543,7 +543,7 @@
     "y": 1029,
     "w": 536,
     "h": 184,
-    "text": "Piste 3 : l’idée, qui l’essaie, le premier pas",
+    "text": "Piste 3 : l’idée, qui l’essaie, le premier pas",
     "fill": "#c9edcf",
     "frameParentId": "a8bac25a-5173-5ad4-ae87-129fd2cadced"
    }

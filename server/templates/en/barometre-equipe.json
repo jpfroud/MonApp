@@ -1,0 +1,31 @@
+{
+ "name": "Team health check",
+ "description": "Ten minutes to rate what works and what does not in the team, and see the trend from one time to the next.",
+ "guide": "30–45 min · 3–12 people",
+ "keywords": "health mood climate survey traffic light trend pulse check",
+ "texts": {
+  "Baromètre d’équipe": "Team health check",
+  "Chacun glisse un point dans la case qui lui correspond, tous en même temps. Parlez d’abord des lignes où les avis se partagent.": "Everyone drags a dot into the cell that fits, all at once. Talk first about the rows where opinions are split.",
+  "30 à 45 min · 3 à 12 personnes": "30–45 min · 3–12 people",
+  "Aujourd’hui, dans notre équipe": "Today, in our team",
+  "Sujet": "Topic",
+  "Ça coince": "Not good",
+  "Ça dépend": "It depends",
+  "Ça va bien": "Going well",
+  "Je sais ce que l’on attend de moi": "I know what is expected of me",
+  "Je peux dire ce qui ne va pas": "I can say what is wrong",
+  "Nous nous entraidons": "We help each other",
+  "La charge de travail est tenable": "The workload is manageable",
+  "Nous apprenons de nouvelles choses": "We are learning new things",
+  "Notre travail est utile": "Our work is useful",
+  "Vos points": "Your dots",
+  "On en parle": "Let’s talk",
+  "Où sommes-nous partagés ?": "Where are we split?",
+  "Qu’est-ce qui a changé depuis la dernière fois ?": "What has changed since last time?",
+  "La ligne à améliorer d’abord": "The row to improve first",
+  "Ce que nous décidons": "What we decide",
+  "Qui s’en charge": "Who takes it on",
+  "Pour quand": "By when",
+  "Un point de dix minutes sur la charge, chaque lundi": "Ten minutes on workload every Monday"
+ }
+}

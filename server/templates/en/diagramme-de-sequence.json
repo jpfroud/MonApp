@@ -1,0 +1,27 @@
+{
+ "name": "Sequence diagram",
+ "description": "Show who talks to whom, and in what order, when a person or a system asks for something.",
+ "guide": "30–45 min · 1–5 people",
+ "keywords": "messages system api technical interactions lifelines calls",
+ "texts": {
+  "Diagramme de séquence": "Sequence diagram",
+  "Lisez de haut en bas : le temps descend. Trait plein pour une demande, pointillé pour une réponse.": "Read from top to bottom: time flows down. Solid line for a request, dashed line for a reply.",
+  "30 à 45 min · 1 à 5 personnes": "30–45 min · 1–5 people",
+  "Payer la cantine en ligne": "Paying for school meals online",
+  "Parent": "Parent",
+  "Site": "Website",
+  "Banque": "Bank",
+  "Cantine": "Cafeteria",
+  "Choisit les repas": "Chooses the meals",
+  "Affiche le total": "Shows the total",
+  "Demande le paiement": "Requests payment",
+  "Demande de confirmer": "Asks for confirmation",
+  "Paiement accepté": "Payment accepted",
+  "Inscrit l’enfant": "Signs the child up",
+  "Place réservée": "Spot reserved",
+  "Envoie le reçu": "Sends the receipt",
+  "Et si cela échoue ?": "And if it fails?",
+  "La banque refuse : garder le panier": "The bank declines: keep the basket",
+  "La cantine est pleine : prévenir avant de payer": "The cafeteria is full: say so before payment"
+ }
+}

@@ -1,0 +1,550 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Plan de recherche",
+ "description": "Ce que l’on veut apprendre, auprès de qui, comment et pour quelle décision, avant de rencontrer les usagers.",
+ "category": "research",
+ "also": [
+  "design-thinking",
+  "services",
+  "product"
+ ],
+ "guide": "45 min à 1 h · 2 à 5 personnes",
+ "keywords": "étude utilisateurs protocole questions recrutement méthode ux préparation",
+ "scene": {
+  "objects": [
+   {
+    "id": "7c1163d4-9b1e-54e9-a962-9fa964dbfcec",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1920,
+    "h": 80,
+    "text": "Plan de recherche",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "8b0fed44-a408-522a-a627-0293c496f7bf",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1920,
+    "h": 37,
+    "text": "Écrivez d’abord la décision que l’étude doit éclairer. Sans décision derrière, l’étude finira dans un tiroir.",
+    "fontSize": 24
+   },
+   {
+    "id": "fba3abd7-fc17-578f-a13a-b6f9c1166c5f",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 331,
+    "h": 44,
+    "text": "45 min à 1 h · 2 à 5 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "6d3e8a07-1d8b-525b-aa4f-afe1acd58eea",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": 0,
+    "w": 420,
+    "h": 100,
+    "text": "La décision à éclairer",
+    "fill": "#6f45c9",
+    "stroke": "#6f45c9",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "c5315130-d051-558e-a08a-7e4de627b133",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 440,
+    "y": 0,
+    "w": 1480,
+    "h": 100,
+    "text": "Faut-il garder le formulaire papier ?",
+    "fill": "#ffffff",
+    "stroke": "#6f45c9",
+    "strokeWidth": 3,
+    "textColor": "#1f3547",
+    "fontSize": 28,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "4c9095bc-b93b-5d0b-a0cb-a60b17ff7339",
+    "type": "frame",
+    "x": 0,
+    "y": 185,
+    "w": 784,
+    "h": 400,
+    "text": "Ce que nous voulons apprendre",
+    "fill": "#f0f6fe",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "f858fb5d-7e8b-57a4-a059-30800511c385",
+    "type": "frame",
+    "x": 816,
+    "y": 185,
+    "w": 400,
+    "h": 400,
+    "text": "On sait déjà que…",
+    "fill": "#f5f7f9",
+    "stroke": "#e3e9ee",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "686b8d92-f9a7-5828-a22e-c815bd84c6b3",
+    "type": "frame",
+    "x": 1248,
+    "y": 132,
+    "w": 672,
+    "h": 453,
+    "text": "Qui rencontrer",
+    "fill": "#f1faf2",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "0004dff6-3863-5abe-a025-34eea53f9a27",
+    "type": "table",
+    "x": 1272,
+    "y": 204,
+    "w": 624,
+    "h": 304,
+    "text": "canevif/table\n[[\"Profil\",\"Combien\"],[\"A rempli le papier\",\"4\"],[\"Est passé au site\",\"3\"],[\"Aide un proche\",\"2\"],[\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 380
+     },
+     {
+      "x": 2304257,
+      "y": 244
+     },
+     {
+      "x": 2329601,
+      "y": 48
+     },
+     {
+      "x": 2329857,
+      "y": 64
+     },
+     {
+      "x": 2330113,
+      "y": 64
+     },
+     {
+      "x": 2330369,
+      "y": 64
+     },
+     {
+      "x": 2330625,
+      "y": 64
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 2785087
+     },
+     {
+      "x": 511,
+      "y": 2785087
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1032
+     },
+     {
+      "x": 5145857,
+      "y": 8
+     },
+     {
+      "x": 5171457,
+      "y": 8
+     },
+     {
+      "x": 5197057,
+      "y": 8
+     },
+     {
+      "x": 5222657,
+      "y": 8
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547",
+    "frameParentId": "686b8d92-f9a7-5828-a22e-c815bd84c6b3"
+   },
+   {
+    "id": "f32d9079-9cc0-513f-ae63-dce3ec3edf59",
+    "type": "table",
+    "x": 0,
+    "y": 617,
+    "w": 1920,
+    "h": 360,
+    "text": "canevif/table\n[[\"Quand\",\"Ce que nous faisons\",\"Qui\",\"Ce que cela donne\"],[\"Semaine 1\",\"Trouver neuf personnes\",\"\",\"Des rendez-vous\"],[\"Semaine 2\",\"Les rencontrer, une heure chacune\",\"\",\"Des notes, pas des opinions\"],[\"Semaine 3\",\"Regrouper et conclure\",\"\",\"Une page de résultats\"],[\"\",\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 440
+     },
+     {
+      "x": 2304257,
+      "y": 560
+     },
+     {
+      "x": 2304513,
+      "y": 460
+     },
+     {
+      "x": 2304769,
+      "y": 460
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 76
+     },
+     {
+      "x": 2330113,
+      "y": 76
+     },
+     {
+      "x": 2330369,
+      "y": 76
+     },
+     {
+      "x": 2330625,
+      "y": 76
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 1861058
+     },
+     {
+      "x": 511,
+      "y": 1861058
+     },
+     {
+      "x": 767,
+      "y": 1861058
+     },
+     {
+      "x": 1023,
+      "y": 1861058
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     },
+     {
+      "x": 2561023,
+      "y": 16777215
+     },
+     {
+      "x": 5120769,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "7d2c3fc2-c613-572b-a70b-fc2d91b874ca",
+    "type": "frame",
+    "x": 0,
+    "y": 1009,
+    "w": 1920,
+    "h": 200,
+    "text": "Respecter les personnes",
+    "fill": "#fff5eb",
+    "stroke": "#ffdcb8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "974b8ba1-e65e-59c9-aed3-91ad7344d3fc",
+    "type": "sticky",
+    "x": 20,
+    "y": 205,
+    "w": 168,
+    "h": 168,
+    "text": "Qui l’utilise encore, et pourquoi ?",
+    "fill": "#cfe4fb",
+    "frameParentId": "4c9095bc-b93b-5d0b-a0cb-a60b17ff7339"
+   },
+   {
+    "id": "b6662265-a1ea-553b-a44f-538a21b7c3a9",
+    "type": "sticky",
+    "x": 212,
+    "y": 205,
+    "w": 168,
+    "h": 168,
+    "text": "Où se trompe-t-on ?",
+    "fill": "#cfe4fb",
+    "frameParentId": "4c9095bc-b93b-5d0b-a0cb-a60b17ff7339"
+   },
+   {
+    "id": "beaf455c-339b-5bbc-a518-e9d5b80dc5ca",
+    "type": "sticky",
+    "x": 404,
+    "y": 205,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "4c9095bc-b93b-5d0b-a0cb-a60b17ff7339"
+   },
+   {
+    "id": "5de6ea48-8b46-51dc-a905-aa89441e8f34",
+    "type": "sticky",
+    "x": 596,
+    "y": 205,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "4c9095bc-b93b-5d0b-a0cb-a60b17ff7339"
+   },
+   {
+    "id": "b8c84bd0-4b69-52e4-aeb8-85b00cd7324b",
+    "type": "sticky",
+    "x": 20,
+    "y": 397,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "4c9095bc-b93b-5d0b-a0cb-a60b17ff7339"
+   },
+   {
+    "id": "b6480e68-0a67-51f3-a1d5-b73a06aea722",
+    "type": "sticky",
+    "x": 212,
+    "y": 397,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "4c9095bc-b93b-5d0b-a0cb-a60b17ff7339"
+   },
+   {
+    "id": "f66c1a9d-c7d4-5a30-ada4-38bd32d685e0",
+    "type": "sticky",
+    "x": 404,
+    "y": 397,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "4c9095bc-b93b-5d0b-a0cb-a60b17ff7339"
+   },
+   {
+    "id": "c896e48c-cdbc-51ff-af58-7f40dbdc9855",
+    "type": "sticky",
+    "x": 596,
+    "y": 397,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "4c9095bc-b93b-5d0b-a0cb-a60b17ff7339"
+   },
+   {
+    "id": "b7b3ad9b-806c-5f5e-a5dd-3193c724ff41",
+    "type": "sticky",
+    "x": 836,
+    "y": 205,
+    "w": 168,
+    "h": 168,
+    "text": "Un sur trois est incomplet",
+    "fill": "#e3e9ee",
+    "frameParentId": "f858fb5d-7e8b-57a4-a059-30800511c385"
+   },
+   {
+    "id": "f515ed8f-7f53-5b79-a6cb-7fdecbaf6d76",
+    "type": "sticky",
+    "x": 1028,
+    "y": 205,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "f858fb5d-7e8b-57a4-a059-30800511c385"
+   },
+   {
+    "id": "3a8c47d4-6cfd-5a7f-a086-d69686509389",
+    "type": "sticky",
+    "x": 836,
+    "y": 397,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "f858fb5d-7e8b-57a4-a059-30800511c385"
+   },
+   {
+    "id": "cc00feeb-988b-521f-a10e-5b8e1dca2fc1",
+    "type": "sticky",
+    "x": 1028,
+    "y": 397,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "f858fb5d-7e8b-57a4-a059-30800511c385"
+   },
+   {
+    "id": "a3b8e523-5c68-52c5-ad0f-a87305bb0c4e",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 24,
+    "y": 1081,
+    "w": 612,
+    "h": 104,
+    "text": "Dire à quoi serviront les notes, et demander l’accord",
+    "fill": "#ffffff",
+    "stroke": "#ffdcb8",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 22,
+    "textAlign": "center",
+    "frameParentId": "7d2c3fc2-c613-572b-a70b-fc2d91b874ca"
+   },
+   {
+    "id": "ee60477c-1bd4-5e7a-a0d2-bc9e6fad1686",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 654,
+    "y": 1081,
+    "w": 612,
+    "h": 104,
+    "text": "N’écrire ni nom ni détail reconnaissable",
+    "fill": "#ffffff",
+    "stroke": "#ffdcb8",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 22,
+    "textAlign": "center",
+    "frameParentId": "7d2c3fc2-c613-572b-a70b-fc2d91b874ca"
+   },
+   {
+    "id": "5c46dbd5-7497-537d-a668-9fe84a860f67",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1284,
+    "y": 1081,
+    "w": 612,
+    "h": 104,
+    "text": "Dire quand les notes seront effacées",
+    "fill": "#ffffff",
+    "stroke": "#ffdcb8",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 22,
+    "textAlign": "center",
+    "frameParentId": "7d2c3fc2-c613-572b-a70b-fc2d91b874ca"
+   }
+  ],
+  "gridAreas": [
+   {
+    "objectId": "4c9095bc-b93b-5d0b-a0cb-a60b17ff7339",
+    "noteIds": [
+     "974b8ba1-e65e-59c9-aed3-91ad7344d3fc",
+     "b6662265-a1ea-553b-a44f-538a21b7c3a9",
+     "beaf455c-339b-5bbc-a518-e9d5b80dc5ca",
+     "5de6ea48-8b46-51dc-a905-aa89441e8f34",
+     "b8c84bd0-4b69-52e4-aeb8-85b00cd7324b",
+     "b6480e68-0a67-51f3-a1d5-b73a06aea722",
+     "f66c1a9d-c7d4-5a30-ada4-38bd32d685e0",
+     "c896e48c-cdbc-51ff-af58-7f40dbdc9855"
+    ]
+   },
+   {
+    "objectId": "f858fb5d-7e8b-57a4-a059-30800511c385",
+    "noteIds": [
+     "b7b3ad9b-806c-5f5e-a5dd-3193c724ff41",
+     "f515ed8f-7f53-5b79-a6cb-7fdecbaf6d76",
+     "3a8c47d4-6cfd-5a7f-a086-d69686509389",
+     "cc00feeb-988b-521f-a10e-5b8e1dca2fc1"
+    ]
+   }
+  ]
+ }
+}

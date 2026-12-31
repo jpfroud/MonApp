@@ -20,12 +20,12 @@ mkdirSync(folder, { recursive: true });
 const browser = await chromium.launch(existsSync(installed) ? { executablePath: installed } : {});
 const failures = [];
 try {
-  await Promise.all(Object.entries(languages).flatMap(([language, locale]) => [0, 1].map(async half => {
+  await Promise.all(Object.entries(languages).flatMap(([language, locale]) => [0, 1, 2].map(async third => {
     const context = await browser.newContext({ baseURL, locale, viewport: { width, height }, reducedMotion: 'reduce' });
     const page = await context.newPage();
     // Les demandes d’un compte sont comptées : un compte neuf tous les quinze modèles.
     let headers;
-    const mine = slugs.filter((_, index) => index % 2 === half);
+    const mine = slugs.filter((_, index) => index % 3 === third);
     for (const [index, { slug, box }] of mine.entries()) {
       if (index % 15 === 0) {
         await context.clearCookies();
@@ -40,7 +40,7 @@ try {
       await page.request.put(`/api/boards/${board.id}/start-view`, { data: { x: box.x + box.w / 2 - (left - 40) / 2 / zoom, y: box.y + box.h / 2 + 10 / zoom, zoom } });
       await page.goto(`/?board=${board.id}`);
       await page.locator('#connection-status').filter({ hasText: /En direct|Live/u }).waitFor({ timeout: 15_000 });
-      await page.waitForTimeout(500);
+      await page.waitForTimeout(300);
       await page.screenshot({ path: `${folder}/${slug}.${language}.png` });
     }
     await context.close();

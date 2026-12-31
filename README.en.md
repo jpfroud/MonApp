@@ -20,7 +20,7 @@
 - **Think together.** Sticky notes, shapes, arrows, drawing, images, tables and mind maps on a boundless canvas. Everyone sees the others type.
 - **Facilitate.** Timer, voting, private mode, polls and quizzes, and presentations everyone follows.
 - **Share.** One permission per person, links for visitors without an account (over HTTPS), comments with mentions.
-- **Start fast.** 28 templates; imports from PDF, Excel, Word, PowerPoint, Visio, Draw.io and Mermaid; exports to PNG, PDF, SVG, PowerPoint and CSV.
+- **Start fast.** 118 templates; imports from PDF, Excel, Word, PowerPoint, Visio, Draw.io and Mermaid; exports to PNG, PDF, SVG, PowerPoint and CSV.
 - **Administer.** Workspaces and rooms, OpenID Connect single sign-on, SCIM directory, audit log. Sign-on and directory are off until configured.
 - **Optional.** An OpenAI-compatible AI that you connect yourself. Without that setting, no text leaves the server.
 

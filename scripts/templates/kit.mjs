@@ -12,7 +12,11 @@ import { textWidth } from '../../tests/product/letter-widths.mjs';
 // De quoi dessiner un modèle livré. Chaque texte s’écrit 'français|anglais' ou [français, anglais] ; un texte sans mot (« 1 ») s’écrit seul.
 
 /** Les deux langues d’un texte. */
-export const both = text => Array.isArray(text) ? text : text.includes('|') ? text.split('|') : [text, text];
+export const pair = text => Array.isArray(text) ? text : text.includes('|') ? text.split('|') : [text, text];
+/** En français, une ponctuation double, une unité ou les milliers ne passent pas seuls à la ligne. */
+const unbroken = text => text.replace(/ (?=[?!:;»%€])|(?<=«) |(?<=\d) (?=(?:h|min)\b|\d)/gu, '\u00a0');
+/** Les deux langues d’un texte à dessiner. */
+export const both = text => { const [french, english] = pair(text); return [unbroken(french), text === french ? unbroken(french) : english]; };
 /** Teinte assez foncée pour un aplat à texte blanc. */
 export const strong = hue => hue === 'yellow' ? hues.yellow.ink : hues[hue].line;
 export const blank = (rows, columns) => Array.from({ length: rows }, () => Array(columns).fill(''));
@@ -48,6 +52,7 @@ export const side = 168;
 export const gap = 24;
 const titleBand = 53;
 const leading = 1.35;
+export const widthMargin = .94;
 
 export function countLines(text, width, size) {
   return text.split('\n').reduce((total, paragraph) => {
@@ -86,7 +91,10 @@ export class Drawing {
     this.texts[french] = english;
     return french;
   }
-  lines(text, width, size) { return Math.max(...both(text).map(value => countLines(value, width, size))); }
+  /** Lignes dans la langue la plus longue. Selon le navigateur et l’échelle, une police s’élargit un peu : une ligne presque pleine en compte deux. */
+  lines(text, width, size) { return Math.max(...both(text).map(value => countLines(value, width * widthMargin, size))); }
+
+  textHeight(text, w, size) { return Math.ceil(this.lines(text, w - 4, size) * size * leading + 4); }
 
   /**
    * Objets dans l’ordre où ils se peignent, sans rang : un rang laissé dans le modèle ferait passer derrière lui tout ce que l’on ajoute ensuite.
@@ -99,14 +107,14 @@ export class Drawing {
 
   /** Hors d’une zone, l’encre reste automatique : le texte se lit sur tous les fonds du tableau, « Nuit » compris. */
   text(x, y, w, text, { size = 20, bold, color = ink, align, zone } = {}) {
-    const h = Math.ceil(this.lines(text, w - 4, size) * size * leading + 4);
+    const h = this.textHeight(text, w, size);
     return this.add({ id: this.id(), type: 'text', x, y, w, h, text: this.say(text), fontSize: size, ...(bold && { fontWeight: 'bold' }), ...(zone && { textColor: color }),
       ...(align && { textAlign: align }), ...(zone && { frameParentId: zone.id, layer: 1 }) });
   }
 
   /** Nom du modèle, à quoi il sert, puis durée et nombre de personnes. Le contenu commence à y = 0. */
   header(w, title, lead) {
-    const leadHeight = Math.ceil(this.lines(lead, w - 4, 24) * 24 * leading + 4);
+    const leadHeight = this.textHeight(lead, w, 24);
     const top = -44 - 44 - 20 - leadHeight;
     this.text(0, top - 84, w, title, { size: 56, bold: true });
     this.text(0, top, w, lead, { size: 24 });
@@ -192,12 +200,12 @@ export class Drawing {
   }
 
   /** Liaison attachée à ses deux objets : elle les suit. `sides` : côtés de départ et d’arrivée, 'n', 'e', 's' ou 'w'. */
-  link(from, to, { color = '#5b7083', route = 'elbow', width = 3, start = 'none', end = 'arrow', text, pattern, sides = [], tips = [] } = {}) {
+  link(from, to, { color = '#5b7083', route = 'elbow', width = 3, start = 'none', end = 'arrow', text, pattern, sides = [], tips = [], layer = Math.max(from.layer ?? 0, to.layer ?? 0) } = {}) {
     const [a, b] = [from, to].map(({ x, y, w, h }) => ({ x: x + w / 2, y: y + h / 2 }));
     const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
     return this.add({ id: this.id(), type: 'connector', x, y, w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y), fromId: from.id, toId: to.id, lineAnchors: 'outline',
       points: [...[a, b].map(point => ({ x: point.x - x, y: point.y - y })), ...connectorSidePoints(...sides)], lineRoute: route, lineStartArrow: start, lineEndArrow: end, stroke: color, strokeWidth: width,
-      ...(tips[0] && { startTip: tips[0] }), ...(tips[1] && { endTip: tips[1] }), ...(pattern && { linePattern: pattern }), ...(text && { text: this.say(text) }) });
+      ...(layer && { layer }), ...(tips[0] && { startTip: tips[0] }), ...(tips[1] && { endTip: tips[1] }), ...(pattern && { linePattern: pattern }), ...(text && { text: this.say(text) }) });
   }
 
   line(x1, y1, x2, y2, { color = '#5b7083', width = 3, end = 'none', start = 'none', pattern, zone, layer, bend } = {}) {

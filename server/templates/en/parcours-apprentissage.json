@@ -1,0 +1,33 @@
+{
+ "name": "Learning path",
+ "description": "Build a skill step by step: what to read, what to practice and what proves progress.",
+ "guide": "30–45 min · 1–3 people",
+ "keywords": "development plan progression levels self-study mentoring upskilling",
+ "texts": {
+  "1": "1",
+  "2": "2",
+  "3": "3",
+  "Parcours d’apprentissage": "Learning path",
+  "Prévoyez plus de pratique que de lecture, et une personne à qui poser ses questions à chaque étape.": "Plan for more practice than reading, and one person to turn to with questions at every stage.",
+  "30 à 45 min · 1 à 3 personnes": "30–45 min · 1–3 people",
+  "Devenir à l’aise à l’oral": "Becoming a confident speaker",
+  "Départ": "Start",
+  "Étape 1": "Stage 1",
+  "Étape 2": "Stage 2",
+  "Étape 3": "Stage 3",
+  "Arrivée": "Finish",
+  "Aujourd’hui : j’évite de parler": "Today: I avoid speaking",
+  "Présenter deux minutes à l’équipe": "Speak to the team for two minutes",
+  "Animer une réunion à quatre": "Run a meeting of four",
+  "Répondre à une question imprévue": "Answer an unexpected question",
+  "Parler dix minutes devant cinquante personnes": "Speak for ten minutes to fifty people",
+  "Étape": "Stage",
+  "Je découvre": "I discover",
+  "Je pratique": "I practice",
+  "La preuve": "The proof",
+  "Qui m’aide": "Who helps me",
+  "Un podcast sur la voix": "A podcast about voice",
+  "Trois répétitions, seul": "Three rehearsals, alone",
+  "Deux minutes sans notes": "Two minutes with no notes"
+ }
+}

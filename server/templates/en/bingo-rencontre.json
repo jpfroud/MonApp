@@ -6,7 +6,7 @@
  "texts": {
   "Bingo des rencontres": "Get-to-know-you bingo",
   "Posez la question autour de vous et écrivez un prénom par case. Une même personne ne sert qu’une fois.": "Ask around and write one first name per square. Each person can only be used once.",
-  "15 à 20 min · 8 à 40 personnes": "15–20 min · 8–40 people",
+  "15 à 20 min · 8 à 40 personnes": "15–20 min · 8–40 people",
   "Trouvez quelqu’un qui…": "Find someone who…",
   "A changé de métier": "Has changed careers",
   "Prénom": "First name",
@@ -15,7 +15,7 @@
   "Parle trois langues": "Speaks three languages",
   "Fait son pain": "Bakes bread",
   "A vécu dans un autre pays": "Has lived abroad",
-  "Se lève avant 6 h": "Gets up before 6 am",
+  "Se lève avant 6 h": "Gets up before 6 am",
   "A un animal au nom drôle": "Has a pet with a funny name",
   "N’a jamais vu la neige": "Has never seen snow",
   "Jardine, même sur un balcon": "Gardens, even on a balcony",
@@ -26,9 +26,9 @@
   "A déjà chanté en public": "Has sung in public",
   "Lit un livre en ce moment": "Is reading a book right now",
   "Pour gagner": "How to win",
-  "Une ligne, une colonne ou une diagonale : criez « Bingo ! »": "A row, a column or a diagonal: shout “Bingo!”",
+  "Une ligne, une colonne ou une diagonale : criez « Bingo ! »": "A row, a column or a diagonal: shout “Bingo!”",
   "Puis, ensemble": "Then, together",
   "Le gagnant présente ses quatre personnes au groupe, avec une anecdote chacune.": "The winner introduces their four people to the group, with a story for each.",
-  "Bingo !": "Bingo!"
+  "Bingo": "Bingo"
  }
 }

@@ -1,0 +1,381 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Organigramme",
+ "description": "Montrer qui travaille avec qui, avec le rôle de chacun, sur un schéma qui se déplace et se complète.",
+ "category": "teams",
+ "also": [
+  "diagrams",
+  "planning"
+ ],
+ "guide": "15 à 30 min · 1 à 4 personnes",
+ "keywords": "structure hiérarchie service équipe rôles schéma organisation",
+ "scene": {
+  "objects": [
+   {
+    "id": "eee61e8b-2cfc-5849-a37b-0121d04b3ffc",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1960,
+    "h": 80,
+    "text": "Organigramme",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "1b3a8382-2e3a-5e67-a722-7e69d40d018d",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1960,
+    "h": 37,
+    "text": "Remplacez les fonctions par les vôtres. Pour ajouter une personne, sélectionnez sa case parente et ajoutez une branche.",
+    "fontSize": 24
+   },
+   {
+    "id": "416f8a07-6344-591e-a111-a0f9294e5a3e",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 327,
+    "h": 44,
+    "text": "15 à 30 min · 1 à 4 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "a74dea70-9027-509d-ad03-bbec30ae4a02",
+    "type": "rect",
+    "mindMapParentId": null,
+    "x": 790,
+    "y": 0,
+    "w": 380,
+    "h": 120,
+    "shape": "rounded-rectangle",
+    "fill": "#1f3547",
+    "stroke": "#1f3547",
+    "strokeWidth": 2,
+    "text": "Direction\nQui ? Pour quoi ?",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textColor": "#ffffff",
+    "textAlign": "center"
+   },
+   {
+    "id": "10ea0e48-618f-5a60-a5c5-a70b9866ccf8",
+    "type": "rect",
+    "mindMapParentId": "a74dea70-9027-509d-ad03-bbec30ae4a02",
+    "x": 60,
+    "y": 260,
+    "w": 340,
+    "h": 110,
+    "shape": "rounded-rectangle",
+    "fill": "#ffffff",
+    "stroke": "#ee7a2f",
+    "strokeWidth": 2,
+    "text": "Accueil\nResponsable :",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textColor": "#1f3547",
+    "textAlign": "center"
+   },
+   {
+    "id": "01f8cb19-6d32-518e-a4ee-f864a07d74c9",
+    "type": "rect",
+    "mindMapParentId": "10ea0e48-618f-5a60-a5c5-a70b9866ccf8",
+    "x": 0,
+    "y": 510,
+    "w": 224,
+    "h": 90,
+    "shape": "rounded-rectangle",
+    "fill": "#ffffff",
+    "stroke": "#ee7a2f",
+    "strokeWidth": 2,
+    "text": "Guichet",
+    "fontSize": 20,
+    "textColor": "#1f3547",
+    "textAlign": "center"
+   },
+   {
+    "id": "0070aa83-f2e1-58c2-ad8e-54110feb55cf",
+    "type": "rect",
+    "mindMapParentId": "10ea0e48-618f-5a60-a5c5-a70b9866ccf8",
+    "x": 236,
+    "y": 510,
+    "w": 224,
+    "h": 90,
+    "shape": "rounded-rectangle",
+    "fill": "#ffffff",
+    "stroke": "#ee7a2f",
+    "strokeWidth": 2,
+    "text": "Téléphone",
+    "fontSize": 20,
+    "textColor": "#1f3547",
+    "textAlign": "center"
+   },
+   {
+    "id": "63eb796e-9d0f-54a7-a957-fe3349568fb5",
+    "type": "rect",
+    "mindMapParentId": "a74dea70-9027-509d-ad03-bbec30ae4a02",
+    "x": 560,
+    "y": 260,
+    "w": 340,
+    "h": 110,
+    "shape": "rounded-rectangle",
+    "fill": "#ffffff",
+    "stroke": "#7b52d3",
+    "strokeWidth": 2,
+    "text": "Instruction\nResponsable :",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textColor": "#1f3547",
+    "textAlign": "center"
+   },
+   {
+    "id": "1f74c5ff-0527-545f-a67c-04a09c2e7e36",
+    "type": "rect",
+    "mindMapParentId": "63eb796e-9d0f-54a7-a957-fe3349568fb5",
+    "x": 500,
+    "y": 510,
+    "w": 224,
+    "h": 90,
+    "shape": "rounded-rectangle",
+    "fill": "#ffffff",
+    "stroke": "#7b52d3",
+    "strokeWidth": 2,
+    "text": "Familles",
+    "fontSize": 20,
+    "textColor": "#1f3547",
+    "textAlign": "center"
+   },
+   {
+    "id": "cfb9fda1-6d51-51f9-a89a-27a927cf2d63",
+    "type": "rect",
+    "mindMapParentId": "63eb796e-9d0f-54a7-a957-fe3349568fb5",
+    "x": 736,
+    "y": 510,
+    "w": 224,
+    "h": 90,
+    "shape": "rounded-rectangle",
+    "fill": "#ffffff",
+    "stroke": "#7b52d3",
+    "strokeWidth": 2,
+    "text": "Logement",
+    "fontSize": 20,
+    "textColor": "#1f3547",
+    "textAlign": "center"
+   },
+   {
+    "id": "e96f2779-777f-598f-a32e-b4471df4ebcb",
+    "type": "rect",
+    "mindMapParentId": "a74dea70-9027-509d-ad03-bbec30ae4a02",
+    "x": 1060,
+    "y": 260,
+    "w": 340,
+    "h": 110,
+    "shape": "rounded-rectangle",
+    "fill": "#ffffff",
+    "stroke": "#139a9a",
+    "strokeWidth": 2,
+    "text": "Numérique\nResponsable :",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textColor": "#1f3547",
+    "textAlign": "center"
+   },
+   {
+    "id": "b6ea603d-5693-53fa-a1e3-65470d42d072",
+    "type": "rect",
+    "mindMapParentId": "e96f2779-777f-598f-a32e-b4471df4ebcb",
+    "x": 1000,
+    "y": 510,
+    "w": 224,
+    "h": 90,
+    "shape": "rounded-rectangle",
+    "fill": "#ffffff",
+    "stroke": "#139a9a",
+    "strokeWidth": 2,
+    "text": "Site",
+    "fontSize": 20,
+    "textColor": "#1f3547",
+    "textAlign": "center"
+   },
+   {
+    "id": "7ef8d33f-ffef-5019-ae95-343b2cd4486d",
+    "type": "rect",
+    "mindMapParentId": "e96f2779-777f-598f-a32e-b4471df4ebcb",
+    "x": 1236,
+    "y": 510,
+    "w": 224,
+    "h": 90,
+    "shape": "rounded-rectangle",
+    "fill": "#ffffff",
+    "stroke": "#139a9a",
+    "strokeWidth": 2,
+    "text": "Assistance",
+    "fontSize": 20,
+    "textColor": "#1f3547",
+    "textAlign": "center"
+   },
+   {
+    "id": "1a7be74a-14bc-58a8-a730-487967d14de7",
+    "type": "rect",
+    "mindMapParentId": "a74dea70-9027-509d-ad03-bbec30ae4a02",
+    "x": 1560,
+    "y": 260,
+    "w": 340,
+    "h": 110,
+    "shape": "rounded-rectangle",
+    "fill": "#ffffff",
+    "stroke": "#d6478f",
+    "strokeWidth": 2,
+    "text": "Moyens\nResponsable :",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textColor": "#1f3547",
+    "textAlign": "center"
+   },
+   {
+    "id": "8bb4124b-3662-5e0c-a188-a232b06e3e32",
+    "type": "rect",
+    "mindMapParentId": "1a7be74a-14bc-58a8-a730-487967d14de7",
+    "x": 1500,
+    "y": 510,
+    "w": 224,
+    "h": 90,
+    "shape": "rounded-rectangle",
+    "fill": "#ffffff",
+    "stroke": "#d6478f",
+    "strokeWidth": 2,
+    "text": "Budget",
+    "fontSize": 20,
+    "textColor": "#1f3547",
+    "textAlign": "center"
+   },
+   {
+    "id": "0085cdf7-f7a2-5ff8-a8b0-55eae2322262",
+    "type": "rect",
+    "mindMapParentId": "1a7be74a-14bc-58a8-a730-487967d14de7",
+    "x": 1736,
+    "y": 510,
+    "w": 224,
+    "h": 90,
+    "shape": "rounded-rectangle",
+    "fill": "#ffffff",
+    "stroke": "#d6478f",
+    "strokeWidth": 2,
+    "text": "Personnel",
+    "fontSize": 20,
+    "textColor": "#1f3547",
+    "textAlign": "center"
+   },
+   {
+    "id": "5700643b-2afa-57cd-a72f-774118872304",
+    "type": "table",
+    "x": 0,
+    "y": 680,
+    "w": 1960,
+    "h": 284,
+    "text": "canevif/table\n[[\"Pour une question sur…\",\"Je m’adresse à…\",\"Et en son absence…\",\"Réponse attendue sous…\"],[\"Un congé\",\"Personnel\",\"\",\"2 jours\"],[\"Un mot de passe perdu\",\"Assistance\",\"\",\"1 heure\"],[\"\",\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 490
+     },
+     {
+      "x": 2304257,
+      "y": 490
+     },
+     {
+      "x": 2304513,
+      "y": 490
+     },
+     {
+      "x": 2304769,
+      "y": 490
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 76
+     },
+     {
+      "x": 2330113,
+      "y": 76
+     },
+     {
+      "x": 2330369,
+      "y": 76
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 5992579
+     },
+     {
+      "x": 511,
+      "y": 5992579
+     },
+     {
+      "x": 767,
+      "y": 5992579
+     },
+     {
+      "x": 1023,
+      "y": 5992579
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     },
+     {
+      "x": 2561023,
+      "y": 16777215
+     },
+     {
+      "x": 5120769,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   }
+  ]
+ }
+}

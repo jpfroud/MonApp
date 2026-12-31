@@ -16,7 +16,7 @@ export default {
       b.note(848, y + 80, 'Glissez ici le sujet du moment|Drag the current topic here', 'purple', { zone: now, w: 336, h: 260 });
       b.text(848, y + 372, 336, 'Encore huit minutes ?|Eight more minutes?', { size: 22, bold: true, color: hues.purple.ink, zone: now });
       ['Oui, on continue|Yes, keep going', 'Peu importe|Either way', 'Non, au suivant|No, next topic'].forEach((text, index) => b.shape(848, y + 420 + index * 68, 336, 52, text, { fill: hues[['green', 'gray', 'pink'][index]].note, size: 20, zone: now }));
-      b.grid(1248, y, 3, 'Discuté, et ce que l’on retient|Discussed, and what we take away', 'green', ['Une idée à garder, une action, un nom|One idea to keep, one action, one name', '', '', '', '', '', '', '', '']);
+      b.grid(1248, y, 3, 'Discuté : ce que l’on retient|Discussed: what we keep', 'green', ['Une idée à garder, une action, un nom|One idea to keep, one action, one name', '', '', '', '', '', '', '', '']);
     },
   },
   'tete-a-tete': {
@@ -32,7 +32,7 @@ export default {
       const scale = [['Épuisé|Worn out', '#f9c0c6'], ['Sous pression|Under pressure', '#ffdcb8'], ['Ça va|Fine', '#fff2a8'], ['Bien|Good', '#d7f0db'], ['En pleine forme|On top form', '#a9dfb4']];
       scale.forEach(([text, fill], index) => b.shape(32 + index * 344, 76, 320, 72, text, { shape: 'rounded-rectangle', fill, size: 22, bold: true, zone: mood }));
       b.text(32, 206, W - 64, 'Déplacez le repère sous votre réponse, puis dites pourquoi, si vous le souhaitez.|Move the marker under your answer, then say why, if you wish.', { size: 20, color: hues.yellow.ink, zone: mood });
-      b.shape(1010, 152, 44, 44, '', { shape: 'triangle', fill: '#5c4a00', zone: mood });
+      b.shape(858, 152, 44, 44, '', { shape: 'triangle', fill: '#5c4a00', zone: mood });
       const sides = [['Mes sujets|My topics', 'blue', ['Une réussite récente|A recent win', 'Ce qui me ralentit|What slows me down', 'Une décision attendue|A decision I need', '', '', '']], ['Les sujets de mon responsable|My manager’s topics', 'purple', ['Un retour précis|One specific piece of feedback', 'Une information à partager|Some news to share', 'Une question ouverte|An open question', '', '', '']]];
       const [mine] = sides.map(([title, hue, notes], index) => b.grid(index * 624, 282, 3, title, hue, notes));
       const help = b.zone(1248, 282, 512, mine.bottom - 282, 'L’aide dont j’ai besoin|The support I need', 'teal');
@@ -175,7 +175,7 @@ export default {
         b.shape(28, y + 38, 364, 104, '', { stroke: hues.blue.note, zone: me });
       });
       const parts = [['Je travaille bien si…|I work best when…', 'green', 'J’ai deux heures sans réunion le matin|I have two meeting-free hours in the morning'], ['Ce qui me coûte|What drains me', 'pink', 'Une demande urgente sans contexte|An urgent request without context'], ['Pour me joindre|How to reach me', 'orange', 'Un message suffit ; appelez si c’est urgent|A message is fine; call if it is urgent'],
-        ['Mes horaires|My hours', 'purple', 'De 8 h 30 à 17 h, absent le mercredi|8:30 am to 5 pm, off on Wednesdays'], ['Pour me faire un retour|How to give me feedback', 'teal', 'En tête-à-tête, avec un exemple précis|In private, with a specific example'], ['On me sous-estime sur…|You may not know I can…', 'yellow', 'Tenir un micro, réparer un vélo…|Host an event, fix a bike…']];
+        ['Mes horaires|My hours', 'purple', 'De 8 h 30 à 17 h, absent le mercredi|8:30 am to 5 pm, off on Wednesdays'], ['Me faire un retour|Giving me feedback', 'teal', 'En tête-à-tête, avec un exemple précis|In private, with a specific example'], ['Je sais aussi…|I can also…', 'yellow', 'Tenir un micro, réparer un vélo…|Host an event, fix a bike…']];
       parts.forEach(([title, hue, hint], index) => {
         const w = 442, x = 452 + index % 3 * (w + 11), y = Math.floor(index / 3) * 424;
         const zone = b.zone(x, y, w, 408, title, hue);
@@ -207,7 +207,7 @@ export default {
       b.box(x, 88, W - x, 180, 'Une ligne, une colonne ou une diagonale : criez « Bingo ! »|A row, a column or a diagonal: shout “Bingo!”', 'purple', { size: 22 });
       b.band(x, 308, W - x, 64, 'Puis, ensemble|Then, together', 'teal');
       b.box(x, 396, W - x, 220, 'Le gagnant présente ses quatre personnes au groupe, avec une anecdote chacune.|The winner introduces their four people to the group, with a story for each.', 'teal', { size: 22 });
-      b.shape(x + 46, 656, 220, 200, 'Bingo !|Bingo!', { shape: 'star', fill: '#ffd23f', stroke: '#e8a400', color: '#5c4a00', size: 20, bold: true });
+      b.shape(x + 46, 656, 220, 200, 'Bingo|Bingo', { shape: 'star', fill: '#ffd23f', stroke: '#e8a400', color: '#5c4a00', size: 18, bold: true });
     },
   },
   'mur-de-mercis': {

@@ -1,0 +1,32 @@
+{
+ "name": "Timeline",
+ "description": "Tell a story in order: a department, a town, a project or a life.",
+ "guide": "20–45 min · 1–10 people",
+ "keywords": "history dates chronology events periods milestones",
+ "texts": {
+  "1952": "1952",
+  "1968": "1968",
+  "1985": "1985",
+  "2001": "2001",
+  "2020": "2020",
+  "Frise chronologique": "Timeline",
+  "Gardez les faits au-dessus de la ligne et leurs effets en dessous. Laissez des vides : ils racontent aussi quelque chose.": "Keep facts above the line and their effects below. Leave gaps: they tell a story too.",
+  "20 à 45 min · 1 à 10 personnes": "20–45 min · 1–10 people",
+  "L’histoire de notre bibliothèque": "The story of our library",
+  "Les débuts": "The beginnings",
+  "La croissance": "Growth",
+  "Le renouveau": "Renewal",
+  "Une salle prêtée par l’école": "A room lent by the school",
+  "200 livres donnés": "200 donated books",
+  "Première bibliothécaire": "First librarian",
+  "Ouverte trois jours par semaine": "Open three days a week",
+  "Un bâtiment neuf": "A new building",
+  "Trois fois plus de lecteurs": "Three times more readers",
+  "Premiers ordinateurs": "First computers",
+  "Des cours chaque samedi": "Classes every Saturday",
+  "Prêts à emporter": "Takeaway loans",
+  "Un casier jour et nuit": "A locker open day and night",
+  "Demain": "Tomorrow",
+  "Pour ajouter une date, copiez une colonne entière : la date, le fait, l’effet et leurs flèches.": "To add a date, copy a whole column: the date, the fact, the effect and their arrows."
+ }
+}

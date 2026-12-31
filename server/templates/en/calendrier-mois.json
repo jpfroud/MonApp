@@ -1,0 +1,29 @@
+{
+ "name": "Monthly calendar",
+ "description": "One month on one page for deadlines, posts, time off or shifts.",
+ "guide": "Ongoing · 1–12 people",
+ "keywords": "schedule planner editorial content posts weeks deadlines time off",
+ "texts": {
+  "Calendrier du mois": "Monthly calendar",
+  "Écrivez les dates du mois dans les cases, puis glissez un post-it par événement. Une couleur par sujet.": "Write the dates in the cells, then drag in one note per event. One color per topic.",
+  "Au fil de l’eau · 1 à 12 personnes": "Ongoing · 1–12 people",
+  "Mois :": "Month:",
+  "Lundi": "Monday",
+  "Mardi": "Tuesday",
+  "Mercredi": "Wednesday",
+  "Jeudi": "Thursday",
+  "Vendredi": "Friday",
+  "Samedi": "Saturday",
+  "Dimanche": "Sunday",
+  "Lettre aux abonnés": "Newsletter",
+  "Réunion publique": "Public meeting",
+  "Absence de Lina": "Lina away",
+  "Remise du dossier": "File due",
+  "Couleurs": "Colors",
+  "Publications": "Posts",
+  "Réunions": "Meetings",
+  "Échéances": "Deadlines",
+  "Absences": "Time off",
+  "Autre": "Other"
+ }
+}

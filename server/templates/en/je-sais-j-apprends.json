@@ -1,0 +1,23 @@
+{
+ "name": "Know, wonder, learned",
+ "description": "Open a training session with what people already know, and close it with what they take away.",
+ "guide": "15–30 min · 2–20 people",
+ "keywords": "kwl prior knowledge questions class lesson takeaways teaching",
+ "texts": {
+  "Je sais, je me demande, j’ai appris": "Know, wonder, learned",
+  "Remplissez les deux premières colonnes avant de commencer. Gardez la troisième pour la fin, et répondez aux questions restées ouvertes.": "Fill in the first two columns before you start. Keep the third for the end, and answer the questions still open.",
+  "15 à 30 min · 2 à 20 personnes": "15–30 min · 2–20 people",
+  "Notre sujet": "Our topic",
+  "Composter chez soi": "Composting at home",
+  "Avant : je crois savoir": "Before: I think I know",
+  "Cela réduit la poubelle": "It cuts down on trash",
+  "Il faut un jardin ?": "You need a garden?",
+  "Avant : je me demande": "Before: I wonder",
+  "Est-ce que cela sent mauvais ?": "Does it smell?",
+  "Que faire en hiver ?": "What about winter?",
+  "Après : j’ai appris": "After: I learned",
+  "Un balcon suffit": "A balcony is enough",
+  "Ce que je fais dès demain": "What I will do tomorrow",
+  "Un seau avec couvercle sous l’évier": "A bucket with a lid under the sink"
+ }
+}

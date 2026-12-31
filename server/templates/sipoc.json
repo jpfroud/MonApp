@@ -1,0 +1,737 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Processus en une vue (SIPOC)",
+ "description": "Cadrer un processus avant de le détailler : qui fournit, ce qui entre, les étapes, ce qui sort et pour qui.",
+ "category": "solving",
+ "also": [
+  "services",
+  "project"
+ ],
+ "guide": "30 à 45 min · 3 à 8 personnes",
+ "keywords": "sipoc fournisseurs entrées processus sorties clients cadrage lean six sigma",
+ "scene": {
+  "objects": [
+   {
+    "id": "b948e29a-16c8-5243-ac4f-5e0826fabfc8",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 2000,
+    "h": 80,
+    "text": "Processus en une vue",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "6c06c49d-ebf1-5642-ad06-9d89dfd2c774",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 2000,
+    "h": 37,
+    "text": "Commencez par le milieu, en cinq étapes au plus. Allez ensuite vers la droite, puis revenez à gauche.",
+    "fontSize": 24
+   },
+   {
+    "id": "bffaaed3-bef0-5af0-a748-f4a5701c2aa6",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 327,
+    "h": 44,
+    "text": "30 à 45 min · 3 à 8 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "615dd75a-0018-57dc-a805-7d417ef29b0a",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": 0,
+    "w": 384,
+    "h": 88,
+    "text": "S",
+    "fill": "#5b7083",
+    "stroke": "#5b7083",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 48,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "2f9464ec-dae4-56f1-a846-f5de51d00acf",
+    "type": "frame",
+    "x": 0,
+    "y": 100,
+    "w": 384,
+    "h": 830,
+    "text": "Fournisseurs",
+    "fill": "#f5f7f9",
+    "stroke": "#e3e9ee",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "710240eb-4520-5c15-a86c-559dbf8252e2",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 404,
+    "y": 0,
+    "w": 384,
+    "h": 88,
+    "text": "I",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 48,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "5c5ff6ec-e2b7-58ed-abe3-70cd8ebc8db0",
+    "type": "frame",
+    "x": 404,
+    "y": 100,
+    "w": 384,
+    "h": 830,
+    "text": "Entrées",
+    "fill": "#f0f6fe",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "8924338c-8d00-5fac-ac2f-de2ea610a1b0",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 808,
+    "y": 0,
+    "w": 384,
+    "h": 88,
+    "text": "P",
+    "fill": "#6f45c9",
+    "stroke": "#6f45c9",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 48,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "7798c676-9233-52c3-a4e0-4b10a5941d13",
+    "type": "frame",
+    "x": 808,
+    "y": 100,
+    "w": 384,
+    "h": 830,
+    "text": "Processus",
+    "fill": "#f7f3fd",
+    "stroke": "#e2d6f9",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "178cd2ac-10eb-5c6f-a870-d6c368f14ee8",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1212,
+    "y": 0,
+    "w": 384,
+    "h": 88,
+    "text": "O",
+    "fill": "#2a7f3f",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 48,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "d1f86f29-0c36-5ca9-a8b3-cb37d01e2004",
+    "type": "frame",
+    "x": 1212,
+    "y": 100,
+    "w": 384,
+    "h": 830,
+    "text": "Sorties",
+    "fill": "#f1faf2",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "71b2211e-0cad-55ed-a33b-cfe002f538db",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1616,
+    "y": 0,
+    "w": 384,
+    "h": 88,
+    "text": "C",
+    "fill": "#c25700",
+    "stroke": "#c25700",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 48,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "a3cb2ca4-96cb-5ad0-a01a-03e84771ed49",
+    "type": "frame",
+    "x": 1616,
+    "y": 100,
+    "w": 384,
+    "h": 830,
+    "text": "Bénéficiaires",
+    "fill": "#fff5eb",
+    "stroke": "#ffdcb8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "d2832e7c-2509-5bc3-abdd-db8d5c6ef731",
+    "type": "table",
+    "x": 0,
+    "y": 962,
+    "w": 2000,
+    "h": 140,
+    "text": "canevif/table\n[[\"Cela commence quand…\",\"Cela finit quand…\",\"Durée aujourd’hui\",\"Ce que l’on veut améliorer\"],[\"La demande est déposée\",\"La réponse est reçue\",\"18 jours\",\"Les allers-retours sur les pièces\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 500
+     },
+     {
+      "x": 2304257,
+      "y": 500
+     },
+     {
+      "x": 2304513,
+      "y": 500
+     },
+     {
+      "x": 2304769,
+      "y": 500
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 84
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 5992579
+     },
+     {
+      "x": 511,
+      "y": 5992579
+     },
+     {
+      "x": 767,
+      "y": 5992579
+     },
+     {
+      "x": 1023,
+      "y": 5992579
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     },
+     {
+      "x": 2561023,
+      "y": 16777215
+     },
+     {
+      "x": 5120769,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "4082fa21-694d-5949-a8a6-ab6d294cb54b",
+    "type": "text",
+    "x": 20,
+    "y": 160,
+    "w": 344,
+    "h": 58,
+    "text": "Qui apporte de quoi travailler ?",
+    "fontSize": 20,
+    "textColor": "#33475a",
+    "frameParentId": "2f9464ec-dae4-56f1-a846-f5de51d00acf"
+   },
+   {
+    "id": "3915238f-b006-506f-acfd-78e901e4b672",
+    "type": "sticky",
+    "x": 20,
+    "y": 224,
+    "w": 344,
+    "h": 160,
+    "text": "Le demandeur",
+    "fill": "#e3e9ee",
+    "frameParentId": "2f9464ec-dae4-56f1-a846-f5de51d00acf"
+   },
+   {
+    "id": "0f881426-104c-56cf-aff6-02e028835201",
+    "type": "sticky",
+    "x": 20,
+    "y": 398,
+    "w": 344,
+    "h": 160,
+    "text": "Les impôts",
+    "fill": "#e3e9ee",
+    "frameParentId": "2f9464ec-dae4-56f1-a846-f5de51d00acf"
+   },
+   {
+    "id": "d5d3bca8-5e40-5e14-a8b1-777a29d69b80",
+    "type": "sticky",
+    "x": 20,
+    "y": 572,
+    "w": 344,
+    "h": 160,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "2f9464ec-dae4-56f1-a846-f5de51d00acf"
+   },
+   {
+    "id": "ca246ca8-392c-5258-abfd-2abdef68097e",
+    "type": "sticky",
+    "x": 20,
+    "y": 746,
+    "w": 344,
+    "h": 160,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "2f9464ec-dae4-56f1-a846-f5de51d00acf"
+   },
+   {
+    "id": "dd2dc314-0150-592b-abf0-e9ecf2aa47d3",
+    "type": "text",
+    "x": 424,
+    "y": 160,
+    "w": 344,
+    "h": 31,
+    "text": "De quoi avons-nous besoin ?",
+    "fontSize": 20,
+    "textColor": "#143f78",
+    "frameParentId": "5c5ff6ec-e2b7-58ed-abe3-70cd8ebc8db0"
+   },
+   {
+    "id": "323a0743-ef8b-57e2-a7fe-736569de74ba",
+    "type": "sticky",
+    "x": 424,
+    "y": 224,
+    "w": 344,
+    "h": 160,
+    "text": "Un formulaire",
+    "fill": "#cfe4fb",
+    "frameParentId": "5c5ff6ec-e2b7-58ed-abe3-70cd8ebc8db0"
+   },
+   {
+    "id": "7e61be4f-098f-5422-a72c-056db0113cb8",
+    "type": "sticky",
+    "x": 424,
+    "y": 398,
+    "w": 344,
+    "h": 160,
+    "text": "Un justificatif",
+    "fill": "#cfe4fb",
+    "frameParentId": "5c5ff6ec-e2b7-58ed-abe3-70cd8ebc8db0"
+   },
+   {
+    "id": "eb8ce339-61db-5dcc-a02d-e29173b074f3",
+    "type": "sticky",
+    "x": 424,
+    "y": 572,
+    "w": 344,
+    "h": 160,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "5c5ff6ec-e2b7-58ed-abe3-70cd8ebc8db0"
+   },
+   {
+    "id": "920641c9-7004-59e6-abe0-2d6cd432e8a7",
+    "type": "sticky",
+    "x": 424,
+    "y": 746,
+    "w": 344,
+    "h": 160,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "5c5ff6ec-e2b7-58ed-abe3-70cd8ebc8db0"
+   },
+   {
+    "id": "0ee14106-bfca-56fd-aee8-3aa4c9cc05e8",
+    "type": "text",
+    "x": 828,
+    "y": 160,
+    "w": 344,
+    "h": 31,
+    "text": "Que faisons-nous ?",
+    "fontSize": 20,
+    "textColor": "#4a2a8c",
+    "frameParentId": "7798c676-9233-52c3-a4e0-4b10a5941d13"
+   },
+   {
+    "id": "0b4be6a7-36e9-5c03-acb7-7acdd36de1a2",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 858,
+    "y": 214,
+    "w": 284,
+    "h": 100,
+    "text": "Recevoir",
+    "fill": "#ffffff",
+    "stroke": "#6f45c9",
+    "strokeWidth": 3,
+    "textColor": "#1f3547",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "7798c676-9233-52c3-a4e0-4b10a5941d13"
+   },
+   {
+    "id": "444b5db5-0d43-507d-a312-464f7fa227fb",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 858,
+    "y": 354,
+    "w": 284,
+    "h": 100,
+    "text": "Vérifier",
+    "fill": "#ffffff",
+    "stroke": "#6f45c9",
+    "strokeWidth": 3,
+    "textColor": "#1f3547",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "7798c676-9233-52c3-a4e0-4b10a5941d13"
+   },
+   {
+    "id": "4c6c24bd-a656-51a3-aad1-c78d94a79f71",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 858,
+    "y": 494,
+    "w": 284,
+    "h": 100,
+    "text": "Étudier",
+    "fill": "#ffffff",
+    "stroke": "#6f45c9",
+    "strokeWidth": 3,
+    "textColor": "#1f3547",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "7798c676-9233-52c3-a4e0-4b10a5941d13"
+   },
+   {
+    "id": "93f6dc74-33d5-563b-a096-cee23abf482c",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 858,
+    "y": 634,
+    "w": 284,
+    "h": 100,
+    "text": "Décider",
+    "fill": "#ffffff",
+    "stroke": "#6f45c9",
+    "strokeWidth": 3,
+    "textColor": "#1f3547",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "7798c676-9233-52c3-a4e0-4b10a5941d13"
+   },
+   {
+    "id": "bc282aa5-9f50-5b2f-a078-1b94095a8da6",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 858,
+    "y": 774,
+    "w": 284,
+    "h": 100,
+    "text": "Répondre",
+    "fill": "#ffffff",
+    "stroke": "#6f45c9",
+    "strokeWidth": 3,
+    "textColor": "#1f3547",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "7798c676-9233-52c3-a4e0-4b10a5941d13"
+   },
+   {
+    "id": "85ee14c1-9236-5437-aa84-176c9401813f",
+    "type": "connector",
+    "x": 1000,
+    "y": 264,
+    "w": 0,
+    "h": 140,
+    "fromId": "0b4be6a7-36e9-5c03-acb7-7acdd36de1a2",
+    "toId": "444b5db5-0d43-507d-a312-464f7fa227fb",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 140
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#6f45c9",
+    "strokeWidth": 4
+   },
+   {
+    "id": "ca3713d4-eeec-5c42-a0f3-723950f6d0e7",
+    "type": "connector",
+    "x": 1000,
+    "y": 404,
+    "w": 0,
+    "h": 140,
+    "fromId": "444b5db5-0d43-507d-a312-464f7fa227fb",
+    "toId": "4c6c24bd-a656-51a3-aad1-c78d94a79f71",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 140
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#6f45c9",
+    "strokeWidth": 4
+   },
+   {
+    "id": "8a35078d-2419-5af5-a52a-6059032d8d53",
+    "type": "connector",
+    "x": 1000,
+    "y": 544,
+    "w": 0,
+    "h": 140,
+    "fromId": "4c6c24bd-a656-51a3-aad1-c78d94a79f71",
+    "toId": "93f6dc74-33d5-563b-a096-cee23abf482c",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 140
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#6f45c9",
+    "strokeWidth": 4
+   },
+   {
+    "id": "c7998209-ec7c-5100-a706-30bffb6081d6",
+    "type": "connector",
+    "x": 1000,
+    "y": 684,
+    "w": 0,
+    "h": 140,
+    "fromId": "93f6dc74-33d5-563b-a096-cee23abf482c",
+    "toId": "bc282aa5-9f50-5b2f-a078-1b94095a8da6",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 140
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#6f45c9",
+    "strokeWidth": 4
+   },
+   {
+    "id": "643f32ee-b00c-5b3c-acff-3b9bf099057d",
+    "type": "text",
+    "x": 1232,
+    "y": 160,
+    "w": 344,
+    "h": 31,
+    "text": "Que produisons-nous ?",
+    "fontSize": 20,
+    "textColor": "#1d5b2c",
+    "frameParentId": "d1f86f29-0c36-5ca9-a8b3-cb37d01e2004"
+   },
+   {
+    "id": "6ca63381-6482-5d5e-af37-e2107b4b36c6",
+    "type": "sticky",
+    "x": 1232,
+    "y": 224,
+    "w": 344,
+    "h": 160,
+    "text": "Une décision écrite",
+    "fill": "#c9edcf",
+    "frameParentId": "d1f86f29-0c36-5ca9-a8b3-cb37d01e2004"
+   },
+   {
+    "id": "60a682ce-d41c-5473-aaf2-11db07a0d852",
+    "type": "sticky",
+    "x": 1232,
+    "y": 398,
+    "w": 344,
+    "h": 160,
+    "text": "Un dossier classé",
+    "fill": "#c9edcf",
+    "frameParentId": "d1f86f29-0c36-5ca9-a8b3-cb37d01e2004"
+   },
+   {
+    "id": "3206393b-9a2b-536a-a696-ae01b2e1f569",
+    "type": "sticky",
+    "x": 1232,
+    "y": 572,
+    "w": 344,
+    "h": 160,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "d1f86f29-0c36-5ca9-a8b3-cb37d01e2004"
+   },
+   {
+    "id": "424136b4-2ff9-5959-aae4-16a7d69a1857",
+    "type": "sticky",
+    "x": 1232,
+    "y": 746,
+    "w": 344,
+    "h": 160,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "d1f86f29-0c36-5ca9-a8b3-cb37d01e2004"
+   },
+   {
+    "id": "3fded5a4-d407-512a-a9cf-f78664bf6ca4",
+    "type": "text",
+    "x": 1636,
+    "y": 160,
+    "w": 344,
+    "h": 31,
+    "text": "Qui en a besoin ?",
+    "fontSize": 20,
+    "textColor": "#7a3b00",
+    "frameParentId": "a3cb2ca4-96cb-5ad0-a01a-03e84771ed49"
+   },
+   {
+    "id": "9f3b0016-f4de-5516-af7b-c48a37cc9455",
+    "type": "sticky",
+    "x": 1636,
+    "y": 224,
+    "w": 344,
+    "h": 160,
+    "text": "La famille",
+    "fill": "#ffdcb8",
+    "frameParentId": "a3cb2ca4-96cb-5ad0-a01a-03e84771ed49"
+   },
+   {
+    "id": "d4f20f66-48cc-58a5-a180-faae241e4838",
+    "type": "sticky",
+    "x": 1636,
+    "y": 398,
+    "w": 344,
+    "h": 160,
+    "text": "L’école",
+    "fill": "#ffdcb8",
+    "frameParentId": "a3cb2ca4-96cb-5ad0-a01a-03e84771ed49"
+   },
+   {
+    "id": "c77d36f3-ebad-5e30-accc-125c6fb33106",
+    "type": "sticky",
+    "x": 1636,
+    "y": 572,
+    "w": 344,
+    "h": 160,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "a3cb2ca4-96cb-5ad0-a01a-03e84771ed49"
+   },
+   {
+    "id": "c9a6e531-7706-5183-ab05-59dfdd92e0b3",
+    "type": "sticky",
+    "x": 1636,
+    "y": 746,
+    "w": 344,
+    "h": 160,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "a3cb2ca4-96cb-5ad0-a01a-03e84771ed49"
+   }
+  ]
+ }
+}

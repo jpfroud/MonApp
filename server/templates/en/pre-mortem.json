@@ -1,0 +1,27 @@
+{
+ "name": "Pre-mortem",
+ "description": "Imagine the project has failed and explain why, while there is still time to prevent it.",
+ "guide": "45 min to 1 h · 4–12 people",
+ "keywords": "risks failure anticipate prevention prospective hindsight project",
+ "texts": {
+  "1": "1",
+  "2": "2",
+  "3": "3",
+  "Pré-mortem": "Pre-mortem",
+  "Tout le monde a le droit de tout dire, surtout ce que l’on tait d’habitude. Écrivez au passé : « c’est arrivé parce que… ».": "Everyone can say anything, especially what usually goes unsaid. Write in the past tense: “it happened because…”.",
+  "45 min à 1 h · 4 à 12 personnes": "45 min to 1 h · 4–12 people",
+  "Nous sommes dans un an. Le projet est un échec complet. Que s’est-il passé ?": "It is one year from now. The project is a complete failure. What happened?",
+  "C’est arrivé parce que…": "It happened because…",
+  "Personne n’osait dire que l’on était en retard": "Nobody dared say we were late",
+  "Le seul expert est parti": "The only expert left",
+  "On a oublié de former l’accueil": "We forgot to train the front desk",
+  "Le plus probable et le plus grave": "The likeliest and most serious",
+  "Personne ne disait les retards": "Delays were not reported",
+  "Pour l’éviter, dès maintenant": "To prevent it, starting now",
+  "Le signe qui nous alertera": "The warning sign to watch for",
+  "Qui surveille": "Who watches",
+  "Prochaine vérification": "Next check",
+  "Un point « mauvaises nouvelles » par semaine": "A weekly “bad news” check-in",
+  "Trois semaines sans aucun problème signalé": "Three weeks with no problem reported"
+ }
+}

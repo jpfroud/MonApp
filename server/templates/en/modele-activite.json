@@ -1,0 +1,33 @@
+{
+ "name": "A business on one page",
+ "description": "How the business runs: what it takes, what you do, what it brings, to whom, and where the money comes from.",
+ "guide": "1 h to 1 h 30 min · 2–8 people",
+ "keywords": "business model startup nonprofit offering revenue costs partners launch",
+ "texts": {
+  "Une activité en une page": "A business on one page",
+  "Lisez de gauche à droite : ce qui entre, ce que l’on fait, ce qui en sort et pour qui. L’argent se compte en dessous.": "Read from left to right: what goes in, what you do, what comes out and for whom. The money is counted below.",
+  "1 h à 1 h 30 · 2 à 8 personnes": "1 h to 1 h 30 min · 2–8 people",
+  "Ce qu’il nous faut": "What we need",
+  "Un four, un local": "An oven, a shop",
+  "Deux boulangers": "Two bakers",
+  "Le moulin voisin": "The local mill",
+  "Ce que nous faisons": "What we do",
+  "Pétrir chaque nuit": "Knead every night",
+  "Livrer à vélo": "Deliver by bike",
+  "Ce que cela apporte": "What it brings",
+  "Du bon pain à cinq minutes": "Good bread five minutes away",
+  "Un lieu où se croiser": "A place to meet",
+  "Pour qui": "For whom",
+  "Les familles du quartier": "Local families",
+  "Les cantines": "School cafeterias",
+  "Comment on nous trouve, et pourquoi on revient": "How people find us, and why they come back",
+  "L’odeur dans la rue": "The smell in the street",
+  "La carte de fidélité": "The loyalty card",
+  "Ce qui coûte": "What it costs",
+  "Loyer, farine, salaires": "Rent, flour, wages",
+  "Le four, sur sept ans": "The oven, over seven years",
+  "Ce qui rapporte": "What it earns",
+  "Ventes en boutique": "Shop sales",
+  "Abonnement des cantines": "Cafeteria contracts"
+ }
+}

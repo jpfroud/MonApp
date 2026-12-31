@@ -1,0 +1,24 @@
+{
+ "name": "Concept card",
+ "description": "Explain a difficult word: what it is, what it is not, examples and an image to remember it by.",
+ "guide": "10–20 min · 1–6 people",
+ "keywords": "definition vocabulary concept example non-example glossary understand",
+ "texts": {
+  "Carte d’une notion": "Concept card",
+  "Écrivez d’abord sans dictionnaire. Le contre-exemple est la case la plus utile : il montre où s’arrête la notion.": "Write without a dictionary first. The non-example is the most useful box: it shows where the concept ends.",
+  "10 à 20 min · 1 à 6 personnes": "10–20 min · 1–6 people",
+  "Notre carte": "Our card",
+  "C’est…": "It is…",
+  "Une aide que l’on ne rembourse pas": "Money you do not pay back",
+  "On le reconnaît à…": "You can tell by…",
+  "Un but précis à respecter": "A specific purpose to respect",
+  "Par exemple": "For example",
+  "1 000 € pour isoler son toit": "$1,000 to insulate a roof",
+  "Mais pas…": "But not…",
+  "Un prêt sans intérêts": "An interest-free loan",
+  "Subvention": "Grant",
+  "Pour s’en souvenir": "To remember it",
+  "Une image : on m’offre la graine, à moi de la planter": "An image: I am given the seed, it is up to me to plant it",
+  "Je l’explique à un enfant en une phrase…": "I explain it to a child in one sentence…"
+ }
+}

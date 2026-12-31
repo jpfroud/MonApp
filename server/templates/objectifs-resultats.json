@@ -41,7 +41,7 @@
     "y": -88,
     "w": 274,
     "h": 44,
-    "text": "1 h 30 · 3 à 8 personnes",
+    "text": "1 h 30 · 3 à 8 personnes",
     "fill": "#e6edf4",
     "stroke": "#e6edf4",
     "strokeWidth": 2,
@@ -72,7 +72,7 @@
     "y": 272,
     "w": 568,
     "h": 440,
-    "text": "canevif/table\n[[\"Résultat clé\",\"Départ\",\"Cible\"],[\"Demandes complètes au premier envoi\",\"60 %\",\"85 %\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"]]",
+    "text": "canevif/table\n[[\"Résultat clé\",\"Départ\",\"Cible\"],[\"Demandes complètes au premier envoi\",\"60 %\",\"85 %\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"]]",
     "points": [
      {
       "x": 2304001,
@@ -487,7 +487,7 @@
     "y": 784,
     "w": 376,
     "h": 85,
-    "text": "Où en sommes-nous ? À relire tous les mois, avec une note de confiance de 1 à 5.",
+    "text": "Où en sommes-nous ? À relire tous les mois, avec une note de confiance de 1 à 5.",
     "fontSize": 20,
     "textColor": "#1f3547",
     "frameParentId": "e35d755b-1305-5c1f-a952-8faf653f03de"
@@ -521,7 +521,7 @@
     "y": 784,
     "w": 376,
     "h": 85,
-    "text": "Où en sommes-nous ? À relire tous les mois, avec une note de confiance de 1 à 5.",
+    "text": "Où en sommes-nous ? À relire tous les mois, avec une note de confiance de 1 à 5.",
     "fontSize": 20,
     "textColor": "#1f3547",
     "frameParentId": "a5254697-e478-5d18-aa81-eb1bc4c8d32f"
@@ -555,7 +555,7 @@
     "y": 784,
     "w": 376,
     "h": 85,
-    "text": "Où en sommes-nous ? À relire tous les mois, avec une note de confiance de 1 à 5.",
+    "text": "Où en sommes-nous ? À relire tous les mois, avec une note de confiance de 1 à 5.",
     "fontSize": 20,
     "textColor": "#1f3547",
     "frameParentId": "6b7d458a-c992-5392-a86f-680552cc95ad"

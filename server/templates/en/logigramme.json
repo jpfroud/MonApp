@@ -1,0 +1,29 @@
+{
+ "name": "Flowchart",
+ "description": "A ready-to-adapt flow diagram with its key: start, action, question, document and end.",
+ "guide": "20–45 min · 1–6 people",
+ "keywords": "flow diagram procedure algorithm steps process chart decision",
+ "texts": {
+  "Logigramme": "Flowchart",
+  "Un verbe par action, une question par losange. Tirez une flèche depuis le bord d’une forme : la suivante se crée au bout.": "One verb per action, one question per diamond. Drag an arrow from the edge of a shape: the next one appears at its end.",
+  "20 à 45 min · 1 à 6 personnes": "20–45 min · 1–6 people",
+  "Demande d’un livre": "A book request",
+  "Chercher dans le catalogue": "Search the catalog",
+  "En rayon ?": "In stock?",
+  "Prêter le livre": "Lend the book",
+  "Fiche de prêt": "Loan slip",
+  "Livre rendu": "Book returned",
+  "Ailleurs ?": "Elsewhere?",
+  "Le faire venir": "Request a transfer",
+  "Proposer un autre titre": "Suggest another title",
+  "Oui": "Yes",
+  "Non": "No",
+  "Légende, à copier pour vos propres étapes": "Key, to copy for your own steps",
+  "Début, fin": "Start, end",
+  "Action": "Action",
+  "Question": "Question",
+  "Document": "Document",
+  "Données": "Data",
+  "Attente": "Wait"
+ }
+}

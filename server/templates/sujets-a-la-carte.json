@@ -40,7 +40,7 @@
     "y": -88,
     "w": 344,
     "h": 44,
-    "text": "45 min à 1 h · 4 à 12 personnes",
+    "text": "45 min à 1 h · 4 à 12 personnes",
     "fill": "#e6edf4",
     "stroke": "#e6edf4",
     "strokeWidth": 2,
@@ -100,7 +100,7 @@
     "y": 6,
     "w": 560,
     "h": 58,
-    "text": "Huit minutes par sujet. Le minuteur sonne : on vote pour continuer ou passer.",
+    "text": "Huit minutes par sujet. Le minuteur sonne : on vote pour continuer ou passer.",
     "fontSize": 20
    },
    {
@@ -167,7 +167,7 @@
     "y": 157,
     "w": 592,
     "h": 592,
-    "text": "Discuté, et ce que l’on retient",
+    "text": "Discuté : ce que l’on retient",
     "fill": "#f1faf2",
     "stroke": "#c9edcf",
     "strokeWidth": 2,
@@ -182,7 +182,7 @@
     "y": 177,
     "w": 168,
     "h": 168,
-    "text": "Comment mieux accueillir les nouveaux ?",
+    "text": "Comment mieux accueillir les nouveaux ?",
     "fill": "#fff2a8",
     "frameParentId": "23f1ce30-40ce-51b8-a58e-eca78ce63bf0"
    },
@@ -193,7 +193,7 @@
     "y": 177,
     "w": 168,
     "h": 168,
-    "text": "Que faire de nos réunions du lundi ?",
+    "text": "Que faire de nos réunions du lundi ?",
     "fill": "#fff2a8",
     "frameParentId": "23f1ce30-40ce-51b8-a58e-eca78ce63bf0"
    },
@@ -325,7 +325,7 @@
     "y": 476,
     "w": 336,
     "h": 34,
-    "text": "Encore huit minutes ?",
+    "text": "Encore huit minutes ?",
     "fontSize": 22,
     "fontWeight": "bold",
     "textColor": "#4a2a8c",

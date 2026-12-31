@@ -1,0 +1,652 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Frise chronologique",
+ "description": "Raconter une histoire dans l’ordre : un service, une ville, un projet ou une vie.",
+ "category": "diagrams",
+ "also": [
+  "learning",
+  "project"
+ ],
+ "guide": "20 à 45 min · 1 à 10 personnes",
+ "keywords": "histoire dates chronologie événements périodes ligne du temps",
+ "scene": {
+  "objects": [
+   {
+    "id": "58607b91-8751-53b7-a966-feef77977c56",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 2000,
+    "h": 80,
+    "text": "Frise chronologique",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "5427c124-ffda-5b93-a3f0-f661c1934b6e",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 2000,
+    "h": 37,
+    "text": "Gardez les faits au-dessus de la ligne et leurs effets en dessous. Laissez des vides : ils racontent aussi quelque chose.",
+    "fontSize": 24
+   },
+   {
+    "id": "039e974e-b37f-5254-a370-1e40c04372bd",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 340,
+    "h": 44,
+    "text": "20 à 45 min · 1 à 10 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "1c11e93c-f714-5942-aa78-3b3d604c589d",
+    "type": "frame",
+    "x": 0,
+    "y": 0,
+    "w": 2000,
+    "h": 860,
+    "text": "L’histoire de notre bibliothèque",
+    "fill": "#ffffff",
+    "stroke": "#e3e9ee",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "11616ea3-8d16-5455-afba-f6809cb0d0e3",
+    "type": "line",
+    "x": 200,
+    "y": 324,
+    "w": 0,
+    "h": 72,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 72
+     }
+    ],
+    "stroke": "#5c4a00",
+    "strokeWidth": 4,
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "c6121bb9-6ef4-515e-a252-010fc45e8cc8",
+    "type": "line",
+    "x": 200,
+    "y": 468,
+    "w": 0,
+    "h": 68,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 68
+     }
+    ],
+    "stroke": "#5c4a00",
+    "strokeWidth": 4,
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "702b3abd-1c69-5359-acf6-77913ac86c97",
+    "type": "line",
+    "x": 520,
+    "y": 324,
+    "w": 0,
+    "h": 72,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 72
+     }
+    ],
+    "stroke": "#5c4a00",
+    "strokeWidth": 4,
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "e8326cb2-3bbd-5204-a095-7ac236d7c568",
+    "type": "line",
+    "x": 520,
+    "y": 468,
+    "w": 0,
+    "h": 68,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 68
+     }
+    ],
+    "stroke": "#5c4a00",
+    "strokeWidth": 4,
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "02646bcc-8434-59cb-a949-87319e76e56f",
+    "type": "line",
+    "x": 840,
+    "y": 324,
+    "w": 0,
+    "h": 72,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 72
+     }
+    ],
+    "stroke": "#1c65c2",
+    "strokeWidth": 4,
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "47f4791e-b55e-5479-a56e-7e5a1f2aee1a",
+    "type": "line",
+    "x": 840,
+    "y": 468,
+    "w": 0,
+    "h": 68,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 68
+     }
+    ],
+    "stroke": "#1c65c2",
+    "strokeWidth": 4,
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "4aa5677d-3d6b-51bd-a77d-b346b4f248aa",
+    "type": "line",
+    "x": 1160,
+    "y": 324,
+    "w": 0,
+    "h": 72,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 72
+     }
+    ],
+    "stroke": "#1c65c2",
+    "strokeWidth": 4,
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "cdd2b8a0-adaf-5510-a2d8-ab2d3a0d0220",
+    "type": "line",
+    "x": 1160,
+    "y": 468,
+    "w": 0,
+    "h": 68,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 68
+     }
+    ],
+    "stroke": "#1c65c2",
+    "strokeWidth": 4,
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "df43134e-5847-542c-abde-01ef438f8aec",
+    "type": "line",
+    "x": 1480,
+    "y": 324,
+    "w": 0,
+    "h": 72,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 72
+     }
+    ],
+    "stroke": "#2a7f3f",
+    "strokeWidth": 4,
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "2d06aaed-f15a-5d70-a649-0e9bf26f2e6f",
+    "type": "line",
+    "x": 1480,
+    "y": 468,
+    "w": 0,
+    "h": 68,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 68
+     }
+    ],
+    "stroke": "#2a7f3f",
+    "strokeWidth": 4,
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "c3299b4a-bc0c-558d-afa0-26486024201c",
+    "type": "line",
+    "x": 1800,
+    "y": 324,
+    "w": 0,
+    "h": 72,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 72
+     }
+    ],
+    "stroke": "#2a7f3f",
+    "strokeWidth": 4,
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "7bbb4407-cd2d-5fbd-afea-ef3eb2d1f23e",
+    "type": "line",
+    "x": 1800,
+    "y": 468,
+    "w": 0,
+    "h": 68,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 68
+     }
+    ],
+    "stroke": "#2a7f3f",
+    "strokeWidth": 4,
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "a85e7e79-5653-5b60-ac40-bb2dcf4ddeec",
+    "type": "rect",
+    "shape": "rectangle",
+    "x": 40,
+    "y": 400,
+    "w": 600,
+    "h": 64,
+    "text": "Les débuts",
+    "fill": "#5c4a00",
+    "stroke": "#5c4a00",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "d91717fc-bb4f-5391-ab9c-e08b91f68fdd",
+    "type": "rect",
+    "shape": "rectangle",
+    "x": 640,
+    "y": 400,
+    "w": 680,
+    "h": 64,
+    "text": "La croissance",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "eef07286-f0eb-5b9a-a35b-7c105f408764",
+    "type": "rect",
+    "shape": "rectangle",
+    "x": 1320,
+    "y": 400,
+    "w": 640,
+    "h": 64,
+    "text": "Le renouveau",
+    "fill": "#2a7f3f",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "72b30c45-2aae-5c9a-a620-f6dd2364b4a4",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 80,
+    "y": 84,
+    "w": 240,
+    "h": 44,
+    "text": "1952",
+    "fill": "#fff2a8",
+    "stroke": "#fff2a8",
+    "strokeWidth": 2,
+    "textColor": "#5c4a00",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "c3f14b22-f8fb-56c1-a3bc-03b183dc697f",
+    "type": "sticky",
+    "x": 80,
+    "y": 140,
+    "w": 240,
+    "h": 180,
+    "text": "Une salle prêtée par l’école",
+    "fill": "#fff2a8",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "6424ae4d-3ebf-527e-a13f-a147fcf64f3f",
+    "type": "sticky",
+    "x": 80,
+    "y": 540,
+    "w": 240,
+    "h": 180,
+    "text": "200 livres donnés",
+    "fill": "#e3e9ee",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "4ec7bb03-6f9c-50d4-af16-bfd9c7ca40ba",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 400,
+    "y": 84,
+    "w": 240,
+    "h": 44,
+    "text": "1968",
+    "fill": "#fff2a8",
+    "stroke": "#fff2a8",
+    "strokeWidth": 2,
+    "textColor": "#5c4a00",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "bcc3720f-2534-565b-afe7-3ed0f1a7b6c1",
+    "type": "sticky",
+    "x": 400,
+    "y": 140,
+    "w": 240,
+    "h": 180,
+    "text": "Première bibliothécaire",
+    "fill": "#fff2a8",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "e9dae200-465c-541f-a8a8-74e387b98f5e",
+    "type": "sticky",
+    "x": 400,
+    "y": 540,
+    "w": 240,
+    "h": 180,
+    "text": "Ouverte trois jours par semaine",
+    "fill": "#e3e9ee",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "1e844cae-465a-5005-acbb-cf6420264a42",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 720,
+    "y": 84,
+    "w": 240,
+    "h": 44,
+    "text": "1985",
+    "fill": "#cfe4fb",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "textColor": "#143f78",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "6f22efda-365c-5402-ab29-4d3ddc2d5d13",
+    "type": "sticky",
+    "x": 720,
+    "y": 140,
+    "w": 240,
+    "h": 180,
+    "text": "Un bâtiment neuf",
+    "fill": "#cfe4fb",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "9e2bca5a-d711-52f1-aec7-ee185d3dfe82",
+    "type": "sticky",
+    "x": 720,
+    "y": 540,
+    "w": 240,
+    "h": 180,
+    "text": "Trois fois plus de lecteurs",
+    "fill": "#e3e9ee",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "21ceebbf-709f-5d27-a9b0-50a6b3e06045",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1040,
+    "y": 84,
+    "w": 240,
+    "h": 44,
+    "text": "2001",
+    "fill": "#cfe4fb",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "textColor": "#143f78",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "0033ee1a-1b7b-52dc-a98f-b7db08164237",
+    "type": "sticky",
+    "x": 1040,
+    "y": 140,
+    "w": 240,
+    "h": 180,
+    "text": "Premiers ordinateurs",
+    "fill": "#cfe4fb",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "3587df35-dca2-5945-adf7-60c3375a9d95",
+    "type": "sticky",
+    "x": 1040,
+    "y": 540,
+    "w": 240,
+    "h": 180,
+    "text": "Des cours chaque samedi",
+    "fill": "#e3e9ee",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "38d1d943-b350-5c90-a5a3-b1b50e35dabb",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1360,
+    "y": 84,
+    "w": 240,
+    "h": 44,
+    "text": "2020",
+    "fill": "#c9edcf",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "textColor": "#1d5b2c",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "b8acca12-0898-51bf-a7a6-2d7267092c8d",
+    "type": "sticky",
+    "x": 1360,
+    "y": 140,
+    "w": 240,
+    "h": 180,
+    "text": "Prêts à emporter",
+    "fill": "#c9edcf",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "0a00b5d7-2829-59af-a367-d079754ebd3e",
+    "type": "sticky",
+    "x": 1360,
+    "y": 540,
+    "w": 240,
+    "h": 180,
+    "text": "Un casier jour et nuit",
+    "fill": "#e3e9ee",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "0a89db3f-498c-5570-ae50-d19ac67040d7",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1680,
+    "y": 84,
+    "w": 240,
+    "h": 44,
+    "text": "Demain",
+    "fill": "#c9edcf",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "textColor": "#1d5b2c",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "b1af3aaa-9158-509b-a67e-ab55795c92f0",
+    "type": "sticky",
+    "x": 1680,
+    "y": 140,
+    "w": 240,
+    "h": 180,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "6e5fe2fb-f928-5e09-a9db-b453409d4f49",
+    "type": "sticky",
+    "x": 1680,
+    "y": 540,
+    "w": 240,
+    "h": 180,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   },
+   {
+    "id": "821bc4a4-75c4-5191-ad95-b2607cbb62e5",
+    "type": "text",
+    "x": 40,
+    "y": 760,
+    "w": 1920,
+    "h": 31,
+    "text": "Pour ajouter une date, copiez une colonne entière : la date, le fait, l’effet et leurs flèches.",
+    "fontSize": 20,
+    "textColor": "#1f3547",
+    "frameParentId": "1c11e93c-f714-5942-aa78-3b3d604c589d"
+   }
+  ]
+ }
+}

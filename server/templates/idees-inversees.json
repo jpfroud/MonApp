@@ -40,7 +40,7 @@
     "y": -88,
     "w": 340,
     "h": 44,
-    "text": "30 à 40 min · 3 à 10 personnes",
+    "text": "30 à 40 min · 3 à 10 personnes",
     "fill": "#e6edf4",
     "stroke": "#e6edf4",
     "strokeWidth": 2,
@@ -57,7 +57,7 @@
     "y": 0,
     "w": 900,
     "h": 110,
-    "text": "Notre but : des réunions utiles et courtes",
+    "text": "Notre but : des réunions utiles et courtes",
     "fill": "#f1faf2",
     "stroke": "#2a7f3f",
     "strokeWidth": 2,
@@ -90,7 +90,7 @@
     "y": 0,
     "w": 900,
     "h": 110,
-    "text": "À l’envers : comment rendre nos réunions insupportables ?",
+    "text": "À l’envers : comment rendre nos réunions insupportables ?",
     "fill": "#fdf3f6",
     "stroke": "#c2255c",
     "strokeWidth": 2,
@@ -128,136 +128,6 @@
     "shape": "rectangle",
     "fontSize": 28,
     "fontWeight": "bold"
-   },
-   {
-    "id": "951122c5-30b5-53e9-ae7c-f227e87b3394",
-    "type": "connector",
-    "x": 450,
-    "y": 273,
-    "w": 980,
-    "h": 0,
-    "fromId": "a7570380-a5ef-56cc-aa0a-3c28d05e0563",
-    "toId": "1e5b5ad1-c4d1-503b-a919-e26ad15192eb",
-    "lineAnchors": "outline",
-    "points": [
-     {
-      "x": 0,
-      "y": 0
-     },
-     {
-      "x": 980,
-      "y": 0
-     }
-    ],
-    "lineRoute": "straight",
-    "lineStartArrow": "none",
-    "lineEndArrow": "arrow",
-    "stroke": "#5b7083",
-    "strokeWidth": 5
-   },
-   {
-    "id": "bf47e380-b77d-5a3e-a00f-5dc47c6bc713",
-    "type": "connector",
-    "x": 450,
-    "y": 399,
-    "w": 980,
-    "h": 0,
-    "fromId": "29c0eb3d-b8a9-55c1-a226-204c0d5f53d8",
-    "toId": "4c37cb07-d877-5e39-add3-f1cb0d688fe6",
-    "lineAnchors": "outline",
-    "points": [
-     {
-      "x": 0,
-      "y": 0
-     },
-     {
-      "x": 980,
-      "y": 0
-     }
-    ],
-    "lineRoute": "straight",
-    "lineStartArrow": "none",
-    "lineEndArrow": "arrow",
-    "stroke": "#5b7083",
-    "strokeWidth": 5
-   },
-   {
-    "id": "9b800714-d47f-5a1a-a59b-7aff2cf0dd6b",
-    "type": "connector",
-    "x": 450,
-    "y": 525,
-    "w": 980,
-    "h": 0,
-    "fromId": "75ad0824-1e42-5261-abe8-8545f54a939a",
-    "toId": "688f9c89-67a8-57b6-afca-20683665efba",
-    "lineAnchors": "outline",
-    "points": [
-     {
-      "x": 0,
-      "y": 0
-     },
-     {
-      "x": 980,
-      "y": 0
-     }
-    ],
-    "lineRoute": "straight",
-    "lineStartArrow": "none",
-    "lineEndArrow": "arrow",
-    "stroke": "#5b7083",
-    "strokeWidth": 5
-   },
-   {
-    "id": "3666500c-14ad-570c-a11e-7785706e29ba",
-    "type": "connector",
-    "x": 450,
-    "y": 651,
-    "w": 980,
-    "h": 0,
-    "fromId": "cd97127e-84e9-5da3-a5ad-3613dc0e04de",
-    "toId": "ec914f3e-bee5-5e3a-a455-5bb41810fe5a",
-    "lineAnchors": "outline",
-    "points": [
-     {
-      "x": 0,
-      "y": 0
-     },
-     {
-      "x": 980,
-      "y": 0
-     }
-    ],
-    "lineRoute": "straight",
-    "lineStartArrow": "none",
-    "lineEndArrow": "arrow",
-    "stroke": "#5b7083",
-    "strokeWidth": 5
-   },
-   {
-    "id": "29002a5b-991a-5bb4-a5b6-17934d91722f",
-    "type": "connector",
-    "x": 450,
-    "y": 777,
-    "w": 980,
-    "h": 0,
-    "fromId": "8ffb312c-accf-579c-a030-83b64b8292ce",
-    "toId": "0bcf3607-98cb-5540-a9d4-ae245142fc05",
-    "lineAnchors": "outline",
-    "points": [
-     {
-      "x": 0,
-      "y": 0
-     },
-     {
-      "x": 980,
-      "y": 0
-     }
-    ],
-    "lineRoute": "straight",
-    "lineStartArrow": "none",
-    "lineEndArrow": "arrow",
-    "stroke": "#5b7083",
-    "strokeWidth": 5
    },
    {
     "id": "35e2f5db-4f10-5b6d-ae37-21e18144294e",
@@ -362,6 +232,32 @@
     "frameParentId": "015f3bec-0862-5a69-a5cd-331dde006aff"
    },
    {
+    "id": "951122c5-30b5-53e9-ae7c-f227e87b3394",
+    "type": "connector",
+    "x": 450,
+    "y": 273,
+    "w": 980,
+    "h": 0,
+    "fromId": "a7570380-a5ef-56cc-aa0a-3c28d05e0563",
+    "toId": "1e5b5ad1-c4d1-503b-a919-e26ad15192eb",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 980,
+      "y": 0
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 5
+   },
+   {
     "id": "29c0eb3d-b8a9-55c1-a226-204c0d5f53d8",
     "type": "sticky",
     "x": 24,
@@ -382,6 +278,32 @@
     "text": "Écrire le but dans l’invitation",
     "fill": "#c9edcf",
     "frameParentId": "015f3bec-0862-5a69-a5cd-331dde006aff"
+   },
+   {
+    "id": "bf47e380-b77d-5a3e-a00f-5dc47c6bc713",
+    "type": "connector",
+    "x": 450,
+    "y": 399,
+    "w": 980,
+    "h": 0,
+    "fromId": "29c0eb3d-b8a9-55c1-a226-204c0d5f53d8",
+    "toId": "4c37cb07-d877-5e39-add3-f1cb0d688fe6",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 980,
+      "y": 0
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 5
    },
    {
     "id": "75ad0824-1e42-5261-abe8-8545f54a939a",
@@ -406,6 +328,32 @@
     "frameParentId": "015f3bec-0862-5a69-a5cd-331dde006aff"
    },
    {
+    "id": "9b800714-d47f-5a1a-a59b-7aff2cf0dd6b",
+    "type": "connector",
+    "x": 450,
+    "y": 525,
+    "w": 980,
+    "h": 0,
+    "fromId": "75ad0824-1e42-5261-abe8-8545f54a939a",
+    "toId": "688f9c89-67a8-57b6-afca-20683665efba",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 980,
+      "y": 0
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 5
+   },
+   {
     "id": "cd97127e-84e9-5da3-a5ad-3613dc0e04de",
     "type": "sticky",
     "x": 24,
@@ -428,6 +376,32 @@
     "frameParentId": "015f3bec-0862-5a69-a5cd-331dde006aff"
    },
    {
+    "id": "3666500c-14ad-570c-a11e-7785706e29ba",
+    "type": "connector",
+    "x": 450,
+    "y": 651,
+    "w": 980,
+    "h": 0,
+    "fromId": "cd97127e-84e9-5da3-a5ad-3613dc0e04de",
+    "toId": "ec914f3e-bee5-5e3a-a455-5bb41810fe5a",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 980,
+      "y": 0
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 5
+   },
+   {
     "id": "8ffb312c-accf-579c-a030-83b64b8292ce",
     "type": "sticky",
     "x": 24,
@@ -448,6 +422,32 @@
     "text": "",
     "fill": "#c9edcf",
     "frameParentId": "015f3bec-0862-5a69-a5cd-331dde006aff"
+   },
+   {
+    "id": "29002a5b-991a-5bb4-a5b6-17934d91722f",
+    "type": "connector",
+    "x": 450,
+    "y": 777,
+    "w": 980,
+    "h": 0,
+    "fromId": "8ffb312c-accf-579c-a030-83b64b8292ce",
+    "toId": "0bcf3607-98cb-5540-a9d4-ae245142fc05",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 980,
+      "y": 0
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 5
    }
   ]
  }

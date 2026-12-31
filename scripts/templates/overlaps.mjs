@@ -1,4 +1,6 @@
+import { deriveMindMapBranches } from '../../src/mind-map.ts';
 import { textWidth } from '../../tests/product/letter-widths.mjs';
+import { frameContentTop } from '../../server/frame-appearance.mjs';
 import { parseTableText } from '../../server/table-text.mjs';
 import { readTableStyle } from '../../src/table-style.ts';
 import { connectionGeometry, connectionLabelArea, isConnectionLine, layoutConnectionLabel } from '../../src/connection-line.ts';
@@ -41,10 +43,16 @@ function crosses(from, to, { x, y, w, h }) {
   }
   return leave - enter > 1e-6;
 }
+/** Une courbe se suit en vingt pas. */
+const traced = ({ kind, points }) => kind !== 'curve' ? points : Array.from({ length: 21 }, (_, index) => {
+  const t = index / 20, shares = [(1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t ** 3];
+  const along = axis => points.reduce((sum, point, rank) => sum + point[axis] * shares[rank], 0);
+  return { x: along('x'), y: along('y') };
+});
 const inset = ({ x, y, w, h }, by) => ({ x: x + by, y: y + by, w: w - 2 * by, h: h - 2 * by });
 
-/** `objects` : dans l’ordre où ils se peignent. Rend une phrase par défaut. */
-export function overlaps(objects) {
+/** `objects` : dans l’ordre où ils se peignent ; `grids` : zones en grille, dont le titre s’écrit au-dessus. Rend une phrase par défaut. */
+export function overlaps(objects, grids = new Set()) {
   const found = [];
   const known = new Map(objects.map(object => [object.id, object]));
   const inside = (object, zone) => { for (let at = object; at; at = known.get(at.frameParentId)) if (at.frameParentId === zone.id) return true; return false; };
@@ -56,6 +64,8 @@ export function overlaps(objects) {
       if (zone === over || !holds(zone, object)) found.push(`${named(object)} dépasse de ${named(zone)}, ou passe derrière.`);
       // Un planificateur emporte ses colonnes par sa propre règle.
       else if (!zone.points && !inside(object, zone)) found.push(`${named(object)} ne suit pas ${named(zone)}.`);
+      // Dans la bande du titre, seule la place à sa droite est libre.
+      else if (!zone.points && !grids.has(zone.id) && zone.text && object.y < frameContentTop(zone) - 1 && object.x < zone.x + 16 + textWidth(zone.text, zone.fontSize)) found.push(`${named(object)} couvre le titre de ${named(zone)}.`);
       return;
     }
     // Hors d’une zone, l’encre suit le fond du tableau, pas la forme : sur « Nuit », elle s’y perdrait.
@@ -67,13 +77,14 @@ export function overlaps(objects) {
   objects.forEach((line, rank) => {
     if (!isConnectionLine(line)) return;
     const geometry = connectionGeometry(line, known);
-    const { points } = geometry.path;
+    const points = traced(geometry.path);
     const words = line.text && connectionLabelArea(line, geometry.start, geometry.end, 1, geometry.loopRight, geometry.labelCenter);
     if (line.text) {
       const label = words && layoutConnectionLabel(words, text => textWidth(text, words.size));
       if (!label || label.rows.some(({ text }) => text.includes('…'))) found.push(`Le mot « ${line.text} » n’a pas la place de s’écrire sur sa liaison.`);
       else if (solids.some(object => object.type !== 'frame' && speaks(object) && meets(object, label))) found.push(`Le mot « ${line.text} » d’une liaison couvre un autre texte.`);
     }
+    if (objects.slice(rank + 1).some(object => object.type !== 'frame' && !isConnectionLine(object) && points.every(({ x, y }) => holds(object, { x, y, w: 0, h: 0 })))) found.push(`Un trait se cache derrière une forme.`);
     objects.forEach((object, place) => {
       if (isConnectionLine(object) || ['frame', 'table'].includes(object.type) || !speaks(object) || object.id === line.fromId || object.id === line.toId) return;
       // Un trait peint avant une forme pleine passe derrière elle.
@@ -81,5 +92,13 @@ export function overlaps(objects) {
       if (points.some((point, index) => index && crosses(points[index - 1], point, inset(object, touch)))) found.push(`Un trait barre ${named(object)}.`);
     });
   });
+  // Les branches d’une carte mentale passent derrière les cases : une case qu’elles traversent les cache.
+  for (const branch of deriveMindMapBranches(objects)) {
+    const points = traced(connectionGeometry(branch, known).path);
+    for (const object of solids) {
+      if (object.type === 'frame' || !speaks(object) || object.id === branch.fromId || object.id === branch.toId) continue;
+      if (points.some((point, index) => index && crosses(points[index - 1], point, inset(object, touch)))) found.push(`Une branche passe sous ${named(object)}.`);
+    }
+  }
   return found;
 }

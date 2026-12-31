@@ -40,7 +40,8 @@ export async function answerBoardTemplates({ request, response, url, user, hash,
       create => create('createFromTemplate', [hash, id, input, principal, request.headers.origin, language]))) });
   }
   if (method === 'GET') {
-    await heavyReads.take(user.id);
+    // Les modèles livrés sont déjà en mémoire : parcourir toute la bibliothèque n’use pas la limite des lectures lourdes.
+    if (!id.startsWith('canevif.')) await heavyReads.take(user.id);
     const { template, scene } = templates.read(user.id, hash, id, principal, language);
     response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     response.end(`{"template":${JSON.stringify(template)},"scene":${scene}}`);

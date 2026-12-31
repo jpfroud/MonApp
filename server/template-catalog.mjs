@@ -69,7 +69,12 @@ export function readTemplateCatalog(folder = templateFolder) {
       const translations = readTranslations(folder, file, text);
       // Un modèle se cherche avec les mots de chaque langue, quelle que soit celle de la page.
       const keywords = Object.values({ french: template, ...translations }).flatMap(entry => [entry.name, entry.keywords ?? '']).join(' ').trim();
-      return { ...template, keywords, translations: Object.fromEntries(Object.entries(translations).map(([language, entry]) => [language, { ...entry, keywords }])) };
+      // `otherNames` : ses noms dans les autres langues. Un modèle cherché par son nom vient en tête, même sur une page dans une autre langue.
+      const told = entry => {
+        const otherNames = Object.values({ french: template, ...translations }).map(({ name }) => name).filter(name => name !== entry.name).join(' ');
+        return { ...entry, keywords, ...(otherNames && { otherNames }) };
+      };
+      return { ...told(template), translations: Object.fromEntries(Object.entries(translations).map(([language, entry]) => [language, told(entry)])) };
     }
     catch (error) { throw new Error(`Modèle ${file} : ${error.message}`, { cause: error }); }
   });

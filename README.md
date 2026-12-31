@@ -20,7 +20,7 @@
 - **Penser ensemble.** Post-it, formes, flèches, dessin, images, tableaux et cartes mentales sur un espace sans bord. Chacun voit les autres écrire.
 - **Animer.** Minuteur, votes, mode privé, sondages et quiz, présentation que tout le monde suit.
 - **Partager.** Un droit par personne, des liens pour des visiteurs sans compte (en HTTPS), des commentaires avec mentions.
-- **Démarrer vite.** 28 modèles, des imports PDF, Excel, Word, PowerPoint, Visio, Draw.io et Mermaid, des exports PNG, PDF, SVG, PowerPoint et CSV.
+- **Démarrer vite.** 118 modèles, des imports PDF, Excel, Word, PowerPoint, Visio, Draw.io et Mermaid, des exports PNG, PDF, SVG, PowerPoint et CSV.
 - **Administrer.** Espaces et salons, connexion d’entreprise OpenID Connect, annuaire SCIM, journal d’audit. La connexion et l’annuaire s’activent par réglage.
 - **Au choix.** Une IA compatible OpenAI, que vous branchez vous-même. Sans réglage, aucun texte ne part.
 

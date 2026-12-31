@@ -6,6 +6,9 @@ import { portableSceneLimits } from '../../server/portable-scene.mjs';
 import { layoutGridArea } from '../../server/grid-area-layout.mjs';
 import { parseTableText } from '../../server/table-text.mjs';
 import { builtTemplates } from '../../scripts/templates/build.mjs';
+import { widthMargin } from '../../scripts/templates/kit.mjs';
+import { overlaps } from '../../scripts/templates/overlaps.mjs';
+import { decodeBoardChart } from '../../server/board-chart.mjs';
 import { installTextMeasure, textWidth } from './letter-widths.mjs';
 
 installTextMeasure();
@@ -20,7 +23,8 @@ const pages = readTemplateCatalog().flatMap(template => Object.entries({ fr: tem
   .map(([language, { payload }]) => ({ name: `${template.id} (${language})`, scene: JSON.parse(payload) })));
 
 /** Lignes que prend un texte ; un mot trop long pour la largeur n’y tient pas. */
-function lines(text, width, size) {
+function lines(text, room, size) {
+  const width = room * widthMargin;
   return text.split('\n').reduce((total, paragraph) => {
     let used = 0, count = 1;
     for (const word of paragraph.split(' ')) {
@@ -43,9 +47,10 @@ test('aucun texte d’un modèle livré ne déborde, dans aucune langue', () => 
   for (const { name, scene } of pages) for (const object of scene.objects) {
     const { type, text, w, h, fontSize } = object;
     if (!text || type === 'connector') continue;
-    const fits = type === 'text' ? fittedTextHeight(object) <= h
+    const fits = type === 'text' ? fittedTextHeight({ ...object, w: w * widthMargin }) <= h
       : type === 'sticky' ? !stickyLabelOverflows(object) && stickyLabelFontSize(object) >= 15
-        : type === 'frame' ? textWidth(text, fontSize) <= w - 32
+        : type === 'chart' ? decodeBoardChart(text).rows.every(({ label }) => label.length <= 16)
+        : type === 'frame' ? textWidth(text, fontSize) <= (w - 32) * widthMargin
           : type === 'table' ? parseTableText(text).every((row, r) => row.every((cell, c) => {
             const { sizes } = readTableStyle(object.points);
             const size = fontSize ?? 18, width = sizes?.columns?.[c] ?? w / row.length, height = sizes?.rows?.[r] ?? h / parseTableText(text).length;
@@ -57,12 +62,25 @@ test('aucun texte d’un modèle livré ne déborde, dans aucune langue', () => 
   assert.deepEqual(long, []);
 });
 
+test('rien ne se recouvre dans un modèle livré : ni texte caché, ni post-it à cheval sur une zone, ni trait sur des mots', () => {
+  const hidden = pages.flatMap(({ name, scene }) => overlaps(scene.objects, new Set(scene.gridAreas?.map(({ objectId }) => objectId))).map(problem => `${name} : ${problem}`));
+  assert.deepEqual(hidden, []);
+  // Le contrôle voit bien ce qu’il annonce.
+  const note = (id, x) => ({ id, type: 'sticky', x, y: 0, w: 100, h: 100, text: id });
+  const zone = { id: 'zone', type: 'frame', x: 0, y: -80, w: 150, h: 200, text: 'Zone' };
+  assert.deepEqual(overlaps([note('a', 0), note('b', 100)]), []);
+  assert.match(overlaps([note('a', 0), note('b', 60)]).join(), /« b » couvre sticky « a »/u);
+  assert.match(overlaps([zone, { ...note('a', 100), frameParentId: 'zone' }]).join(), /dépasse/u);
+  assert.match(overlaps([zone, note('a', 20)]).join(), /ne suit pas/u);
+  assert.match(overlaps([note('a', 0), { id: 'trait', type: 'line', x: -50, y: 50, w: 300, h: 0, points: [{ x: 0, y: 0 }, { x: 300, y: 0 }] }]).join(), /Un trait barre/u);
+});
+
 test('chaque texte se lit sur son fond : contraste de 4,5 au moins', () => {
   const pale = [];
   for (const { name, scene } of pages) {
     const known = new Map(scene.objects.map(object => [object.id, object]));
     for (const object of scene.objects) {
-      if (!object.text || object.type === 'connector') continue;
+      if (!object.text || ['connector', 'chart'].includes(object.type)) continue;
       if (object.type === 'table') {
         const { fills, formats } = readTableStyle(object.points);
         parseTableText(object.text).forEach((row, r) => row.forEach((cell, c) => {

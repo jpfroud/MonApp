@@ -41,7 +41,7 @@
     "y": -88,
     "w": 295,
     "h": 44,
-    "text": "25 min · 4 à 10 personnes",
+    "text": "25 min · 4 à 10 personnes",
     "fill": "#e6edf4",
     "stroke": "#e6edf4",
     "strokeWidth": 2,
@@ -74,7 +74,7 @@
     "y": 6,
     "w": 541.3333333333334,
     "h": 58,
-    "text": "Cinq minutes : chacun écrit, une idée par post-it.",
+    "text": "Cinq minutes : chacun écrit, une idée par post-it.",
     "fontSize": 20
    },
    {
@@ -101,7 +101,7 @@
     "y": 6,
     "w": 541.3333333333334,
     "h": 58,
-    "text": "Dix minutes : on lit et on rapproche ce qui se ressemble.",
+    "text": "Dix minutes : on lit et on rapproche ce qui se ressemble.",
     "fontSize": 20
    },
    {
@@ -127,8 +127,8 @@
     "x": 1314.6666666666667,
     "y": 6,
     "w": 541.3333333333334,
-    "h": 31,
-    "text": "Dix minutes : on choisit trois décisions, pas plus.",
+    "h": 58,
+    "text": "Dix minutes : on choisit trois décisions, pas plus.",
     "fontSize": 20
    },
    {
