@@ -34,7 +34,7 @@ const emptyCounts = (): Counts => ({ sticky: 0, shape: 0, text: 0, line: 0, area
 export async function expand(file: File, signal?: AbortSignal): Promise<{ files: File[]; left: number }> {
   if (!file.size || file.size > boardFileLimits.bytes || await fileKind(file) !== 'zip') return { files: [file], left: 0 };
   const unpacked = await unpackAll(new Uint8Array(await file.arrayBuffer()), breather(signal)), files = unpacked.files.map(({ name, bytes }) => new File([bytes as BlobPart], name));
-  if (unpacked.unreadable) throw new Error(t('Cette archive ne s’ouvre pas ici. Décompressez-la, puis déposez le PDF seul.'));
+  if (unpacked.unreadable) throw new Error(t('Cette archive ne s’ouvre pas ici. Décompressez-la, puis déposez ses fichiers un par un.'));
   if (!files.length && unpacked.left) throw new Error(t('Les fichiers de cette archive dépassent {max} Mio une fois ouverts. Déposez-les un par un.', { max: boardFileLimits.bytes / 1024 ** 2 }));
   if (!files.length) throw new Error(t('Cette archive ne contient ni PDF ni CSV. Dans Mural, choisissez le format « PDF file ».'));
   return { files, left: unpacked.left };
@@ -145,10 +145,10 @@ function breather(signal?: AbortSignal) {
 /** Délai compté page visible seulement : dans un onglet caché, le navigateur suspend le dessin, et la lecture reprend au retour. */
 function visibleDeadline(seconds: number) {
   const controller = new AbortController();
-  // Le temps passé, et non les battements : une page occupée en saute.
+  // Le temps passé, et non les battements : une page occupée en saute. Un ordinateur en veille ne compte que trente secondes.
   let spent = 0, since = performance.now();
-  const count = () => { const now = performance.now(); if (!document.hidden) spent += now - since; since = now; if (spent >= seconds * 1000) controller.abort(); };
-  const shown = () => { if (document.hidden) spent += performance.now() - since; since = performance.now(); };
+  const count = () => { const now = performance.now(); if (!document.hidden) spent += Math.min(now - since, 30_000); since = now; if (spent >= seconds * 1000) controller.abort(); };
+  const shown = () => { if (document.hidden) spent += Math.min(performance.now() - since, 30_000); since = performance.now(); };
   const clock = window.setInterval(count, 1000);
   document.addEventListener('visibilitychange', shown);
   return { signal: controller.signal, stop: () => { window.clearInterval(clock); document.removeEventListener('visibilitychange', shown); } };

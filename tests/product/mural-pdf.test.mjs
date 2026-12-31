@@ -1,3 +1,4 @@
+import { deflateRawSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { zipSync, strToU8 } from 'fflate';
@@ -237,10 +238,10 @@ test('archive : un PDF d’abord, un CSV sinon, et jamais plus que les limites',
   const stored = zipSync({ 'a.pdf': [new Uint8Array(500_000), { level: 0 }] }), entry = view => view.getUint32(view.byteLength - 6, true);
   const short = stored.slice(), shortView = new DataView(short.buffer);
   shortView.setUint32(entry(shortView) + 24, 10, true);
-  assert.deepEqual((await unpackAll(short)).files, []);
+  assert.equal((await unpackAll(short)).unreadable, true);
   const locator = new Uint8Array(stored.length + 20), cut = stored.length - 22;
   locator.set(stored.subarray(0, cut)); new DataView(locator.buffer).setUint32(cut, 0x07064b50, true); locator.set(stored.subarray(cut), cut + 20);
-  assert.deepEqual((await unpackAll(locator)).files, []);
+  assert.equal((await unpackAll(locator)).unreadable, true);
   const big = zipSync({ 'a.pdf': [new Uint8Array(30 * 1024 * 1024), { level: 0 }] }), start = entry(new DataView(big.buffer)), record = big.subarray(start, big.length - 22), copies = 9;
   const piled = new Uint8Array(start + record.length * copies + 22);
   piled.set(big.subarray(0, start));
@@ -253,12 +254,40 @@ test('archive : un PDF d’abord, un CSV sinon, et jamais plus que les limites',
   assert.deepEqual((await unpackAll(new Uint8Array([0x50, 0x4b, 3, 4]))).files, []);
   // Deux fichiers du même nom, dans deux dossiers ou au même endroit : aucun ne disparaît sans être dit.
   assert.deepEqual((await unpackAll(zipSync({ 'a/mural.pdf': strToU8('%PDF un'), 'b/mural.pdf': strToU8('%PDF deux') }))).files.map(({ bytes }) => bytes.length), [7, 9]);
-  // Un seul bloc très comprimé qui annonce un octet : le travail s’arrête au premier morceau, sans dérouler les 60 Mio.
-  const bomb = zipSync({ 'a.pdf': new Uint8Array(60 * 1024 * 1024) }), bombView = new DataView(bomb.buffer);
-  bombView.setUint32(entry(bombView) + 24, 1, true);
+  // Un seul bloc très comprimé : honnête, il s’ouvre en rendant la main ; s’il annonce un octet, tout s’arrête au premier morceau.
+  const bomb = zipSync({ 'a.pdf': new Uint8Array(60 * 1024 * 1024) }), bombView = new DataView(bomb.buffer), refused = { files: [], left: 0, unreadable: true };
   let pieces = 0;
-  assert.deepEqual(await unpackAll(bomb, () => { pieces += 1; }), { files: [], left: 0, unreadable: true });
+  const pause = () => { pieces += 1; };
+  assert.equal((await unpackAll(bomb, pause)).files[0].bytes.length, 60 * 1024 * 1024);
+  assert.ok(pieces > 100, `${pieces} morceaux`);
+  bombView.setUint32(entry(bombView) + 24, 1, true);
+  pieces = 0;
+  assert.deepEqual(await unpackAll(bomb, pause), refused);
   assert.equal(pieces, 0);
+  /** Une archive d’une seule entrée, écrite à la main : son flux, ses tailles et ses drapeaux sont ce que l’essai veut. */
+  const archive = (stream, announced, { name = 'a.pdf', flags = 0, size = stream.length, method = 8, comment = '' } = {}) => {
+    const label = Buffer.from(name), local = Buffer.alloc(30), row = Buffer.alloc(46), end = Buffer.alloc(22);
+    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(flags, 6); local.writeUInt16LE(method, 8); local.writeUInt16LE(label.length, 26);
+    row.writeUInt32LE(0x02014b50, 0); row.writeUInt16LE(flags, 8); row.writeUInt16LE(method, 10); row.writeUInt32LE(size, 20); row.writeUInt32LE(announced, 24); row.writeUInt16LE(label.length, 28);
+    const at = 30 + label.length + stream.length;
+    end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(1, 8); end.writeUInt16LE(1, 10); end.writeUInt32LE(46 + label.length, 12); end.writeUInt32LE(at, 16); end.writeUInt16LE(comment.length, 20);
+    return new Uint8Array(Buffer.concat([local, label, stream, row, label, end, Buffer.from(comment)]));
+  };
+  const sound = Buffer.from('%PDF-1.7 bonjour'), packed = deflateRawSync(sound);
+  // Ce qu’écrivent les outils courants : tailles données après le contenu, nom en UTF-8 non déclaré, dossier à la manière de Windows, commentaire.
+  const usual = await unpackAll(archive(packed, sound.length, { flags: 8, name: 'Dossier\\Réunion.pdf', comment: 'fait ici' }));
+  assert.deepEqual(usual.files.map(({ name, bytes }) => [name, Buffer.from(bytes).toString()]), [['Réunion.pdf', sound.toString()]]);
+  // Une table de codes impossible, répétée : un décompresseur écrit en JavaScript peut y passer très longtemps.
+  const impossible = Buffer.concat(Array.from({ length: 4000 }, () => Buffer.from([0x05, 0xe0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff])));
+  for (const [what, bytes] of Object.entries({
+    'données après la fin': archive(Buffer.concat([packed, Buffer.alloc(1 << 20)]), sound.length),
+    'flux coupé': archive(packed.subarray(0, 8), sound.length),
+    'table impossible': archive(impossible, 1000),
+    'entrée chiffrée': archive(packed, sound.length, { flags: 1 }),
+    'taille ZIP64': archive(packed, 0xffffffff),
+    'taille au-delà du fichier': archive(packed, sound.length, { size: 5_000_000 }),
+    'méthode inconnue': archive(packed, sound.length, { method: 14 }),
+  })) assert.deepEqual(await unpackAll(bytes), refused, what);
   // Une annulation arrête la lecture au lieu de passer pour une archive abîmée.
   await assert.rejects(unpackAll(zipSync({ 'a.pdf': new Uint8Array(20 * 1024 * 1024) }), () => { throw new DOMException('stop', 'AbortError'); }), { name: 'AbortError' });
 });
