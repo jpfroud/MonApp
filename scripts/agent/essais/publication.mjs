@@ -16,8 +16,8 @@ export async function publishHere({ files, folder, version, work }) {
   const updater = join(served, 'mise-a-jour.ps1');
   writeFileSync(updater, publication.script(readFileSync(updater, 'utf8')));
   // Sa somme suit : installer.ps1 compare chaque fichier à SHA256SUMS avant de lancer quoi que ce soit.
-  const sums = join(served, 'SHA256SUMS');
-  writeFileSync(sums, readFileSync(sums, 'utf8').replace(/^[0-9a-f]{64}(?= {2}mise-a-jour\.ps1$)/mu, () => createHash('sha256').update(readFileSync(updater)).digest('hex')));
+  const listed = join(served, 'SHA256SUMS');
+  writeFileSync(listed, readFileSync(listed, 'utf8').replace(/^[0-9a-f]{64}(?= {2}mise-a-jour\.ps1$)/mu, () => createHash('sha256').update(readFileSync(updater)).digest('hex')));
   publication.publish(version, '2026-01-01T10:00:00Z', served);
   publication.latest = version;
   publication.files[`v${version}/installer.ps1`] = towards(readFileSync(join(files, 'installer.ps1'), 'utf8'), publication.base, home);
