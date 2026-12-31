@@ -125,8 +125,12 @@ async function revealAll(page) {
 
 async function withWorkshop(browser, size, run, extraObjects, readIntro) {
   const cleanup = [];
+  let stopped;
   try { await run(await openWorkshop(browser, cleanup, size, extraObjects, readIntro)); }
-  finally { for (const close of cleanup.reverse()) await close(); }
+  catch (error) { stopped = { error }; }
+  // Une fermeture qui échoue après la limite de temps ne cache pas l’étape où l’essai s’est arrêté.
+  for (const close of cleanup.reverse()) await close().catch(error => { stopped ??= { error }; });
+  if (stopped) throw stopped.error;
 }
 
 test('each person writes on the board while the others only receive an outline until the reveal', async ({ browser }) => {
