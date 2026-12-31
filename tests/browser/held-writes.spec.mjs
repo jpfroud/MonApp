@@ -25,6 +25,34 @@ async function pair({ page, browser, baseURL }, objects) {
     async back() { link.up(); await live(page); } };
 }
 
+for (const [moment, wait] of [['à l’instant où une autre note s’ouvre', 0], ['pendant qu’une autre note attend sa première lettre', 2500]]) {
+  test(`texte refusé, sa fenêtre s’ouvre ${moment} : les lettres suivantes ne se perdent pas`, async ({ page, browser, baseURL }) => {
+    const refused = note(-500);
+    const f = await pair({ page, browser, baseURL }, [refused]);
+    const editor = page.getByTestId('canvas-text-editor'), given = page.getByRole('dialog', { name: /^Textes? non ajoutés?$/u });
+    try {
+      f.link.hold();
+      await f.write({ kind: 'delete', objectId: refused.id });
+      await page.mouse.dblclick(...f.at(-420));
+      await expect(editor).toBeFocused();
+      await page.keyboard.press('Control+End');
+      await page.keyboard.type(' refusé');
+      await page.mouse.click(...f.at(0, 300));
+      await expect.poll(() => f.link.waiting('error')).toBe(1);
+      await page.mouse.dblclick(...f.at(200, -100));
+      await expect(editor).toBeFocused();
+      await page.waitForTimeout(wait);
+      f.link.resume();
+      if (wait) await expect(given).toBeVisible();
+      else await page.waitForTimeout(150);
+      await page.keyboard.type('Suite', { delay: 30 });
+      await expect(given.getByRole('textbox')).toHaveValue(wait ? /^Note refusé\n\nSuite$/u : 'Note refusé');
+      await given.getByRole('button', { name: 'Fermer', exact: true }).last().click();
+      if (!wait) await expect.poll(async () => { await page.keyboard.press('Escape'); return (await f.read()).map(({ text }) => text); }).toEqual(['Suite']);
+    } finally { await f.close(); }
+  });
+}
+
 test('trois post-it supprimés hors ligne : celui qu’une autre personne a récrit reste, et la page le dit', async ({ page, browser, baseURL }) => {
   const notes = [note(-300), note(-100), note(100)];
   const f = await pair({ page, browser, baseURL }, notes);

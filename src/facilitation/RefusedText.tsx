@@ -1,10 +1,14 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Dialog } from '../ui';
 import './facilitation.css';
 import { plural, t } from '../i18n/text.ts';
+import { fieldOpen } from '../typing/unasked-close.ts';
 
 /** Textes restés sans enregistrement : l’outil a été masqué, ou le plan s’est fermé. La fenêtre s’ouvre pendant la frappe. */
-export default function RefusedText({ texts, reason, close }: { texts: readonly string[]; reason: string; close: () => void }) {
+export default function RefusedText({ texts, reason, close, tookKeyboard }: { texts: readonly string[]; reason: string; close: () => void; tookKeyboard?: () => void }) {
+  /** Lu avant que la fenêtre prenne le clavier : quelqu’un écrivait, ou allait écrire. */
+  const [interrupts] = useState(fieldOpen);
+  useLayoutEffect(() => { if (interrupts) tookKeyboard?.(); }, []);
   const [copied, setCopied] = useState<string | false>();
   const field = useRef<HTMLTextAreaElement>(null);
   const text = texts.join('\n\n');

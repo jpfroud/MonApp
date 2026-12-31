@@ -24,8 +24,12 @@ export const typedWithin = (delay: number) => performance.now() - last < delay;
 /** Un champ où l’on écrit a le clavier. */
 export const fieldOpen = () => takesText(document.activeElement);
 
-/** Vrai au milieu d’une phrase : un champ ouvert a reçu une lettre à l’instant. */
-export const writingNow = () => typedWithin(pause) && takesText(document.activeElement);
+/** Le temps de poser les doigts : un champ qui vient de s’ouvrir attend sa première lettre. */
+const settling = 1500;
+let opened = Number.NEGATIVE_INFINITY;
+
+/** Vrai au milieu d’une phrase, ou juste avant : un champ ouvert a reçu une lettre, ou le clavier, à l’instant. */
+export const writingNow = () => (typedWithin(pause) || performance.now() - opened < settling) && takesText(document.activeElement);
 
 /** La personne vient elle-même d’annuler, de quitter ou de toucher une commande : ce qui se ferme alors vient d’elle. */
 let asked = false;
@@ -148,6 +152,7 @@ export function watchUnaskedClose() {
   }, true);
   // Une dictée ou un accent composé n’annoncent pas toujours une touche.
   window.addEventListener('beforeinput', event => { if (!event.inputType.startsWith('history')) asked = false; }, true);
+  window.addEventListener('focusin', event => { if (event.target instanceof Element && takesText(event.target)) opened = performance.now(); }, true);
   window.addEventListener('focusin', event => { if (event.target instanceof Element && event.target !== quitted && takesText(event.target)) { writing = event.target; asked = false; } }, true);
   window.addEventListener('pointerdown', ({ target }) => {
     asked = target !== document.activeElement && !(target instanceof HTMLCanvasElement);
