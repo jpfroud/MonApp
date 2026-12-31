@@ -1,0 +1,20 @@
+{
+ "name": "The team garden",
+ "description": "What is blooming, what is growing, what is choking and what to plant: a picture of the team, with no project jargon.",
+ "guide": "30–45 min · 4–12 people",
+ "keywords": "retrospective metaphor flowers thorns buds seeds weeds growth",
+ "texts": {
+  "Le jardin de l’équipe": "The team garden",
+  "Imaginez votre équipe comme un jardin. Commencez par les fleurs : on oublie souvent de les regarder.": "Picture your team as a garden. Start with the flowers: we often forget to look at them.",
+  "30 à 45 min · 4 à 12 personnes": "30–45 min · 4–12 people",
+  "Notre jardin ce trimestre": "Our garden this quarter",
+  "Les fleurs : ce qui va bien": "Flowers: what is going well",
+  "Notre entraide": "How we help each other",
+  "Les bourgeons : ce qui promet": "Buds: what looks promising",
+  "Le nouvel outil de suivi": "The new tracking tool",
+  "Les herbes folles : ce qui étouffe": "Weeds: what is choking us",
+  "Les tâches sans responsable": "Tasks nobody owns",
+  "Les graines : ce que nous plantons pour la prochaine saison": "Seeds: what we plant for next season",
+  "Une idée, qui l’arrose et jusqu’à quand": "An idea, who waters it and until when"
+ }
+}

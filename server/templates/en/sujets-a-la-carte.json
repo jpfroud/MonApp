@@ -1,0 +1,28 @@
+{
+ "name": "Agenda-free meeting",
+ "description": "Everyone suggests a topic, the group votes, then you talk for eight minutes per topic, most wanted first.",
+ "guide": "45 min to 1 h · 4–12 people",
+ "keywords": "participant-led topics open discussion community of practice lean",
+ "texts": {
+  "1": "1",
+  "2": "2",
+  "3": "3",
+  "Réunion sans ordre du jour": "Agenda-free meeting",
+  "L’ordre du jour se construit en cinq minutes, avec ceux qui sont là. Un sujet par post-it, écrit comme une question.": "The agenda takes five minutes to build, with whoever is in the room. One topic per note, written as a question.",
+  "45 min à 1 h · 4 à 12 personnes": "45 min to 1 h · 4–12 people",
+  "Cinq minutes pour proposer, trois votes par personne.": "Five minutes to suggest topics, three votes each.",
+  "Huit minutes par sujet. Le minuteur sonne : on vote pour continuer ou passer.": "Eight minutes per topic. When the timer rings, vote to go on or move on.",
+  "Avant de changer de sujet, on note ce que l’on retient.": "Before the next topic, write down what you take away.",
+  "À discuter": "To discuss",
+  "Comment mieux accueillir les nouveaux ?": "How could we welcome newcomers better?",
+  "Que faire de nos réunions du lundi ?": "What should we do with our Monday meetings?",
+  "En discussion": "Discussing now",
+  "Glissez ici le sujet du moment": "Drag the current topic here",
+  "Encore huit minutes ?": "Eight more minutes?",
+  "Oui, on continue": "Yes, keep going",
+  "Peu importe": "Either way",
+  "Non, au suivant": "No, next topic",
+  "Discuté : ce que l’on retient": "Discussed: what we keep",
+  "Une idée à garder, une action, un nom": "One idea to keep, one action, one name"
+ }
+}

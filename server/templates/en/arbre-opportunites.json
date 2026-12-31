@@ -1,0 +1,30 @@
+{
+ "name": "Opportunity tree",
+ "description": "Connect a target outcome to the needs you found, then to solutions and the experiments that test them.",
+ "guide": "1 h to 1 h 30 min · 2–6 people",
+ "keywords": "product discovery opportunity solution needs experiments outcome tree",
+ "texts": {
+  "Arbre des opportunités": "Opportunity tree",
+  "Une opportunité est un besoin entendu chez un usager, jamais une fonction déguisée. Comparez toujours plusieurs solutions.": "An opportunity is a need you heard from a user, never a feature in disguise. Always compare several solutions.",
+  "1 h à 1 h 30 · 2 à 6 personnes": "1 h to 1 h 30 min · 2–6 people",
+  "Résultat": "Outcome",
+  "Besoins": "Needs",
+  "Solutions": "Solutions",
+  "Essais": "Experiments",
+  "Deux fois plus de dossiers complets du premier coup": "Twice as many files complete the first time",
+  "« Je ne sais pas quel papier fournir »": "“I don’t know which document to send”",
+  "« Je ne peux pas scanner »": "“I can’t scan things”",
+  "Un besoin à écouter": "A need to listen for",
+  "Une liste selon la situation": "A list based on the situation",
+  "Des exemples en photo": "Photo examples",
+  "Photo avec le téléphone": "Photo with the phone",
+  "Aide à l’accueil": "Help at the front desk",
+  "Une page papier, cinq usagers": "A paper page, five users",
+  "Trois photos affichées": "Three photos on the wall",
+  "Un essai avec dix téléphones": "A trial with ten phones",
+  "Une matinée d’aide": "A morning of help",
+  "L’essai que nous lançons cette semaine": "The experiment we run this week",
+  "Ce qui nous ferait abandonner la solution": "What would make us drop the solution",
+  "Qui s’en occupe": "Who is on it"
+ }
+}

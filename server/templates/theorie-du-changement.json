@@ -1,0 +1,523 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Du moyen à l’effet",
+ "description": "Relier ce que l’on investit, ce que l’on fait et ce que cela change vraiment, avec les hypothèses à vérifier.",
+ "category": "strategy",
+ "also": [
+  "project",
+  "services"
+ ],
+ "guide": "1 h à 2 h · 3 à 10 personnes",
+ "keywords": "théorie du changement chaîne de résultats impact effets évaluation politique publique",
+ "scene": {
+  "objects": [
+   {
+    "id": "30a4e28f-d153-5c07-a65e-7838fb36f87c",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 2000,
+    "h": 80,
+    "text": "Du moyen à l’effet",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "19733233-cca3-5ccf-aea9-61268dcf3615",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 2000,
+    "h": 37,
+    "text": "Commencez à droite, par le changement voulu, et remontez en demandant : « que faut-il pour cela ? ».",
+    "fontSize": 24
+   },
+   {
+    "id": "c6eeb2c4-cee1-5880-add8-f88fc70003c0",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 306,
+    "h": 44,
+    "text": "1 h à 2 h · 3 à 10 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "d15be68e-16eb-52fd-a1df-c7244d1403fb",
+    "type": "frame",
+    "x": 0,
+    "y": 0,
+    "w": 384,
+    "h": 700,
+    "text": "Nos moyens",
+    "fill": "#f5f7f9",
+    "stroke": "#e3e9ee",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "63290fa5-da14-5165-ae15-f502343c12ff",
+    "type": "frame",
+    "x": 404,
+    "y": 0,
+    "w": 384,
+    "h": 700,
+    "text": "Nos actions",
+    "fill": "#f0f6fe",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "9b209a2d-4092-5fd2-a7a5-606b25de719e",
+    "type": "frame",
+    "x": 808,
+    "y": 0,
+    "w": 384,
+    "h": 700,
+    "text": "Résultats directs",
+    "fill": "#ecfaf8",
+    "stroke": "#c2ece6",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "87bdef2c-9a66-5895-aefa-64c303fab2a7",
+    "type": "frame",
+    "x": 1212,
+    "y": 0,
+    "w": 384,
+    "h": 700,
+    "text": "Effets",
+    "fill": "#f1faf2",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "ff2b2f43-186d-54fc-ad8f-8f4d7063ec2b",
+    "type": "frame",
+    "x": 1616,
+    "y": 0,
+    "w": 384,
+    "h": 700,
+    "text": "Le changement",
+    "fill": "#f7f3fd",
+    "stroke": "#e2d6f9",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "e5461c3f-565b-5db3-a0d4-7c30caf80ae2",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 214,
+    "y": 764,
+    "w": 360,
+    "h": 150,
+    "text": "Si les animateurs restent toute l’année",
+    "fill": "#fffbe6",
+    "stroke": "#d9b200",
+    "strokeWidth": 2,
+    "textColor": "#5c4a00",
+    "fontSize": 22,
+    "textAlign": "center"
+   },
+   {
+    "id": "95505b4e-6792-5f40-a1d3-c11bdd82ceaf",
+    "type": "rect",
+    "shape": "triangle",
+    "x": 366,
+    "y": 712,
+    "w": 56,
+    "h": 44,
+    "text": "",
+    "fill": "#d9b200",
+    "stroke": "#d9b200",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center"
+   },
+   {
+    "id": "4f19a52f-45e6-5186-a51c-10a357c7c288",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 618,
+    "y": 764,
+    "w": 360,
+    "h": 150,
+    "text": "Notre hypothèse : si…",
+    "fill": "#fffbe6",
+    "stroke": "#d9b200",
+    "strokeWidth": 2,
+    "textColor": "#5c4a00",
+    "fontSize": 22,
+    "textAlign": "center"
+   },
+   {
+    "id": "a252ad49-a210-5fb0-af77-8d3712828ee3",
+    "type": "rect",
+    "shape": "triangle",
+    "x": 770,
+    "y": 712,
+    "w": 56,
+    "h": 44,
+    "text": "",
+    "fill": "#d9b200",
+    "stroke": "#d9b200",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center"
+   },
+   {
+    "id": "b3fb5a3d-2d58-54bd-a85a-bac919397238",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1022,
+    "y": 764,
+    "w": 360,
+    "h": 150,
+    "text": "Si elles s’exercent chez elles entre deux ateliers",
+    "fill": "#fffbe6",
+    "stroke": "#d9b200",
+    "strokeWidth": 2,
+    "textColor": "#5c4a00",
+    "fontSize": 22,
+    "textAlign": "center"
+   },
+   {
+    "id": "3c4ad00b-4ca5-5754-ab1f-972ab67914d5",
+    "type": "rect",
+    "shape": "triangle",
+    "x": 1174,
+    "y": 712,
+    "w": 56,
+    "h": 44,
+    "text": "",
+    "fill": "#d9b200",
+    "stroke": "#d9b200",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center"
+   },
+   {
+    "id": "146e7950-d0b5-5225-af1f-b86a0f73a584",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1426,
+    "y": 764,
+    "w": 360,
+    "h": 150,
+    "text": "Notre hypothèse : si…",
+    "fill": "#fffbe6",
+    "stroke": "#d9b200",
+    "strokeWidth": 2,
+    "textColor": "#5c4a00",
+    "fontSize": 22,
+    "textAlign": "center"
+   },
+   {
+    "id": "c49ae0b7-263e-5108-afb3-bd20cfe1cf05",
+    "type": "rect",
+    "shape": "triangle",
+    "x": 1578,
+    "y": 712,
+    "w": 56,
+    "h": 44,
+    "text": "",
+    "fill": "#d9b200",
+    "stroke": "#d9b200",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center"
+   },
+   {
+    "id": "f47ae85d-dd8c-5609-a6a3-b569f42f56f4",
+    "type": "table",
+    "x": 0,
+    "y": 946,
+    "w": 2000,
+    "h": 272,
+    "text": "canevif/table\n[[\"Comment saurons-nous que cela marche ?\",\"Où trouver l’information\",\"Aujourd’hui\",\"Notre but\"],[\"Part des personnes autonomes après trois mois\",\"Un appel de cinq minutes\",\"20 %\",\"60 %\"],[\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 700
+     },
+     {
+      "x": 2304257,
+      "y": 500
+     },
+     {
+      "x": 2304513,
+      "y": 400
+     },
+     {
+      "x": 2304769,
+      "y": 400
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 72
+     },
+     {
+      "x": 2330113,
+      "y": 72
+     },
+     {
+      "x": 2330369,
+      "y": 72
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 5992579
+     },
+     {
+      "x": 511,
+      "y": 5992579
+     },
+     {
+      "x": 767,
+      "y": 5992579
+     },
+     {
+      "x": 1023,
+      "y": 5992579
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     },
+     {
+      "x": 2561023,
+      "y": 16777215
+     },
+     {
+      "x": 5120769,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "0bb76091-37a5-5dd8-ad06-6bc662897116",
+    "type": "sticky",
+    "x": 24,
+    "y": 80,
+    "w": 336,
+    "h": 180,
+    "text": "Deux animateurs",
+    "fill": "#e3e9ee",
+    "frameParentId": "d15be68e-16eb-52fd-a1df-c7244d1403fb"
+   },
+   {
+    "id": "609b624c-1d71-5eb6-a672-48782eb087dd",
+    "type": "sticky",
+    "x": 24,
+    "y": 280,
+    "w": 336,
+    "h": 180,
+    "text": "Un local prêté",
+    "fill": "#e3e9ee",
+    "frameParentId": "d15be68e-16eb-52fd-a1df-c7244d1403fb"
+   },
+   {
+    "id": "f1c850a9-7625-5f57-a4ad-73c371a61498",
+    "type": "sticky",
+    "x": 24,
+    "y": 480,
+    "w": 336,
+    "h": 180,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "d15be68e-16eb-52fd-a1df-c7244d1403fb"
+   },
+   {
+    "id": "6e06175d-4a3d-5d1f-a0e6-90d88cfe0805",
+    "type": "sticky",
+    "x": 428,
+    "y": 80,
+    "w": 336,
+    "h": 180,
+    "text": "Un atelier par semaine",
+    "fill": "#cfe4fb",
+    "frameParentId": "63290fa5-da14-5165-ae15-f502343c12ff"
+   },
+   {
+    "id": "3ad50465-b187-5c79-a10e-5d4865462fab",
+    "type": "sticky",
+    "x": 428,
+    "y": 280,
+    "w": 336,
+    "h": 180,
+    "text": "Un prêt d’ordinateurs",
+    "fill": "#cfe4fb",
+    "frameParentId": "63290fa5-da14-5165-ae15-f502343c12ff"
+   },
+   {
+    "id": "71dd7b33-9cf8-59ca-ab81-f7eaad6f261e",
+    "type": "sticky",
+    "x": 428,
+    "y": 480,
+    "w": 336,
+    "h": 180,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "63290fa5-da14-5165-ae15-f502343c12ff"
+   },
+   {
+    "id": "0b1e4ad6-0ae8-5938-aa95-adedd5a2a5e4",
+    "type": "sticky",
+    "x": 832,
+    "y": 80,
+    "w": 336,
+    "h": 180,
+    "text": "120 personnes formées",
+    "fill": "#c2ece6",
+    "frameParentId": "9b209a2d-4092-5fd2-a7a5-606b25de719e"
+   },
+   {
+    "id": "dbbaecd2-6fd5-5dca-a309-b29f10216948",
+    "type": "sticky",
+    "x": 832,
+    "y": 280,
+    "w": 336,
+    "h": 180,
+    "text": "40 ordinateurs prêtés",
+    "fill": "#c2ece6",
+    "frameParentId": "9b209a2d-4092-5fd2-a7a5-606b25de719e"
+   },
+   {
+    "id": "01dcf6a4-1dc5-53d8-aebb-c05bb6f43956",
+    "type": "sticky",
+    "x": 832,
+    "y": 480,
+    "w": 336,
+    "h": 180,
+    "text": "",
+    "fill": "#c2ece6",
+    "frameParentId": "9b209a2d-4092-5fd2-a7a5-606b25de719e"
+   },
+   {
+    "id": "b5a89d4e-9e3f-5f21-a7f4-d862e310e497",
+    "type": "sticky",
+    "x": 1236,
+    "y": 80,
+    "w": 336,
+    "h": 180,
+    "text": "Elles font leurs démarches seules",
+    "fill": "#c9edcf",
+    "frameParentId": "87bdef2c-9a66-5895-aefa-64c303fab2a7"
+   },
+   {
+    "id": "ec7de318-2451-5929-a62f-8929845efc28",
+    "type": "sticky",
+    "x": 1236,
+    "y": 280,
+    "w": 336,
+    "h": 180,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "87bdef2c-9a66-5895-aefa-64c303fab2a7"
+   },
+   {
+    "id": "a1c14f5a-8853-5996-aef0-069dd1afb670",
+    "type": "sticky",
+    "x": 1236,
+    "y": 480,
+    "w": 336,
+    "h": 180,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "87bdef2c-9a66-5895-aefa-64c303fab2a7"
+   },
+   {
+    "id": "93fc7d92-4e40-51a5-ac65-97818aed6e9d",
+    "type": "sticky",
+    "x": 1640,
+    "y": 80,
+    "w": 336,
+    "h": 180,
+    "text": "Plus personne n’est exclu du numérique",
+    "fill": "#e2d6f9",
+    "frameParentId": "ff2b2f43-186d-54fc-ad8f-8f4d7063ec2b"
+   },
+   {
+    "id": "941d70d1-90cf-5398-a3d2-4706ad5cd2bc",
+    "type": "sticky",
+    "x": 1640,
+    "y": 280,
+    "w": 336,
+    "h": 180,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "ff2b2f43-186d-54fc-ad8f-8f4d7063ec2b"
+   },
+   {
+    "id": "6b48867a-aa1a-5f76-ab5d-5101e9b4bd00",
+    "type": "sticky",
+    "x": 1640,
+    "y": 480,
+    "w": 336,
+    "h": 180,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "ff2b2f43-186d-54fc-ad8f-8f4d7063ec2b"
+   }
+  ]
+ }
+}

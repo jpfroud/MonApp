@@ -1,0 +1,554 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Découpage d’un projet",
+ "description": "Découper un gros projet en lots, puis en tâches assez petites pour être confiées et suivies.",
+ "category": "planning",
+ "also": [
+  "project",
+  "diagrams"
+ ],
+ "guide": "45 min à 1 h 30 · 2 à 8 personnes",
+ "keywords": "wbs lots tâches livrables arborescence structure organigramme des tâches",
+ "scene": {
+  "objects": [
+   {
+    "id": "a60d93a5-6ca3-5264-abf8-461eb8530612",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 2000,
+    "h": 80,
+    "text": "Découpage d’un projet",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "d348ae0d-4ddf-519c-a3fc-d58d8d402304",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 2000,
+    "h": 37,
+    "text": "Découpez par résultat, pas par service. Une tâche est assez petite quand une seule personne peut la finir en une semaine.",
+    "fontSize": 24
+   },
+   {
+    "id": "5e1798d7-a749-5ad8-af2e-f16bc35026e9",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 364,
+    "h": 44,
+    "text": "45 min à 1 h 30 · 2 à 8 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "60ab294f-55e1-5e92-ac74-9463a1ff2578",
+    "type": "rect",
+    "mindMapParentId": null,
+    "x": 300,
+    "y": 0,
+    "w": 1400,
+    "h": 100,
+    "shape": "rounded-rectangle",
+    "fill": "#1f3547",
+    "stroke": "#1f3547",
+    "strokeWidth": 2,
+    "text": "Organiser la fête du quartier",
+    "fontSize": 30,
+    "fontWeight": "bold",
+    "textColor": "#ffffff",
+    "textAlign": "center"
+   },
+   {
+    "id": "d9bf3e3a-66f2-5db8-ad1e-cd7b5aaae576",
+    "type": "rect",
+    "mindMapParentId": "60ab294f-55e1-5e92-ac74-9463a1ff2578",
+    "x": 0,
+    "y": 210,
+    "w": 384,
+    "h": 80,
+    "shape": "rounded-rectangle",
+    "fill": "#ffffff",
+    "stroke": "#2f9e5b",
+    "strokeWidth": 2,
+    "text": "1. Lieu",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textColor": "#1f3547",
+    "textAlign": "center"
+   },
+   {
+    "id": "2e9108fd-5fd4-5db9-aec9-1918c81075a3",
+    "type": "frame",
+    "x": 0,
+    "y": 340,
+    "w": 384,
+    "h": 660,
+    "text": "Tâches",
+    "fill": "#f0f6fe",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "c356eead-f37f-5ce8-aa1d-e92a68ab92a5",
+    "type": "rect",
+    "mindMapParentId": "60ab294f-55e1-5e92-ac74-9463a1ff2578",
+    "x": 404,
+    "y": 210,
+    "w": 384,
+    "h": 80,
+    "shape": "rounded-rectangle",
+    "fill": "#ffffff",
+    "stroke": "#d9413b",
+    "strokeWidth": 2,
+    "text": "2. Repas",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textColor": "#1f3547",
+    "textAlign": "center"
+   },
+   {
+    "id": "402c6b4f-c024-54a6-ab13-78d0014972e2",
+    "type": "frame",
+    "x": 404,
+    "y": 340,
+    "w": 384,
+    "h": 660,
+    "text": "Tâches",
+    "fill": "#fff5eb",
+    "stroke": "#ffdcb8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "ae5ca8e1-d638-5847-abbe-7abb99602c78",
+    "type": "rect",
+    "mindMapParentId": "60ab294f-55e1-5e92-ac74-9463a1ff2578",
+    "x": 808,
+    "y": 210,
+    "w": 384,
+    "h": 80,
+    "shape": "rounded-rectangle",
+    "fill": "#ffffff",
+    "stroke": "#d6478f",
+    "strokeWidth": 2,
+    "text": "3. Animation",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textColor": "#1f3547",
+    "textAlign": "center"
+   },
+   {
+    "id": "c2500cb0-b8f8-5363-a28b-ede00b2e3785",
+    "type": "frame",
+    "x": 808,
+    "y": 340,
+    "w": 384,
+    "h": 660,
+    "text": "Tâches",
+    "fill": "#f7f3fd",
+    "stroke": "#e2d6f9",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "6e0c0c9f-1ac9-5173-ae0a-2f703b5db302",
+    "type": "rect",
+    "mindMapParentId": "60ab294f-55e1-5e92-ac74-9463a1ff2578",
+    "x": 1212,
+    "y": 210,
+    "w": 384,
+    "h": 80,
+    "shape": "rounded-rectangle",
+    "fill": "#ffffff",
+    "stroke": "#139a9a",
+    "strokeWidth": 2,
+    "text": "4. Annonce",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textColor": "#1f3547",
+    "textAlign": "center"
+   },
+   {
+    "id": "ab00df07-95a4-543f-a6df-052e98e8e0be",
+    "type": "frame",
+    "x": 1212,
+    "y": 340,
+    "w": 384,
+    "h": 660,
+    "text": "Tâches",
+    "fill": "#ecfaf8",
+    "stroke": "#c2ece6",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "ef540386-0f85-51ba-a4b0-759635a3ff7c",
+    "type": "rect",
+    "mindMapParentId": "60ab294f-55e1-5e92-ac74-9463a1ff2578",
+    "x": 1616,
+    "y": 210,
+    "w": 384,
+    "h": 80,
+    "shape": "rounded-rectangle",
+    "fill": "#ffffff",
+    "stroke": "#7b52d3",
+    "strokeWidth": 2,
+    "text": "5. Sécurité",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textColor": "#1f3547",
+    "textAlign": "center"
+   },
+   {
+    "id": "0d06eb4d-d236-5933-a83a-cca623817502",
+    "type": "frame",
+    "x": 1616,
+    "y": 340,
+    "w": 384,
+    "h": 660,
+    "text": "Tâches",
+    "fill": "#fdf3f6",
+    "stroke": "#f9d3e0",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "5853d732-4105-5485-a024-f4fd376ed258",
+    "type": "table",
+    "x": 0,
+    "y": 1032,
+    "w": 2000,
+    "h": 196,
+    "text": "canevif/table\n[[\"La tâche qui bloque les autres\",\"Qui\",\"À finir avant le\",\"Débloque\"],[\"L’autorisation de la mairie\",\"\",\"\",\"Tout le lot 1 et l’affiche\"],[\"\",\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 800
+     },
+     {
+      "x": 2304257,
+      "y": 400
+     },
+     {
+      "x": 2304513,
+      "y": 400
+     },
+     {
+      "x": 2304769,
+      "y": 400
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 70
+     },
+     {
+      "x": 2330113,
+      "y": 70
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 5992579
+     },
+     {
+      "x": 511,
+      "y": 5992579
+     },
+     {
+      "x": 767,
+      "y": 5992579
+     },
+     {
+      "x": 1023,
+      "y": 5992579
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     },
+     {
+      "x": 2561023,
+      "y": 16777215
+     },
+     {
+      "x": 5120769,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "58f20f54-215d-5b33-a58f-8b30789f2d3f",
+    "type": "sticky",
+    "x": 24,
+    "y": 412,
+    "w": 336,
+    "h": 130,
+    "text": "Demander l’autorisation",
+    "fill": "#cfe4fb",
+    "frameParentId": "2e9108fd-5fd4-5db9-aec9-1918c81075a3"
+   },
+   {
+    "id": "8d3c7b92-3790-5f45-adbc-ea20a651aefb",
+    "type": "sticky",
+    "x": 24,
+    "y": 556,
+    "w": 336,
+    "h": 130,
+    "text": "Prévoir l’électricité",
+    "fill": "#cfe4fb",
+    "frameParentId": "2e9108fd-5fd4-5db9-aec9-1918c81075a3"
+   },
+   {
+    "id": "766b98c3-cad7-5751-a219-0684d4f49efa",
+    "type": "sticky",
+    "x": 24,
+    "y": 700,
+    "w": 336,
+    "h": 130,
+    "text": "Louer les tables",
+    "fill": "#cfe4fb",
+    "frameParentId": "2e9108fd-5fd4-5db9-aec9-1918c81075a3"
+   },
+   {
+    "id": "9c61de66-6a9f-50a7-ae06-d48a1a6e4786",
+    "type": "sticky",
+    "x": 24,
+    "y": 844,
+    "w": 336,
+    "h": 130,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "2e9108fd-5fd4-5db9-aec9-1918c81075a3"
+   },
+   {
+    "id": "9c0d293d-9589-556c-aae3-8aa71655607f",
+    "type": "sticky",
+    "x": 428,
+    "y": 412,
+    "w": 336,
+    "h": 130,
+    "text": "Trouver cinq cuisiniers",
+    "fill": "#ffdcb8",
+    "frameParentId": "402c6b4f-c024-54a6-ab13-78d0014972e2"
+   },
+   {
+    "id": "e2570fbf-8e4c-5fff-ab26-7db3e3f0770c",
+    "type": "sticky",
+    "x": 428,
+    "y": 556,
+    "w": 336,
+    "h": 130,
+    "text": "Faire les courses",
+    "fill": "#ffdcb8",
+    "frameParentId": "402c6b4f-c024-54a6-ab13-78d0014972e2"
+   },
+   {
+    "id": "92703d96-ab5a-554a-ae9e-6b21e1ebf88c",
+    "type": "sticky",
+    "x": 428,
+    "y": 700,
+    "w": 336,
+    "h": 130,
+    "text": "Prévoir l’eau",
+    "fill": "#ffdcb8",
+    "frameParentId": "402c6b4f-c024-54a6-ab13-78d0014972e2"
+   },
+   {
+    "id": "3c647524-8bd5-585a-a790-3e58fd2590a7",
+    "type": "sticky",
+    "x": 428,
+    "y": 844,
+    "w": 336,
+    "h": 130,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "402c6b4f-c024-54a6-ab13-78d0014972e2"
+   },
+   {
+    "id": "97284f55-a1f6-5b4e-a81d-af1ab9ec9948",
+    "type": "sticky",
+    "x": 832,
+    "y": 412,
+    "w": 336,
+    "h": 130,
+    "text": "Inviter la fanfare",
+    "fill": "#e2d6f9",
+    "frameParentId": "c2500cb0-b8f8-5363-a28b-ede00b2e3785"
+   },
+   {
+    "id": "3fb75fd2-8bde-5175-a98e-e1529f9a1c8a",
+    "type": "sticky",
+    "x": 832,
+    "y": 556,
+    "w": 336,
+    "h": 130,
+    "text": "Préparer les jeux",
+    "fill": "#e2d6f9",
+    "frameParentId": "c2500cb0-b8f8-5363-a28b-ede00b2e3785"
+   },
+   {
+    "id": "af8d7381-a91d-517c-ad7b-1d9aa490a819",
+    "type": "sticky",
+    "x": 832,
+    "y": 700,
+    "w": 336,
+    "h": 130,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "c2500cb0-b8f8-5363-a28b-ede00b2e3785"
+   },
+   {
+    "id": "bc02355e-afba-5a7d-a4b1-fa0fbe077a25",
+    "type": "sticky",
+    "x": 832,
+    "y": 844,
+    "w": 336,
+    "h": 130,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "c2500cb0-b8f8-5363-a28b-ede00b2e3785"
+   },
+   {
+    "id": "ede50242-a474-5ac9-a137-1bd75e18dcb7",
+    "type": "sticky",
+    "x": 1236,
+    "y": 412,
+    "w": 336,
+    "h": 130,
+    "text": "Dessiner l’affiche",
+    "fill": "#c2ece6",
+    "frameParentId": "ab00df07-95a4-543f-a6df-052e98e8e0be"
+   },
+   {
+    "id": "547f3cbb-e044-5bc7-a748-1c73e2fabb9e",
+    "type": "sticky",
+    "x": 1236,
+    "y": 556,
+    "w": 336,
+    "h": 130,
+    "text": "Distribuer les tracts",
+    "fill": "#c2ece6",
+    "frameParentId": "ab00df07-95a4-543f-a6df-052e98e8e0be"
+   },
+   {
+    "id": "73baf495-62bf-500b-ac6a-3d8bfe3f9a4a",
+    "type": "sticky",
+    "x": 1236,
+    "y": 700,
+    "w": 336,
+    "h": 130,
+    "text": "",
+    "fill": "#c2ece6",
+    "frameParentId": "ab00df07-95a4-543f-a6df-052e98e8e0be"
+   },
+   {
+    "id": "f3881e8c-2ff6-577c-aa10-e5014abe8c23",
+    "type": "sticky",
+    "x": 1236,
+    "y": 844,
+    "w": 336,
+    "h": 130,
+    "text": "",
+    "fill": "#c2ece6",
+    "frameParentId": "ab00df07-95a4-543f-a6df-052e98e8e0be"
+   },
+   {
+    "id": "675ec788-9be8-56d3-a4c8-d1c91ae48781",
+    "type": "sticky",
+    "x": 1640,
+    "y": 412,
+    "w": 336,
+    "h": 130,
+    "text": "Poste de secours",
+    "fill": "#f9d3e0",
+    "frameParentId": "0d06eb4d-d236-5933-a83a-cca623817502"
+   },
+   {
+    "id": "e6fed6b3-b642-5d31-a135-e197fdb032ec",
+    "type": "sticky",
+    "x": 1640,
+    "y": 556,
+    "w": 336,
+    "h": 130,
+    "text": "Plan d’évacuation",
+    "fill": "#f9d3e0",
+    "frameParentId": "0d06eb4d-d236-5933-a83a-cca623817502"
+   },
+   {
+    "id": "13840b3c-8930-51b0-a8d7-7c002d5f3706",
+    "type": "sticky",
+    "x": 1640,
+    "y": 700,
+    "w": 336,
+    "h": 130,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "0d06eb4d-d236-5933-a83a-cca623817502"
+   },
+   {
+    "id": "1032a446-7663-5e20-a648-6638af6fdaec",
+    "type": "sticky",
+    "x": 1640,
+    "y": 844,
+    "w": 336,
+    "h": 130,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "0d06eb4d-d236-5933-a83a-cca623817502"
+   }
+  ]
+ }
+}

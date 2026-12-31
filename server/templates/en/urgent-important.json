@@ -1,0 +1,25 @@
+{
+ "name": "Urgent or important (Eisenhower)",
+ "description": "Sort a long list into four: do, schedule, hand over or drop.",
+ "guide": "15–30 min · 1–8 people",
+ "keywords": "eisenhower matrix time tasks delegate schedule personal productivity",
+ "texts": {
+  "Urgent ou important ?": "Urgent or important?",
+  "Important : cela compte pour vos objectifs. Urgent : cela n’attendra pas demain. Peu de choses sont vraiment les deux.": "Important: it matters for your goals. Urgent: it cannot wait until tomorrow. Few things are truly both.",
+  "15 à 30 min · 1 à 8 personnes": "15–30 min · 1–8 people",
+  "Tout ce qui attend": "Everything waiting",
+  "Une tâche par post-it": "One task per note",
+  "Faire maintenant": "Do now",
+  "Bloquez l’heure qui vient": "Block out the next hour",
+  "Planifier": "Schedule",
+  "Donnez-lui une date, sinon elle attendra": "Give it a date, or it will wait forever",
+  "Confier": "Hand over",
+  "À qui cela ferait-il progresser ?": "Who would learn from doing it?",
+  "Laisser tomber": "Drop",
+  "Dites-le à ceux qui l’attendent": "Tell the people who expect it",
+  "Urgent": "Urgent",
+  "Pas urgent": "Not urgent",
+  "Important": "Important",
+  "Peu important": "Not important"
+ }
+}

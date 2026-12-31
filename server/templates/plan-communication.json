@@ -1,0 +1,489 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Plan de communication",
+ "description": "Qui doit savoir quoi, quand et par quel moyen, pour que personne n’apprenne la nouvelle dans le couloir.",
+ "category": "planning",
+ "also": [
+  "project",
+  "strategy"
+ ],
+ "guide": "45 min à 1 h · 2 à 6 personnes",
+ "keywords": "messages publics canaux calendrier annonce changement information",
+ "scene": {
+  "objects": [
+   {
+    "id": "d4f2aff4-a972-5bf7-a0f3-44844cfe739c",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1960,
+    "h": 80,
+    "text": "Plan de communication",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "1104bdd7-97bc-56c5-ad32-647bbd731ab3",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1960,
+    "h": 37,
+    "text": "Pour chaque public, demandez-vous : qu’est-ce que cela change pour lui, et de qui veut-il l’apprendre ?",
+    "fontSize": 24
+   },
+   {
+    "id": "15351349-47d8-5ba4-ab93-a2b6a8667c6f",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 331,
+    "h": 44,
+    "text": "45 min à 1 h · 2 à 6 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "5c35ad59-87d8-5d1e-aeff-615c54c65d41",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": 0,
+    "w": 420,
+    "h": 100,
+    "text": "Le message en une phrase",
+    "fill": "#6f45c9",
+    "stroke": "#6f45c9",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "f2134efd-d702-55c0-aa6c-980fdf2eefbd",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 440,
+    "y": 0,
+    "w": 1520,
+    "h": 100,
+    "text": "À partir de juin, une seule carte pour la piscine, la bibliothèque et le bus",
+    "fill": "#ffffff",
+    "stroke": "#6f45c9",
+    "strokeWidth": 3,
+    "textColor": "#1f3547",
+    "fontSize": 26,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "4b1c77ac-210b-5446-a0c3-170159718a55",
+    "type": "table",
+    "x": 0,
+    "y": 132,
+    "w": 1960,
+    "h": 564,
+    "text": "canevif/table\n[[\"À qui ?\",\"Ce que cela change pour eux\",\"Par quel moyen ?\",\"Quand ?\",\"De la part de\"],[\"Les agents d’accueil\",\"Vous aurez les réponses avant les usagers\",\"Réunion, puis fiche d’une page\",\"3 semaines avant\",\"La direction\"],[\"Les abonnés\",\"Votre carte actuelle marche jusqu’en décembre\",\"Courrier et courriel\",\"2 semaines avant\",\"Le service\"],[\"Tous les habitants\",\"Une carte, trois services\",\"Affiches, site, journal\",\"Le jour même\",\"\"],[\"Les élus\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 340
+     },
+     {
+      "x": 2304257,
+      "y": 620
+     },
+     {
+      "x": 2304513,
+      "y": 440
+     },
+     {
+      "x": 2304769,
+      "y": 280
+     },
+     {
+      "x": 2305025,
+      "y": 280
+     },
+     {
+      "x": 2329601,
+      "y": 60
+     },
+     {
+      "x": 2329857,
+      "y": 84
+     },
+     {
+      "x": 2330113,
+      "y": 84
+     },
+     {
+      "x": 2330369,
+      "y": 84
+     },
+     {
+      "x": 2330625,
+      "y": 84
+     },
+     {
+      "x": 2330881,
+      "y": 84
+     },
+     {
+      "x": 2331137,
+      "y": 84
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 7292361
+     },
+     {
+      "x": 511,
+      "y": 7292361
+     },
+     {
+      "x": 767,
+      "y": 7292361
+     },
+     {
+      "x": 1023,
+      "y": 7292361
+     },
+     {
+      "x": 1279,
+      "y": 7292361
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     },
+     {
+      "x": 2561023,
+      "y": 16777215
+     },
+     {
+      "x": 5120769,
+      "y": 1024
+     },
+     {
+      "x": 2561279,
+      "y": 16777215
+     },
+     {
+      "x": 5121025,
+      "y": 1024
+     },
+     {
+      "x": 5145601,
+      "y": 1024
+     },
+     {
+      "x": 5171201,
+      "y": 1024
+     },
+     {
+      "x": 5196801,
+      "y": 1024
+     },
+     {
+      "x": 5222401,
+      "y": 1024
+     },
+     {
+      "x": 5248001,
+      "y": 1024
+     },
+     {
+      "x": 5273601,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "d0cb070f-f57d-5775-a5e9-4e9ccbf0b43a",
+    "type": "frame",
+    "x": 0,
+    "y": 728,
+    "w": 1960,
+    "h": 300,
+    "text": "Dans quel ordre ?",
+    "fill": "#f5f7f9",
+    "stroke": "#e3e9ee",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "93aaf732-2c3f-5ab4-a618-10a87d272c70",
+    "type": "line",
+    "x": 40,
+    "y": 844,
+    "w": 1880,
+    "h": 0,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 1880,
+      "y": 0
+     }
+    ],
+    "stroke": "#1f3547",
+    "strokeWidth": 6,
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "frameParentId": "d0cb070f-f57d-5775-a5e9-4e9ccbf0b43a"
+   },
+   {
+    "id": "25420edd-3184-5dbb-ad65-de3c5e3c3f55",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 185,
+    "y": 829,
+    "w": 30,
+    "h": 30,
+    "text": "",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "d0cb070f-f57d-5775-a5e9-4e9ccbf0b43a"
+   },
+   {
+    "id": "3a134ddc-70b0-5a06-a488-9cdaa7614c0c",
+    "type": "text",
+    "x": 60,
+    "y": 794,
+    "w": 280,
+    "h": 31,
+    "text": "3 semaines avant",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textColor": "#1f3547",
+    "textAlign": "center",
+    "frameParentId": "d0cb070f-f57d-5775-a5e9-4e9ccbf0b43a"
+   },
+   {
+    "id": "b8cdab83-6774-55a0-a37f-f529c2e64a22",
+    "type": "sticky",
+    "x": 60,
+    "y": 876,
+    "w": 280,
+    "h": 128,
+    "text": "Réunir l’accueil",
+    "fill": "#cfe4fb",
+    "frameParentId": "d0cb070f-f57d-5775-a5e9-4e9ccbf0b43a"
+   },
+   {
+    "id": "bc00d332-0375-54a7-adae-5aacb2961a83",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 557,
+    "y": 829,
+    "w": 30,
+    "h": 30,
+    "text": "",
+    "fill": "#0e7a6f",
+    "stroke": "#0e7a6f",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "d0cb070f-f57d-5775-a5e9-4e9ccbf0b43a"
+   },
+   {
+    "id": "4811a72e-25db-5c51-af72-89acd93d2c91",
+    "type": "text",
+    "x": 432,
+    "y": 794,
+    "w": 280,
+    "h": 31,
+    "text": "2 semaines avant",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textColor": "#1f3547",
+    "textAlign": "center",
+    "frameParentId": "d0cb070f-f57d-5775-a5e9-4e9ccbf0b43a"
+   },
+   {
+    "id": "45a62a90-3504-533e-a7d0-aa1602800a21",
+    "type": "sticky",
+    "x": 432,
+    "y": 876,
+    "w": 280,
+    "h": 128,
+    "text": "Écrire aux abonnés",
+    "fill": "#c2ece6",
+    "frameParentId": "d0cb070f-f57d-5775-a5e9-4e9ccbf0b43a"
+   },
+   {
+    "id": "e507175d-72d5-5db7-af85-8db66eb8feeb",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 929,
+    "y": 829,
+    "w": 30,
+    "h": 30,
+    "text": "",
+    "fill": "#5c4a00",
+    "stroke": "#5c4a00",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "d0cb070f-f57d-5775-a5e9-4e9ccbf0b43a"
+   },
+   {
+    "id": "ac421d46-0075-5b4d-a833-e6fba64c5ecc",
+    "type": "text",
+    "x": 804,
+    "y": 794,
+    "w": 280,
+    "h": 31,
+    "text": "1 semaine avant",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textColor": "#1f3547",
+    "textAlign": "center",
+    "frameParentId": "d0cb070f-f57d-5775-a5e9-4e9ccbf0b43a"
+   },
+   {
+    "id": "ade3d88e-c3ba-5d80-a4de-0f9010584f92",
+    "type": "sticky",
+    "x": 804,
+    "y": 876,
+    "w": 280,
+    "h": 128,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "d0cb070f-f57d-5775-a5e9-4e9ccbf0b43a"
+   },
+   {
+    "id": "685de193-9eb2-5a21-a56c-b50cea294dd4",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1301,
+    "y": 829,
+    "w": 30,
+    "h": 30,
+    "text": "",
+    "fill": "#c2255c",
+    "stroke": "#c2255c",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "d0cb070f-f57d-5775-a5e9-4e9ccbf0b43a"
+   },
+   {
+    "id": "3a08187f-48d9-57bb-adcf-b0648039db25",
+    "type": "text",
+    "x": 1176,
+    "y": 794,
+    "w": 280,
+    "h": 31,
+    "text": "Jour J",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textColor": "#1f3547",
+    "textAlign": "center",
+    "frameParentId": "d0cb070f-f57d-5775-a5e9-4e9ccbf0b43a"
+   },
+   {
+    "id": "86ba9e4c-a2e0-5b11-a479-4282dc022365",
+    "type": "sticky",
+    "x": 1176,
+    "y": 876,
+    "w": 280,
+    "h": 128,
+    "text": "Affiches en place",
+    "fill": "#f9d3e0",
+    "frameParentId": "d0cb070f-f57d-5775-a5e9-4e9ccbf0b43a"
+   },
+   {
+    "id": "e8a53661-6e79-5142-aea4-c031182a0e03",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1673,
+    "y": 829,
+    "w": 30,
+    "h": 30,
+    "text": "",
+    "fill": "#2a7f3f",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "d0cb070f-f57d-5775-a5e9-4e9ccbf0b43a"
+   },
+   {
+    "id": "a526095b-d2be-5bac-a073-64be9b4a5d4a",
+    "type": "text",
+    "x": 1548,
+    "y": 794,
+    "w": 280,
+    "h": 31,
+    "text": "1 mois après",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textColor": "#1f3547",
+    "textAlign": "center",
+    "frameParentId": "d0cb070f-f57d-5775-a5e9-4e9ccbf0b43a"
+   },
+   {
+    "id": "7ef608f5-62a6-5a86-ad30-506c08c5c4ef",
+    "type": "sticky",
+    "x": 1548,
+    "y": 876,
+    "w": 280,
+    "h": 128,
+    "text": "Demander les avis",
+    "fill": "#c9edcf",
+    "frameParentId": "d0cb070f-f57d-5775-a5e9-4e9ccbf0b43a"
+   }
+  ]
+ }
+}

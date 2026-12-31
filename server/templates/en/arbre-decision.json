@@ -1,0 +1,25 @@
+{
+ "name": "Decision tree",
+ "description": "Yes-or-no questions that lead to the right answer. For making the same call the same way every time.",
+ "guide": "30–45 min · 1–6 people",
+ "keywords": "yes no questions logic routing rules flowchart triage",
+ "texts": {
+  "Arbre de décision": "Decision tree",
+  "Une question par losange, deux réponses possibles. Mettez en premier la question qui règle le plus de cas.": "One question per diamond, two possible answers. Put first the question that settles the most cases.",
+  "30 à 45 min · 1 à 6 personnes": "30–45 min · 1–6 people",
+  "Une demande": "A request",
+  "Y a-t-il un danger ?": "Is anyone in danger?",
+  "Est-ce notre rôle ?": "Is it our job?",
+  "Déjà vu ?": "Seen before?",
+  "Appeler les secours": "Call emergency services",
+  "Orienter vers le bon service": "Send to the right department",
+  "Suivre la fiche": "Follow the guide",
+  "En parler au point du matin": "Raise it at the morning meeting",
+  "Oui": "Yes",
+  "Non": "No",
+  "Pour construire le vôtre": "To build your own",
+  "Partez des cas réels de la semaine": "Start from this week’s real cases",
+  "Pas plus de cinq questions de suite": "No more than five questions in a row",
+  "Faites-le essayer par un nouveau collègue": "Have a new colleague try it"
+ }
+}

@@ -8,29 +8,36 @@
   "agile",
   "project"
  ],
+ "guide": "Au fil de l’eau · 2 à 10 personnes",
  "keywords": "tâches suivi à faire en cours fait flux planificateur colonnes",
  "scene": {
   "objects": [
    {
-    "id": "9f65e685-cd29-54ab-a6ad-1850f9702127",
-    "type": "text",
-    "x": 0,
-    "y": -197,
-    "w": 1688,
-    "h": 80,
-    "text": "Tableau Kanban",
-    "fontSize": 56,
-    "fontWeight": "bold"
-   },
-   {
     "id": "13426c34-1178-5b0e-ac23-aa6d286612ab",
     "type": "text",
     "x": 0,
-    "y": -113,
+    "y": -177,
     "w": 1688,
     "h": 69,
-    "text": "Glissez une tâche dans la colonne suivante dès qu’elle avance : elle s’y range et prend son étiquette. Finissez avant de commencer.",
+    "text": "Glissez une tâche dans la colonne suivante dès qu’elle avance : elle s’y range et prend son étiquette. Finissez avant de commencer.",
     "fontSize": 24
+   },
+   {
+    "id": "2aa49162-1d6f-562c-a9ed-28f3c05ac78e",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 362,
+    "h": 44,
+    "text": "Au fil de l’eau · 2 à 10 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
    },
    {
     "id": "40294b7b-4cb0-5173-a623-a5049276e503",
@@ -130,6 +137,17 @@
     "y": 115,
     "w": 400,
     "h": 660
+   },
+   {
+    "id": "9f65e685-cd29-54ab-a6ad-1850f9702127",
+    "type": "text",
+    "x": 0,
+    "y": -261,
+    "w": 1688,
+    "h": 80,
+    "text": "Tableau Kanban",
+    "fontSize": 56,
+    "fontWeight": "bold"
    },
    {
     "id": "43743242-9673-5712-a028-46f5589188a4",
@@ -292,7 +310,7 @@
     "y": 135,
     "w": 168,
     "h": 168,
-    "text": "Terminé : plus rien à faire dessus",
+    "text": "Terminé : plus rien à faire dessus",
     "fill": "#c9edcf",
     "frameParentId": "0d11e068-9a17-5cbe-a665-14020ec8dcf1",
     "tags": [

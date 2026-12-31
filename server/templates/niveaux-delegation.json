@@ -1,0 +1,772 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Qui décide de quoi ?",
+ "description": "Clarifier, sujet par sujet, jusqu’où l’équipe décide seule et quand le responsable garde la main.",
+ "category": "teams",
+ "also": [
+  "prioritizing",
+  "agile"
+ ],
+ "guide": "30 à 45 min · 2 à 10 personnes",
+ "keywords": "délégation autonomie responsabilité décision manager confiance niveaux",
+ "scene": {
+  "objects": [
+   {
+    "id": "bb14b606-dbe0-510b-ad1b-ce87d41f4e46",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1900,
+    "h": 80,
+    "text": "Qui décide de quoi ?",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "5224f321-4e69-52e6-a023-15391dff1326",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1900,
+    "h": 37,
+    "text": "Pour chaque sujet, chacun pose son repère en même temps : là où l’on est, puis là où l’on voudrait être. Les écarts sont le vrai sujet.",
+    "fontSize": 24
+   },
+   {
+    "id": "c917c141-1eea-5418-a5f2-107faa07c092",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 340,
+    "h": 44,
+    "text": "30 à 45 min · 2 à 10 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "6e4f655b-963a-52e8-a3f3-5271b9e69683",
+    "type": "frame",
+    "x": 0,
+    "y": 0,
+    "w": 1900,
+    "h": 940,
+    "text": "De la consigne à l’autonomie",
+    "fill": "#f5f7f9",
+    "stroke": "#e3e9ee",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "5723d52d-b631-572b-a126-a643489b8c11",
+    "type": "table",
+    "x": 24,
+    "y": 72,
+    "w": 1852,
+    "h": 828,
+    "text": "canevif/table\n[[\"Sujet\",\"Le responsable décide et l’annonce\",\"Il demande l’avis, puis décide\",\"Nous décidons ensemble\",\"L’équipe décide après avis\",\"L’équipe décide seule\"],[\"Les dates de congé\",\"\",\"\",\"\",\"\",\"\"],[\"Le choix des outils\",\"\",\"\",\"\",\"\",\"\"],[\"Un achat de moins de 500 €\",\"\",\"\",\"\",\"\",\"\"],[\"Le recrutement\",\"\",\"\",\"\",\"\",\"\"],[\"L’ordre des priorités\",\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 372
+     },
+     {
+      "x": 2304257,
+      "y": 296
+     },
+     {
+      "x": 2304513,
+      "y": 296
+     },
+     {
+      "x": 2304769,
+      "y": 296
+     },
+     {
+      "x": 2305025,
+      "y": 296
+     },
+     {
+      "x": 2305281,
+      "y": 296
+     },
+     {
+      "x": 2329601,
+      "y": 120
+     },
+     {
+      "x": 2329857,
+      "y": 118
+     },
+     {
+      "x": 2330113,
+      "y": 118
+     },
+     {
+      "x": 2330369,
+      "y": 118
+     },
+     {
+      "x": 2330625,
+      "y": 118
+     },
+     {
+      "x": 2330881,
+      "y": 118
+     },
+     {
+      "x": 2331137,
+      "y": 118
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 5992579
+     },
+     {
+      "x": 511,
+      "y": 5992579
+     },
+     {
+      "x": 767,
+      "y": 5992579
+     },
+     {
+      "x": 1023,
+      "y": 5992579
+     },
+     {
+      "x": 1279,
+      "y": 5992579
+     },
+     {
+      "x": 1535,
+      "y": 5992579
+     },
+     {
+      "x": 26111,
+      "y": 16643062
+     },
+     {
+      "x": 26367,
+      "y": 16774635
+     },
+     {
+      "x": 26623,
+      "y": 16776166
+     },
+     {
+      "x": 26879,
+      "y": 15530744
+     },
+     {
+      "x": 27135,
+      "y": 15858418
+     },
+     {
+      "x": 51711,
+      "y": 16643062
+     },
+     {
+      "x": 51967,
+      "y": 16774635
+     },
+     {
+      "x": 52223,
+      "y": 16776166
+     },
+     {
+      "x": 52479,
+      "y": 15530744
+     },
+     {
+      "x": 52735,
+      "y": 15858418
+     },
+     {
+      "x": 77311,
+      "y": 16643062
+     },
+     {
+      "x": 77567,
+      "y": 16774635
+     },
+     {
+      "x": 77823,
+      "y": 16776166
+     },
+     {
+      "x": 78079,
+      "y": 15530744
+     },
+     {
+      "x": 78335,
+      "y": 15858418
+     },
+     {
+      "x": 102911,
+      "y": 16643062
+     },
+     {
+      "x": 103167,
+      "y": 16774635
+     },
+     {
+      "x": 103423,
+      "y": 16776166
+     },
+     {
+      "x": 103679,
+      "y": 15530744
+     },
+     {
+      "x": 103935,
+      "y": 15858418
+     },
+     {
+      "x": 128511,
+      "y": 16643062
+     },
+     {
+      "x": 128767,
+      "y": 16774635
+     },
+     {
+      "x": 129023,
+      "y": 16776166
+     },
+     {
+      "x": 129279,
+      "y": 15530744
+     },
+     {
+      "x": 129535,
+      "y": 15858418
+     },
+     {
+      "x": 154111,
+      "y": 16643062
+     },
+     {
+      "x": 154367,
+      "y": 16774635
+     },
+     {
+      "x": 154623,
+      "y": 16776166
+     },
+     {
+      "x": 154879,
+      "y": 15530744
+     },
+     {
+      "x": 155135,
+      "y": 15858418
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1032
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1032
+     },
+     {
+      "x": 2561023,
+      "y": 16777215
+     },
+     {
+      "x": 5120769,
+      "y": 1032
+     },
+     {
+      "x": 2561279,
+      "y": 16777215
+     },
+     {
+      "x": 5121025,
+      "y": 1032
+     },
+     {
+      "x": 2561535,
+      "y": 16777215
+     },
+     {
+      "x": 5121281,
+      "y": 1032
+     },
+     {
+      "x": 5145601,
+      "y": 1024
+     },
+     {
+      "x": 5145857,
+      "y": 8
+     },
+     {
+      "x": 5146113,
+      "y": 8
+     },
+     {
+      "x": 5146369,
+      "y": 8
+     },
+     {
+      "x": 5146625,
+      "y": 8
+     },
+     {
+      "x": 5146881,
+      "y": 8
+     },
+     {
+      "x": 5171201,
+      "y": 1024
+     },
+     {
+      "x": 5171457,
+      "y": 8
+     },
+     {
+      "x": 5171713,
+      "y": 8
+     },
+     {
+      "x": 5171969,
+      "y": 8
+     },
+     {
+      "x": 5172225,
+      "y": 8
+     },
+     {
+      "x": 5172481,
+      "y": 8
+     },
+     {
+      "x": 5196801,
+      "y": 1024
+     },
+     {
+      "x": 5197057,
+      "y": 8
+     },
+     {
+      "x": 5197313,
+      "y": 8
+     },
+     {
+      "x": 5197569,
+      "y": 8
+     },
+     {
+      "x": 5197825,
+      "y": 8
+     },
+     {
+      "x": 5198081,
+      "y": 8
+     },
+     {
+      "x": 5222401,
+      "y": 1024
+     },
+     {
+      "x": 5222657,
+      "y": 8
+     },
+     {
+      "x": 5222913,
+      "y": 8
+     },
+     {
+      "x": 5223169,
+      "y": 8
+     },
+     {
+      "x": 5223425,
+      "y": 8
+     },
+     {
+      "x": 5223681,
+      "y": 8
+     },
+     {
+      "x": 5248001,
+      "y": 1024
+     },
+     {
+      "x": 5248257,
+      "y": 8
+     },
+     {
+      "x": 5248513,
+      "y": 8
+     },
+     {
+      "x": 5248769,
+      "y": 8
+     },
+     {
+      "x": 5249025,
+      "y": 8
+     },
+     {
+      "x": 5249281,
+      "y": 8
+     },
+     {
+      "x": 5273601,
+      "y": 1024
+     },
+     {
+      "x": 5273857,
+      "y": 8
+     },
+     {
+      "x": 5274113,
+      "y": 8
+     },
+     {
+      "x": 5274369,
+      "y": 8
+     },
+     {
+      "x": 5274625,
+      "y": 8
+     },
+     {
+      "x": 5274881,
+      "y": 8
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547",
+    "frameParentId": "6e4f655b-963a-52e8-a3f3-5271b9e69683"
+   },
+   {
+    "id": "09dc4554-d513-5536-affc-a97e39deafc5",
+    "type": "frame",
+    "x": 0,
+    "y": 972,
+    "w": 600,
+    "h": 236,
+    "text": "Repères",
+    "fill": "#f0f6fe",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "b52e49e4-6f10-58cc-a342-2254d9599fcf",
+    "type": "table",
+    "x": 632,
+    "y": 972,
+    "w": 1268,
+    "h": 236,
+    "text": "canevif/table\n[[\"Ce que nous changeons\",\"À quelles conditions\",\"À partir du\"],[\"Les petits achats : l’équipe décide seule\",\"Un total affiché chaque mois\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 500
+     },
+     {
+      "x": 2304257,
+      "y": 468
+     },
+     {
+      "x": 2304513,
+      "y": 300
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 60
+     },
+     {
+      "x": 2330113,
+      "y": 60
+     },
+     {
+      "x": 2330369,
+      "y": 60
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 5992579
+     },
+     {
+      "x": 511,
+      "y": 5992579
+     },
+     {
+      "x": 767,
+      "y": 5992579
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "02d21194-a750-543b-af10-5b0145d64a6a",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1344,
+    "y": 222,
+    "w": 58,
+    "h": 58,
+    "text": "",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "6e4f655b-963a-52e8-a3f3-5271b9e69683"
+   },
+   {
+    "id": "ecbd0863-073a-5883-a211-54060b37e36c",
+    "type": "rect",
+    "shape": "star",
+    "x": 1740,
+    "y": 222,
+    "w": 58,
+    "h": 58,
+    "text": "",
+    "fill": "#ffd23f",
+    "stroke": "#b37a00",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "6e4f655b-963a-52e8-a3f3-5271b9e69683"
+   },
+   {
+    "id": "23ec2c3d-ff6f-56d0-ada8-50ba5a64dd5a",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 752,
+    "y": 340,
+    "w": 58,
+    "h": 58,
+    "text": "",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "6e4f655b-963a-52e8-a3f3-5271b9e69683"
+   },
+   {
+    "id": "33f8154b-6f93-5296-a98c-358e3f114987",
+    "type": "rect",
+    "shape": "star",
+    "x": 1148,
+    "y": 340,
+    "w": 58,
+    "h": 58,
+    "text": "",
+    "fill": "#ffd23f",
+    "stroke": "#b37a00",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "6e4f655b-963a-52e8-a3f3-5271b9e69683"
+   },
+   {
+    "id": "54ed87ea-9a61-58d7-afd5-062accf3fbac",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 456,
+    "y": 458,
+    "w": 58,
+    "h": 58,
+    "text": "",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "6e4f655b-963a-52e8-a3f3-5271b9e69683"
+   },
+   {
+    "id": "02f1f179-d528-57e8-adef-b77dc39a1685",
+    "type": "rect",
+    "shape": "star",
+    "x": 1740,
+    "y": 458,
+    "w": 58,
+    "h": 58,
+    "text": "",
+    "fill": "#ffd23f",
+    "stroke": "#b37a00",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "6e4f655b-963a-52e8-a3f3-5271b9e69683"
+   },
+   {
+    "id": "69ca3fde-fc51-5a36-ac3a-30b925751b85",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 752,
+    "y": 576,
+    "w": 58,
+    "h": 58,
+    "text": "",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "6e4f655b-963a-52e8-a3f3-5271b9e69683"
+   },
+   {
+    "id": "e0f05b5b-73ef-5dc5-aaab-28f61b531d87",
+    "type": "rect",
+    "shape": "star",
+    "x": 852,
+    "y": 576,
+    "w": 58,
+    "h": 58,
+    "text": "",
+    "fill": "#ffd23f",
+    "stroke": "#b37a00",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "6e4f655b-963a-52e8-a3f3-5271b9e69683"
+   },
+   {
+    "id": "7e8cf747-87a3-53ac-ac14-b96f80899560",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 24,
+    "y": 1048,
+    "w": 50,
+    "h": 50,
+    "text": "",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "09dc4554-d513-5536-affc-a97e39deafc5"
+   },
+   {
+    "id": "7ee58628-382c-5407-a1c5-aa619c1133ef",
+    "type": "text",
+    "x": 92,
+    "y": 1060,
+    "w": 480,
+    "h": 34,
+    "text": "Aujourd’hui",
+    "fontSize": 22,
+    "textColor": "#1f3547",
+    "frameParentId": "09dc4554-d513-5536-affc-a97e39deafc5"
+   },
+   {
+    "id": "072c82d5-7391-5c7e-ace6-5ff6a6fb807f",
+    "type": "rect",
+    "shape": "star",
+    "x": 24,
+    "y": 1122,
+    "w": 54,
+    "h": 54,
+    "text": "",
+    "fill": "#ffd23f",
+    "stroke": "#b37a00",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "09dc4554-d513-5536-affc-a97e39deafc5"
+   },
+   {
+    "id": "327215ca-6b1d-5690-a945-9fdbcb4df6ce",
+    "type": "text",
+    "x": 92,
+    "y": 1136,
+    "w": 480,
+    "h": 34,
+    "text": "Ce que nous voudrions",
+    "fontSize": 22,
+    "textColor": "#1f3547",
+    "frameParentId": "09dc4554-d513-5536-affc-a97e39deafc5"
+   }
+  ]
+ }
+}

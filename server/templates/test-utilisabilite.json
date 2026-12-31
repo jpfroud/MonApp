@@ -1,0 +1,707 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Test d’utilisabilité",
+ "description": "Faire essayer un service à cinq personnes et noter, tâche par tâche, qui réussit et où cela coince.",
+ "category": "research",
+ "also": [
+  "product",
+  "design-thinking",
+  "services"
+ ],
+ "guide": "1 h à 2 h · 2 à 4 personnes",
+ "keywords": "test utilisateur ergonomie prototype observation tâches erreurs réussite ux",
+ "scene": {
+  "objects": [
+   {
+    "id": "318ba26e-4643-54e3-a202-613b90dcbea9",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1960,
+    "h": 80,
+    "text": "Test d’utilisabilité",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "75b7d122-cc12-54e3-a0da-211904a9dba9",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1960,
+    "h": 37,
+    "text": "C’est le service que l’on teste, jamais la personne. Demandez-lui de penser tout haut, et résistez à l’envie d’aider.",
+    "fontSize": 24
+   },
+   {
+    "id": "d1bdaca4-4201-5fb3-ac11-8e0150544cca",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 294,
+    "h": 44,
+    "text": "1 h à 2 h · 2 à 4 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "fe1289b9-7a6e-5eba-ab75-5fce2cea9b86",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": 0,
+    "w": 284,
+    "h": 48,
+    "text": "Réussi seul",
+    "fill": "#bfe6c8",
+    "stroke": "#bfe6c8",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "3bde6dae-5d18-582c-a811-96b76ab488a7",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 300,
+    "y": 0,
+    "w": 284,
+    "h": 48,
+    "text": "Réussi avec peine",
+    "fill": "#fff2a8",
+    "stroke": "#fff2a8",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "1398460e-94f3-579c-a672-1cb0fd7a3e10",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 600,
+    "y": 0,
+    "w": 284,
+    "h": 48,
+    "text": "Pas réussi",
+    "fill": "#f9c0c6",
+    "stroke": "#f9c0c6",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "68fe8fc3-ab72-5640-a52e-4e1d70953c12",
+    "type": "table",
+    "x": 0,
+    "y": 72,
+    "w": 1960,
+    "h": 450,
+    "text": "canevif/table\n[[\"Tâche demandée\",\"Personne 1\",\"Personne 2\",\"Personne 3\",\"Personne 4\",\"Personne 5\",\"Réussi seul\"],[\"Trouver la bonne page\",\"✓\",\"✓\",\"~\",\"✓\",\"✓\",\"4 sur 5\"],[\"Joindre un document\",\"~\",\"×\",\"~\",\"✓\",\"×\",\"1 sur 5\"],[\"Vérifier que c’est envoyé\",\"✓\",\"~\",\"✓\",\"✓\",\"✓\",\"4 sur 5\"],[\"\",\"\",\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 560
+     },
+     {
+      "x": 2304257,
+      "y": 180
+     },
+     {
+      "x": 2304513,
+      "y": 180
+     },
+     {
+      "x": 2304769,
+      "y": 180
+     },
+     {
+      "x": 2305025,
+      "y": 180
+     },
+     {
+      "x": 2305281,
+      "y": 180
+     },
+     {
+      "x": 2305537,
+      "y": 500
+     },
+     {
+      "x": 2329601,
+      "y": 60
+     },
+     {
+      "x": 2329857,
+      "y": 78
+     },
+     {
+      "x": 2330113,
+      "y": 78
+     },
+     {
+      "x": 2330369,
+      "y": 78
+     },
+     {
+      "x": 2330625,
+      "y": 78
+     },
+     {
+      "x": 2330881,
+      "y": 78
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 5992579
+     },
+     {
+      "x": 511,
+      "y": 5992579
+     },
+     {
+      "x": 767,
+      "y": 5992579
+     },
+     {
+      "x": 1023,
+      "y": 5992579
+     },
+     {
+      "x": 1279,
+      "y": 5992579
+     },
+     {
+      "x": 1535,
+      "y": 5992579
+     },
+     {
+      "x": 1791,
+      "y": 5992579
+     },
+     {
+      "x": 26111,
+      "y": 12576456
+     },
+     {
+      "x": 26367,
+      "y": 12576456
+     },
+     {
+      "x": 26623,
+      "y": 16773800
+     },
+     {
+      "x": 26879,
+      "y": 12576456
+     },
+     {
+      "x": 27135,
+      "y": 12576456
+     },
+     {
+      "x": 51711,
+      "y": 16773800
+     },
+     {
+      "x": 51967,
+      "y": 16367814
+     },
+     {
+      "x": 52223,
+      "y": 16773800
+     },
+     {
+      "x": 52479,
+      "y": 12576456
+     },
+     {
+      "x": 52735,
+      "y": 16367814
+     },
+     {
+      "x": 77311,
+      "y": 12576456
+     },
+     {
+      "x": 77567,
+      "y": 16773800
+     },
+     {
+      "x": 77823,
+      "y": 12576456
+     },
+     {
+      "x": 78079,
+      "y": 12576456
+     },
+     {
+      "x": 78335,
+      "y": 12576456
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1032
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1032
+     },
+     {
+      "x": 2561023,
+      "y": 16777215
+     },
+     {
+      "x": 5120769,
+      "y": 1032
+     },
+     {
+      "x": 2561279,
+      "y": 16777215
+     },
+     {
+      "x": 5121025,
+      "y": 1032
+     },
+     {
+      "x": 2561535,
+      "y": 16777215
+     },
+     {
+      "x": 5121281,
+      "y": 1032
+     },
+     {
+      "x": 2561791,
+      "y": 16777215
+     },
+     {
+      "x": 5121537,
+      "y": 1032
+     },
+     {
+      "x": 5145601,
+      "y": 1024
+     },
+     {
+      "x": 5145857,
+      "y": 8
+     },
+     {
+      "x": 5146113,
+      "y": 8
+     },
+     {
+      "x": 5146369,
+      "y": 8
+     },
+     {
+      "x": 5146625,
+      "y": 8
+     },
+     {
+      "x": 5146881,
+      "y": 8
+     },
+     {
+      "x": 5147137,
+      "y": 8
+     },
+     {
+      "x": 5171201,
+      "y": 1024
+     },
+     {
+      "x": 5171457,
+      "y": 8
+     },
+     {
+      "x": 5171713,
+      "y": 8
+     },
+     {
+      "x": 5171969,
+      "y": 8
+     },
+     {
+      "x": 5172225,
+      "y": 8
+     },
+     {
+      "x": 5172481,
+      "y": 8
+     },
+     {
+      "x": 5172737,
+      "y": 8
+     },
+     {
+      "x": 5196801,
+      "y": 1024
+     },
+     {
+      "x": 5197057,
+      "y": 8
+     },
+     {
+      "x": 5197313,
+      "y": 8
+     },
+     {
+      "x": 5197569,
+      "y": 8
+     },
+     {
+      "x": 5197825,
+      "y": 8
+     },
+     {
+      "x": 5198081,
+      "y": 8
+     },
+     {
+      "x": 5198337,
+      "y": 8
+     },
+     {
+      "x": 5222401,
+      "y": 1024
+     },
+     {
+      "x": 5222657,
+      "y": 8
+     },
+     {
+      "x": 5222913,
+      "y": 8
+     },
+     {
+      "x": 5223169,
+      "y": 8
+     },
+     {
+      "x": 5223425,
+      "y": 8
+     },
+     {
+      "x": 5223681,
+      "y": 8
+     },
+     {
+      "x": 5223937,
+      "y": 8
+     },
+     {
+      "x": 5248001,
+      "y": 1024
+     },
+     {
+      "x": 5248257,
+      "y": 8
+     },
+     {
+      "x": 5248513,
+      "y": 8
+     },
+     {
+      "x": 5248769,
+      "y": 8
+     },
+     {
+      "x": 5249025,
+      "y": 8
+     },
+     {
+      "x": 5249281,
+      "y": 8
+     },
+     {
+      "x": 5249537,
+      "y": 8
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 22,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "cf193581-60f5-55ad-a7fc-e6e2375f177f",
+    "type": "frame",
+    "x": 0,
+    "y": 607,
+    "w": 976,
+    "h": 400,
+    "text": "Ce que nous avons vu et entendu",
+    "fill": "#fffbe6",
+    "stroke": "#fff2a8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "e85561d2-72e5-55e4-ab32-d4f537609eb3",
+    "type": "frame",
+    "x": 1008,
+    "y": 554,
+    "w": 952,
+    "h": 453,
+    "text": "À corriger, du plus gênant au moins gênant",
+    "fill": "#fdf3f6",
+    "stroke": "#f9d3e0",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "3dfe38e3-dab0-546e-a12b-3c3699995671",
+    "type": "sticky",
+    "x": 20,
+    "y": 627,
+    "w": 168,
+    "h": 168,
+    "text": "Cherche un trombone, ne voit pas « Joindre »",
+    "fill": "#fff2a8",
+    "frameParentId": "cf193581-60f5-55ad-a7fc-e6e2375f177f"
+   },
+   {
+    "id": "002e71d2-bddd-5f76-a9c4-3d8376aab740",
+    "type": "sticky",
+    "x": 212,
+    "y": 627,
+    "w": 168,
+    "h": 168,
+    "text": "« C’est parti ou pas ? »",
+    "fill": "#fff2a8",
+    "frameParentId": "cf193581-60f5-55ad-a7fc-e6e2375f177f"
+   },
+   {
+    "id": "20708924-173e-592f-a7d6-39984c290bbf",
+    "type": "sticky",
+    "x": 404,
+    "y": 627,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "cf193581-60f5-55ad-a7fc-e6e2375f177f"
+   },
+   {
+    "id": "00bfa1cf-1a3d-51de-abfb-5f41bedfa476",
+    "type": "sticky",
+    "x": 596,
+    "y": 627,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "cf193581-60f5-55ad-a7fc-e6e2375f177f"
+   },
+   {
+    "id": "53b50147-2b2c-5ff9-a837-c1a7893a6054",
+    "type": "sticky",
+    "x": 788,
+    "y": 627,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "cf193581-60f5-55ad-a7fc-e6e2375f177f"
+   },
+   {
+    "id": "e9f22d85-4e01-5a63-a954-f8755b7c1dc5",
+    "type": "sticky",
+    "x": 20,
+    "y": 819,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "cf193581-60f5-55ad-a7fc-e6e2375f177f"
+   },
+   {
+    "id": "4d3f319e-ca0f-5ded-af07-2d8201054e75",
+    "type": "sticky",
+    "x": 212,
+    "y": 819,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "cf193581-60f5-55ad-a7fc-e6e2375f177f"
+   },
+   {
+    "id": "7720852a-14cc-551d-a774-c5e4c1ee636b",
+    "type": "sticky",
+    "x": 404,
+    "y": 819,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "cf193581-60f5-55ad-a7fc-e6e2375f177f"
+   },
+   {
+    "id": "554993d6-1e16-50c3-a08c-8c5bb311f3e5",
+    "type": "sticky",
+    "x": 596,
+    "y": 819,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "cf193581-60f5-55ad-a7fc-e6e2375f177f"
+   },
+   {
+    "id": "586a0ce9-88de-57ff-a738-4ae38d748519",
+    "type": "sticky",
+    "x": 788,
+    "y": 819,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "cf193581-60f5-55ad-a7fc-e6e2375f177f"
+   },
+   {
+    "id": "d737fe93-e618-5d89-a4f9-9cf4876fba7c",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1032,
+    "y": 660,
+    "w": 44,
+    "h": 44,
+    "text": "1",
+    "fill": "#c2255c",
+    "stroke": "#c2255c",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "e85561d2-72e5-55e4-ab32-d4f537609eb3"
+   },
+   {
+    "id": "df607fc3-c0b3-5cbe-aef3-75d8434c01f8",
+    "type": "sticky",
+    "x": 1096,
+    "y": 626,
+    "w": 840,
+    "h": 108,
+    "text": "Le bouton « Joindre » ne se voit pas",
+    "fill": "#f9d3e0",
+    "frameParentId": "e85561d2-72e5-55e4-ab32-d4f537609eb3"
+   },
+   {
+    "id": "7916d907-26b6-51de-acb3-73cf37a54cca",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1032,
+    "y": 782,
+    "w": 44,
+    "h": 44,
+    "text": "2",
+    "fill": "#c2255c",
+    "stroke": "#c2255c",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "e85561d2-72e5-55e4-ab32-d4f537609eb3"
+   },
+   {
+    "id": "fdac1418-b93f-51df-af0d-469259327cbf",
+    "type": "sticky",
+    "x": 1096,
+    "y": 748,
+    "w": 840,
+    "h": 108,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "e85561d2-72e5-55e4-ab32-d4f537609eb3"
+   },
+   {
+    "id": "f976707d-bea7-5420-a250-8436b29a1923",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1032,
+    "y": 904,
+    "w": 44,
+    "h": 44,
+    "text": "3",
+    "fill": "#c2255c",
+    "stroke": "#c2255c",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "e85561d2-72e5-55e4-ab32-d4f537609eb3"
+   },
+   {
+    "id": "382c1b2a-14e6-55a9-a5d8-2dfe8e429ef9",
+    "type": "sticky",
+    "x": 1096,
+    "y": 870,
+    "w": 840,
+    "h": 108,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "e85561d2-72e5-55e4-ab32-d4f537609eb3"
+   }
+  ],
+  "gridAreas": [
+   {
+    "objectId": "cf193581-60f5-55ad-a7fc-e6e2375f177f",
+    "noteIds": [
+     "3dfe38e3-dab0-546e-a12b-3c3699995671",
+     "002e71d2-bddd-5f76-a9c4-3d8376aab740",
+     "20708924-173e-592f-a7d6-39984c290bbf",
+     "00bfa1cf-1a3d-51de-abfb-5f41bedfa476",
+     "53b50147-2b2c-5ff9-a837-c1a7893a6054",
+     "e9f22d85-4e01-5a63-a954-f8755b7c1dc5",
+     "4d3f319e-ca0f-5ded-af07-2d8201054e75",
+     "7720852a-14cc-551d-a774-c5e4c1ee636b",
+     "554993d6-1e16-50c3-a08c-8c5bb311f3e5",
+     "586a0ce9-88de-57ff-a738-4ae38d748519"
+    ]
+   }
+  ]
+ }
+}

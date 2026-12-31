@@ -580,6 +580,8 @@ export function createCanevifServer({
   const heavyReads = sharedLimits.budget('heavy-reads', { most: 120, window: 60_000, refuse: refusedReads });
   // Une page relit ses derniers éditeurs à chaque modification du tableau, quelques fois par seconde au plus.
   const editorReads = sharedLimits.budget('editor-reads', { most: 900, window: 60_000, refuse: refusedReads });
+  // Parcourir toute la bibliothèque relit chaque modèle livré, déjà en mémoire : une limite à part, plus large.
+  const deliveredReads = sharedLimits.budget('delivered-template-reads', { most: 900, window: 60_000, refuse: refusedReads });
   const searches = sharedLimits.budget('searches', { most: 20, window: 10_000, refuse: () => new RequestError(429, 'rate_limited', 'Patientez avant de relancer la recherche.') });
   // En millisecondes de préparation : un aperçu déjà prêt ne coûte rien.
   const previews = sharedLimits.budget('previews', { most: previewShare.time, window: previewShare.window, refuse: () => new RequestError(429, 'rate_limited', 'Patientez avant de relire les aperçus des tableaux.') });
@@ -1416,7 +1418,7 @@ export function createCanevifServer({
         principal: organizationMemberPrincipal(request, user, hash, { requireAccountPin: true }) });
     }
     if (isBoardTemplatesPath(path)) {
-      return answerBoardTemplates({ request, response, url, user, hash, templates: store.boardTemplates, breakoutActive: live.hasActiveBreakout, withinBudget, heavyReads, templateRate, creating, json, readJson, segment,
+      return answerBoardTemplates({ request, response, url, user, hash, templates: store.boardTemplates, breakoutActive: live.hasActiveBreakout, withinBudget, heavyReads, deliveredReads, templateRate, creating, json, readJson, segment,
         principal: organizationMemberPrincipal(request, user, hash, { requireAccountPin: true }) });
     }
     if (path === '/api/auth/sessions' && method === 'GET') {

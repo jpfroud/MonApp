@@ -1,0 +1,600 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Leçons d’un projet",
+ "description": "Clore un projet : résultats face aux promesses, ce que l’on garde, ce que l’on évitera, et à qui le dire.",
+ "category": "reviewing",
+ "also": [
+  "project"
+ ],
+ "guide": "1 h à 1 h 30 · 4 à 12 personnes",
+ "keywords": "retour d’expérience rex clôture capitalisation post-mortem enseignements",
+ "scene": {
+  "objects": [
+   {
+    "id": "4b071a1b-8d53-564b-a50b-bb3fcd4fc069",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1960,
+    "h": 80,
+    "text": "Leçons d’un projet",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "886d90ac-cd33-5ce0-af02-8bc25b9815ba",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1960,
+    "h": 37,
+    "text": "Commencez par les faits : ce qui était promis, ce qui a été livré. Les leçons viennent ensuite, et chacune a un destinataire.",
+    "fontSize": 24
+   },
+   {
+    "id": "4fdf74af-f954-5b6e-a5af-5a79fb4552d4",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 339,
+    "h": 44,
+    "text": "1 h à 1 h 30 · 4 à 12 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "2d33fdb0-adf5-5a71-a1f9-f560a2d3885c",
+    "type": "table",
+    "x": 0,
+    "y": 0,
+    "w": 1960,
+    "h": 372,
+    "text": "canevif/table\n[[\"\",\"Ce qui était prévu\",\"Ce qui s’est passé\",\"Résultat\",\"Pourquoi cet écart\"],[\"Service rendu\",\"Une démarche en dix minutes\",\"Douze minutes en moyenne\",\"Presque\",\"Une étape de trop\"],[\"Délai\",\"Ouvrir en septembre\",\"Ouvert en septembre\",\"Tenu\",\"\"],[\"Budget\",\"\",\"\",\"\",\"\"],[\"Équipe\",\"Trois personnes à mi-temps\",\"Deux, puis quatre\",\"Manqué\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 360
+     },
+     {
+      "x": 2304257,
+      "y": 520
+     },
+     {
+      "x": 2304513,
+      "y": 520
+     },
+     {
+      "x": 2304769,
+      "y": 220
+     },
+     {
+      "x": 2305025,
+      "y": 340
+     },
+     {
+      "x": 2329601,
+      "y": 60
+     },
+     {
+      "x": 2329857,
+      "y": 78
+     },
+     {
+      "x": 2330113,
+      "y": 78
+     },
+     {
+      "x": 2330369,
+      "y": 78
+     },
+     {
+      "x": 2330625,
+      "y": 78
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 5992579
+     },
+     {
+      "x": 511,
+      "y": 5992579
+     },
+     {
+      "x": 767,
+      "y": 5992579
+     },
+     {
+      "x": 1023,
+      "y": 5992579
+     },
+     {
+      "x": 1279,
+      "y": 5992579
+     },
+     {
+      "x": 26623,
+      "y": 16773800
+     },
+     {
+      "x": 52223,
+      "y": 13233615
+     },
+     {
+      "x": 103423,
+      "y": 16372704
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     },
+     {
+      "x": 2561023,
+      "y": 16777215
+     },
+     {
+      "x": 5120769,
+      "y": 1032
+     },
+     {
+      "x": 2561279,
+      "y": 16777215
+     },
+     {
+      "x": 5121025,
+      "y": 1024
+     },
+     {
+      "x": 5145601,
+      "y": 1024
+     },
+     {
+      "x": 5146369,
+      "y": 8
+     },
+     {
+      "x": 5171201,
+      "y": 1024
+     },
+     {
+      "x": 5171969,
+      "y": 8
+     },
+     {
+      "x": 5196801,
+      "y": 1024
+     },
+     {
+      "x": 5197569,
+      "y": 8
+     },
+     {
+      "x": 5222401,
+      "y": 1024
+     },
+     {
+      "x": 5223169,
+      "y": 8
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "bf41e3b9-c1d8-52bc-a669-7989bb9eee51",
+    "type": "frame",
+    "x": 0,
+    "y": 457,
+    "w": 976,
+    "h": 400,
+    "text": "À garder la prochaine fois",
+    "fill": "#f1faf2",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "81b33f0f-79c3-5402-a10a-b76f1bba22f7",
+    "type": "frame",
+    "x": 984,
+    "y": 457,
+    "w": 976,
+    "h": 400,
+    "text": "À éviter la prochaine fois",
+    "fill": "#fdf3f6",
+    "stroke": "#f9d3e0",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "359e74cc-6bb2-552b-a476-5e539d7a0d62",
+    "type": "table",
+    "x": 0,
+    "y": 889,
+    "w": 1960,
+    "h": 266,
+    "text": "canevif/table\n[[\"La leçon, en une phrase\",\"À qui elle servira\",\"Où nous l’écrivons\",\"Qui s’en charge\"],[\"Demander les accès six semaines avant\",\"Tous les chefs de projet\",\"Le guide des projets\",\"\"],[\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 820
+     },
+     {
+      "x": 2304257,
+      "y": 480
+     },
+     {
+      "x": 2304513,
+      "y": 400
+     },
+     {
+      "x": 2304769,
+      "y": 260
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 70
+     },
+     {
+      "x": 2330113,
+      "y": 70
+     },
+     {
+      "x": 2330369,
+      "y": 70
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 7292361
+     },
+     {
+      "x": 511,
+      "y": 7292361
+     },
+     {
+      "x": 767,
+      "y": 7292361
+     },
+     {
+      "x": 1023,
+      "y": 7292361
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     },
+     {
+      "x": 2561023,
+      "y": 16777215
+     },
+     {
+      "x": 5120769,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "b8f1d79e-6c1e-580e-af7d-13291c0f1e78",
+    "type": "sticky",
+    "x": 20,
+    "y": 477,
+    "w": 168,
+    "h": 168,
+    "text": "Un point court chaque lundi",
+    "fill": "#c9edcf",
+    "frameParentId": "bf41e3b9-c1d8-52bc-a669-7989bb9eee51"
+   },
+   {
+    "id": "d2ef4c25-8d61-572a-a6a9-a0acf3f5ff1f",
+    "type": "sticky",
+    "x": 212,
+    "y": 477,
+    "w": 168,
+    "h": 168,
+    "text": "Des essais avec de vrais usagers",
+    "fill": "#c9edcf",
+    "frameParentId": "bf41e3b9-c1d8-52bc-a669-7989bb9eee51"
+   },
+   {
+    "id": "ce5f2467-e4e2-530b-abba-1229012682d3",
+    "type": "sticky",
+    "x": 404,
+    "y": 477,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "bf41e3b9-c1d8-52bc-a669-7989bb9eee51"
+   },
+   {
+    "id": "b0dc27c9-0e1f-5d17-a11e-2e44d796212a",
+    "type": "sticky",
+    "x": 596,
+    "y": 477,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "bf41e3b9-c1d8-52bc-a669-7989bb9eee51"
+   },
+   {
+    "id": "f50b4fe9-3fcb-56a9-a142-c21c53790b0a",
+    "type": "sticky",
+    "x": 788,
+    "y": 477,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "bf41e3b9-c1d8-52bc-a669-7989bb9eee51"
+   },
+   {
+    "id": "a6595343-cddc-57bf-a886-6623fd69bbab",
+    "type": "sticky",
+    "x": 20,
+    "y": 669,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "bf41e3b9-c1d8-52bc-a669-7989bb9eee51"
+   },
+   {
+    "id": "00e99c51-cb2f-5f75-a721-efc5f96798ce",
+    "type": "sticky",
+    "x": 212,
+    "y": 669,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "bf41e3b9-c1d8-52bc-a669-7989bb9eee51"
+   },
+   {
+    "id": "8a679dfe-e5c4-5fb2-aa62-9183f94f1aa3",
+    "type": "sticky",
+    "x": 404,
+    "y": 669,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "bf41e3b9-c1d8-52bc-a669-7989bb9eee51"
+   },
+   {
+    "id": "d941f385-64b1-5271-a09e-cd60503ce6e7",
+    "type": "sticky",
+    "x": 596,
+    "y": 669,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "bf41e3b9-c1d8-52bc-a669-7989bb9eee51"
+   },
+   {
+    "id": "d3dedbfb-d093-5e70-a31d-a8e8296c8479",
+    "type": "sticky",
+    "x": 788,
+    "y": 669,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "bf41e3b9-c1d8-52bc-a669-7989bb9eee51"
+   },
+   {
+    "id": "6024f45d-005f-5d51-a728-a4c160e33a1d",
+    "type": "sticky",
+    "x": 1004,
+    "y": 477,
+    "w": 168,
+    "h": 168,
+    "text": "Lancer sans avoir les accès",
+    "fill": "#f9d3e0",
+    "frameParentId": "81b33f0f-79c3-5402-a10a-b76f1bba22f7"
+   },
+   {
+    "id": "3f939c84-2901-5456-af1b-892d33796941",
+    "type": "sticky",
+    "x": 1196,
+    "y": 477,
+    "w": 168,
+    "h": 168,
+    "text": "Décider par courriel",
+    "fill": "#f9d3e0",
+    "frameParentId": "81b33f0f-79c3-5402-a10a-b76f1bba22f7"
+   },
+   {
+    "id": "388d8773-e27e-5acc-a19d-9c211bbb845e",
+    "type": "sticky",
+    "x": 1388,
+    "y": 477,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "81b33f0f-79c3-5402-a10a-b76f1bba22f7"
+   },
+   {
+    "id": "42c52fdc-b434-5c27-a8f2-01095b373e01",
+    "type": "sticky",
+    "x": 1580,
+    "y": 477,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "81b33f0f-79c3-5402-a10a-b76f1bba22f7"
+   },
+   {
+    "id": "cde25c8f-9f11-5985-ae15-6e3ff8a909c1",
+    "type": "sticky",
+    "x": 1772,
+    "y": 477,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "81b33f0f-79c3-5402-a10a-b76f1bba22f7"
+   },
+   {
+    "id": "85cc23fd-f1a5-57ce-afb7-aaaeef8d5d4b",
+    "type": "sticky",
+    "x": 1004,
+    "y": 669,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "81b33f0f-79c3-5402-a10a-b76f1bba22f7"
+   },
+   {
+    "id": "bfb5e7c7-b324-52b6-aa9e-792abcd9a7d8",
+    "type": "sticky",
+    "x": 1196,
+    "y": 669,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "81b33f0f-79c3-5402-a10a-b76f1bba22f7"
+   },
+   {
+    "id": "67dafc2c-7da5-5ace-aaf1-5f0545ecd3ea",
+    "type": "sticky",
+    "x": 1388,
+    "y": 669,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "81b33f0f-79c3-5402-a10a-b76f1bba22f7"
+   },
+   {
+    "id": "a59fa217-48ed-51bc-abc9-d8a1a661d4b6",
+    "type": "sticky",
+    "x": 1580,
+    "y": 669,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "81b33f0f-79c3-5402-a10a-b76f1bba22f7"
+   },
+   {
+    "id": "7454a32a-0025-575a-a8b0-e60bf47c37e5",
+    "type": "sticky",
+    "x": 1772,
+    "y": 669,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "81b33f0f-79c3-5402-a10a-b76f1bba22f7"
+   }
+  ],
+  "gridAreas": [
+   {
+    "objectId": "bf41e3b9-c1d8-52bc-a669-7989bb9eee51",
+    "noteIds": [
+     "b8f1d79e-6c1e-580e-af7d-13291c0f1e78",
+     "d2ef4c25-8d61-572a-a6a9-a0acf3f5ff1f",
+     "ce5f2467-e4e2-530b-abba-1229012682d3",
+     "b0dc27c9-0e1f-5d17-a11e-2e44d796212a",
+     "f50b4fe9-3fcb-56a9-a142-c21c53790b0a",
+     "a6595343-cddc-57bf-a886-6623fd69bbab",
+     "00e99c51-cb2f-5f75-a721-efc5f96798ce",
+     "8a679dfe-e5c4-5fb2-aa62-9183f94f1aa3",
+     "d941f385-64b1-5271-a09e-cd60503ce6e7",
+     "d3dedbfb-d093-5e70-a31d-a8e8296c8479"
+    ]
+   },
+   {
+    "objectId": "81b33f0f-79c3-5402-a10a-b76f1bba22f7",
+    "noteIds": [
+     "6024f45d-005f-5d51-a728-a4c160e33a1d",
+     "3f939c84-2901-5456-af1b-892d33796941",
+     "388d8773-e27e-5acc-a19d-9c211bbb845e",
+     "42c52fdc-b434-5c27-a8f2-01095b373e01",
+     "cde25c8f-9f11-5985-ae15-6e3ff8a909c1",
+     "85cc23fd-f1a5-57ce-afb7-aaaeef8d5d4b",
+     "bfb5e7c7-b324-52b6-aa9e-792abcd9a7d8",
+     "67dafc2c-7da5-5ace-aaf1-5f0545ecd3ea",
+     "a59fa217-48ed-51bc-abc9-d8a1a661d4b6",
+     "7454a32a-0025-575a-a8b0-e60bf47c37e5"
+    ]
+   }
+  ]
+ }
+}

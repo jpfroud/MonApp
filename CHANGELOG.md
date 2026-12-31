@@ -2,6 +2,26 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
+## À venir
+
+**En bref**
+
+- **118 modèles au lieu de 28**, en français et en anglais : réunions, bilans, idées, stratégie, projets, produit, usagers, décisions, processus, équipes, formation et schémas.
+
+**À savoir avant de mettre à jour** : la base ne change pas.
+
+### Nouveau
+
+- **90 modèles de plus**, prêts à remplir : jardin de l’équipe, matrice de décision, carte des récits utilisateur, pré-mortem, organigramme, logigramme, séance de formation… Tout s’y modifie.
+- **Durée et nombre de personnes** sur chaque modèle et sous sa vignette.
+- **Trois catégories de plus** : Produit, Organisation des équipes, Schémas. « Résolution de problèmes » s’appelle maintenant « Amélioration et processus ». Chaque catégorie dit combien de modèles elle contient.
+- **Recherche de modèles** : ceux dont le nom répond viennent d’abord, que vous l’écriviez en français ou en anglais.
+
+### Corrigé
+
+- **Parcourir vite tous les modèles** n’atteint plus la limite de lectures par minute.
+- **Modèles, avec une police un peu large** : la fin de quelques textes ne se perd plus à l’écran ni à l’export.
+
 ## 1.0.10 · 31 décembre 2026
 
 **En bref**

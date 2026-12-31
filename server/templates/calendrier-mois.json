@@ -1,0 +1,651 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Calendrier du mois",
+ "description": "Un mois sur une page pour poser des échéances, des publications, des congés ou des gardes.",
+ "category": "planning",
+ "also": [
+  "project",
+  "product"
+ ],
+ "guide": "Au fil de l’eau · 1 à 12 personnes",
+ "keywords": "agenda planning éditorial contenus publications semaines échéances congés",
+ "scene": {
+  "objects": [
+   {
+    "id": "ee5ae520-288b-50d3-afd8-3f645984f919",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1960,
+    "h": 80,
+    "text": "Calendrier du mois",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "b081852a-e539-5cf3-a352-4ed4bcbdecce",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1960,
+    "h": 37,
+    "text": "Écrivez les dates du mois dans les cases, puis glissez un post-it par événement. Une couleur par sujet.",
+    "fontSize": 24
+   },
+   {
+    "id": "0beac8a2-39c8-5ddf-a7d4-a37eb106a919",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 362,
+    "h": 44,
+    "text": "Au fil de l’eau · 1 à 12 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "32eaa410-8e72-5063-a957-8084e04cf775",
+    "type": "frame",
+    "x": 0,
+    "y": 0,
+    "w": 1658,
+    "h": 1096,
+    "text": "Mois :",
+    "fill": "#ffffff",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "4e7c1682-b293-5f17-a1d2-049d07b37d4b",
+    "type": "table",
+    "x": 24,
+    "y": 64,
+    "w": 1610,
+    "h": 1008,
+    "text": "canevif/table\n[[\"Lundi\",\"Mardi\",\"Mercredi\",\"Jeudi\",\"Vendredi\",\"Samedi\",\"Dimanche\"],[\"\",\"\",\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 230
+     },
+     {
+      "x": 2304257,
+      "y": 230
+     },
+     {
+      "x": 2304513,
+      "y": 230
+     },
+     {
+      "x": 2304769,
+      "y": 230
+     },
+     {
+      "x": 2305025,
+      "y": 230
+     },
+     {
+      "x": 2305281,
+      "y": 230
+     },
+     {
+      "x": 2305537,
+      "y": 230
+     },
+     {
+      "x": 2329601,
+      "y": 48
+     },
+     {
+      "x": 2329857,
+      "y": 160
+     },
+     {
+      "x": 2330113,
+      "y": 160
+     },
+     {
+      "x": 2330369,
+      "y": 160
+     },
+     {
+      "x": 2330625,
+      "y": 160
+     },
+     {
+      "x": 2330881,
+      "y": 160
+     },
+     {
+      "x": 2331137,
+      "y": 160
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 1861058
+     },
+     {
+      "x": 511,
+      "y": 1861058
+     },
+     {
+      "x": 767,
+      "y": 1861058
+     },
+     {
+      "x": 1023,
+      "y": 1861058
+     },
+     {
+      "x": 1279,
+      "y": 1861058
+     },
+     {
+      "x": 1535,
+      "y": 1861058
+     },
+     {
+      "x": 1791,
+      "y": 1861058
+     },
+     {
+      "x": 27135,
+      "y": 15856887
+     },
+     {
+      "x": 27391,
+      "y": 15856887
+     },
+     {
+      "x": 52735,
+      "y": 15856887
+     },
+     {
+      "x": 52991,
+      "y": 15856887
+     },
+     {
+      "x": 78335,
+      "y": 15856887
+     },
+     {
+      "x": 78591,
+      "y": 15856887
+     },
+     {
+      "x": 103935,
+      "y": 15856887
+     },
+     {
+      "x": 104191,
+      "y": 15856887
+     },
+     {
+      "x": 129535,
+      "y": 15856887
+     },
+     {
+      "x": 129791,
+      "y": 15856887
+     },
+     {
+      "x": 155135,
+      "y": 15856887
+     },
+     {
+      "x": 155391,
+      "y": 15856887
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1032
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1032
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1032
+     },
+     {
+      "x": 2561023,
+      "y": 16777215
+     },
+     {
+      "x": 5120769,
+      "y": 1032
+     },
+     {
+      "x": 2561279,
+      "y": 16777215
+     },
+     {
+      "x": 5121025,
+      "y": 1032
+     },
+     {
+      "x": 2561535,
+      "y": 16777215
+     },
+     {
+      "x": 5121281,
+      "y": 1032
+     },
+     {
+      "x": 2561791,
+      "y": 16777215
+     },
+     {
+      "x": 5121537,
+      "y": 1032
+     },
+     {
+      "x": 5145601,
+      "y": 8
+     },
+     {
+      "x": 5145857,
+      "y": 8
+     },
+     {
+      "x": 5146113,
+      "y": 8
+     },
+     {
+      "x": 5146369,
+      "y": 8
+     },
+     {
+      "x": 5146625,
+      "y": 8
+     },
+     {
+      "x": 5146881,
+      "y": 8
+     },
+     {
+      "x": 5147137,
+      "y": 8
+     },
+     {
+      "x": 5171201,
+      "y": 8
+     },
+     {
+      "x": 5171457,
+      "y": 8
+     },
+     {
+      "x": 5171713,
+      "y": 8
+     },
+     {
+      "x": 5171969,
+      "y": 8
+     },
+     {
+      "x": 5172225,
+      "y": 8
+     },
+     {
+      "x": 5172481,
+      "y": 8
+     },
+     {
+      "x": 5172737,
+      "y": 8
+     },
+     {
+      "x": 5196801,
+      "y": 8
+     },
+     {
+      "x": 5197057,
+      "y": 8
+     },
+     {
+      "x": 5197313,
+      "y": 8
+     },
+     {
+      "x": 5197569,
+      "y": 8
+     },
+     {
+      "x": 5197825,
+      "y": 8
+     },
+     {
+      "x": 5198081,
+      "y": 8
+     },
+     {
+      "x": 5198337,
+      "y": 8
+     },
+     {
+      "x": 5222401,
+      "y": 8
+     },
+     {
+      "x": 5222657,
+      "y": 8
+     },
+     {
+      "x": 5222913,
+      "y": 8
+     },
+     {
+      "x": 5223169,
+      "y": 8
+     },
+     {
+      "x": 5223425,
+      "y": 8
+     },
+     {
+      "x": 5223681,
+      "y": 8
+     },
+     {
+      "x": 5223937,
+      "y": 8
+     },
+     {
+      "x": 5248001,
+      "y": 8
+     },
+     {
+      "x": 5248257,
+      "y": 8
+     },
+     {
+      "x": 5248513,
+      "y": 8
+     },
+     {
+      "x": 5248769,
+      "y": 8
+     },
+     {
+      "x": 5249025,
+      "y": 8
+     },
+     {
+      "x": 5249281,
+      "y": 8
+     },
+     {
+      "x": 5249537,
+      "y": 8
+     },
+     {
+      "x": 5273601,
+      "y": 8
+     },
+     {
+      "x": 5273857,
+      "y": 8
+     },
+     {
+      "x": 5274113,
+      "y": 8
+     },
+     {
+      "x": 5274369,
+      "y": 8
+     },
+     {
+      "x": 5274625,
+      "y": 8
+     },
+     {
+      "x": 5274881,
+      "y": 8
+     },
+     {
+      "x": 5275137,
+      "y": 8
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547",
+    "frameParentId": "32eaa410-8e72-5063-a957-8084e04cf775"
+   },
+   {
+    "id": "b7e22ac2-16c1-5755-a733-95fbc6e73cf0",
+    "type": "frame",
+    "x": 1690,
+    "y": 0,
+    "w": 270,
+    "h": 1096,
+    "text": "Couleurs",
+    "fill": "#f5f7f9",
+    "stroke": "#e3e9ee",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "32930031-75ff-54ac-a4de-b9b17126bfc8",
+    "type": "sticky",
+    "x": 268,
+    "y": 158,
+    "w": 202,
+    "h": 100,
+    "text": "Lettre aux abonnés",
+    "fill": "#e2d6f9",
+    "frameParentId": "32eaa410-8e72-5063-a957-8084e04cf775"
+   },
+   {
+    "id": "8fc14c99-6f9a-538e-a0dc-f06d39b4dd31",
+    "type": "sticky",
+    "x": 728,
+    "y": 318,
+    "w": 202,
+    "h": 100,
+    "text": "Réunion publique",
+    "fill": "#ffdcb8",
+    "frameParentId": "32eaa410-8e72-5063-a957-8084e04cf775"
+   },
+   {
+    "id": "6ce797d1-797c-5688-a74d-59cdc1fff936",
+    "type": "sticky",
+    "x": 38,
+    "y": 478,
+    "w": 202,
+    "h": 100,
+    "text": "Absence de Lina",
+    "fill": "#e3e9ee",
+    "frameParentId": "32eaa410-8e72-5063-a957-8084e04cf775"
+   },
+   {
+    "id": "434983bb-d84e-594b-a95d-50d91eab7bf2",
+    "type": "sticky",
+    "x": 958,
+    "y": 638,
+    "w": 202,
+    "h": 100,
+    "text": "Remise du dossier",
+    "fill": "#f9d3e0",
+    "frameParentId": "32eaa410-8e72-5063-a957-8084e04cf775"
+   },
+   {
+    "id": "e99a30e1-32e5-55b2-a450-f87f38dbed20",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1710,
+    "y": 72,
+    "w": 230,
+    "h": 44,
+    "text": "Publications",
+    "fill": "#6f45c9",
+    "stroke": "#6f45c9",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "b7e22ac2-16c1-5755-a733-95fbc6e73cf0"
+   },
+   {
+    "id": "27d2afcc-8a0f-5d09-a8df-6e85fc6c745f",
+    "type": "sticky",
+    "x": 1710,
+    "y": 124,
+    "w": 230,
+    "h": 126,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "b7e22ac2-16c1-5755-a733-95fbc6e73cf0"
+   },
+   {
+    "id": "ced7c2ba-acbc-5e1e-a022-244624c602bd",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1710,
+    "y": 272,
+    "w": 230,
+    "h": 44,
+    "text": "Réunions",
+    "fill": "#c25700",
+    "stroke": "#c25700",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "b7e22ac2-16c1-5755-a733-95fbc6e73cf0"
+   },
+   {
+    "id": "b27432e3-1c30-5cc2-ad0f-c14432b1773c",
+    "type": "sticky",
+    "x": 1710,
+    "y": 324,
+    "w": 230,
+    "h": 126,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "b7e22ac2-16c1-5755-a733-95fbc6e73cf0"
+   },
+   {
+    "id": "c8e49619-00ce-546d-a6f5-b6ae640c20bd",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1710,
+    "y": 472,
+    "w": 230,
+    "h": 44,
+    "text": "Échéances",
+    "fill": "#c2255c",
+    "stroke": "#c2255c",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "b7e22ac2-16c1-5755-a733-95fbc6e73cf0"
+   },
+   {
+    "id": "528babf6-29b1-517d-a054-272124c738d6",
+    "type": "sticky",
+    "x": 1710,
+    "y": 524,
+    "w": 230,
+    "h": 126,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "b7e22ac2-16c1-5755-a733-95fbc6e73cf0"
+   },
+   {
+    "id": "52266de3-f526-5ff3-a71f-c68adc18893e",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1710,
+    "y": 672,
+    "w": 230,
+    "h": 44,
+    "text": "Absences",
+    "fill": "#5b7083",
+    "stroke": "#5b7083",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "b7e22ac2-16c1-5755-a733-95fbc6e73cf0"
+   },
+   {
+    "id": "672f7a9c-ff7d-5f8f-a135-542ede502ed4",
+    "type": "sticky",
+    "x": 1710,
+    "y": 724,
+    "w": 230,
+    "h": 126,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "b7e22ac2-16c1-5755-a733-95fbc6e73cf0"
+   },
+   {
+    "id": "56a64e5c-ca6a-50ff-a412-bf8ece55ced0",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1710,
+    "y": 872,
+    "w": 230,
+    "h": 44,
+    "text": "Autre",
+    "fill": "#2a7f3f",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "b7e22ac2-16c1-5755-a733-95fbc6e73cf0"
+   },
+   {
+    "id": "ff7b0edf-238d-5778-aeea-56b1c41a8317",
+    "type": "sticky",
+    "x": 1710,
+    "y": 924,
+    "w": 230,
+    "h": 126,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "b7e22ac2-16c1-5755-a733-95fbc6e73cf0"
+   }
+  ]
+ }
+}

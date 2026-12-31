@@ -1,0 +1,19 @@
+{
+ "name": "Thank-you wall",
+ "description": "Say thank you in writing, to one person and for one specific thing. Open it at the end of a project, a year or a week.",
+ "guide": "15 min · 4–30 people",
+ "keywords": "appreciation gratitude recognition kudos celebration farewell",
+ "texts": {
+  "Mur de mercis": "Thank-you wall",
+  "Un merci précis fait plus plaisir qu’un grand compliment : dites à qui, pour quel geste, et ce que cela a changé.": "A specific thank-you means more than big praise: say who, for what, and what it changed.",
+  "15 min · 4 à 30 personnes": "15 min · 4–30 people",
+  "Merci de m’avoir aidé": "Thanks for helping me",
+  "Anne, tu as relu mon dossier un vendredi soir…": "Anne, you reviewed my file on a Friday night…",
+  "Merci de m’avoir appris": "Thanks for teaching me",
+  "Grâce à toi, je sais maintenant…": "Thanks to you, I now know how to…",
+  "Merci pour ta bonne humeur": "Thanks for the good mood",
+  "Tes histoires du lundi matin…": "Your Monday morning stories…",
+  "Merci pour ton courage": "Thanks for your courage",
+  "Tu as dit ce que tout le monde pensait": "You said what everyone was thinking"
+ }
+}

@@ -9,6 +9,7 @@ export default {
     name: ['Ordre du jour et compte rendu', 'Agenda and minutes'],
     description: ['Préparer la réunion, puis noter au même endroit les décisions et les suites à donner.', 'Prepare the meeting, then record decisions and next steps in the same place.'],
     category: 'meetings', also: ['project'],
+    time: 60, people: [3, 12],
     keywords: ['réunion comité point séance relevé de décisions actions notes', 'meeting committee notes decisions action items'],
     draw(b) {
       const W = 1964;
@@ -35,6 +36,7 @@ export default {
     name: ['Point quotidien', 'Daily check-in'],
     description: ['Quinze minutes debout : où en est chacun, ce qui vient et ce qui bloque.', 'Fifteen minutes standing up: where everyone is, what comes next, and what is in the way.'],
     category: 'meetings', also: ['agile'],
+    time: 15, people: [3, 10],
     keywords: ['réunion quotidienne mêlée daily stand-up debout matin équipe', 'daily stand-up scrum morning team meeting'],
     draw(b) {
       b.header(1720, ['Point quotidien', 'Daily check-in'], ['Chacun parle deux minutes. Ce qui demande plus de temps va à droite et se traite après, à quelques-uns.', 'Two minutes each. Anything that needs longer goes on the right and is handled afterwards by those concerned.']);
@@ -48,6 +50,7 @@ export default {
     name: ['Brise-glace : météo et questions', 'Icebreaker: weather and questions'],
     description: ['Dix minutes pour commencer un atelier : la météo de chacun, puis une question au choix.', 'Ten minutes to open a workshop: how everyone feels today, then a question of their choice.'],
     category: 'connecting', also: ['meetings'],
+    time: 10, people: [4, 16],
     keywords: ['icebreaker energizer tour de table humeur météo présentation connaissance équipe', 'check-in energizer warm-up mood weather introductions team building'],
     draw(b) {
       const W = 1864;

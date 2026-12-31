@@ -1,0 +1,733 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Carte des récits utilisateur",
+ "description": "Dérouler l’activité des utilisateurs de gauche à droite, puis découper les versions de haut en bas.",
+ "category": "product",
+ "also": [
+  "agile",
+  "planning"
+ ],
+ "guide": "1 h 30 à 2 h · 3 à 8 personnes",
+ "keywords": "story mapping user stories backlog versions découpage récits mvp",
+ "scene": {
+  "objects": [
+   {
+    "id": "d3812c70-d02b-5fbd-aae0-6e9e2841406d",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 2000,
+    "h": 80,
+    "text": "Carte des récits utilisateur",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "6133eda4-0386-5c47-a9e4-b8dea028309a",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 2000,
+    "h": 37,
+    "text": "Racontez d’abord toute l’histoire, sans rien trier. Tracez ensuite la première version : le plus petit chemin qui va jusqu’au bout.",
+    "fontSize": 24
+   },
+   {
+    "id": "a0a269ee-018a-50e2-aede-2fd6367fd7d0",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 327,
+    "h": 44,
+    "text": "1 h 30 à 2 h · 3 à 8 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "ebd92396-298e-59fb-adce-f580003f043c",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": 0,
+    "w": 180,
+    "h": 84,
+    "text": "L’activité",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "39bc1be9-97eb-5e14-af93-61b8589c2142",
+    "type": "rect",
+    "shape": "block-arrow",
+    "x": 200,
+    "y": 0,
+    "w": 288,
+    "h": 84,
+    "text": "Chercher",
+    "fill": "#1f3547",
+    "stroke": "#1f3547",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "figure": "arrow-tag"
+   },
+   {
+    "id": "14d6a424-df00-5a06-ac92-53e6923cbc00",
+    "type": "rect",
+    "shape": "block-arrow",
+    "x": 496,
+    "y": 0,
+    "w": 288,
+    "h": 84,
+    "text": "Choisir",
+    "fill": "#1f3547",
+    "stroke": "#1f3547",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "figure": "arrow-tag"
+   },
+   {
+    "id": "76cd370c-d937-5a76-a862-3e79a77a4b4f",
+    "type": "rect",
+    "shape": "block-arrow",
+    "x": 792,
+    "y": 0,
+    "w": 288,
+    "h": 84,
+    "text": "Réserver",
+    "fill": "#1f3547",
+    "stroke": "#1f3547",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "figure": "arrow-tag"
+   },
+   {
+    "id": "e7d9c652-97f7-59c3-a9b8-27f0e535c007",
+    "type": "rect",
+    "shape": "block-arrow",
+    "x": 1088,
+    "y": 0,
+    "w": 288,
+    "h": 84,
+    "text": "Retirer",
+    "fill": "#1f3547",
+    "stroke": "#1f3547",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "figure": "arrow-tag"
+   },
+   {
+    "id": "95bb093c-5c58-50eb-af9e-254ba32e2b3b",
+    "type": "rect",
+    "shape": "block-arrow",
+    "x": 1384,
+    "y": 0,
+    "w": 288,
+    "h": 84,
+    "text": "Rendre",
+    "fill": "#1f3547",
+    "stroke": "#1f3547",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "figure": "arrow-tag"
+   },
+   {
+    "id": "b9f60d35-4c0a-5e7f-a406-be48fda00912",
+    "type": "rect",
+    "shape": "block-arrow",
+    "x": 1680,
+    "y": 0,
+    "w": 288,
+    "h": 84,
+    "text": "Partager",
+    "fill": "#1f3547",
+    "stroke": "#1f3547",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "figure": "arrow-tag"
+   },
+   {
+    "id": "e73cdedb-756d-582a-af42-aae61b02da46",
+    "type": "frame",
+    "x": 0,
+    "y": 116,
+    "w": 2000,
+    "h": 276,
+    "text": "Version 1",
+    "fill": "#f1faf2",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "66d606ca-f3a2-566f-a488-888e29b8e8fc",
+    "type": "frame",
+    "x": 0,
+    "y": 408,
+    "w": 2000,
+    "h": 276,
+    "text": "Version 2",
+    "fill": "#f0f6fe",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "58d1c9a8-ba5e-55c1-af44-5bfb381b9076",
+    "type": "frame",
+    "x": 0,
+    "y": 700,
+    "w": 2000,
+    "h": 276,
+    "text": "Plus tard",
+    "fill": "#f5f7f9",
+    "stroke": "#e3e9ee",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "072cb830-bfac-59f3-aac0-13d674e8f44b",
+    "type": "table",
+    "x": 0,
+    "y": 1000,
+    "w": 2000,
+    "h": 146,
+    "text": "canevif/table\n[[\"La version 1 est réussie si…\",\"Ce que nous voulons apprendre\",\"Ce que nous laissons de côté exprès\"],[\"100 réservations le premier mois\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 667
+     },
+     {
+      "x": 2304257,
+      "y": 667
+     },
+     {
+      "x": 2304513,
+      "y": 666
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 90
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 5992579
+     },
+     {
+      "x": 511,
+      "y": 5992579
+     },
+     {
+      "x": 767,
+      "y": 5992579
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "72f30ea8-52dc-5aba-a62a-891b356b0003",
+    "type": "sticky",
+    "x": 200,
+    "y": 188,
+    "w": 136,
+    "h": 180,
+    "text": "Voir les livres disponibles",
+    "fill": "#c9edcf",
+    "frameParentId": "e73cdedb-756d-582a-af42-aae61b02da46"
+   },
+   {
+    "id": "e2a2a6a0-54ce-50d1-afc9-407f81fda496",
+    "type": "sticky",
+    "x": 344,
+    "y": 188,
+    "w": 136,
+    "h": 180,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "e73cdedb-756d-582a-af42-aae61b02da46"
+   },
+   {
+    "id": "35d74500-9a4b-5b7c-ad77-bff9081f1445",
+    "type": "sticky",
+    "x": 496,
+    "y": 188,
+    "w": 136,
+    "h": 180,
+    "text": "Lire un résumé",
+    "fill": "#c9edcf",
+    "frameParentId": "e73cdedb-756d-582a-af42-aae61b02da46"
+   },
+   {
+    "id": "8f71435f-ea6c-5ab4-a323-9c197edbef7a",
+    "type": "sticky",
+    "x": 640,
+    "y": 188,
+    "w": 136,
+    "h": 180,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "e73cdedb-756d-582a-af42-aae61b02da46"
+   },
+   {
+    "id": "68ab4879-34e5-53c0-ab3c-3ff8dd2f316f",
+    "type": "sticky",
+    "x": 792,
+    "y": 188,
+    "w": 136,
+    "h": 180,
+    "text": "Réserver en un clic",
+    "fill": "#c9edcf",
+    "frameParentId": "e73cdedb-756d-582a-af42-aae61b02da46"
+   },
+   {
+    "id": "77fe5788-ce53-5110-a6b4-d1518fafb258",
+    "type": "sticky",
+    "x": 936,
+    "y": 188,
+    "w": 136,
+    "h": 180,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "e73cdedb-756d-582a-af42-aae61b02da46"
+   },
+   {
+    "id": "15119fe8-a4ed-53a5-a9fb-f77c14be53f4",
+    "type": "sticky",
+    "x": 1088,
+    "y": 188,
+    "w": 136,
+    "h": 180,
+    "text": "Être prévenu",
+    "fill": "#c9edcf",
+    "frameParentId": "e73cdedb-756d-582a-af42-aae61b02da46"
+   },
+   {
+    "id": "37912aec-4aa7-51c0-acd1-46fa303021cf",
+    "type": "sticky",
+    "x": 1232,
+    "y": 188,
+    "w": 136,
+    "h": 180,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "e73cdedb-756d-582a-af42-aae61b02da46"
+   },
+   {
+    "id": "2c44f5b7-cf07-543f-a973-bae95f3876a1",
+    "type": "sticky",
+    "x": 1384,
+    "y": 188,
+    "w": 136,
+    "h": 180,
+    "text": "Savoir quand rendre",
+    "fill": "#c9edcf",
+    "frameParentId": "e73cdedb-756d-582a-af42-aae61b02da46"
+   },
+   {
+    "id": "ab025ec4-cce2-5340-a026-c8d117598c68",
+    "type": "sticky",
+    "x": 1528,
+    "y": 188,
+    "w": 136,
+    "h": 180,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "e73cdedb-756d-582a-af42-aae61b02da46"
+   },
+   {
+    "id": "7658dbbd-2ded-59fb-a222-73ac403e1ba2",
+    "type": "sticky",
+    "x": 1680,
+    "y": 188,
+    "w": 136,
+    "h": 180,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "e73cdedb-756d-582a-af42-aae61b02da46"
+   },
+   {
+    "id": "d971a36e-26e8-571a-a085-48f4805ea168",
+    "type": "sticky",
+    "x": 1824,
+    "y": 188,
+    "w": 136,
+    "h": 180,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "e73cdedb-756d-582a-af42-aae61b02da46"
+   },
+   {
+    "id": "3001fe88-f38e-5d36-a95f-5d3f23c99138",
+    "type": "text",
+    "x": 20,
+    "y": 196,
+    "w": 160,
+    "h": 85,
+    "text": "Le plus petit chemin complet",
+    "fontSize": 20,
+    "textColor": "#1d5b2c",
+    "frameParentId": "e73cdedb-756d-582a-af42-aae61b02da46"
+   },
+   {
+    "id": "da479c7a-aaf8-59f6-a55d-84e4b2bd2920",
+    "type": "sticky",
+    "x": 200,
+    "y": 480,
+    "w": 136,
+    "h": 180,
+    "text": "Filtrer par âge",
+    "fill": "#cfe4fb",
+    "frameParentId": "66d606ca-f3a2-566f-a488-888e29b8e8fc"
+   },
+   {
+    "id": "22cafaed-5956-534b-aa0c-e071619040d8",
+    "type": "sticky",
+    "x": 344,
+    "y": 480,
+    "w": 136,
+    "h": 180,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "66d606ca-f3a2-566f-a488-888e29b8e8fc"
+   },
+   {
+    "id": "bf523530-75c0-5d16-aa87-e7a594eab2e5",
+    "type": "sticky",
+    "x": 496,
+    "y": 480,
+    "w": 136,
+    "h": 180,
+    "text": "Voir les avis",
+    "fill": "#cfe4fb",
+    "frameParentId": "66d606ca-f3a2-566f-a488-888e29b8e8fc"
+   },
+   {
+    "id": "0363716d-7e52-590b-a801-a20131cbe312",
+    "type": "sticky",
+    "x": 640,
+    "y": 480,
+    "w": 136,
+    "h": 180,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "66d606ca-f3a2-566f-a488-888e29b8e8fc"
+   },
+   {
+    "id": "2a4fbd96-1417-55ab-a6cc-f50d2ec4a0dd",
+    "type": "sticky",
+    "x": 792,
+    "y": 480,
+    "w": 136,
+    "h": 180,
+    "text": "Choisir le lieu",
+    "fill": "#cfe4fb",
+    "frameParentId": "66d606ca-f3a2-566f-a488-888e29b8e8fc"
+   },
+   {
+    "id": "6d0e9f58-758f-5f17-ada4-c4a8f0b50a26",
+    "type": "sticky",
+    "x": 936,
+    "y": 480,
+    "w": 136,
+    "h": 180,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "66d606ca-f3a2-566f-a488-888e29b8e8fc"
+   },
+   {
+    "id": "2b417971-fd53-56df-a6ff-f3b35027ceb5",
+    "type": "sticky",
+    "x": 1088,
+    "y": 480,
+    "w": 136,
+    "h": 180,
+    "text": "Utiliser un casier",
+    "fill": "#cfe4fb",
+    "frameParentId": "66d606ca-f3a2-566f-a488-888e29b8e8fc"
+   },
+   {
+    "id": "3eec61f3-464f-5d32-a448-f0daa412cb6a",
+    "type": "sticky",
+    "x": 1232,
+    "y": 480,
+    "w": 136,
+    "h": 180,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "66d606ca-f3a2-566f-a488-888e29b8e8fc"
+   },
+   {
+    "id": "fe803857-0cac-5ada-a64d-b01ec6431994",
+    "type": "sticky",
+    "x": 1384,
+    "y": 480,
+    "w": 136,
+    "h": 180,
+    "text": "Prolonger seul",
+    "fill": "#cfe4fb",
+    "frameParentId": "66d606ca-f3a2-566f-a488-888e29b8e8fc"
+   },
+   {
+    "id": "3b7cc438-0043-5d21-af26-7572f5936b48",
+    "type": "sticky",
+    "x": 1528,
+    "y": 480,
+    "w": 136,
+    "h": 180,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "66d606ca-f3a2-566f-a488-888e29b8e8fc"
+   },
+   {
+    "id": "5392a2c2-8008-528b-af81-2097064498e5",
+    "type": "sticky",
+    "x": 1680,
+    "y": 480,
+    "w": 136,
+    "h": 180,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "66d606ca-f3a2-566f-a488-888e29b8e8fc"
+   },
+   {
+    "id": "f5050216-813c-5ccd-a449-0a262c86bb76",
+    "type": "sticky",
+    "x": 1824,
+    "y": 480,
+    "w": 136,
+    "h": 180,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "66d606ca-f3a2-566f-a488-888e29b8e8fc"
+   },
+   {
+    "id": "c485abba-0f14-5299-aa96-fa7ee3255083",
+    "type": "text",
+    "x": 20,
+    "y": 488,
+    "w": 160,
+    "h": 58,
+    "text": "Plus de confort",
+    "fontSize": 20,
+    "textColor": "#143f78",
+    "frameParentId": "66d606ca-f3a2-566f-a488-888e29b8e8fc"
+   },
+   {
+    "id": "5d0c2e3f-6f6e-5fbb-a1dd-9cb442115feb",
+    "type": "sticky",
+    "x": 200,
+    "y": 772,
+    "w": 136,
+    "h": 180,
+    "text": "Recevoir une suggestion",
+    "fill": "#e3e9ee",
+    "frameParentId": "58d1c9a8-ba5e-55c1-af44-5bfb381b9076"
+   },
+   {
+    "id": "50a93e25-0936-5a74-a97e-d0bb4b091a61",
+    "type": "sticky",
+    "x": 344,
+    "y": 772,
+    "w": 136,
+    "h": 180,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "58d1c9a8-ba5e-55c1-af44-5bfb381b9076"
+   },
+   {
+    "id": "8493c9cf-ebe3-5dae-a3b1-30460ae40681",
+    "type": "sticky",
+    "x": 496,
+    "y": 772,
+    "w": 136,
+    "h": 180,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "58d1c9a8-ba5e-55c1-af44-5bfb381b9076"
+   },
+   {
+    "id": "bf24742f-3f6f-5c68-ac37-71fa65ca16cb",
+    "type": "sticky",
+    "x": 640,
+    "y": 772,
+    "w": 136,
+    "h": 180,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "58d1c9a8-ba5e-55c1-af44-5bfb381b9076"
+   },
+   {
+    "id": "635c37b2-058e-5d4e-abb4-18f39661c243",
+    "type": "sticky",
+    "x": 792,
+    "y": 772,
+    "w": 136,
+    "h": 180,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "58d1c9a8-ba5e-55c1-af44-5bfb381b9076"
+   },
+   {
+    "id": "c1adc1e0-76d8-5e08-a650-c7b0844aca7c",
+    "type": "sticky",
+    "x": 936,
+    "y": 772,
+    "w": 136,
+    "h": 180,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "58d1c9a8-ba5e-55c1-af44-5bfb381b9076"
+   },
+   {
+    "id": "aac30a00-f27d-55b7-a539-4751e1c712c0",
+    "type": "sticky",
+    "x": 1088,
+    "y": 772,
+    "w": 136,
+    "h": 180,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "58d1c9a8-ba5e-55c1-af44-5bfb381b9076"
+   },
+   {
+    "id": "92108cee-cd70-55d7-a32b-c2477a77b3ab",
+    "type": "sticky",
+    "x": 1232,
+    "y": 772,
+    "w": 136,
+    "h": 180,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "58d1c9a8-ba5e-55c1-af44-5bfb381b9076"
+   },
+   {
+    "id": "a78c6d09-a94b-53b8-a519-00ed89721f7a",
+    "type": "sticky",
+    "x": 1384,
+    "y": 772,
+    "w": 136,
+    "h": 180,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "58d1c9a8-ba5e-55c1-af44-5bfb381b9076"
+   },
+   {
+    "id": "460e82e8-b414-5502-ac6b-8040d4f51f8d",
+    "type": "sticky",
+    "x": 1528,
+    "y": 772,
+    "w": 136,
+    "h": 180,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "58d1c9a8-ba5e-55c1-af44-5bfb381b9076"
+   },
+   {
+    "id": "61105765-1ee9-518e-a9c1-5d4bf707e333",
+    "type": "sticky",
+    "x": 1680,
+    "y": 772,
+    "w": 136,
+    "h": 180,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "58d1c9a8-ba5e-55c1-af44-5bfb381b9076"
+   },
+   {
+    "id": "eb9487a3-3b4d-5440-a2a2-cbe80c6c88e7",
+    "type": "sticky",
+    "x": 1824,
+    "y": 772,
+    "w": 136,
+    "h": 180,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "58d1c9a8-ba5e-55c1-af44-5bfb381b9076"
+   },
+   {
+    "id": "3e560e50-213c-5c3a-af58-832edea71e58",
+    "type": "text",
+    "x": 20,
+    "y": 780,
+    "w": 160,
+    "h": 85,
+    "text": "Quand nous saurons mieux",
+    "fontSize": 20,
+    "textColor": "#33475a",
+    "frameParentId": "58d1c9a8-ba5e-55c1-af44-5bfb381b9076"
+   }
+  ]
+ }
+}

@@ -23,6 +23,7 @@ export default {
     name: ['Impact et effort', 'Impact and effort'],
     description: ['Classer des idées selon ce qu’elles apportent et ce qu’elles coûtent, pour savoir par où commencer.', 'Sort ideas by what they bring and what they cost, to know where to start.'],
     category: 'prioritizing', also: ['ideas', 'agile', 'project'],
+    time: [30, 45], people: [3, 8],
     keywords: ['matrice priorités gains rapides valeur coût 2x2 décider', 'matrix priorities quick wins value cost 2x2 decide'],
     draw(b) {
       const W = 1888;
@@ -36,6 +37,7 @@ export default {
     name: ['Priorités MoSCoW', 'MoSCoW priorities'],
     description: ['Répartir les demandes entre indispensable, important, souhaitable et pas cette fois.', 'Sort requests into must have, should have, could have and won’t have this time.'],
     category: 'prioritizing', also: ['agile', 'project'],
+    time: [45, 60], people: [3, 8],
     keywords: ['must should could won’t besoins exigences périmètre arbitrage', 'must should could requirements scope trade-offs'],
     draw(b) {
       const W = 1720;
@@ -53,6 +55,7 @@ export default {
     name: ['Analyse SWOT', 'SWOT analysis'],
     description: ['Forces, faiblesses, opportunités et menaces, puis ce que l’on décide d’en faire.', 'Strengths, weaknesses, opportunities and threats, then what we decide to do about them.'],
     category: 'strategy', also: ['project'],
+    time: 60, people: [3, 10],
     keywords: ['ffom forces faiblesses opportunités menaces diagnostic atouts', 'strengths weaknesses opportunities threats assessment'],
     draw(b) {
       const W = 1592;
@@ -72,6 +75,7 @@ export default {
     name: ['Objectifs et résultats clés (OKR)', 'Objectives and key results (OKR)'],
     description: ['Trois objectifs qui donnent envie, et pour chacun des résultats que l’on peut mesurer.', 'Three motivating objectives, each with results you can measure.'],
     category: 'strategy', also: ['agile', 'project'],
+    time: 90, people: [3, 8],
     keywords: ['okr indicateurs cibles trimestre mesure ambition cap', 'okr indicators targets quarter measure goals'],
     draw(b) {
       const W = 1920, w = 616;
@@ -92,6 +96,7 @@ export default {
     name: ['Carte des parties prenantes', 'Stakeholder map'],
     description: ['Situer autour du projet ceux qui décident, ceux qui y travaillent et ceux qu’il concerne.', 'Place around the project those who decide, those who work on it and those it affects.'],
     category: 'strategy', also: ['project', 'research'],
+    time: 45, people: [2, 6],
     keywords: ['acteurs partenaires influence cercle écosystème alliés communication', 'stakeholders partners influence circles ecosystem communication'],
     draw(b) {
       const W = 1960;

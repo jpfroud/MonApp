@@ -1,0 +1,532 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Séance de formation",
+ "description": "Construire une séance qui fait pratiquer : l’objectif, le rythme, les exercices et la preuve que c’est acquis.",
+ "category": "learning",
+ "also": [
+  "meetings",
+  "planning"
+ ],
+ "guide": "45 min à 1 h · 1 à 4 personnes",
+ "keywords": "cours pédagogie objectifs scénario leçon atelier enseignant formateur",
+ "scene": {
+  "objects": [
+   {
+    "id": "7eb11331-bd33-5042-a1f6-13a1a42093d4",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1960,
+    "h": 80,
+    "text": "Séance de formation",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "bfb95658-534a-5d95-a317-253f78f83958",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1960,
+    "h": 37,
+    "text": "Écrivez ce que les participants sauront faire, avec un verbe que l’on peut voir. « Comprendre » ne se voit pas, « remplir » oui.",
+    "fontSize": 24
+   },
+   {
+    "id": "22d2062d-c723-57cd-ab70-0c42a3233045",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 331,
+    "h": 44,
+    "text": "45 min à 1 h · 1 à 4 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "7c1e1d3b-6021-5491-aa9a-56f63defc715",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": 0,
+    "w": 520,
+    "h": 110,
+    "text": "À la fin, chacun saura…",
+    "fill": "#6f45c9",
+    "stroke": "#6f45c9",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "d9711d1e-01ec-52ea-a716-edd717e6489e",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 540,
+    "y": 0,
+    "w": 1420,
+    "h": 110,
+    "text": "remplir une demande d’aide complète en moins de dix minutes",
+    "fill": "#ffffff",
+    "stroke": "#6f45c9",
+    "strokeWidth": 3,
+    "textColor": "#1f3547",
+    "fontSize": 26,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "ceb3db85-ec43-5e93-a375-f9f7f2f91329",
+    "type": "text",
+    "x": 0,
+    "y": 226,
+    "w": 160,
+    "h": 64,
+    "text": "Ce que je fais",
+    "fontSize": 22,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "47a8ded0-f8b6-52cd-ab4e-ba472fe0c5b4",
+    "type": "text",
+    "x": 0,
+    "y": 416,
+    "w": 160,
+    "h": 64,
+    "text": "Ce qu’ils font",
+    "fontSize": 22,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "5c3576ac-1c84-5134-a340-bfa8e25fc2ea",
+    "type": "text",
+    "x": 0,
+    "y": 606,
+    "w": 160,
+    "h": 34,
+    "text": "Matériel",
+    "fontSize": 22,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "6115f968-3786-5871-a706-b96368defdbb",
+    "type": "frame",
+    "x": 176,
+    "y": 142,
+    "w": 352,
+    "h": 616,
+    "text": "Accrocher",
+    "fill": "#fffbe6",
+    "stroke": "#fff2a8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "6630b473-6979-5d47-a888-d6e6a4087606",
+    "type": "frame",
+    "x": 534,
+    "y": 142,
+    "w": 352,
+    "h": 616,
+    "text": "Montrer",
+    "fill": "#f0f6fe",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "6ae5af28-0bbb-5aa3-a26c-e662d0cb153c",
+    "type": "frame",
+    "x": 892,
+    "y": 142,
+    "w": 352,
+    "h": 616,
+    "text": "Ensemble",
+    "fill": "#ecfaf8",
+    "stroke": "#c2ece6",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "6b489cfc-2e6a-5822-a63c-c70c42bcfb33",
+    "type": "frame",
+    "x": 1250,
+    "y": 142,
+    "w": 352,
+    "h": 616,
+    "text": "Seul",
+    "fill": "#f1faf2",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "51f7ad37-31ca-5732-a87a-c3eaac8a1a8a",
+    "type": "frame",
+    "x": 1608,
+    "y": 142,
+    "w": 352,
+    "h": 616,
+    "text": "Vérifier",
+    "fill": "#fff5eb",
+    "stroke": "#ffdcb8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "9eb790e1-4822-5920-aa97-ce98c6a97c2a",
+    "type": "table",
+    "x": 0,
+    "y": 790,
+    "w": 1960,
+    "h": 208,
+    "text": "canevif/table\n[[\"La preuve que c’est acquis\",\"Si c’est trop facile…\",\"Si cela bloque…\"],[\"Huit dossiers complets sur dix\",\"Un cas avec deux enfants\",\"Revenir à l’exemple commenté\"],[\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 660
+     },
+     {
+      "x": 2304257,
+      "y": 650
+     },
+     {
+      "x": 2304513,
+      "y": 650
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 76
+     },
+     {
+      "x": 2330113,
+      "y": 76
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 5992579
+     },
+     {
+      "x": 511,
+      "y": 5992579
+     },
+     {
+      "x": 767,
+      "y": 5992579
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "5f92e6a6-197a-5630-aa49-a7cf61413a13",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 420,
+    "y": 152,
+    "w": 94,
+    "h": 40,
+    "text": "10 min",
+    "fill": "#5c4a00",
+    "stroke": "#5c4a00",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "6115f968-3786-5871-a706-b96368defdbb"
+   },
+   {
+    "id": "24efb56e-696b-5ad1-a43f-a8c3dfb62cf0",
+    "type": "sticky",
+    "x": 192,
+    "y": 212,
+    "w": 320,
+    "h": 168,
+    "text": "Une demande refusée : pourquoi ?",
+    "fill": "#fff2a8",
+    "frameParentId": "6115f968-3786-5871-a706-b96368defdbb"
+   },
+   {
+    "id": "c498c973-0650-5e5d-a5fb-d0ced3e82898",
+    "type": "sticky",
+    "x": 192,
+    "y": 394,
+    "w": 320,
+    "h": 168,
+    "text": "Cherchent l’erreur à deux",
+    "fill": "#fff2a8",
+    "frameParentId": "6115f968-3786-5871-a706-b96368defdbb"
+   },
+   {
+    "id": "c47b9d4b-fdd4-582f-aa6f-8869198b2502",
+    "type": "sticky",
+    "x": 192,
+    "y": 576,
+    "w": 320,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "6115f968-3786-5871-a706-b96368defdbb"
+   },
+   {
+    "id": "e74744be-0628-588e-a89d-18ef6ec22640",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 778,
+    "y": 152,
+    "w": 94,
+    "h": 40,
+    "text": "15 min",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "6630b473-6979-5d47-a888-d6e6a4087606"
+   },
+   {
+    "id": "47bb116a-1c28-53e7-a36c-a8133ec182f7",
+    "type": "sticky",
+    "x": 550,
+    "y": 212,
+    "w": 320,
+    "h": 168,
+    "text": "Je remplis en pensant tout haut",
+    "fill": "#cfe4fb",
+    "frameParentId": "6630b473-6979-5d47-a888-d6e6a4087606"
+   },
+   {
+    "id": "86651769-f15f-53fd-afb3-8a6ac608dab3",
+    "type": "sticky",
+    "x": 550,
+    "y": 394,
+    "w": 320,
+    "h": 168,
+    "text": "Notent les trois pièges",
+    "fill": "#cfe4fb",
+    "frameParentId": "6630b473-6979-5d47-a888-d6e6a4087606"
+   },
+   {
+    "id": "4e08e054-2e5c-587e-aa20-9722c53e61d2",
+    "type": "sticky",
+    "x": 550,
+    "y": 576,
+    "w": 320,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "6630b473-6979-5d47-a888-d6e6a4087606"
+   },
+   {
+    "id": "0c560140-0eeb-5184-a763-6637219b61db",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1136,
+    "y": 152,
+    "w": 94,
+    "h": 40,
+    "text": "20 min",
+    "fill": "#0e7a6f",
+    "stroke": "#0e7a6f",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "6ae5af28-0bbb-5aa3-a26c-e662d0cb153c"
+   },
+   {
+    "id": "b143a86b-665d-55ce-a2e7-2ca12e8ad8bc",
+    "type": "sticky",
+    "x": 908,
+    "y": 212,
+    "w": 320,
+    "h": 168,
+    "text": "Je pose les questions",
+    "fill": "#c2ece6",
+    "frameParentId": "6ae5af28-0bbb-5aa3-a26c-e662d0cb153c"
+   },
+   {
+    "id": "941f57a1-1442-5380-a317-11ddc1c5921a",
+    "type": "sticky",
+    "x": 908,
+    "y": 394,
+    "w": 320,
+    "h": 168,
+    "text": "Remplissent un cas simple",
+    "fill": "#c2ece6",
+    "frameParentId": "6ae5af28-0bbb-5aa3-a26c-e662d0cb153c"
+   },
+   {
+    "id": "5e23bffd-763f-5ffd-a018-a9048e4173d4",
+    "type": "sticky",
+    "x": 908,
+    "y": 576,
+    "w": 320,
+    "h": 168,
+    "text": "",
+    "fill": "#c2ece6",
+    "frameParentId": "6ae5af28-0bbb-5aa3-a26c-e662d0cb153c"
+   },
+   {
+    "id": "6a712991-7171-5032-ae75-de609ab9f328",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1494,
+    "y": 152,
+    "w": 94,
+    "h": 40,
+    "text": "20 min",
+    "fill": "#2a7f3f",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "6b489cfc-2e6a-5822-a63c-c70c42bcfb33"
+   },
+   {
+    "id": "d7190e7a-36f1-547c-afb4-af3045419e03",
+    "type": "sticky",
+    "x": 1266,
+    "y": 212,
+    "w": 320,
+    "h": 168,
+    "text": "J’observe, je n’aide qu’à la demande",
+    "fill": "#c9edcf",
+    "frameParentId": "6b489cfc-2e6a-5822-a63c-c70c42bcfb33"
+   },
+   {
+    "id": "620f254e-12e8-5ee3-a417-036ce6e06ba8",
+    "type": "sticky",
+    "x": 1266,
+    "y": 394,
+    "w": 320,
+    "h": 168,
+    "text": "Remplissent un cas réel",
+    "fill": "#c9edcf",
+    "frameParentId": "6b489cfc-2e6a-5822-a63c-c70c42bcfb33"
+   },
+   {
+    "id": "27d8f32a-c883-5693-a5b4-ad255366c8d2",
+    "type": "sticky",
+    "x": 1266,
+    "y": 576,
+    "w": 320,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "6b489cfc-2e6a-5822-a63c-c70c42bcfb33"
+   },
+   {
+    "id": "715b756a-27b7-5d74-af1d-941f27dffa03",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1852,
+    "y": 152,
+    "w": 94,
+    "h": 40,
+    "text": "10 min",
+    "fill": "#c25700",
+    "stroke": "#c25700",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "51f7ad37-31ca-5732-a87a-c3eaac8a1a8a"
+   },
+   {
+    "id": "47acce41-c910-5a9a-a4bb-f516c1083a9e",
+    "type": "sticky",
+    "x": 1624,
+    "y": 212,
+    "w": 320,
+    "h": 168,
+    "text": "Je corrige avec eux",
+    "fill": "#ffdcb8",
+    "frameParentId": "51f7ad37-31ca-5732-a87a-c3eaac8a1a8a"
+   },
+   {
+    "id": "b826c16b-97a8-527f-a610-50a8577ffdde",
+    "type": "sticky",
+    "x": 1624,
+    "y": 394,
+    "w": 320,
+    "h": 168,
+    "text": "Expliquent à leur voisin",
+    "fill": "#ffdcb8",
+    "frameParentId": "51f7ad37-31ca-5732-a87a-c3eaac8a1a8a"
+   },
+   {
+    "id": "c117440b-3d67-5143-ad63-7701ceb5f60c",
+    "type": "sticky",
+    "x": 1624,
+    "y": 576,
+    "w": 320,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "51f7ad37-31ca-5732-a87a-c3eaac8a1a8a"
+   }
+  ]
+ }
+}

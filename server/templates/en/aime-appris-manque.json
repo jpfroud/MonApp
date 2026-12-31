@@ -1,0 +1,27 @@
+{
+ "name": "Liked, learned, lacked, longed for",
+ "description": "Four ways of looking back at a period of work, then the three decisions that come out of it.",
+ "guide": "45 min to 1 h · 4–10 people",
+ "keywords": "retrospective 4ls retro iteration team learning",
+ "texts": {
+  "Aimé, appris, manqué, souhaité": "Liked, learned, lacked, longed for",
+  "Deux minutes par colonne, en silence. Lisez ensuite tout haut, puis rapprochez les post-it qui se répondent.": "Two quiet minutes per column. Then read aloud and move together the notes that echo each other.",
+  "45 min à 1 h · 4 à 10 personnes": "45 min to 1 h · 4–10 people",
+  "Ce qui m’a donné de l’énergie": "What gave me energy",
+  "Aimé": "Liked",
+  "La revue à deux le jeudi": "Pair reviews on Thursdays",
+  "Ce que je sais maintenant faire": "What I can do now",
+  "Appris": "Learned",
+  "Demander l’avis des usagers plus tôt": "Ask users for their views earlier",
+  "Ce qui nous a fait défaut": "What we were missing",
+  "Manqué": "Lacked",
+  "Un environnement d’essai stable": "A stable test environment",
+  "Ce que j’aimerais voir demain": "What I would love to see next",
+  "Souhaité": "Longed for",
+  "Une journée sans réunion": "A day without meetings",
+  "Ce que nous décidons": "What we decide",
+  "Qui s’en charge": "Who takes it on",
+  "Pour quand": "By when",
+  "Une action, pas une intention": "An action, not an intention"
+ }
+}

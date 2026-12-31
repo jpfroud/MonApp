@@ -1,0 +1,570 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Matrice de décision",
+ "description": "Comparer plusieurs options avec des critères pondérés, pour un choix que l’on saura expliquer.",
+ "category": "prioritizing",
+ "also": [
+  "project"
+ ],
+ "guide": "45 min à 1 h · 2 à 8 personnes",
+ "keywords": "critères pondération comparer options notes multicritère achat prestataire",
+ "scene": {
+  "objects": [
+   {
+    "id": "18429410-f57e-57d6-af8b-431d270d9fea",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1900,
+    "h": 80,
+    "text": "Matrice de décision",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "a2b5bf87-8a86-5986-a443-c73727d26bf3",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1900,
+    "h": 37,
+    "text": "Fixez les critères et leur poids avant de regarder les options. Notez de 1 à 5, puis multipliez par le poids.",
+    "fontSize": 24
+   },
+   {
+    "id": "0291a0b5-4556-56fd-a3cc-797727346e5f",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 331,
+    "h": 44,
+    "text": "45 min à 1 h · 2 à 8 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "5edd99e8-13c8-5dba-a5cf-f1de8d6f1594",
+    "type": "table",
+    "x": 0,
+    "y": 0,
+    "w": 1900,
+    "h": 594,
+    "text": "canevif/table\n[[\"Critère\",\"Poids\",\"Option A : acheter\",\"Option B : adapter\",\"Option C : bâtir\",\"Option D\"],[\"Simple pour les usagers\",\"3\",\"5\",\"3\",\"4\",\"\"],[\"Coût sur trois ans\",\"2\",\"2\",\"5\",\"3\",\"\"],[\"Prêt avant l’été\",\"2\",\"3\",\"4\",\"2\",\"\"],[\"Facile à faire évoluer\",\"1\",\"4\",\"2\",\"5\",\"\"],[\"\",\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\",\"\"],[\"Total\",\"\",\"29\",\"29\",\"27\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 600
+     },
+     {
+      "x": 2304257,
+      "y": 200
+     },
+     {
+      "x": 2304513,
+      "y": 275
+     },
+     {
+      "x": 2304769,
+      "y": 275
+     },
+     {
+      "x": 2305025,
+      "y": 275
+     },
+     {
+      "x": 2305281,
+      "y": 275
+     },
+     {
+      "x": 2329601,
+      "y": 76
+     },
+     {
+      "x": 2329857,
+      "y": 74
+     },
+     {
+      "x": 2330113,
+      "y": 74
+     },
+     {
+      "x": 2330369,
+      "y": 74
+     },
+     {
+      "x": 2330625,
+      "y": 74
+     },
+     {
+      "x": 2330881,
+      "y": 74
+     },
+     {
+      "x": 2331137,
+      "y": 74
+     },
+     {
+      "x": 2331393,
+      "y": 74
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 1861058
+     },
+     {
+      "x": 511,
+      "y": 1861058
+     },
+     {
+      "x": 767,
+      "y": 1861058
+     },
+     {
+      "x": 1023,
+      "y": 1861058
+     },
+     {
+      "x": 1279,
+      "y": 1861058
+     },
+     {
+      "x": 1535,
+      "y": 1861058
+     },
+     {
+      "x": 26367,
+      "y": 12576456
+     },
+     {
+      "x": 26623,
+      "y": 16773800
+     },
+     {
+      "x": 26879,
+      "y": 12576456
+     },
+     {
+      "x": 51967,
+      "y": 16367814
+     },
+     {
+      "x": 52223,
+      "y": 12576456
+     },
+     {
+      "x": 52479,
+      "y": 16773800
+     },
+     {
+      "x": 77567,
+      "y": 16773800
+     },
+     {
+      "x": 77823,
+      "y": 12576456
+     },
+     {
+      "x": 78079,
+      "y": 16367814
+     },
+     {
+      "x": 103167,
+      "y": 12576456
+     },
+     {
+      "x": 103423,
+      "y": 16367814
+     },
+     {
+      "x": 103679,
+      "y": 12576456
+     },
+     {
+      "x": 179455,
+      "y": 15134196
+     },
+     {
+      "x": 179711,
+      "y": 15134196
+     },
+     {
+      "x": 179967,
+      "y": 15134196
+     },
+     {
+      "x": 180223,
+      "y": 15134196
+     },
+     {
+      "x": 180479,
+      "y": 15134196
+     },
+     {
+      "x": 180735,
+      "y": 15134196
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1032
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1032
+     },
+     {
+      "x": 2561023,
+      "y": 16777215
+     },
+     {
+      "x": 5120769,
+      "y": 1032
+     },
+     {
+      "x": 2561279,
+      "y": 16777215
+     },
+     {
+      "x": 5121025,
+      "y": 1032
+     },
+     {
+      "x": 2561535,
+      "y": 16777215
+     },
+     {
+      "x": 5121281,
+      "y": 1032
+     },
+     {
+      "x": 5145601,
+      "y": 1024
+     },
+     {
+      "x": 5145857,
+      "y": 8
+     },
+     {
+      "x": 5146113,
+      "y": 8
+     },
+     {
+      "x": 5146369,
+      "y": 8
+     },
+     {
+      "x": 5146625,
+      "y": 8
+     },
+     {
+      "x": 5146881,
+      "y": 8
+     },
+     {
+      "x": 5171201,
+      "y": 1024
+     },
+     {
+      "x": 5171457,
+      "y": 8
+     },
+     {
+      "x": 5171713,
+      "y": 8
+     },
+     {
+      "x": 5171969,
+      "y": 8
+     },
+     {
+      "x": 5172225,
+      "y": 8
+     },
+     {
+      "x": 5172481,
+      "y": 8
+     },
+     {
+      "x": 5196801,
+      "y": 1024
+     },
+     {
+      "x": 5197057,
+      "y": 8
+     },
+     {
+      "x": 5197313,
+      "y": 8
+     },
+     {
+      "x": 5197569,
+      "y": 8
+     },
+     {
+      "x": 5197825,
+      "y": 8
+     },
+     {
+      "x": 5198081,
+      "y": 8
+     },
+     {
+      "x": 5222401,
+      "y": 1024
+     },
+     {
+      "x": 5222657,
+      "y": 8
+     },
+     {
+      "x": 5222913,
+      "y": 8
+     },
+     {
+      "x": 5223169,
+      "y": 8
+     },
+     {
+      "x": 5223425,
+      "y": 8
+     },
+     {
+      "x": 5223681,
+      "y": 8
+     },
+     {
+      "x": 5248001,
+      "y": 1024
+     },
+     {
+      "x": 5248257,
+      "y": 8
+     },
+     {
+      "x": 5248513,
+      "y": 8
+     },
+     {
+      "x": 5248769,
+      "y": 8
+     },
+     {
+      "x": 5249025,
+      "y": 8
+     },
+     {
+      "x": 5249281,
+      "y": 8
+     },
+     {
+      "x": 5273601,
+      "y": 1024
+     },
+     {
+      "x": 5273857,
+      "y": 8
+     },
+     {
+      "x": 5274113,
+      "y": 8
+     },
+     {
+      "x": 5274369,
+      "y": 8
+     },
+     {
+      "x": 5274625,
+      "y": 8
+     },
+     {
+      "x": 5274881,
+      "y": 8
+     },
+     {
+      "x": 5299201,
+      "y": 1024
+     },
+     {
+      "x": 5299457,
+      "y": 8
+     },
+     {
+      "x": 5299713,
+      "y": 8
+     },
+     {
+      "x": 5299969,
+      "y": 8
+     },
+     {
+      "x": 5300225,
+      "y": 8
+     },
+     {
+      "x": 5300481,
+      "y": 8
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 22,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "ccfa4907-0331-53a9-acdb-01861f419722",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": 626,
+    "w": 1900,
+    "h": 84,
+    "text": "Deux totaux proches ? Le tableau ne choisit pas à votre place : il montre de quoi il faut parler.",
+    "fill": "#fffbe6",
+    "stroke": "#d9b200",
+    "strokeWidth": 2,
+    "textColor": "#5c4a00",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "6b49c1ce-0645-5f66-a33c-f058cbfc697b",
+    "type": "frame",
+    "x": 0,
+    "y": 742,
+    "w": 612,
+    "h": 264,
+    "text": "Ce qui nous surprend",
+    "fill": "#f7f3fd",
+    "stroke": "#e2d6f9",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "fb6e61c5-c196-5677-a7d9-d233cb6ba61b",
+    "type": "frame",
+    "x": 644,
+    "y": 742,
+    "w": 612,
+    "h": 264,
+    "text": "Ce qu’il reste à vérifier",
+    "fill": "#fff5eb",
+    "stroke": "#ffdcb8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "84902749-76f2-5d3d-a66e-0ef50073a11a",
+    "type": "frame",
+    "x": 1288,
+    "y": 742,
+    "w": 612,
+    "h": 264,
+    "text": "Notre choix, et pourquoi",
+    "fill": "#f1faf2",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "70d93c75-6a6d-5725-a1ca-4fa4ba7aad95",
+    "type": "sticky",
+    "x": 24,
+    "y": 814,
+    "w": 272,
+    "h": 168,
+    "text": "L’option la moins chère est à égalité",
+    "fill": "#e2d6f9",
+    "frameParentId": "6b49c1ce-0645-5f66-a33c-f058cbfc697b"
+   },
+   {
+    "id": "1d3f274f-a9a5-5633-a199-a48ebe53f79c",
+    "type": "sticky",
+    "x": 316,
+    "y": 814,
+    "w": 272,
+    "h": 168,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "6b49c1ce-0645-5f66-a33c-f058cbfc697b"
+   },
+   {
+    "id": "0953491d-0acd-5c37-a185-fe32a81f50c7",
+    "type": "sticky",
+    "x": 668,
+    "y": 814,
+    "w": 272,
+    "h": 168,
+    "text": "Le délai annoncé par le fournisseur",
+    "fill": "#ffdcb8",
+    "frameParentId": "fb6e61c5-c196-5677-a7d9-d233cb6ba61b"
+   },
+   {
+    "id": "8bcd9042-8d4f-56cf-acbe-76d120e2d912",
+    "type": "sticky",
+    "x": 960,
+    "y": 814,
+    "w": 272,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "fb6e61c5-c196-5677-a7d9-d233cb6ba61b"
+   },
+   {
+    "id": "fbee756e-6bb9-5079-afa9-4e5c0b812696",
+    "type": "sticky",
+    "x": 1312,
+    "y": 814,
+    "w": 272,
+    "h": 168,
+    "text": "Nous choisissons…",
+    "fill": "#c9edcf",
+    "frameParentId": "84902749-76f2-5d3d-a66e-0ef50073a11a"
+   },
+   {
+    "id": "a5eb0a24-c611-5e5a-ab74-55c5a2abfd58",
+    "type": "sticky",
+    "x": 1604,
+    "y": 814,
+    "w": 272,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "84902749-76f2-5d3d-a66e-0ef50073a11a"
+   }
+  ]
+ }
+}

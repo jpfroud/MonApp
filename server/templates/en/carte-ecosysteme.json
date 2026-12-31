@@ -1,0 +1,32 @@
+{
+ "name": "Ecosystem map",
+ "description": "Place everyone who gravitates around a service, from closest to farthest, and the links between them.",
+ "guide": "45 min to 1 h · 3–8 people",
+ "keywords": "actors network circles relationships partners mapping stakeholders",
+ "texts": {
+  "Carte de l’écosystème": "Ecosystem map",
+  "Partez de la personne, pas de votre organisation. Tracez une liaison pour chaque échange : information, argent, confiance.": "Start from the person, not from your organization. Draw a connection for every exchange: information, money, trust.",
+  "45 min à 1 h · 3 à 8 personnes": "45 min to 1 h · 3–8 people",
+  "Autour d’une famille qui déménage": "Around a family that is moving",
+  "La famille": "The family",
+  "École": "School",
+  "Employeur": "Employer",
+  "Voisins": "Neighbors",
+  "Mairie": "City hall",
+  "Banque": "Bank",
+  "Énergie": "Utilities",
+  "Transports": "Transit",
+  "Proche": "Close",
+  "Régulier": "Regular",
+  "Occasionnel": "Occasional",
+  "Acteurs à placer": "Actors to place",
+  "Un médecin": "A doctor",
+  "Une association": "A local group",
+  "Légende": "Key",
+  "Lien solide": "Strong link",
+  "Lien fragile": "Fragile link",
+  "Ce que nous remarquons": "What we notice",
+  "Qui n’est relié à personne ?": "Who is not connected to anyone?",
+  "Par qui passe toute l’information ?": "Who does all the information go through?"
+ }
+}
