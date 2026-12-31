@@ -1,5 +1,3 @@
-**BROUILLON de la 1.0.11 : contrôles en cours, résultats pas encore acquis. @ATTENTE@**
-
 **Canevif est un tableau blanc collaboratif que votre équipe héberge elle-même** : [ce que l’on y fait, en images](https://github.com/jpfroud/canevif#readme).
 
 **Mise à jour conseillée à tous.** Reprenez vos tableaux de Mural sans administrateur, et partez de 118 modèles. **Depuis la 1.0.4, personne ne se reconnecte.** La base ne change pas.
@@ -67,11 +65,11 @@ Le guide donne les défauts connus et la taille d’installation mesurée.
 
 ## Vérifications
 
-- **Parcours automatiques** dans le navigateur : @CHR@ réussis avec Chromium, @FF@ avec Firefox, @WK@ avec WebKit. [Passe complète du commit](https://github.com/jpfroud/canevif/actions/runs/53018559787), verte.
-- **Essais du serveur**, sur un vrai PostgreSQL : @SRV@ réussis dans la même passe. Cinq écarts attendus : ils demandent ce que PostgreSQL n’a pas.
+- **Parcours automatiques** dans le navigateur : 3 955 réussis avec Chromium, 3 912 avec Firefox, 3 916 avec WebKit. [Passe complète du commit](https://github.com/jpfroud/canevif/actions/runs/53018559787), verte. Deux travaux y ont échoué une fois, puis réussi sans aucun changement : le détail est à la fin du guide.
+- **Essais du serveur**, sur un vrai PostgreSQL : 4 588 réussis dans la même passe. Cinq écarts attendus : ils demandent ce que PostgreSQL n’a pas.
 - **Installation sous un vrai Windows**, PowerShell 5.1 et 7, un autre programme tenant les fichiers : elle aboutit toujours.
 - **Mise à jour depuis la 1.0.10 et la 1.0.9**, avec leurs vrais ZIP, puis retour, puis nouvelle mise à jour : réussie avec Docker, par la ligne à coller et par `-MettreAJour`, puis avec Kubernetes à un et à plusieurs pods.
-- **À plusieurs pods, aucune demande refusée** pendant la mise à jour et le retour : @PODS@ seconde d’attente au plus.
+- **À plusieurs pods, aucune demande refusée** pendant la mise à jour et le retour : 0,2 seconde d’attente au plus.
 - **Pas rejoué** : les gestes au hasard, la charge à 120 personnes, les pages et serveurs de deux versions et la comparaison des tables datent de la [1.0.9](https://github.com/jpfroud/canevif/releases/tag/v1.0.9). La base et les échanges entre pages ne changent pas depuis. Un défaut ancien, sans perte, reste ouvert : dans une carte mentale, annuler un long texte puis pousser la sélection au même instant peut laisser des nœuds écartés.
 - **Relectures** par des agents d’IA, lot par lot puis d’ensemble : aucun point bloquant à la dernière passe ; les points importants sont corrigés.
 - **Les mises à jour ont été jouées sous Linux**, avec PowerShell 7 et un Kubernetes jetable. Un serveur local y tient la place de GitHub. Sous un vrai Windows, PowerShell 5.1 et 7, les scripts sont joués avec Docker et Kubernetes imités.
