@@ -1,6 +1,7 @@
 import AxeBuilder from './axe.mjs';
 import { expect, test } from '@playwright/test';
-import { chooseLibraryImport, createBoardByApi, registerByApi } from './support.mjs';
+import { zipSync } from 'fflate';
+import { createBoardByApi, registerByApi } from './support.mjs';
 import { Sheet, pdfFile, workshopSheet } from '../support/mural-pdf.mjs';
 
 // PDF inventés : aucun ne vient de Mural.
@@ -197,4 +198,56 @@ test('coller les textes copiés dans Mural en fait des post-it', async ({ page }
   await expect(start(page).getByText('Tableau créé. Vous seul le voyez.')).toBeVisible();
   const [{ id }] = await boards(page);
   expect((await scene(page, id)).map(({ text }) => text)).toEqual(['Idée une', 'Idée deux']);
+});
+
+test('lâché à côté du cadre, dans la fenêtre, puis une archive de deux PDF ; l’image suit sa zone', async ({ page }) => {
+  await registerByApi(page, 'Camille Martin');
+  await page.goto('/');
+  await button(page.locator('.library-actions'), 'Venir de Mural').click();
+  await expect(field(page)).toBeFocused();
+  const sheet = new Sheet().rect(100, 100, 600, 500, { fill: '#eef2f5', stroke: '#8899a6' }).note(150, 150, '#ffe27a', ['Un']).note(350, 150, '#ffe27a', ['Deux']).image(150, 400, 120, 90);
+  const archive = Buffer.from(zipSync({ 'un.pdf': pdfFile([sheet]), 'deux.pdf': pdfFile([new Sheet().note(100, 100, '#a9e8c1', ['Autre'])]) }));
+  await drop(page, '.mural-steps', [{ name: 'export.zip', mimeType: 'application/zip', buffer: archive }]);
+  await expect(start(page).getByLabel('Nom du tableau')).toHaveCount(2, { timeout: 30_000 });
+  await button(start(page), 'Créer mes 2 tableaux').click();
+  await expect(start(page).getByText('Tableau créé. Vous seul le voyez.')).toHaveCount(2);
+  const made = await boards(page);
+  expect(made.map(({ name }) => name).sort()).toEqual(['deux', 'un']);
+  const objects = await scene(page, made.find(({ name }) => name === 'un').id);
+  expect(objects.find(({ type }) => type === 'image').frameParentId).toBe(objects.find(({ type }) => type === 'frame').id);
+});
+
+test('réponse perdue : le second essai retrouve le tableau déjà créé, sans double', async ({ page }) => {
+  await registerByApi(page, 'Camille Martin');
+  await page.goto('/');
+  await button(page.locator('.library-actions'), 'Venir de Mural').click();
+  await field(page).setInputFiles(pdf('Atelier.pdf', [new Sheet().note(100, 100, '#ffe27a', ['Un'])]));
+  await expect(start(page).getByLabel('Nom du tableau')).toHaveValue('Atelier', { timeout: 30_000 });
+  let lost = 0;
+  await page.route('**/api/boards/import', async route => {
+    if (lost++) return route.fallback();
+    await route.fetch();
+    await route.abort();
+  });
+  await button(start(page), 'Créer mon tableau').click();
+  await expect(start(page).getByRole('alert')).toContainText('La réponse du serveur est indisponible.');
+  await expect(start(page).getByLabel('Nom du tableau')).toBeDisabled();
+  await button(start(page), 'Créer mon tableau').click();
+  await expect(start(page).getByText('Tableau créé. Vous seul le voyez.')).toBeVisible();
+  expect(await boards(page)).toHaveLength(1);
+});
+
+test('le parcours en anglais, jusqu’au compte rendu', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, locale: 'en-US', reducedMotion: 'reduce', serviceWorkers: 'block' });
+  try {
+    const page = await context.newPage();
+    await registerByApi(page, 'Camille Martin');
+    await page.goto('/');
+    await button(page.locator('.library-actions'), 'Move from Mural').click();
+    const dialog = page.getByRole('dialog', { name: 'Move from Mural', exact: true });
+    await dialog.getByLabel(/^Choose a file exported from Mural/u).setInputFiles(pdf('Workshop.pdf', [workshopSheet()]));
+    await expect(dialog.getByRole('listitem').filter({ hasText: 'Editable' })).toContainText('4 sticky notes, 3 texts, 4 shapes, 2 lines or arrows, and 1 area', { timeout: 30_000 });
+    await button(dialog, 'Create my board').click();
+    await expect(button(dialog, 'Open my board')).toBeVisible();
+  } finally { await context.close(); }
 });

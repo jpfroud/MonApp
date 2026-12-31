@@ -95,7 +95,11 @@ export function outlineOf(path: Subpath): Outline | undefined {
         const next = sides[(index + 1) % 4];
         return Math.abs(side[0] * next[0] + side[1] * next[1]) <= 0.02 * Math.hypot(...side) * Math.hypot(...next);
       });
-      if (square) return { shape: 'rectangle', ...framed(vertices, normal(Math.atan2(sides[0][1], sides[0][0]) * 180 / Math.PI)).place };
+      if (square) {
+        const angle = normal(Math.atan2(sides[0][1], sides[0][0]) * 180 / Math.PI);
+        // Un carré posé sur sa pointe se lit comme un losange, au texte droit.
+        return Math.abs(angle) > 44.5 ? polygon(vertices) : { shape: 'rectangle', ...framed(vertices, angle).place };
+      }
     }
     return vertices.length >= 3 && vertices.length <= 10 ? polygon(vertices) : undefined;
   }

@@ -2,8 +2,11 @@ import type { TextMark } from './marks.ts';
 
 /** Une ligne d’écriture : `u` le long du texte, `v` en travers, dans un repère tourné comme lui. */
 export type Piece = { text: string; bold: boolean; italic: boolean; color: string; underline?: boolean; strike?: boolean };
-export type TextLine = { angle: number; size: number; u0: number; u1: number; v: number; op: number; pieces: Piece[] };
+export type TextLine = { angle: number; size: number; u0: number; u1: number; v: number; op: number; pieces: Piece[]; /** Largeur du premier mot. */ word: number; open: boolean; alpha: number };
 export type TextBlock = { lines: TextLine[]; angle: number; size: number };
+
+/** Le plus grand : sans étaler un tableau de cent mille valeurs dans un appel. */
+export const most = (values: readonly number[]) => values.reduce((top, value) => Math.max(top, value), -Infinity);
 
 const local = (x: number, y: number, angle: number) => {
   const turn = angle * Math.PI / 180, cos = Math.cos(turn), sin = Math.sin(turn);
@@ -17,17 +20,17 @@ const sameAngle = (a: number, b: number) => Math.abs(((a - b + 180) % 360 + 360)
 export const lineText = ({ pieces }: TextLine) => pieces.map(({ text }) => text).join('');
 
 /** Réunit les morceaux d’une même ligne, qu’un générateur écrit mot à mot ou lettre à lettre. */
-export function joinLines(marks: readonly TextMark[], underlined: (mark: TextMark) => Pick<Piece, 'underline' | 'strike'>, recall = 16): TextLine[] {
+export function joinLines(marks: readonly TextMark[], decorated: (mark: TextMark) => TextMark[] | undefined, looks: (mark: TextMark) => Pick<Piece, 'underline' | 'strike'> = () => ({}), recall = 16): TextLine[] {
   const lines: TextLine[] = [];
-  for (const mark of marks) {
+  for (const whole of marks) for (const mark of decorated(whole) ?? [whole]) {
     const { u, v } = local(mark.x, mark.y, mark.angle), end = u + mark.width;
-    const piece: Piece = { text: mark.text, bold: mark.bold, italic: mark.italic, color: mark.color, ...underlined(mark) };
+    const piece: Piece = { text: mark.text, bold: mark.bold, italic: mark.italic, color: mark.color, ...looks(mark) };
     let line: TextLine | undefined;
     for (let index = lines.length - 1; index >= Math.max(0, lines.length - recall) && !line; index -= 1) {
       const known = lines[index], size = Math.max(known.size, mark.size);
       if (sameAngle(known.angle, mark.angle) && Math.abs(known.v - v) < 0.3 * size && u - known.u1 < size && u - known.u1 > -0.4 * size) line = known;
     }
-    if (!line) { lines.push({ angle: mark.angle, size: mark.size, u0: u, u1: end, v, op: mark.op, pieces: [piece] }); continue; }
+    if (!line) { lines.push({ angle: mark.angle, size: mark.size, u0: u, u1: end, v, op: mark.op, pieces: [piece], word: mark.word, open: mark.open, alpha: mark.alpha }); continue; }
     const last = line.pieces.at(-1)!;
     if (u - line.u1 > 0.15 * line.size && !/\s$/u.test(last.text) && !/^\s/u.test(piece.text)) {
       // L’espace devinée reste hors du passage souligné.
@@ -37,6 +40,8 @@ export function joinLines(marks: readonly TextMark[], underlined: (mark: TextMar
     if (last.bold === piece.bold && last.italic === piece.italic && last.color === piece.color && last.underline === piece.underline && last.strike === piece.strike) last.text += piece.text;
     else line.pieces.push(piece);
     if (mark.width > 0 && mark.size > line.size) line.size = mark.size;
+    if (line.open && u - line.u1 <= 0.15 * line.size) { line.word = u - line.u0 + mark.word; line.open = mark.open; }
+    else line.open = false;
     line.u1 = Math.max(line.u1, end);
     line.op = Math.max(line.op, mark.op);
   }
@@ -70,7 +75,7 @@ export type Written = { text: string; align: 'left' | 'center' | 'right'; size: 
  * si le premier mot suivant n’aurait pas tenu, la ligne est tenue pour coupée par la largeur. `room` : largeur offerte.
  */
 export function writeBlock(lines: readonly TextLine[], room?: number): Written {
-  const widest = Math.max(...lines.map(({ u0, u1 }) => u1 - u0)), limit = Math.max(widest, room ?? 0);
+  const widest = most(lines.map(({ u0, u1 }) => u1 - u0)), limit = Math.max(widest, room ?? 0);
   const weights = { bold: 0, italic: 0, all: 0 }, colors = new Map<string, number>(), sizes = new Map<number, number>();
   const parts: Piece[] = [];
   let before: TextLine | undefined;
@@ -79,10 +84,8 @@ export function writeBlock(lines: readonly TextLine[], room?: number): Written {
     pieces[0].text = pieces[0].text.trimStart();
     pieces.at(-1)!.text = pieces.at(-1)!.text.trimEnd();
     if (before) {
-      const written = lineText(line), length = Math.max(1, [...written].length);
-      const first = /^\s*\S+/u.exec(written)?.[0].trim() ?? '';
-      const word = [...first].length * (line.u1 - line.u0) / length;
-      const full = before.u1 - before.u0 + 0.2 * before.size + word > limit * (room ? 0.98 : 1.0001);
+      const written = lineText(line);
+      const full = before.u1 - before.u0 + 0.2 * before.size + line.word > limit * (room ? 0.985 : 1.0001);
       // Sans cadre autour, deux lignes ne prouvent pas une largeur : mieux vaut garder la coupure que l’on voit.
       const wrapped = full && (room !== undefined || lines.length > 2) && !bullet.test(written) && line.v - before.v < 1.75 * before.size;
       const beside = Math.abs(line.v - before.v) < 0.3 * before.size;
@@ -101,10 +104,10 @@ export function writeBlock(lines: readonly TextLine[], room?: number): Written {
     }
     before = line;
   }
-  const most = <T>(counts: Map<T, number>) => [...counts].reduce((best, entry) => entry[1] > best[1] ? entry : best)[0];
-  const main = { bold: weights.bold > weights.all / 2, italic: weights.italic > weights.all / 2, color: most(colors) };
+  const usual = <T>(counts: Map<T, number>) => [...counts].reduce((best, entry) => entry[1] > best[1] ? entry : best)[0];
+  const main = { bold: weights.bold > weights.all / 2, italic: weights.italic > weights.all / 2, color: usual(colors) };
   const starts = lines.map(({ u0 }) => u0), ends = lines.map(({ u1 }) => u1), middles = lines.map(({ u0, u1 }) => (u0 + u1) / 2);
-  const spread = (values: number[]) => Math.max(...values) - Math.min(...values);
+  const spread = (values: number[]) => most(values) + most(values.map(value => -value));
   const align = lines.length === 1 || spread(starts) <= Math.min(spread(middles), spread(ends)) + 0.01 ? 'left' : spread(middles) <= spread(ends) ? 'center' : 'right';
   const runs: Written['runs'] = [];
   let text = '';
@@ -115,5 +118,5 @@ export function writeBlock(lines: readonly TextLine[], room?: number): Written {
       ...(underline && { underline }), ...(strike && { strikethrough: true }), ...(color !== main.color && { color }) };
     if (Object.keys(run).length > 2 && run.end > start) runs.push(run);
   }
-  return { text, align, size: most(sizes), ...main, runs };
+  return { text, align, size: usual(sizes), ...main, runs };
 }

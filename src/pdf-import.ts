@@ -52,7 +52,7 @@ export function parsePdfPageRange(input: string, pageCount: number) {
   return [...selection].sort((a, b) => a - b);
 }
 
-function untilAborted<T>(work: Promise<T>, signal: AbortSignal) {
+export function untilAborted<T>(work: Promise<T>, signal: AbortSignal) {
   return new Promise<T>((resolve, reject) => {
     const abort = () => reject(signal.reason);
     if (signal.aborted) abort();

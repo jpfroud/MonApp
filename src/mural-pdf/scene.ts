@@ -41,7 +41,8 @@ export function sceneOf(pages: readonly PageScene[], title: (page: number) => st
 function nesting(objects: readonly BoardObject[]) {
   const parents = new Map(objects.map(({ id, frameParentId }) => [id, frameParentId]));
   let deepest = 0;
-  for (const { id } of objects) {
+  for (const { id, type } of objects) {
+    if (type !== 'frame') continue;
     let depth = 0;
     for (let parent = parents.get(id); parent && depth < 100; parent = parents.get(parent)) depth += 1;
     deepest = Math.max(deepest, depth);

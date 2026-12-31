@@ -18696,7 +18696,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const left = boardFiles.add(others, images.length ? { x: point.x, y: point.y + 480 } : point, landing.isUnderMouse(point) ? 'mouse' : !landing.isUnaimed(point));
       if (left) setNotice(t('{filesAtOnce} fichiers au plus à la fois : {left} n’ont pas été ajoutés.', { filesAtOnce, left }));
       const documents = others.filter(file => /\.pdf$/iu.test(file.name));
-      if (documents.length) setPdfOffer(documents);
+      // Un dépôt de plus n’efface pas la proposition déjà faite.
+      if (documents.length) setPdfOffer(current => [...current ?? [], ...documents].slice(-10));
     };
   });
   const [pdfOffer, setPdfOffer] = useState<readonly File[]>();

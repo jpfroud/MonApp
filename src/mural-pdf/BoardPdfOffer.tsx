@@ -17,8 +17,11 @@ export default function BoardPdfOffer({ files, accountId, openBoard, done }: { f
     void (async () => {
       const { looksLikeBoard } = await import('./read-file');
       const kept: File[] = [];
-      for (const file of files) if (await looksLikeBoard(file, controller.signal)) kept.push(file);
-      if (controller.signal.aborted) return;
+      for (const file of files) {
+        // Un fichier protégé ou abîmé n’empêche pas de proposer les autres.
+        try { if (await looksLikeBoard(file, controller.signal)) kept.push(file); } catch { /* Il reste un fichier du tableau. */ }
+        if (controller.signal.aborted) return;
+      }
       if (kept.length) setFound(kept);
       else done();
     })().catch(() => { if (!controller.signal.aborted) done(); });

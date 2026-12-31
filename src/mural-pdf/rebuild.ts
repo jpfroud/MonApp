@@ -1,25 +1,26 @@
 import { frameHierarchyLimits } from '../../server/frame-hierarchy.mjs';
 import { normalizeBoardTextFormat, type BoardLabelTextFormat } from '../../server/board-rich-text.mjs';
 import type { BoardObject } from '../model';
-import { boxOf, isEmpty, type Box, type ImageMark, type Mark, type PageMarks, type PathMark, type Subpath, type TextMark } from './marks.ts';
+import { boxOf, isEmpty, TooComplexPage, type Box, type ImageMark, type Mark, type PageMarks, type PathMark, type Subpath, type TextMark } from './marks.ts';
 import { flatten, outlineOf, ringOf, turn, type Outline } from './shapes.ts';
-import { joinBlocks, joinLines, lineText, onBoard, writeBlock, type TextLine, type Written } from './text-lines.ts';
+import { joinBlocks, joinLines, lineText, most, onBoard, writeBlock, type TextLine, type Written } from './text-lines.ts';
 
 /**
  * Des marques d’une page vers des objets modifiables. Module pur. Rien ne disparaît en silence : une marque devient un objet,
  * le détail d’un objet (ombre, contour, pointe), ou rejoint un « reste », que l’appelant dessine en image à la même place.
  */
-export type Leftover = { ops: number[]; box: Box; /** Rang de la dernière marque : sa couche. */ op: number; picture: boolean };
+export type Leftover = { ops: number[]; box: Box; /** Rang de la dernière marque : sa couche. */ op: number; picture: boolean; /** Zone qui le contient. */ parent?: string; link?: string };
 export type RebuiltObject = BoardObject & { op: number };
 export type Rebuilt = { objects: RebuiltObject[]; formats: { objectId: string; format: BoardLabelTextFormat }[]; leftovers: Leftover[]; counts: Counts;
   /** Textes libres dont chaque ligne est entière : rien ne doit y passer à la ligne. */ unwrapped: string[] };
-export type Counts = { sticky: number; shape: number; text: number; line: number; area: number; picture: number; frozen: number; shadow: number; unseen: number; simplified: number; cutText: number };
+export type Counts = { sticky: number; shape: number; text: number; line: number; area: number; picture: number; frozen: number; shadow: number; unseen: number; simplified: number; cutText: number;
+  /** Textes où une lettre illisible manque. */ illegible: number; /** Textes de la couleur de leur fond. */ faint: number; /** Notes et tampons ajoutés au PDF, non repris. */ notes: number };
 
-type Shape = Outline & { mark: PathMark; op: number; fill?: string; stroke?: string; lineWidth: number; dash: number[]; opacity: number; shadow: boolean; area: boolean; lines: TextLine[]; id: string };
+type Shape = Outline & { mark: PathMark; op: number; fill?: string; stroke?: string; lineWidth: number; dash: number[]; opacity: number; strokeOpacity: number; shadow: boolean; area: boolean; /** Largeur offerte au texte, si le PDF la donne. */ room?: number; lines: TextLine[]; id: string };
 type Line = { mark: PathMark; points: [number, number][]; curved: boolean; start: boolean; end: boolean; op: number };
 type Placed = { box: Box; op: number };
 
-export const rebuildLimits = Object.freeze({ leftovers: 300, points: 2000, text: 8192 });
+export const rebuildLimits = Object.freeze({ leftovers: 300, points: 2000, text: 8192, comparisons: 40_000_000 });
 const contains = (outer: Box, inner: Box, slack = 0) => inner.x0 >= outer.x0 - slack && inner.y0 >= outer.y0 - slack && inner.x1 <= outer.x1 + slack && inner.y1 <= outer.y1 + slack;
 const overlaps = (a: Box, b: Box, slack = 0) => a.x0 <= b.x1 + slack && a.x1 >= b.x0 - slack && a.y0 <= b.y1 + slack && a.y1 >= b.y0 - slack;
 const grown = (box: Box, by: number): Box => ({ x0: box.x0 - by, y0: box.y0 - by, x1: box.x1 + by, y1: box.y1 + by });
@@ -36,7 +37,9 @@ class Grid<T extends Placed> {
   private cells = new Map<string, T[]>();
   private large: T[] = [];
   private readonly step: number;
-  constructor(step: number) { this.step = Math.max(1, step); }
+  private readonly page: Box;
+  private readonly budget: { left: number };
+  constructor(step: number, page: Box, budget: { left: number }) { this.step = Math.max(1, step); this.page = page; this.budget = budget; }
   add(item: T) {
     const [x0, y0, x1, y1] = this.range(item.box);
     if ((x1 - x0 + 1) * (y1 - y0 + 1) > 64) { this.large.push(item); return; }
@@ -45,11 +48,22 @@ class Grid<T extends Placed> {
       if (cell) cell.push(item); else this.cells.set(key, [item]);
     }
   }
-  private range({ x0, y0, x1, y1 }: Box) { return [x0, y0, x1, y1].map(value => Math.floor(value / this.step)); }
+  /** Rien n’est rangé hors de la page : un cadre démesuré ne fait pas parcourir des milliards de cases. */
+  private range({ x0, y0, x1, y1 }: Box) {
+    const { page, step } = this, within = (value: number, low: number, high: number) => Math.floor(Math.min(high + step, Math.max(low - step, value)) / step);
+    return [within(x0, page.x0, page.x1), within(y0, page.y0, page.y1), within(x1, page.x0, page.x1), within(y1, page.y0, page.y1)];
+  }
+  /** Des milliers de formes empilées se comparent toutes entre elles : le compte s’arrête avant que la page ne se fige. */
+  private spend(count: number) { this.budget.left -= count + 1; if (this.budget.left < 0) throw new TooComplexPage(); }
   at(x: number, y: number): T[] { return this.near({ x0: x, y0: y, x1: x, y1: y }); }
   near(box: Box): T[] {
     const [x0, y0, x1, y1] = this.range(box), found = new Set<T>(this.large.filter(item => overlaps(item.box, box)));
-    for (let x = x0; x <= x1; x += 1) for (let y = y0; y <= y1; y += 1) for (const item of this.cells.get(`${x},${y}`) ?? []) if (overlaps(item.box, box)) found.add(item);
+    this.spend(this.large.length);
+    for (let x = x0; x <= x1; x += 1) for (let y = y0; y <= y1; y += 1) {
+      const cell = this.cells.get(`${x},${y}`) ?? [];
+      this.spend(cell.length);
+      for (const item of cell) if (overlaps(item.box, box)) found.add(item);
+    }
     return [...found];
   }
 }
@@ -74,13 +88,18 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
   /** Vrai si les points de cette image sont ceux d’une ombre : gris, à demi transparents. */ isShadow?: (mark: ImageMark) => boolean;
   /** Adresse posée sur cette place par le PDF. */ link?: (box: Box) => string | undefined;
 }): Rebuilt {
-  const counts: Counts = { sticky: 0, shape: 0, text: 0, line: 0, area: 0, picture: 0, frozen: 0, shadow: 0, unseen: page.unseen, simplified: 0, cutText: 0 };
+  const counts: Counts = { sticky: 0, shape: 0, text: 0, line: 0, area: 0, picture: 0, frozen: 0, shadow: 0, unseen: page.unseen, simplified: 0, cutText: 0, illegible: page.illegible, faint: 0, notes: 0 };
   const whole: Box = { x0: 0, y0: 0, x1: page.width, y1: page.height };
   const shapes: Shape[] = [], lines: Line[] = [], texts: TextMark[] = [], rest: Mark[] = [], heads: { box: Box; op: number; mark: PathMark; points: [number, number][]; used: boolean }[] = [];
   const strokesUnder: { box: Box; op: number; mark: PathMark; used: boolean }[] = [];
 
+  const budget = { left: rebuildLimits.comparisons };
+
   // 1. Reconnaître chaque tracé.
-  for (const mark of page.marks) {
+  for (const seen of page.marks) {
+    // Un surligneur se mêle à ce qu’il couvre ; ici, rien ne se mêle : à demi transparent, il laisse encore lire.
+    const mark = seen.kind === 'path' && seen.blend ? { ...seen, blend: false, alpha: seen.alpha * 0.5, strokeAlpha: seen.strokeAlpha * 0.5 } : seen;
+    if (seen.blend) counts.simplified += 1;
     if (mark.kind === 'text') { texts.push(mark); continue; }
     if (mark.kind !== 'path' || mark.odd) { rest.push(mark); continue; }
     readPath(mark);
@@ -107,7 +126,7 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
         // Le contour d’une forme qui vient d’être remplie : le même objet.
         const twin = shapes.at(-1);
         if (twin && !twin.stroke && twin.fill && Math.abs(twin.angle - closed.angle) < 0.5 && closeTo(twin, closed, Math.max(1, mark.lineWidth))) {
-          Object.assign(twin, { x: closed.x, y: closed.y, w: closed.w, h: closed.h, stroke, lineWidth: mark.lineWidth, dash: mark.dash, op: mark.op });
+          Object.assign(twin, { x: closed.x, y: closed.y, w: closed.w, h: closed.h, stroke, strokeOpacity: mark.strokeAlpha, lineWidth: mark.lineWidth, dash: mark.dash });
           return;
         }
         addShape(mark, closed, undefined, stroke, mark.lineWidth);
@@ -122,7 +141,7 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
     if (ring && !mark.cut) {
       const twin = shapes.at(-1);
       if (twin && !twin.stroke && twin.fill && closeTo(twin, ring.outline, 2 * ring.width + 1)) {
-        Object.assign(twin, { ...ring.outline, shape: twin.shape, stroke: fill, lineWidth: ring.width, dash: [], op: mark.op });
+        Object.assign(twin, { ...ring.outline, shape: twin.shape, stroke: fill, strokeOpacity: mark.alpha, lineWidth: ring.width, dash: [] });
         return;
       }
       addShape(mark, ring.outline, undefined, fill, ring.width);
@@ -163,6 +182,12 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
     const length = (points: [number, number][]) => points.slice(1).reduce((sum, [x, y], index) => sum + Math.hypot(x - points[index][0], y - points[index][1]), 0);
     const marks = pieces.map(length), usualMark = median(marks)!, gaps = pieces.slice(1).map(([[x, y]], index) => Math.hypot(x - pieces[index].at(-1)![0], y - pieces[index].at(-1)![1])), usualGap = median(gaps)!;
     if (!(usualGap > 0) || usualGap > 6 * Math.max(usualMark, mark.lineWidth) || gaps.some(gap => gap > 1.3 * usualGap + 0.1) || marks.some(size => size > 1.3 * usualMark + 0.1)) return;
+    // Chaque tiret prolonge le précédent ; des lignes parallèles, non.
+    const follows = pieces.slice(1).filter(([[x, y]], index) => {
+      const last = pieces[index], [ex, ey] = last.at(-1)!, [bx, by] = last.at(-2)!, long = Math.hypot(ex - bx, ey - by) * Math.hypot(x - ex, y - ey);
+      return long > 0 && ((ex - bx) * (x - ex) + (ey - by) * (y - ey)) / long > 0.8;
+    }).length;
+    if (follows < 0.7 * (pieces.length - 1)) return;
     const points = pieces.flat(), curved = subpaths.some(({ segments }) => segments.some(({ curve }) => curve));
     return { mark: { ...mark, dash: [usualMark, usualGap] }, points: withoutFlats(points), curved, start: false, end: false, op: mark.op };
   }
@@ -180,6 +205,13 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
     if (straight.length < 0.3 * pieces.length || thin > 12 || straight.some(piece => piece.thin! > 1.3 * thin + 0.1 || piece.long! > 1.3 * long + 0.1)) return;
     const steps = pieces.slice(1).map(({ cx, cy }, index) => Math.hypot(cx - pieces[index].cx, cy - pieces[index].cy)), usualStep = median(steps)!;
     if (usualStep < long || usualStep > 7 * long || steps.some(size => size > 1.4 * usualStep + 0.1)) return;
+    if (long > 1.2 * thin) {
+      const follows = pieces.slice(1).filter(({ cx, cy }, index) => {
+        const { dx, dy, cx: px, cy: py } = pieces[index], length = dx === undefined ? 0 : Math.hypot(dx, dy!) * Math.hypot(cx - px, cy - py);
+        return !length || Math.abs(dx! * (cx - px) + dy! * (cy - py)) / length > 0.8;
+      }).length;
+      if (follows < 0.7 * steps.length) return;
+    } else if (thin > 4) return;
     const points: [number, number][] = [];
     let last: typeof pieces[number] | undefined;
     for (const [index, piece] of pieces.entries()) {
@@ -221,12 +253,13 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
     return Math.abs(a.x - b.x) <= slack && Math.abs(a.y - b.y) <= slack && Math.abs(a.x + a.w - b.x - b.w) <= slack && Math.abs(a.y + a.h - b.y - b.h) <= slack;
   }
   function addShape(mark: PathMark, outline: Outline, fill: string | undefined, stroke: string | undefined, lineWidth: number) {
-    shapes.push({ ...outline, mark, op: mark.op, fill, stroke, lineWidth, dash: mark.dash, opacity: mark.alpha, shadow: false, area: false, lines: [], id: id() });
+    shapes.push({ ...outline, mark, op: mark.op, fill, stroke, lineWidth, dash: mark.dash, opacity: fill ? mark.alpha : 1, strokeOpacity: fill && !mark.stroke ? 1 : fill ? mark.strokeAlpha : mark.alpha, shadow: false, area: false, lines: [], id: id() });
   }
 
   // 2. Les ombres suivent leur objet : une image ou une forme grise et légère, juste sous une forme pleine à peine plus petite.
   const step = Math.max(60, longSide(whole) / 200);
-  const filled = new Grid<Shape & Placed>(step);
+  const grid = <T extends Placed>() => new Grid<T>(step, whole, budget);
+  const filled = grid<Shape & Placed>();
   const withBox = new Map<Shape, Box>();
   const boxed = (shape: Shape) => { let box = withBox.get(shape); if (!box) withBox.set(shape, box = boxOfOutline(shape)); return box; };
   for (const shape of shapes) if (shape.fill && shape.opacity > 0.3) filled.add(Object.assign(shape, { box: boxed(shape) }));
@@ -252,10 +285,10 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
   });
 
   // 3. Le fond de la page : blanc, il va de soi ; coloré, il devient une zone qui porte tout.
-  const drawn = solid.filter(shape => !(shape.shape === 'rectangle' && shape.fill && luminance(shape.fill) > 254 && !shape.stroke && contains(boxed(shape), whole, 1)));
+  const drawn = solid.filter(shape => !(shape.shape === 'rectangle' && shape.fill && luminance(shape.fill) > 240 && isGrey(shape.fill) && !shape.stroke && contains(boxed(shape), whole, 1)));
 
   // 4. Où tombe chaque ligne de texte : la forme la plus haute sous elle.
-  const under = new Grid<Placed & { shape?: Shape }>(step);
+  const under = grid<Placed & { shape?: Shape }>();
   for (const shape of drawn) under.add({ box: boxed(shape), op: shape.op, shape });
   for (const mark of kept) under.add({ box: mark.box, op: mark.op });
   function holder(box: Box, op: number) {
@@ -277,11 +310,11 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
     const turnBy = mark.angle, [dx, dy] = turn([mark.width, 0], turnBy), [ux, uy] = turn([0, -mark.size * 0.7], turnBy);
     return boxOf([mark.x, mark.y, mark.x + dx, mark.y + dy, mark.x + ux, mark.y + uy, mark.x + dx + ux, mark.y + dy + uy]);
   };
-  const lowest = new Grid<Placed & { item: typeof strokesUnder[number] }>(step);
+  const lowest = grid<Placed & { item: typeof strokesUnder[number] }>();
   for (const item of strokesUnder) lowest.add({ box: grown(item.box, 0.5), op: item.op, item });
   /** Un trait fin sous des mots, ou à travers eux, est leur mise en forme. Il se compare à la ligne entière : un PDF écrit parfois lettre à lettre. */
   const decorations = new Map<typeof strokesUnder[number], 'underline' | 'strike'>();
-  if (strokesUnder.length) for (const line of joinLines(texts, () => ({}))) {
+  if (strokesUnder.length) for (const line of joinLines(texts, () => undefined)) {
     if (Math.abs(line.angle) > 0.5) continue;
     for (const { item } of lowest.near({ x0: line.u0, y0: line.v - line.size * 0.5, x1: line.u1, y1: line.v + line.size * 0.35 })) {
       const { box } = item, down = (box.y0 - line.v) / line.size;
@@ -291,6 +324,27 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
       item.used = true;
       decorations.set(item, kind);
     }
+  }
+  /** Coupe un morceau aux bouts du trait qui le souligne en partie. */
+  function parted(mark: TextMark): TextMark[] | undefined {
+    const { stops, text, x, width, size } = mark;
+    if (!decorations.size || !stops || stops.length !== text.length || Math.abs(mark.angle) > 0.5) return;
+    const cuts = new Set<number>();
+    for (const { item } of lowest.near({ x0: x, y0: mark.y - size * 0.5, x1: x + width, y1: mark.y + size * 0.35 })) {
+      if (!decorations.has(item)) continue;
+      for (const edge of [item.box.x0, item.box.x1]) {
+        if (edge < x + 0.1 * size || edge > x + width - 0.1 * size) continue;
+        const index = stops.reduce((best, stop, at) => Math.abs(stop + x - edge) < Math.abs(stops[best] + x - edge) ? at : best, 0);
+        if (index > 0 && !/\p{M}/u.test(text[index]) && !/[\udc00-\udfff]/u.test(text[index])) cuts.add(index);
+      }
+    }
+    if (!cuts.size) return;
+    const bounds = [0, ...[...cuts].sort((a, b) => a - b), text.length];
+    return bounds.slice(1).map((end, at) => {
+      const start = bounds[at], from = stops[start], part = text.slice(start, end), space = /\s/u.exec(part)?.index;
+      const to = end < text.length ? stops[end] : width;
+      return { ...mark, text: part, x: x + from, width: to - from, word: space ? stops[start + space] - from : to - from, open: space === undefined, stops: undefined };
+    });
   }
   function underlined(mark: TextMark) {
     const found: { underline?: boolean; strike?: boolean } = {};
@@ -303,9 +357,25 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
     return found;
   }
 
+  /** La boîte d’un texte dit à qui il est : presque celle d’une forme, il lui appartient ; bien à lui, il est libre. */
+  function holderOf(mark: TextMark) {
+    const found = holder(markBox(mark), mark.op), { frame } = mark;
+    if (!frame) return found;
+    const [x, y] = middle(frame);
+    let best: Shape | undefined;
+    for (const { shape, op } of under.at(x, y)) {
+      if (!shape || op >= mark.op || best && op < best.op) continue;
+      const box = boxed(shape), slack = 3 + shape.lineWidth + 0.02 * side(box);
+      if (contains(grown(box, 1), frame) && frame.x0 - box.x0 <= slack && frame.y0 - box.y0 <= slack && box.x1 - frame.x1 <= slack && box.y1 - frame.y1 <= slack) best = shape;
+    }
+    if (best || !found) return best;
+    const box = boxed(found), [cx, cy] = middle(box), w = box.x1 - box.x0, h = box.y1 - box.y0;
+    return contains(frame, box, 1) || Math.abs(x - cx) < 0.05 * w && Math.abs(y - cy) < 0.05 * h && frame.x1 - frame.x0 > 0.6 * w ? found : undefined;
+  }
+
   const byHolder = new Map<Shape | undefined, TextMark[]>();
   for (const mark of texts) {
-    const shape = holder(markBox(mark), mark.op);
+    const shape = holderOf(mark);
     const list = byHolder.get(shape);
     if (list) list.push(mark); else byHolder.set(shape, [mark]);
   }
@@ -314,35 +384,64 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
   // 5. Zones : un rectangle droit qui contient plusieurs objets de taille ordinaire.
   const usual = median([...byHolder.keys()].flatMap(shape => shape ? [Math.min(shape.w, shape.h)] : [])) ?? 0;
   const crowd = new Map<Shape, number>();
-  const parents = new Grid<Shape & Placed>(step);
+  const parents = grid<Shape & Placed>();
   for (const shape of drawn) if (!shape.angle && (shape.shape === 'rectangle' || shape.shape === 'rounded-rectangle')) parents.add(Object.assign(shape, { box: boxed(shape) }));
   const parentsOf = (box: Box, op: number, self?: Shape) => parents.near(box).filter(shape => shape !== self && shape.op < op && contains(boxed(shape), box, 1) && surface(boxed(shape)) > 1.3 * surface(box))
     .sort((a, b) => surface(boxed(a)) - surface(boxed(b)));
   for (const { box, op, self } of [...drawn.map(shape => ({ box: boxed(shape), op: shape.op, self: shape as Shape | undefined })), ...kept.map(mark => ({ box: mark.box, op: mark.op, self: undefined }))]) {
     if (side(box) < Math.max(8, 0.4 * usual)) continue;
     const parent = parentsOf(box, op, self)[0];
-    if (parent) crowd.set(parent, (crowd.get(parent) ?? 0) + 1);
+    if (!parent) continue;
+    crowd.set(parent, (crowd.get(parent) ?? 0) + 1);
+    // L’arbre du PDF confirme ce que la place laisse deviner : un seul objet suffit alors.
+    if (self?.mark.within === parent.mark.op && side(boxed(parent)) > 1.4 * side(box)) parent.area = true;
   }
   for (const [shape, number] of crowd) if (number >= 2 || [...parentsOf(boxed(shape), shape.op, shape)].length === 0 && number >= 1 && Math.min(shape.w, shape.h) > 2.5 * usual && usual > 0) shape.area = true;
 
   // 6. Textes : dans leur forme, ou libres.
-  const free: TextLine[] = [];
+  const free: TextLine[] = [], framed: { lines: TextLine[]; frame: Box }[] = [];
+  const across = (a: TextLine, b: TextLine) => Math.abs(a.v - b.v) < 0.3 * Math.min(a.size, b.size) ? a.u0 - b.u0 : a.v - b.v;
+  /** Un texte qui a sa propre boîte reste d’un bloc ; les autres se regroupent à vue. */
+  function release(marks: readonly TextMark[]) {
+    const boxes = new Map<string, TextMark[]>();
+    for (const mark of marks) {
+      const { frame } = mark, key = frame && !mark.angle ? [frame.x0, frame.y0, frame.x1, frame.y1].map(value => value.toFixed(1)).join() : '';
+      const list = boxes.get(key);
+      if (list) list.push(mark); else boxes.set(key, [mark]);
+    }
+    for (const [key, list] of boxes) {
+      const lines = joinLines(list, parted, underlined), { frame } = list[0];
+      const steps = [...lines].sort(across), close = steps.every((line, index) => !index || line.v - steps[index - 1].v < 3 * line.size);
+      if (key && frame && lines.length && close && frame.x1 - frame.x0 < 0.9 * page.width) framed.push({ lines: steps, frame });
+      else for (const line of lines) free.push(line);
+    }
+  }
   for (const [shape, marks] of byHolder) {
-    const joined = joinLines(marks, underlined);
-    if (!shape || shape.area) { free.push(...joined); continue; }
+    if (!shape || shape.area) { release(marks); continue; }
+    const joined = joinLines(marks, parted, underlined);
     const flat = joined.every(({ angle }) => Math.abs(((angle - shape.angle) % 360 + 540) % 360 - 180) < 1.5);
-    const height = joined.reduce((sum, { size }) => sum + size * 1.6, 0), spread = Math.max(...joined.map(({ v }) => v)) - Math.min(...joined.map(({ v }) => v));
+    const height = joined.reduce((sum, { size }) => sum + size * 1.6, 0), spread = most(joined.map(({ v }) => v)) + most(joined.map(({ v }) => -v));
+    const sizes = most(joined.map(({ size }) => size)) / -most(joined.map(({ size }) => -size));
     const fits = joined.every(line => {
       const box = lineBox(line);
       return shape.angle !== 0 || contains(boxed(shape), box, 0.6 * line.size);
     });
     // Des lignes très écartées ne sont pas un texte mais plusieurs : chacune garde sa place.
-    if (!flat || !fits || spread > 2.2 * height) { free.push(...joined); continue; }
-    shape.lines = joined.sort((a, b) => Math.abs(a.v - b.v) < 0.3 * Math.min(a.size, b.size) ? a.u0 - b.u0 : a.v - b.v);
+    if (!flat || !fits || spread > 2.2 * height) { release(marks); continue; }
+    shape.lines = joined.sort(across);
+    // Un titre et un corps de tailles différentes : une forme n’a qu’une taille, deux textes libres les gardent.
+    if (sizes > 1.2) {
+      if (!isNote(shape)) { shape.lines = []; release(marks); continue; }
+      counts.simplified += 1;
+    }
+    shape.room = marks[0].frame && !shape.angle && contains(grown(boxed(shape), 1), marks[0].frame) ? Math.min(marks[0].frame.x1 - marks[0].frame.x0 - 13, 0.97 * (marks[0].frame.x1 - marks[0].frame.x0)) : undefined;
+    // Le tableau centre le texte d’une forme en hauteur : écrit tout en haut ou tout en bas, il garde sa place à part.
+    const [first, last] = [shape.lines[0], shape.lines.at(-1)!], centre = inside(shape, ...(({ x, y }) => [x, y] as [number, number])(onBoard(first.u0, (first.v - first.size * 0.7 + last.v) / 2, first.angle))).y;
+    if (!isNote(shape) && Math.abs(centre - shape.h / 2) > Math.max(0.25 * shape.h, first.size)) { shape.lines = []; release(marks); }
   }
 
   // 7. Pointes de flèches : elles rejoignent le bout du trait qu’elles touchent.
-  const tips = new Grid<Placed & { head: typeof heads[number] }>(step);
+  const tips = grid<Placed & { head: typeof heads[number] }>();
   for (const head of heads) tips.add({ box: grown(head.box, 1), op: head.op, head });
   for (const line of lines) {
     if (line.points.length < 2 || isSmall(line)) continue;
@@ -363,10 +462,12 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
     }
   }
   function isSmall({ points }: Line) { return longSide(boxOf(points.flat())) < 3; }
-  for (const head of heads) if (!head.used) kept.push(head.mark);
+  // Un petit angle tracé qui ne termine aucun trait reste un trait ; plein, un dessin.
+  for (const { used, mark, points, op } of heads) if (!used) { if (mark.fill) kept.push(mark); else lines.push({ mark, points, curved: false, start: false, end: false, op }); }
 
   // 8. Objets.
   const objects: RebuiltObject[] = [], formats: Rebuilt['formats'] = [], unwrapped: string[] = [];
+  const faded = (color: string, value: number) => value < 0.99 ? color + Math.round(value * 255).toString(16).padStart(2, '0') : color;
   const opacity = (value: number) => value < 0.99 ? { opacity: Math.round(value * 100) / 100 } : {};
   const pattern = (dash: number[], width: number) => !dash.length ? {} : { linePattern: dash[0] <= 1.6 * width ? 'dotted' as const : 'dashed' as const };
   const linked = (box: Box) => { const linkUrl = link?.(box); return linkUrl ? { linkUrl } : {}; };
@@ -387,13 +488,15 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
     return { text, fontSize: Math.max(1, written.size), textColor: written.color, fontWeight: written.bold ? 'bold' as const : 'normal' as const, ...(written.italic && { fontStyle: 'italic' as const }) };
   }
 
-  const notes = drawn.filter(shape => isNote(shape));
+  const notes = drawn.filter(shape => isNote(shape) && shape.opacity > 0.3);
   const noteSizes = new Set(notes.map(({ w, h }) => `${Math.round(w / 2)} ${Math.round(h / 2)}`));
   function isNote(shape: Shape) {
     if (shape.area || !shape.fill || shape.stroke && luminance(shape.stroke) < luminance(shape.fill) - 90 || !['rectangle', 'rounded-rectangle', 'ellipse'].includes(shape.shape)) return false;
     const ratio = shape.w / shape.h;
     if (ratio < 0.4 || ratio > 3 || Math.min(shape.w, shape.h) < Math.max(12, 0.35 * usual)) return false;
-    if (shape.shadow) return true;
+    if (shape.shadow && (shape.lines.length > 0 || luminance(shape.fill) < 250)) return true;
+    // Un carré coloré sans contour ni mot : un post-it vide.
+    if (!shape.stroke && shape.shape !== 'ellipse' && Math.abs(ratio - 1) < 0.02 && !isGrey(shape.fill) && luminance(shape.fill) > 90) return true;
     // Sans ombre ni contour : un fond clair et coloré, avec des mots.
     return !shape.stroke && shape.shape !== 'ellipse' && shape.lines.length > 0 && luminance(shape.fill) > 90 && !(isGrey(shape.fill) && luminance(shape.fill) > 235);
   }
@@ -402,31 +505,41 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
 
   for (const shape of drawn) {
     const { x, y, w, h, angle, fill, stroke, dash, lineWidth } = shape, box = boxed(shape);
-    const base = { id: shape.id, op: shape.op, x, y, w, h, ...opacity(shape.opacity) };
+    // Fond et trait ont chacun leur opacité ; celle d’un objet entier pâlirait aussi son texte.
+    const base = { id: shape.id, op: shape.op, x, y, w, h }, paint = fill && faded(fill, shape.opacity), edge = stroke && faded(stroke, shape.strokeOpacity);
+    // Un trait de largeur nulle reste le plus fin visible.
+    const border = Math.min(32, Math.max(0.75, lineWidth));
     if (shape.area) {
-      const title = free.find(line => { const at = lineBox(line); return contains(box, at, 2) && at.y0 - box.y0 < 0.2 * h && at.y0 - box.y0 < 4 * line.size; });
-      objects.push({ ...base, type: 'frame', shape: 'rectangle', text: title ? lineText(title).trim().slice(0, 200) : '', frameTitleHidden: true, fill: fill ?? '#00000000',
-        ...(stroke ? { stroke, strokeWidth: Math.min(32, lineWidth), ...pattern(dash, lineWidth) } : { strokeWidth: 0 }) });
+      const title = [...free, ...framed.map(({ lines: [first] }) => first)].find(line => { const at = lineBox(line); return contains(box, at, 2) && at.y0 - box.y0 < 0.2 * h && at.y0 - box.y0 < 4 * line.size; });
+      objects.push({ ...base, type: 'frame', shape: 'rectangle', text: title ? lineText(title).trim().slice(0, 200) : '', frameTitleHidden: true, fill: paint ?? '#00000000',
+        ...(edge ? { stroke: edge, strokeWidth: border, ...pattern(dash, lineWidth) } : { strokeWidth: 0 }) });
       counts.area += 1;
       continue;
     }
-    const note = noteSet.has(shape) || Boolean(fill && !stroke && shape.shape !== 'ellipse' && noteSizes.has(`${Math.round(w / 2)} ${Math.round(h / 2)}`));
+    const note = noteSet.has(shape) || Boolean(fill && !stroke && (shape.shape === 'rectangle' || shape.shape === 'rounded-rectangle') && noteSizes.has(`${Math.round(w / 2)} ${Math.round(h / 2)}`));
     const turned = !angle ? {} : ['rectangle', 'rounded-rectangle', 'ellipse'].includes(shape.shape) ? { rotation: angle, rotationActive: true } : { rotation: angle, turned: true };
-    const written = shape.lines.length ? writeBlock(shape.lines, 0.82 * w) : undefined;
+    const written = shape.lines.length ? writeBlock(shape.lines, shape.room ?? 0.82 * w) : undefined;
+    if (written && fill && close(written.color, fill)) counts.faint += 1;
     const align = written && alignment(shape, written);
     const words = written ? { ...wording(shape.id, written), textAlign: align } : {};
     if (note) {
-      objects.push({ ...base, type: 'sticky', shape: shape.shape === 'ellipse' ? 'ellipse' : 'rectangle', fill: fill!, ...turned, ...words, text: written?.text ?? '', ...linked(box) });
+      objects.push({ ...base, type: 'sticky', shape: shape.shape === 'ellipse' ? 'ellipse' : 'rectangle', fill: paint!, ...turned, text: '', ...words, ...(edge && { stroke: edge, strokeWidth: border }), ...linked(box) });
       counts.sticky += 1;
     } else {
       const ellipse = shape.shape === 'ellipse';
-      objects.push({ ...base, type: ellipse ? 'ellipse' : 'rect', ...(!ellipse && { shape: shape.shape }), fill: fill ?? '#00000000',
-        ...(stroke ? { stroke, strokeWidth: Math.min(32, lineWidth) } : { stroke: fill ?? '#00000000', strokeWidth: 0 }), ...turned, ...words, ...linked(box) });
+      objects.push({ ...base, type: ellipse ? 'ellipse' : 'rect', ...(!ellipse && { shape: shape.shape }), fill: paint ?? '#00000000',
+        ...(edge ? { stroke: edge, strokeWidth: border } : { stroke: paint ?? '#00000000', strokeWidth: 0 }), ...turned, ...words, ...linked(box) });
       if (dash.length) counts.simplified += 1;
       counts.shape += 1;
     }
   }
 
+  function close(ink: string, paper: string) { return [1, 3, 5].every(at => Math.abs(Number.parseInt(ink.slice(at, at + 2), 16) - Number.parseInt(paper.slice(at, at + 2), 16)) < 16); }
+  /** Un texte libre pris sur la même couleur ne se lisait pas dans le PDF ; il pourrait se lire ici. */
+  function checkInk(line: TextLine, ink: string) {
+    const box = lineBox(line), paper = holder(box, line.op);
+    if (close(ink, paper?.fill ?? '#ffffff')) counts.faint += 1;
+  }
   /** Marges de chaque côté du texte : égales, il est centré. */
   function alignment(shape: Shape, written: Written) {
     const [cx] = [inside(shape, 0, 0).x];
@@ -435,25 +548,36 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
       return [inside(shape, from.x, from.y).x, shape.w - inside(shape, to.x, to.y).x] as const;
     });
     if (Number.isNaN(cx)) return written.align;
-    const uneven = Math.max(...edges.map(([left, right]) => Math.abs(left - right)));
+    const uneven = most(edges.map(([left, right]) => Math.abs(left - right)));
     if (uneven <= Math.max(3, 0.08 * shape.w)) return 'center';
     return shape.lines.length > 1 ? written.align : edges[0][0] <= edges[0][1] ? 'left' : 'right';
   }
 
+  for (const { lines: known, frame } of framed) {
+    const width = frame.x1 - frame.x0, written = writeBlock(known, Math.min(width - 13, 0.97 * width)), { size } = known[0];
+    const margins = known.map(({ u0, u1 }) => [u0 - frame.x0, frame.x1 - u1] as const), uneven = most(margins.map(([left, right]) => Math.abs(left - right)));
+    checkInk(known[0], written.color);
+    const textAlign = uneven <= Math.max(3, 0.05 * width) ? 'center' as const : margins.every(([left]) => left <= 8 + 0.03 * width) ? 'left' as const : margins.every(([, right]) => right <= 8 + 0.03 * width) ? 'right' as const : written.align;
+    const objectId = id(), top = known[0].v - size * 1.05;
+    objects.push({ id: objectId, op: most(known.map(({ op }) => op)), ...opacity(known[0].alpha), type: 'text', x: frame.x0, y: top, w: width, h: known.at(-1)!.v - top + size * 0.45, ...wording(objectId, written), textAlign, ...linked(lineBox(known[0])) });
+    if (written.text.split('\n').filter(Boolean).length === known.length) unwrapped.push(objectId);
+    counts.text += 1;
+  }
   for (const block of joinBlocks(free.sort((a, b) => a.op - b.op))) {
     const written = writeBlock(block.lines), { angle, size, lines: written0 } = block;
-    const u0 = Math.min(...written0.map(line => line.u0)), u1 = Math.max(...written0.map(line => line.u1)), first = written0[0].v, last = written0.at(-1)!.v;
+    checkInk(written0[0], written.color);
+    const u0 = -most(written0.map(line => -line.u0)), u1 = most(written0.map(line => line.u1)), first = written0[0].v, last = written0.at(-1)!.v;
     // Un peu de large : la police du tableau n’a pas la largeur de celle du PDF.
     const spare = Math.max(size * 0.5, (u1 - u0) * 0.08), pad = written.align === 'left' ? [0, 2 * spare] : written.align === 'right' ? [2 * spare, 0] : [spare, spare];
     const w = u1 - u0 + pad[0] + pad[1], h = last - first + size * 1.5, centre = onBoard(u0 - pad[0] + w / 2, first - size + h / 2, angle);
     const objectId = id(), rotation = ((angle + 180) % 360 + 360) % 360 - 180;
-    objects.push({ id: objectId, op: Math.max(...written0.map(line => line.op)), type: 'text', x: centre.x - w / 2, y: centre.y - h / 2, w, h, ...wording(objectId, written), textAlign: written.align,
+    objects.push({ id: objectId, op: most(written0.map(line => line.op)), ...opacity(written0[0].alpha), type: 'text', x: centre.x - w / 2, y: centre.y - h / 2, w, h, ...wording(objectId, written), textAlign: written.align,
       ...(Math.abs(rotation) > 0.5 && { rotation, rotationActive: true }), ...linked(lineBox(written0[0])) });
     if (written.text.split('\n').filter(Boolean).length === written0.length) unwrapped.push(objectId);
     counts.text += 1;
   }
 
-  const anchors = new Grid<Shape & Placed>(step);
+  const anchors = grid<Shape & Placed>();
   for (const shape of drawn) if (!shape.area && Math.min(shape.w, shape.h) >= 12) anchors.add(Object.assign(shape, { box: boxed(shape) }));
   function anchor([x, y]: [number, number], line: Line) {
     const reach = 6 + 2 * line.mark.lineWidth;
@@ -469,7 +593,14 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
   }
   for (const line of lines) {
     const { mark, points, curved, start, end } = line, box = boxOf(points.flat());
-    if (isSmall(line)) { kept.push(mark); continue; }
+    if (points.length === 2 && mark.lineWidth > 32 && !start && !end) {
+      // Plus épais que le plus gros trait du tableau : une bande.
+      const [[ax, ay], [bx, by]] = points, w = Math.hypot(bx - ax, by - ay), h = mark.lineWidth, angle = Math.atan2(by - ay, bx - ax) * 180 / Math.PI, upright = Math.abs(Math.abs(angle) - 90) < 0.1, flat = Math.abs(angle) < 0.1 || Math.abs(angle) > 179.9;
+      const [wide, high] = upright ? [h, w] : [w, h];
+      objects.push({ id: id(), op: line.op, type: 'rect', shape: 'rectangle', x: (ax + bx - wide) / 2, y: (ay + by - high) / 2, w: wide, h: high, fill: faded(mark.stroke!, mark.alpha), stroke: '#00000000', strokeWidth: 0, ...(!upright && !flat && { rotation: angle, rotationActive: true }) });
+      counts.shape += 1;
+      continue;
+    }
     const [from, to] = [anchor(points[0], line), anchor(points.at(-1)!, line)];
     const attached = from && to && from !== to || (start || end) && (from || to) && from !== to;
     const style = { stroke: mark.stroke!, strokeWidth: Math.min(32, Math.max(0.5, mark.lineWidth)), ...pattern(mark.dash, mark.lineWidth), ...opacity(mark.alpha) };
@@ -485,50 +616,55 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
       const every = Math.ceil(points.length / rebuildLimits.points);
       const sampled = points.filter((_, index) => index % every === 0 || index === points.length - 1);
       objects.push({ id: objectId, op: line.op, type: 'pen', x: box.x0, y: box.y0, w: box.x1 - box.x0, h: box.y1 - box.y0, points: sampled.map(([px, py]) => ({ x: px - box.x0, y: py - box.y0 })), ...style, linePattern: undefined });
+      if (mark.dash.length) counts.simplified += 1;
     }
     counts.line += 1;
   }
   for (const object of objects) if (object.linePattern === undefined) delete object.linePattern;
 
   // 9. Restes : chaque image seule, les tracés voisins ensemble.
-  const leftovers = gather(kept.filter(({ box }) => !isEmpty(box)), objects, whole);
+  const leftovers = gather(kept.filter(({ box }) => !isEmpty(box)), objects, grid<Placed>());
   for (const { picture } of leftovers) counts[picture ? 'picture' : 'frozen'] += 1;
 
   // 10. Couches, puis zones parentes, dans les limites d’un tableau.
   objects.sort((a, b) => a.op - b.op);
   const areas = new Map(drawn.filter(({ area }) => area).map(shape => [shape.id, shape]));
   const root = new Map<string, { id: string; depth: number }>(), members = new Map<string, number>();
-  for (const object of objects) {
-    const own = areas.get(object.id);
-    const box = own ? boxed(own) : { x0: object.x, y0: object.y, x1: object.x + object.w, y1: object.y + object.h };
+  const placed = [...objects.map(object => ({ op: object.op, object, leftover: undefined, box: { x0: object.x, y0: object.y, x1: object.x + object.w, y1: object.y + object.h } })),
+    ...leftovers.map(leftover => ({ op: leftover.op, object: undefined, leftover, box: leftover.box }))].sort((a, b) => a.op - b.op);
+  for (const { object, leftover, box: seen } of placed) {
+    const own = object && areas.get(object.id);
+    const box = own ? boxed(own) : seen;
+    if (leftover) leftover.link = link?.(box);
     const parent = own ? parentsOf(box, own.op, own).find(({ area }) => area) : largest(box);
     const above = parent && root.get(parent.id);
     if (parent && above && above.depth + 1 < frameHierarchyLimits.depth && (members.get(above.id) ?? 1) < frameHierarchyLimits.members) {
-      object.frameParentId = parent.id;
+      if (object) object.frameParentId = parent.id;
+      else leftover!.parent = parent.id;
       members.set(above.id, (members.get(above.id) ?? 1) + 1);
-      if (own) root.set(object.id, { id: above.id, depth: above.depth + 1 });
-    } else if (own) root.set(object.id, { id: object.id, depth: 0 });
+      if (own) root.set(own.id, { id: above.id, depth: above.depth + 1 });
+    } else if (own) root.set(own.id, { id: own.id, depth: 0 });
   }
   return { objects, formats, leftovers, counts, unwrapped };
 }
 
 /** Restes à rendre en images : une seule par dessin, et jamais plus que la limite. */
-function gather(marks: readonly Mark[], objects: readonly RebuiltObject[], whole: Box): Leftover[] {
+function gather(marks: readonly Mark[], objects: readonly RebuiltObject[], between: Grid<Placed>): Leftover[] {
   const sorted = [...marks].sort((a, b) => a.op - b.op);
   let slack = 4, clusters: Leftover[] = [];
-  const between = new Grid<Placed>(Math.max(60, longSide(whole) / 200));
   for (const { x, y, w, h, op } of objects) between.add({ box: { x0: x, y0: y, x1: x + w, y1: y + h }, op });
+  const union = (a: Box, b: Box): Box => ({ x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) });
   for (const loose of [false, false, true, true, true]) {
     clusters = [];
     for (const mark of sorted) {
       const near = clusters.slice(-12).reverse().find(cluster => (loose || mark.kind !== 'image' && !cluster.picture) && overlaps(cluster.box, mark.box, slack)
         // Un objet reconnu entre les deux, au même endroit, garderait sa couche : ne pas les réunir par-dessus lui.
-        && !between.near(mark.box).some(({ op }) => op > cluster.op && op < mark.op));
+        && !between.near(union(cluster.box, mark.box)).some(({ op }) => op > cluster.op && op < mark.op));
       if (near) {
         near.ops.push(mark.op);
         near.op = mark.op;
         near.picture &&= mark.kind === 'image';
-        near.box = { x0: Math.min(near.box.x0, mark.box.x0), y0: Math.min(near.box.y0, mark.box.y0), x1: Math.max(near.box.x1, mark.box.x1), y1: Math.max(near.box.y1, mark.box.y1) };
+        near.box = union(near.box, mark.box);
       } else clusters.push({ ops: [mark.op], box: { ...mark.box }, op: mark.op, picture: mark.kind === 'image' });
     }
     if (clusters.length <= rebuildLimits.leftovers) return clusters;
@@ -536,6 +672,6 @@ function gather(marks: readonly Mark[], objects: readonly RebuiltObject[], whole
   }
   // Dernier recours : tout ce qui dépasse tient dans une seule image, au fond, plutôt que de manquer.
   const extra = clusters.splice(rebuildLimits.leftovers - 1);
-  const box = extra.reduce((all, { box }) => ({ x0: Math.min(all.x0, box.x0), y0: Math.min(all.y0, box.y0), x1: Math.max(all.x1, box.x1), y1: Math.max(all.y1, box.y1) }), extra[0].box);
+  const box = extra.reduce((all, { box }) => union(all, box), extra[0].box);
   return [...clusters, { ops: extra.flatMap(({ ops }) => ops), box, op: extra[0].op, picture: false }];
 }

@@ -2,15 +2,18 @@ import { useEffect, useRef, useState } from 'react';
 
 const carriesFiles = (event: DragEvent) => Boolean(event.dataTransfer?.types.includes('Files'));
 
-/** Un fichier lâché n’importe où sur la page, hors d’une fenêtre ou d’un champ qui le prend déjà. `true` pendant le survol. */
-export function useFileDrop(enabled: boolean, drop: (files: File[]) => void) {
+/**
+ * Un fichier lâché n’importe où sur la page. `true` pendant le survol. Par défaut, une fenêtre ou un champ de fichier garde les siens ;
+ * `everywhere` les prend aussi : lâché à côté d’un cadre, un PDF remplacerait la page.
+ */
+export function useFileDrop(enabled: boolean, drop: (files: File[]) => void, everywhere = false) {
   const [over, setOver] = useState(false);
   const receive = useRef(drop);
   useEffect(() => { receive.current = drop; });
   useEffect(() => {
     if (!enabled) return;
     let leaving = 0;
-    const taken = (event: DragEvent) => event.defaultPrevented || !carriesFiles(event) || event.target instanceof Element && Boolean(event.target.closest('input[type="file"], dialog'));
+    const taken = (event: DragEvent) => event.defaultPrevented || !carriesFiles(event) || !everywhere && event.target instanceof Element && Boolean(event.target.closest('input[type="file"], dialog'));
     const move = (event: DragEvent) => {
       if (taken(event)) return;
       event.preventDefault();
@@ -36,6 +39,6 @@ export function useFileDrop(enabled: boolean, drop: (files: File[]) => void) {
       window.removeEventListener('dragover', move);
       window.removeEventListener('drop', land);
     };
-  }, [enabled]);
+  }, [enabled, everywhere]);
   return over;
 }

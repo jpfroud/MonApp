@@ -6,9 +6,11 @@ import { serializeDelimited } from './pasted-rows.ts';
  */
 export const pastedLimit = 2 * 1024 * 1024;
 
-export function pastedFile(data: Pick<DataTransfer, 'getData'>, name: string): File | undefined {
-  const plain = data.getData('text/plain').slice(0, pastedLimit), html = data.getData('text/html');
-  const blocks = plain.trim() && !/^\s*[[{]/u.test(plain) ? paragraphs(plain) : html && html.length <= pastedLimit ? fromHtml(html) : [];
+/** `null` : trop long pour être lu en entier. */
+export function pastedFile(data: Pick<DataTransfer, 'getData'>, name: string): File | null | undefined {
+  const plain = data.getData('text/plain'), html = data.getData('text/html');
+  if (plain.length > pastedLimit || !plain.trim() && html.length > pastedLimit) return null;
+  const blocks = plain.trim() && !isData(plain) ? paragraphs(plain) : html ? fromHtml(html) : [];
   return blocks.length ? new File([serializeDelimited(['text', ...blocks])], `${name}.csv`, { type: 'text/csv' }) : undefined;
 }
 
@@ -18,12 +20,28 @@ export function paragraphs(text: string) {
   return lines.split(/\n[^\S\n]*\n+/u.test(lines) ? /\n[^\S\n]*\n+/u : /\n/u).map(part => part.trim()).filter(Boolean);
 }
 
+/** Des données d’un logiciel, et non un texte qui commence par un crochet. */
+function isData(text: string) {
+  if (!/^\s*[[{]/u.test(text)) return false;
+  try { return typeof JSON.parse(text) === 'object'; } catch { return false; }
+}
+
+const blockTags = new Set(['P', 'DIV', 'LI', 'TD', 'TH', 'TR', 'UL', 'OL', 'TABLE', 'BR', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'SECTION', 'ARTICLE', 'BLOCKQUOTE', 'PRE', 'HR']);
+const silentTags = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'NOSCRIPT']);
+/** Tous les mots, dans l’ordre, coupés aux blocs. Une pile, et non un appel par niveau : l’imbrication peut être démesurée. */
 function fromHtml(html: string) {
-  const { body } = new DOMParser().parseFromString(html, 'text/html');
-  for (const element of body.querySelectorAll('script, style, template, noscript')) element.remove();
-  const blocks = [...body.querySelectorAll('p, li, td, div, span')].filter(element => !element.querySelector('p, li, td, div'));
-  const words = (element: Element) => (element.textContent ?? '').replace(/\s+/gu, ' ').trim();
-  const nested = new Set(blocks);
-  const texts = blocks.filter(element => !element.parentElement || !nested.has(element.parentElement)).map(words).filter(Boolean);
-  return texts.length ? texts : [words(body)].filter(Boolean);
+  const { body } = new DOMParser().parseFromString(html, 'text/html'), texts: string[] = [];
+  let text = '';
+  const cut = () => { const words = text.replace(/\s+/gu, ' ').trim(); if (words) texts.push(words); text = ''; };
+  const walk: (Node | null)[] = [body];
+  while (walk.length) {
+    const node = walk.pop();
+    if (!node) { cut(); continue; }
+    if (node.nodeType === Node.TEXT_NODE) { text += node.nodeValue ?? ''; continue; }
+    if (silentTags.has(node.nodeName)) continue;
+    if (blockTags.has(node.nodeName)) { cut(); walk.push(null); }
+    for (let child = node.lastChild; child; child = child.previousSibling) walk.push(child);
+  }
+  cut();
+  return texts;
 }

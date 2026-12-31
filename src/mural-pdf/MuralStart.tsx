@@ -4,8 +4,9 @@ import { downloadFile } from '../board-files';
 import { paint } from '../home/board-previews';
 import { ApiError, request } from '../home/workspace-api';
 import PersonalMuralImport from '../mural-import/PersonalMuralImport';
-import { readBoardFile, type PreparedFile } from './read-file';
+import { expand, readBoardFile, type PreparedFile } from './read-file';
 import { pastedFile } from './pasted';
+import { useFileDrop } from './use-file-drop';
 import { sceneLimits, sceneProblem } from './scene.ts';
 import { BoardDrawing, DropDrawing, ExportDrawing } from './StepDrawings';
 import { locale, plural, t } from '../i18n/text.ts';
@@ -13,7 +14,7 @@ import { rich } from '../i18n/rich';
 import './mural-start.css';
 
 type Item = { id: string; fileName: string; file?: File; name: string; state: 'waiting' | 'reading' | 'ready' | 'refused' | 'creating' | 'created'; step?: string; error?: string;
-  prepared?: PreparedFile; preview?: string; boardId?: string };
+  prepared?: PreparedFile; preview?: string; boardId?: string; /** Déjà envoyé : le même envoi retrouvera son tableau. */ sent?: boolean };
 const filesAtOnce = 10;
 const number = (value: number) => value.toLocaleString(locale);
 
@@ -25,7 +26,6 @@ export default function MuralStart({ accountId, files, close, setImporting, open
   const [items, setItems] = useState<readonly Item[]>([]);
   const [notice, setNotice] = useState('');
   const [folder, setFolder] = useState(false);
-  const [over, setOver] = useState(false);
   const queue = useRef<readonly Item[]>([]);
   const life = useRef<AbortController>(null);
   const reading = useRef<{ id: string; controller: AbortController }>(null);
@@ -42,8 +42,15 @@ export default function MuralStart({ accountId, files, close, setImporting, open
     if (!next || !next.file || !life.current) return;
     const controller = new AbortController(), signal = AbortSignal.any([controller.signal, life.current.signal]);
     reading.current = { id: next.id, controller };
-    patch(next.id, { state: 'reading', step: t('Lecture du fichier…') });
+    patch(next.id, { state: 'reading' });
     try {
+      const inside = await expand(next.file);
+      signal.throwIfAborted();
+      if (inside.length !== 1 || inside[0] !== next.file) {
+        // Chaque fichier d’une archive prend sa propre place dans la liste.
+        change(list => list.flatMap(item => item.id === next.id ? inside.map(file => ({ id: crypto.randomUUID(), fileName: file.name, file, name: '', state: 'waiting' as const })) : [item]));
+        return;
+      }
       const prepared = await readBoardFile(next.file, signal, ({ page, pages, pictures }) => {
         if (signal.aborted) return;
         patch(next.id, { step: pictures?.total ? t('Page {page} sur {pages}, image {done} sur {total}', { page, pages, done: pictures.done + 1, total: pictures.total }) : t('Page {page} sur {pages}', { page, pages }) });
@@ -101,12 +108,15 @@ export default function MuralStart({ accountId, files, close, setImporting, open
       if (!event.clipboardData || event.target instanceof Element && event.target.closest('input:not([type="file"]), textarea')) return;
       const attached = Array.from(event.clipboardData.files).filter(({ type, name }) => /pdf|csv|zip/iu.test(`${type} ${name}`));
       const file = attached.length ? undefined : pastedFile(event.clipboardData, t('Collé depuis Mural'));
-      if (!attached.length && !file) { setNotice(t('Le presse-papiers ne contient aucun texte à reprendre. Le fichier PDF donne un meilleur résultat.')); return; }
+      // Rien de ce qui se colle ici ne doit atteindre le tableau ouvert derrière.
       event.preventDefault();
+      event.stopPropagation();
+      if (file === null) { setNotice(t('Ce texte est trop long pour être collé. Déposez plutôt le fichier PDF.')); return; }
+      if (!attached.length && !file) { setNotice(t('Le presse-papiers ne contient aucun texte à reprendre. Le fichier PDF donne un meilleur résultat.')); return; }
       add(file ? [file] : attached);
     };
-    document.addEventListener('paste', paste);
-    return () => document.removeEventListener('paste', paste);
+    document.addEventListener('paste', paste, true);
+    return () => document.removeEventListener('paste', paste, true);
   }, [add, folder]);
 
   function remove(id: string) {
@@ -128,13 +138,14 @@ export default function MuralStart({ accountId, files, close, setImporting, open
         if (!prepared || life.current.signal.aborted) break;
         patch(id, { state: 'creating', error: undefined });
         try {
-          // L’identifiant suit le fichier : un second essai après une coupure retrouve le tableau déjà créé.
+          // Un second essai après une coupure envoie la même chose, nom compris : le serveur retrouve le tableau déjà créé.
           const { board } = await request<{ board: { id: string } }>('/api/boards/import', life.current.signal, 'POST', { format: 'canevif-board', version: 2, name: name.trim() || prepared.name,
             scene: { objects: prepared.objects, textFormats: prepared.textFormats }, importId: `mural-pdf-${id}` }, { 'X-Canevif-Account': accountId, 'X-Canevif-Native-Archive-Shape-Labels': '1' }, 90_000);
           patch(id, { state: 'created', boardId: board.id });
           imported?.();
         } catch (error) {
-          patch(id, { state: 'ready', error: error instanceof ApiError ? error.message : t('La réponse du serveur est indisponible.') });
+          patch(id, { state: 'ready', error: error instanceof ApiError ? error.message : t('La réponse du serveur est indisponible.'),
+            sent: !(error instanceof ApiError && error.status < 500) });
         }
       }
     } finally {
@@ -143,6 +154,7 @@ export default function MuralStart({ accountId, files, close, setImporting, open
     }
   }
 
+  const over = useFileDrop(!folder, files => add(files), true);
   const busy = items.some(({ state }) => state === 'creating'), ready = items.filter(({ state }) => state === 'ready'), created = items.filter(({ state }) => state === 'created');
   const working = items.some(({ state }) => state === 'waiting' || state === 'reading');
   if (folder) return <PersonalMuralImport accountId={accountId} close={close} setImporting={setImporting} openBoard={openBoard} importPdf={() => setFolder(false)} imported={() => imported?.()}/>;
@@ -156,8 +168,7 @@ export default function MuralStart({ accountId, files, close, setImporting, open
       </ol>
     </>}
     {items.length > 0 && <ul className="mural-files" aria-label={t('Fichiers')}>{items.map(item => <FileCard key={item.id} item={item} busy={busy} rename={name => patch(item.id, { name })} remove={() => remove(item.id)} open={openBoard}/>)}</ul>}
-    <label className="mural-drop" data-more={items.length > 0 || undefined} data-over={over || undefined} onDragOver={event => { if (!event.dataTransfer.types.includes('Files')) return; event.preventDefault(); setOver(true); }}
-      onDragLeave={() => setOver(false)} onDrop={event => { event.preventDefault(); setOver(false); add(Array.from(event.dataTransfer.files)); }}>
+    <label className="mural-drop" data-more={items.length > 0 || undefined} data-over={over || undefined}>
       <span><b>{items.length ? t('Ajouter un fichier') : t('Choisir un fichier exporté de Mural')}</b>{' '}<span>{t('ou le déposer ici')}</span></span>
       <input ref={input} type="file" multiple autoFocus accept=".pdf,.csv,.zip,application/pdf,text/csv,application/zip" aria-describedby={hint} disabled={busy}
         onChange={event => { const chosen = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ''; if (chosen.length) add(chosen); }}/>
@@ -182,13 +193,13 @@ export default function MuralStart({ accountId, files, close, setImporting, open
 }
 
 function FileCard({ item, busy, rename, remove, open }: { item: Item; busy: boolean; rename: (name: string) => void; remove: () => void; open: (id: string) => void }) {
-  const { state, prepared, preview, boardId, fileName, name, step, error } = item;
+  const { state, prepared, preview, boardId, fileName, name, step, error, sent } = item;
   return <li data-state={state}>
     {preview && <img src={preview} alt={t('Aperçu du tableau')} width={720} height={450}/>}
     <div className="mural-file">
-      {state === 'ready' || state === 'creating' ? <label>{t('Nom du tableau')}<input maxLength={120} value={name} disabled={busy} onChange={event => rename(event.currentTarget.value)}/></label>
+      {state === 'ready' || state === 'creating' ? <label>{t('Nom du tableau')}<input maxLength={120} value={name} disabled={busy || sent} onChange={event => rename(event.currentTarget.value)}/></label>
         : <strong><bdi>{state === 'created' ? name : fileName}</bdi></strong>}
-      {(state === 'waiting' || state === 'reading') && <p role="status">{state === 'waiting' ? t('En attente…') : step}</p>}
+      {(state === 'waiting' || state === 'reading') && <p><span role="status">{state === 'waiting' ? t('En attente…') : t('Lecture du fichier…')}</span>{step && <span aria-hidden="true"> {step}</span>}</p>}
       {state === 'created' && <p role="status" className="mural-done">{t('Tableau créé. Vous seul le voyez.')}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
       {prepared && state !== 'refused' && <Summary prepared={prepared}/>}
@@ -211,12 +222,15 @@ function Summary({ prepared: { counts, flat, omitted, missingPictures, kind, pag
   const changed = [
     counts.picture > 0 && plural(counts.picture, '{count} image reprise à sa place.', '{count} images reprises à leur place.', { count: number(counts.picture) }),
     counts.frozen > 0 && plural(counts.frozen, '{count} dessin non reconnu, gardé en image à sa place.', '{count} dessins non reconnus, gardés en images à leur place.', { count: number(counts.frozen) }),
-    counts.simplified > 0 && plural(counts.simplified, '{count} objet simplifié : tracé d’une flèche, tirets d’un contour ou mise en forme.', '{count} objets simplifiés : tracé d’une flèche, tirets d’un contour ou mise en forme.', { count: number(counts.simplified) }),
+    counts.simplified > 0 && plural(counts.simplified, '{count} objet simplifié : tracé d’une flèche, tirets, tailles de texte ou transparence.', '{count} objets simplifiés : tracé d’une flèche, tirets, tailles de texte ou transparence.', { count: number(counts.simplified) }),
     pages > 1 && t('{count} pages, réunies côte à côte.', { count: number(pages) }),
-    kind === 'pdf' && !flat && t('La police change, et l’ombre des post-it devient celle de Canevif.'),
+    counts.faint > 0 && plural(counts.faint, '{count} texte de la couleur de son fond : relisez-le avant de partager.', '{count} textes de la couleur de leur fond : relisez-les avant de partager.', { count: number(counts.faint) }),
+    kind === 'pdf' && !flat && t('La police change. Les post-it prennent l’ombre de Canevif, les autres objets perdent la leur.'),
   ].filter(value => value !== false);
   const missing = [
     counts.cutText > 0 && plural(counts.cutText, '{count} texte trop long a été coupé.', '{count} textes trop longs ont été coupés.', { count: number(counts.cutText) }),
+    counts.illegible > 0 && plural(counts.illegible, '{count} texte a perdu un signe que le PDF ne sait pas nommer.', '{count} textes ont perdu un signe que le PDF ne sait pas nommer.', { count: number(counts.illegible) }),
+    counts.notes > 0 && plural(counts.notes, '{count} note ajoutée au PDF n’est pas reprise.', '{count} notes ajoutées au PDF ne sont pas reprises.', { count: number(counts.notes) }),
     missingPictures > 0 && plural(missingPictures, '{count} image trop lourde : un cadre marque sa place.', '{count} images trop lourdes : un cadre marque leur place.', { count: number(missingPictures) }),
     omitted > 0 && (kind === 'pdf' ? plural(omitted, '{count} page au-delà de la limite n’est pas reprise.', '{count} pages au-delà de la limite ne sont pas reprises.', { count: number(omitted) })
       : plural(omitted, '{count} post-it au-delà de la limite n’est pas repris.', '{count} post-it au-delà de la limite ne sont pas repris.', { count: number(omitted) })),

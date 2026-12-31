@@ -138,6 +138,7 @@
   "Ce tableau est trop chargé pour être lu d’un bloc. Dans Mural, choisissez « Selection » pour l’exporter en plusieurs morceaux.": "This board is too crowded to be read in one go. In Mural, choose “Selection” to export it in several parts.",
   "Ce tableau est trop long à lire ici. Dans Mural, choisissez « Selection » pour l’exporter en plusieurs morceaux.": "This board takes too long to read here. In Mural, choose “Selection” to export it in several parts.",
   "Ce tableau est trop lourd. Dans Mural, choisissez « Selection » pour l’exporter en plusieurs morceaux.": "This board is too heavy. In Mural, choose “Selection” to export it in several parts.",
+  "Ce texte est trop long pour être collé. Déposez plutôt le fichier PDF.": "This text is too long to paste. Drop the PDF file instead.",
   "Certains salons n’ont pas pu être chargés.": "Some rooms couldn’t be loaded.",
   "Cet espace": "This workspace",
   "Cet espace n’est pas accessible avec cette session.": "This workspace can’t be accessed with this session.",
@@ -341,6 +342,7 @@
   "La modification de vos couleurs n’a pas pu être confirmée.": "The change to your colors couldn’t be confirmed.",
   "La molette zoome.": "The wheel zooms.",
   "La police change, et l’ombre des post-it devient celle de Canevif.": "The font changes, and sticky notes take Canevif’s shadow.",
+  "La police change. Les post-it prennent l’ombre de Canevif, les autres objets perdent la leur.": "The font changes. Sticky notes take Canevif’s shadow, other objects lose theirs.",
   "La recherche est indisponible. Réessayez.": "Search is unavailable. Try again.",
   "La restauration est indisponible.": "Restoring isn’t available.",
   "La réponse du serveur est indisponible.": "The server’s response isn’t available.",
@@ -815,6 +817,10 @@
     "one": "{count} image is too heavy: a frame marks its place.",
     "other": "{count} images are too heavy: a frame marks their place."
   },
+  "{count} note ajoutée au PDF n’est pas reprise. | {count} notes ajoutées au PDF ne sont pas reprises.": {
+    "one": "{count} note added to the PDF is not brought over.",
+    "other": "{count} notes added to the PDF are not brought over."
+  },
   "{count} objet choisi | {count} objets choisis": {
     "one": "{count} object chosen",
     "other": "{count} objects chosen"
@@ -822,6 +828,10 @@
   "{count} objet simplifié : tracé d’une flèche, tirets d’un contour ou mise en forme. | {count} objets simplifiés : tracé d’une flèche, tirets d’un contour ou mise en forme.": {
     "one": "{count} simplified object: arrow route, outline dashes or formatting.",
     "other": "{count} simplified objects: arrow route, outline dashes or formatting."
+  },
+  "{count} objet simplifié : tracé d’une flèche, tirets, tailles de texte ou transparence. | {count} objets simplifiés : tracé d’une flèche, tirets, tailles de texte ou transparence.": {
+    "one": "{count} simplified object: arrow route, dashes, text sizes or transparency.",
+    "other": "{count} simplified objects: arrow route, dashes, text sizes or transparency."
   },
   "{count} page au-delà de la limite n’est pas reprise. | {count} pages au-delà de la limite ne sont pas reprises.": {
     "one": "{count} page beyond the limit is not brought over.",
@@ -834,6 +844,14 @@
     "other": "{count} sticky notes beyond the limit are not brought over."
   },
   "{count} sauvegardes prêtes.": "{count} backups ready.",
+  "{count} texte a perdu un signe que le PDF ne sait pas nommer. | {count} textes ont perdu un signe que le PDF ne sait pas nommer.": {
+    "one": "{count} text lost a sign that the PDF cannot name.",
+    "other": "{count} texts lost a sign that the PDF cannot name."
+  },
+  "{count} texte de la couleur de son fond : relisez-le avant de partager. | {count} textes de la couleur de leur fond : relisez-les avant de partager.": {
+    "one": "{count} text has the same color as its background: review it before sharing.",
+    "other": "{count} texts have the same color as their background: review them before sharing."
+  },
   "{count} texte invisible dans le PDF n’est pas repris. | {count} textes invisibles dans le PDF ne sont pas repris.": {
     "one": "{count} text that is invisible in the PDF is not brought over.",
     "other": "{count} texts that are invisible in the PDF are not brought over."

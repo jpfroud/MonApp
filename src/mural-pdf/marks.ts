@@ -7,25 +7,28 @@ export type Box = { x0: number; y0: number; x1: number; y1: number };
 export type Segment = { curve: boolean; /** Un point, ou deux points de contrôle et l’arrivée. */ to: number[] };
 export type Subpath = { x: number; y: number; segments: Segment[]; closed: boolean };
 /** `op` : rang du geste, qui est aussi l’ordre des plans. `odd` : masque, motif ou fusion, que seule une image rend. */
-type Common = { op: number; box: Box; alpha: number; odd: boolean; /** Coupé par le bord d’un cadre. */ cut: boolean };
-export type PathMark = Common & { kind: 'path'; subpaths: Subpath[]; fill?: string; stroke?: string; lineWidth: number; dash: number[] };
+type Common = { op: number; box: Box; alpha: number; odd: boolean; /** Fusion avec ce qui est dessous, comme un surligneur. */ blend: boolean; /** Coupé par le bord d’un cadre. */ cut: boolean;
+  /** Dernière forme peinte dans un bloc qui contient celui-ci : certains PDF gardent ainsi l’arbre des objets. */ within?: number };
+export type PathMark = Common & { kind: 'path'; subpaths: Subpath[]; fill?: string; stroke?: string; lineWidth: number; dash: number[]; /** Opacité du trait ; `alpha` est celle du fond. */ strokeAlpha: number };
 export type TextMark = Common & { kind: 'text'; text: string; /** Début de la ligne d’écriture. */ x: number; y: number; angle: number; size: number; width: number;
-  color: string; bold: boolean; italic: boolean };
+  color: string; bold: boolean; italic: boolean; /** Du début au premier espace. */ word: number; /** Aucun espace : le mot continue peut-être. */ open: boolean;
+  /** Début de chaque caractère le long de la ligne ; absent si l’ordre des lettres a changé. */ stops?: number[];
+  /** Boîte où ce texte est écrit, si le PDF en donne une. */ frame?: Box };
 export type ImageMark = Common & { kind: 'image'; /** Nom interne de l’image, pour lire ses points. */ image?: string };
 export type OtherMark = Common & { kind: 'other' };
 export type Mark = PathMark | TextMark | ImageMark | OtherMark;
-export type PdfFont = { bold?: boolean; black?: boolean; italic?: boolean; vertical?: boolean; isType3Font?: boolean; fontMatrix?: readonly number[] | null; name?: string };
+export type PdfFont = { bold?: boolean; black?: boolean; italic?: boolean; vertical?: boolean; missingFile?: boolean; isType3Font?: boolean; fontMatrix?: readonly number[] | null; name?: string };
 export type PageMarks = { width: number; height: number; marks: Mark[];
   /** Gestes de dessin que l’image d’un reste doit toujours rejouer : l’intérieur des masques. */ masks: ReadonlySet<number>;
-  /** Mots présents dans le fichier que la page ne montre pas : comptés, jamais repris. */ unseen: number };
+  /** Mots présents dans le fichier que la page ne montre pas : comptés, jamais repris. */ unseen: number; /** Textes où une lettre n’a pas de sens connu : elle manque. */ illegible: number };
 export type OperatorList = { fnArray: ArrayLike<number>; argsArray: ArrayLike<any> };
 
-export const markLimits = Object.freeze({ operations: 3_000_000, marks: 200_000, segments: 2_000_000, glyphs: 3_000_000 });
+export const markLimits = Object.freeze({ operations: 3_000_000, marks: 200_000, segments: 2_000_000, glyphs: 3_000_000, depth: 5_000 });
 export class TooComplexPage extends Error { override name = 'TooComplexPage'; }
 
 /** Numéros de pdf.js 6.5, vérifiés par un essai : un changement de version qui les déplace se voit aussitôt. */
 export const pdfOps = Object.freeze({ setLineWidth: 2, setDash: 6, setGState: 9, save: 10, restore: 11, transform: 12, stroke: 20, closeStroke: 21, fill: 22,
-  eoFill: 23, fillStroke: 24, eoFillStroke: 25, closeFillStroke: 26, closeEOFillStroke: 27, endPath: 28, clip: 29, eoClip: 30, beginText: 31, setCharSpacing: 33,
+  eoFill: 23, fillStroke: 24, eoFillStroke: 25, closeFillStroke: 26, closeEOFillStroke: 27, endPath: 28, clip: 29, eoClip: 30, beginText: 31, endText: 32, setCharSpacing: 33,
   setWordSpacing: 34, setHScale: 35, setLeading: 36, setFont: 37, setTextRenderingMode: 38, setTextRise: 39, moveText: 40, setLeadingMoveText: 41, setTextMatrix: 42,
   nextLine: 43, showText: 44, setStrokeColorN: 53, setFillColorN: 55, setStrokeRGBColor: 58, setFillRGBColor: 59, shadingFill: 62, beginMarkedContent: 69,
   beginMarkedContentProps: 70, endMarkedContent: 71, paintFormXObjectBegin: 74, paintFormXObjectEnd: 75, beginGroup: 76, endGroup: 77, paintImageMaskXObject: 83,
@@ -79,8 +82,39 @@ function copies(fn: number, args: ArrayLike<any>): Matrix[] {
   return [identity];
 }
 
+type Pt = readonly [number, number];
+/** Découpe qui n’est pas un rectangle droit : ses contours, et la règle qui dit ce qu’ils gardent. */
+type Cut = { contours: Pt[][]; evenOdd: boolean; size: number };
+function holds({ contours, evenOdd }: Cut, x: number, y: number) {
+  let winding = 0, crossed = 0;
+  for (const contour of contours) for (let index = 0, before = contour.length - 1; index < contour.length; before = index, index += 1) {
+    const [ax, ay] = contour[index], [bx, by] = contour[before];
+    if (ay > y === by > y || x >= (bx - ax) * (y - ay) / (by - ay) + ax) continue;
+    crossed += 1;
+    winding += ay > by ? 1 : -1;
+  }
+  return evenOdd ? crossed % 2 === 1 : winding !== 0;
+}
+/** Contours d’une découpe, courbes suivies de près ; rien pour un rectangle droit, que son cadre décrit déjà ; `null` si elle est trop compliquée. */
+function cutOf(paths: readonly Subpath[], evenOdd: boolean): Cut | null | undefined {
+  if (paths.reduce((sum, { segments }) => sum + segments.length, 0) > 256) return null;
+  const contours = paths.map(path => {
+    const points: Pt[] = [[path.x, path.y]];
+    let [x, y] = points[0];
+    for (const { curve, to } of path.segments) {
+      if (curve) for (const t of [0.25, 0.5, 0.75]) { const u = 1 - t; points.push([u ** 3 * x + 3 * u * u * t * to[0] + 3 * u * t * t * to[2] + t ** 3 * to[4], u ** 3 * y + 3 * u * u * t * to[1] + 3 * u * t * t * to[3] + t ** 3 * to[5]]); }
+      [x, y] = to.slice(-2);
+      points.push([x, y]);
+    }
+    return points;
+  });
+  const [points] = contours, box = boxOf(points.flat()), slack = 0.01 + 0.001 * Math.max(box.x1 - box.x0, box.y1 - box.y0);
+  const straight = contours.length === 1 && points.length >= 4 && points.length <= 6 && points.every(([px, py]) => Math.min(px - box.x0, box.x1 - px) <= slack && Math.min(py - box.y0, box.y1 - py) <= slack);
+  return straight ? undefined : { contours, evenOdd, size: contours.reduce((sum, { length }) => sum + length, 0) };
+}
+
 type State = { ctm: Matrix; clip: Box; fill: string; stroke: string; oddFill: boolean; oddStroke: boolean; fillAlpha: number; strokeAlpha: number; lineWidth: number; dash: number[];
-  mask: boolean; groupMask: boolean; groupAlpha: number; font?: PdfFont; size: number; charSpacing: number; wordSpacing: number; scale: number; rise: number; leading: number; mode: number;
+  mask: boolean; groupMask: boolean; blend: boolean; /** Découpes qui ne sont pas un rectangle droit ; `null` : découpe par des lettres, impossible à suivre. */ cuts: readonly (Cut | null)[]; groupAlpha: number; font?: PdfFont; size: number; charSpacing: number; wordSpacing: number; scale: number; rise: number; leading: number; mode: number;
   text: Matrix; x: number; y: number; lineX: number; lineY: number };
 
 const color = (value: unknown, fallback: string) => typeof value === 'string' && /^#[\da-f]{6}$/iu.test(value) ? value.toLowerCase() : fallback;
@@ -105,9 +139,11 @@ function subpathsOf(data: ArrayLike<number>, m: Matrix, budget: { segments: numb
       open().segments.push({ curve: false, to: [lastX, lastY] });
       index += 2;
     } else if (command === 2) {
+      const from: [number, number] = [lastX, lastY];
       const to = [...at(m, data[index], data[index + 1]), ...at(m, data[index + 2], data[index + 3]), ...at(m, data[index + 4], data[index + 5])];
       [lastX, lastY] = [to[4], to[5]];
-      open().segments.push({ curve: true, to });
+      // Un coin droit s’écrit parfois comme une courbe dont tous les points se confondent.
+      if ([0, 2, 4].some(at => Math.abs(to[at] - from[0]) > 1e-3 || Math.abs(to[at + 1] - from[1]) > 1e-3)) open().segments.push({ curve: true, to });
       index += 6;
     } else if (command === 3) {
       const [cx, cy] = at(m, data[index], data[index + 1]), [x, y] = at(m, data[index + 2], data[index + 3]);
@@ -135,15 +171,37 @@ export function readMarks(list: OperatorList, { width, height, transform, font, 
   const { fnArray, argsArray } = list;
   if (fnArray.length > limits.operations) throw new TooComplexPage();
   const page: Box = { x0: 0, y0: 0, x1: width, y1: height };
-  const marks: Mark[] = [], masks = new Set<number>(), stack: State[] = [], layers: boolean[] = [], groups: { mask: boolean; depth: number }[] = [];
+  const marks: Mark[] = [], masks = new Set<number>(), stack: State[] = [], scopes: (number | undefined)[] = [undefined], layers: boolean[] = [], groups: { mask: boolean; depth: number }[] = [];
   const budget = { segments: limits.segments, glyphs: limits.glyphs };
   let state: State = { ctm: matrix(transform), clip: page, fill: '#000000', stroke: '#000000', oddFill: false, oddStroke: false, fillAlpha: 1, strokeAlpha: 1, lineWidth: 1,
-    dash: [], mask: false, groupMask: false, groupAlpha: 1, size: 0, charSpacing: 0, wordSpacing: 0, scale: 1, rise: 0, leading: 0, mode: 0, text: identity, x: 0, y: 0, lineX: 0, lineY: 0 };
-  let pendingClip = false, hiddenLayers = 0, maskDepth = 0, unseen = 0;
+    dash: [], mask: false, groupMask: false, blend: false, cuts: [], groupAlpha: 1, size: 0, charSpacing: 0, wordSpacing: 0, scale: 1, rise: 0, leading: 0, mode: 0, text: identity, x: 0, y: 0, lineX: 0, lineY: 0 };
+  let pendingClip = false, evenOdd = false, hiddenLayers = 0, maskDepth = 0, unseen = 0, illegible = 0, lettersCut = false;
 
   const masked = () => state.mask || state.groupMask;
-  const save = () => { stack.push({ ...state }); };
-  const restore = () => { state = stack.pop() ?? state; };
+  /** Vrai si une découpe irrégulière touche ces points : seule une image, découpée pour de vrai, rend alors ce qui se voit. */
+  const nibbled = (points: readonly Pt[]) => state.cuts.some(cut => {
+    if (!cut) return true;
+    budget.segments -= cut.size * points.length;
+    if (budget.segments < 0) throw new TooComplexPage();
+    return points.some(([x, y]) => !holds(cut, x, y));
+  });
+  /** Points d’un tracé, tirés d’un cheveu vers son milieu : une forme découpée par son propre contour reste entière. */
+  const inset = (paths: readonly Subpath[], box: Box) => {
+    const cx = (box.x0 + box.x1) / 2, cy = (box.y0 + box.y1) / 2, near = (x: number, y: number): Pt => [cx + (x - cx) * 0.98, cy + (y - cy) * 0.98];
+    return paths.flatMap(({ x, y, segments }) => [near(x, y), ...segments.map(({ to }) => near(to.at(-2)!, to.at(-1)!))]);
+  };
+  const save = () => {
+    if (stack.length >= limits.depth) throw new TooComplexPage();
+    stack.push({ ...state });
+    scopes.push(undefined);
+  };
+  const restore = () => { state = stack.pop() ?? state; if (scopes.length > 1) scopes.pop(); };
+  /** Forme du bloc parent le plus proche ; `own` : celle de ce bloc compte aussi. */
+  const within = (own: boolean) => {
+    // Des blocs emboîtés par milliers ne se remontent pas un à un.
+    for (let at = scopes.length - (own ? 1 : 2), seen = 0; at >= 0 && seen < 64; at -= 1, seen += 1) if (scopes[at] !== undefined) return { within: scopes[at] };
+    return {};
+  };
   const add = (mark: Mark) => {
     if (marks.length >= limits.marks) throw new TooComplexPage();
     marks.push(mark);
@@ -156,22 +214,29 @@ export function readMarks(list: OperatorList, { width, height, transform, font, 
     const slack = 0.01 * Math.max(box.x1 - box.x0, box.y1 - box.y0) + 0.5;
     return { box: seen, cut: seen.x0 - box.x0 > slack || seen.y0 - box.y0 > slack || box.x1 - seen.x1 > slack || box.y1 - seen.y1 > slack };
   };
+  /** Découpe par le cadre d’un bloc ; tourné, il est suivi par ses quatre coins. */
+  const boxed = (m: Matrix, [x0, y0, x1, y1]: ArrayLike<number> & Iterable<number>) => {
+    state.clip = intersect(state.clip, rectangle(m, [x0, y0, x1, y1]));
+    if (Math.abs(m[0] * m[1]) + Math.abs(m[2] * m[3]) > 1e-6) state.cuts = [...state.cuts, { contours: [[at(m, x0, y0), at(m, x1, y0), at(m, x1, y1), at(m, x0, y1)]], evenOdd: false, size: 4 }];
+  };
   const moveText = (x: number, y: number) => { state.x = state.lineX += x; state.y = state.lineY += y; };
 
-  function showText(op: number, glyphs: unknown) {
+  /** `silent` : dans un calque masqué ou un masque, le texte avance sans rien montrer. */
+  function showText(op: number, glyphs: unknown, silent: boolean) {
     const { font: face, size, text, ctm, mode, scale } = state;
     if (!Array.isArray(glyphs) || !face || !size) return;
     const direction = size < 0 ? -1 : 1, em = Math.abs(size), unit = em * (face.fontMatrix?.[0] || 0.001);
     const whole = multiply(ctm, text), across = Math.hypot(whole[0], whole[1]), down = Math.hypot(whole[2], whole[3]);
     const clip = intersect(state.clip, page);
     const painted = (mode & 3) === 3 ? 0 : ((mode & 3) === 1 ? state.strokeAlpha : state.fillAlpha) * state.groupAlpha;
-    let advance = 0, seen = '', start = 0, end = 0, letters = 0, unknown = 0, dropped = false;
+    let word: number | undefined, advance = 0, seen = '', start = 0, end = 0, letters = 0, unknown = 0, dropped = false, spaced = true;
+    const stops: number[] = [];
     for (const glyph of glyphs) {
       if (--budget.glyphs < 0) throw new TooComplexPage();
       if (typeof glyph === 'number') {
         // Un écart de plus d’un cinquième de cadratin sépare deux mots, même sans espace écrite.
         const gap = -glyph / 1000;
-        if (gap > 0.2 && seen && !/\s$/u.test(seen)) seen += ' ';
+        if (gap > 0.2 && !spaced) { seen += ' '; stops.push(advance); spaced = true; }
         advance += gap * em;
         continue;
       }
@@ -180,12 +245,18 @@ export function readMarks(list: OperatorList, { width, height, transform, font, 
       const middle = (advance + step / 2) * scale * direction;
       const [mx, my] = face.vertical ? at(whole, state.x, state.y - advance - step / 2) : at(whole, state.x + middle, state.y + state.rise + em * 0.3);
       const unicode = typeof glyph?.unicode === 'string' ? glyph.unicode : '';
-      if (mx >= clip.x0 && mx <= clip.x1 && my >= clip.y0 && my <= clip.y1) {
+      // Une lettre absente de la police ne se dessine pas ; une espace n’a jamais de dessin.
+      const inked = glyph?.isInFont !== false || !unicode.trim() || Boolean(face.missingFile) || Boolean(face.isType3Font);
+      if (inked && mx >= clip.x0 && mx <= clip.x1 && my >= clip.y0 && my <= clip.y1) {
         if (!letters++) start = advance;
+        if (word === undefined && (glyph?.isSpace || /^\s/u.test(unicode)) && seen.trim()) word = advance - start;
         end = advance + step;
         const readable = unicode.replace(/[\p{Cc}\p{Co}\p{Cs}\ufffd]/gu, '').replace(/\u02bc/gu, '’');
         if (!readable && !glyph?.isSpace) unknown += 1;
-        seen += glyph?.isSpace && !readable ? ' ' : readable;
+        const written = glyph?.isSpace && !readable ? ' ' : readable;
+        for (let index = 0; index < written.length; index += 1) stops.push(advance);
+        seen += written;
+        if (written) spaced = /\s$/u.test(written);
       } else if (unicode.trim()) dropped = true;
       advance += step;
     }
@@ -196,21 +267,29 @@ export function readMarks(list: OperatorList, { width, height, transform, font, 
       : [state.x + from, state.y + state.rise - reach * 0.25, state.x + to, state.y + state.rise + reach * 0.85];
     if (face.vertical) state.y -= advance;
     else state.x += advance * scale * direction;
+    if (mode & 4) lettersCut = true;
+    if (silent) { if (!maskDepth && seen.trim()) unseen += 1; return; }
     if (dropped) unseen += 1;
     if (!letters) return;
     if (!seen.trim() && !unknown) return;
     if (painted < 0.05) { unseen += 1; return; }
     const place = shown(rectangle(whole, corners));
     if (!place) { unseen += 1; return; }
-    const common = { op, ...place, alpha: painted, odd: masked() || state.oddFill };
-    const height = em * down, ratio = face.fontMatrix?.[0] ? face.fontMatrix[0] * 1000 : 1;
+    const { x0, y0, x1, y1 } = place.box, dx = (x1 - x0) * 0.1, dy = (y1 - y0) * 0.2;
+    const common = { op, ...place, alpha: painted, blend: state.blend, odd: masked() || state.oddFill || nibbled(state.cuts.length ? Array.from({ length: 24 }, (_, index): Pt => [x0 + dx + (x1 - x0 - 2 * dx) * (index >> 1) / 11, index % 2 ? y1 - dy : y0 + dy]) : []) };
+    const tall = em * down, ratio = face.fontMatrix?.[0] ? face.fontMatrix[0] * 1000 : 1;
     // Des lettres sans correspondance, un texte vertical ou en miroir : seule une image les rend bien.
     const mirrored = whole[0] * whole[3] - whole[1] * whole[2] > 0;
-    if (unknown > letters / 4 || face.vertical || mirrored || common.odd || !(across > 0) || !(height > 0.1)) { add({ ...common, kind: 'other' }); return; }
+    if (unknown > letters / 4 || face.vertical || mirrored || common.odd || !(across > 0) || !(tall > 0.1)
+      // Une lettre démesurée n’est plus un texte.
+      || Math.abs(to - from) * across > 2 * (width + height) || tall > 2 * (width + height)) { add({ ...common, kind: 'other' }); return; }
     const backwards = direction * scale < 0;
-    add({ ...common, kind: 'text', text: readingOrder(seen), x, y, angle: Math.atan2(whole[1], whole[0]) * 180 / Math.PI + (backwards ? 180 : 0),
-      size: face.isType3Font && ratio > 5 ? height * ratio : height, width: Math.abs(to - from) * across,
-      color: (mode & 3) === 1 ? state.stroke : state.fill, bold: Boolean(face.bold || face.black || boldName.test(face.name ?? '')),
+    if (unknown) illegible += 1;
+    const ordered = readingOrder(seen), along = scale * direction * across;
+    add({ ...common, kind: 'text', text: ordered, ...(ordered === seen && !backwards && { stops: stops.map(stop => (stop - start) * along) }), x, y, angle: Math.atan2(whole[1], whole[0]) * 180 / Math.PI + (backwards ? 180 : 0),
+      size: face.isType3Font && ratio > 5 ? tall * ratio : tall, width: Math.abs(to - from) * across,
+      color: (mode & 3) === 1 ? state.stroke : state.fill, word: (word ?? Math.abs(end - start)) * Math.abs(scale) * across, open: word === undefined,
+      ...(state.clip.x1 - state.clip.x0 < width - 1 || state.clip.y1 - state.clip.y0 < height - 1 ? { frame: state.clip } : {}), ...within(true), bold: Boolean(face.bold || face.black || boldName.test(face.name ?? '')),
       italic: Boolean(face.italic || /italic|oblique/iu.test(face.name ?? '')) });
   }
 
@@ -245,10 +324,12 @@ export function readMarks(list: OperatorList, { width, height, transform, font, 
           else if (key === 'CA') state.strokeAlpha = Number(value);
           else if (key === 'ca') state.fillAlpha = Number(value);
           else if (key === 'SMask') state.mask = Boolean(value);
+          else if (key === 'BM') state.blend = value !== 'source-over';
           else if (key === 'Font') { state.font = font(String(value?.[0])); state.size = Number(value?.[1]) || 0; }
         }
         break;
       case O.beginText: state.text = identity; state.x = state.y = state.lineX = state.lineY = 0; break;
+      case O.endText: if (lettersCut) { state.cuts = [...state.cuts, null]; lettersCut = false; } break;
       case O.setCharSpacing: state.charSpacing = Number(args[0]) || 0; break;
       case O.setWordSpacing: state.wordSpacing = Number(args[0]) || 0; break;
       case O.setHScale: state.scale = (Number(args[0]) || 100) / 100; break;
@@ -260,20 +341,20 @@ export function readMarks(list: OperatorList, { width, height, transform, font, 
       case O.setLeadingMoveText: state.leading = Number(args[1]) || 0; moveText(Number(args[0]) || 0, Number(args[1]) || 0); break;
       case O.setTextMatrix: state.text = matrix(args.length === 6 ? args : args[0]); state.x = state.y = state.lineX = state.lineY = 0; break;
       case O.nextLine: moveText(0, state.leading); break;
-      case O.showText: if (ink) showText(op, args[0]); break;
-      case O.clip: case O.eoClip: pendingClip = true; break;
+      case O.showText: showText(op, args[0], !ink); break;
+      case O.clip: case O.eoClip: pendingClip = true; evenOdd = fn === O.eoClip; break;
       case O.paintFormXObjectBegin:
         if (hiddenLayers) break;
         save();
         state.ctm = multiply(state.ctm, matrix(args[0]));
-        if (args[1]?.length === 4 && finite(args[1])) state.clip = intersect(state.clip, rectangle(state.ctm, args[1]));
+        if (args[1]?.length === 4 && finite(args[1])) boxed(state.ctm, args[1]);
         break;
       case O.paintFormXObjectEnd: if (!hiddenLayers) restore(); break;
       case O.beginGroup: {
         if (hiddenLayers) break;
         save();
         const { bbox, matrix: inner, smask } = args[0] ?? {};
-        if (bbox?.length === 4 && finite(bbox)) state.clip = smask ? state.clip : intersect(state.clip, rectangle(multiply(state.ctm, matrix(inner)), bbox));
+        if (!smask && bbox?.length === 4 && finite(bbox)) boxed(multiply(state.ctm, matrix(inner)), bbox);
         groups.push({ mask: Boolean(smask), depth: stack.length });
         if (smask) maskDepth += 1;
         // Un groupe se peint d’abord seul, puis d’un bloc avec l’opacité et le masque du moment.
@@ -307,15 +388,21 @@ export function readMarks(list: OperatorList, { width, height, transform, font, 
             const zoom = Math.hypot(state.ctm[0], state.ctm[1]);
             add({ kind: 'path', op, ...place, subpaths, ...(visibleFill && { fill: state.fill }), ...(visibleStroke && { stroke: state.stroke }), lineWidth: width,
               dash: state.dash.some(length => length > 0) ? state.dash.map(length => length * zoom) : [], alpha: (visibleFill ? state.fillAlpha : state.strokeAlpha) * state.groupAlpha,
-              odd: masked() || visibleFill && state.oddFill || visibleStroke && state.oddStroke });
+              strokeAlpha: state.strokeAlpha * state.groupAlpha, ...within(false),
+              blend: state.blend, odd: masked() || nibbled(inset(subpaths, outline)) || visibleFill && state.oddFill || visibleStroke && state.oddStroke });
           }
         }
-        if (clipping) state.clip = intersect(state.clip, outline);
+        if (ink && (filled || stroked)) scopes[scopes.length - 1] ??= op;
+        if (clipping) {
+          const cut = cutOf(subpaths, evenOdd);
+          state.clip = intersect(state.clip, outline);
+          if (cut !== undefined) state.cuts = [...state.cuts.slice(-8), state.cuts.length > 8 ? null : cut];
+        }
         break;
       }
       case O.shadingFill: case O.rawFillPath: {
         const place = ink && shown(state.clip);
-        if (place) add({ kind: 'other', op, ...place, alpha: state.fillAlpha * state.groupAlpha, odd: true });
+        if (place) add({ kind: 'other', op, ...place, blend: state.blend, alpha: state.fillAlpha * state.groupAlpha, odd: true });
         break;
       }
       default:
@@ -324,10 +411,10 @@ export function readMarks(list: OperatorList, { width, height, transform, font, 
           const alpha = state.fillAlpha * state.groupAlpha;
           if (alpha >= 0.01) for (const place of copies(fn, args)) {
             const seen = shown(rectangle(multiply(state.ctm, place), [0, 0, 1, 1]));
-            if (seen) add({ kind: 'image', op, ...seen, alpha, odd: masked(), ...(typeof args[0] === 'string' && { image: args[0] }) });
+            if (seen) add({ kind: 'image', op, ...seen, alpha, blend: state.blend, odd: masked(), ...(typeof args[0] === 'string' && { image: args[0] }) });
           }
         }
     }
   }
-  return { width, height, marks, masks, unseen };
+  return { width, height, marks, masks, unseen, illegible };
 }

@@ -3,15 +3,15 @@ import { normalizeObjectLink } from '../../server/object-link.mjs';
 import type { BoardLabelTextFormat } from '../../server/board-rich-text.mjs';
 import { encodeCanvas } from '../encode-canvas';
 import type { BoardObject } from '../model';
-import { openPdfDocument } from '../pdf-import';
-import { t } from '../i18n/text.ts';
+import { openPdfDocument, untilAborted } from '../pdf-import';
+import { locale, t } from '../i18n/text.ts';
 import { fitTexts } from './fit-texts';
 import { knownMaker, pageDiagnostic, type PdfDiagnostic } from './diagnostic.ts';
 import { paints, readMarks, TooComplexPage, type Box, type ImageMark, type OperatorList, type PdfFont } from './marks.ts';
 import { notesCsvLimits, notesFromCsv } from './notes-csv.ts';
 import { rebuild, type Counts, type Leftover, type RebuiltObject } from './rebuild.ts';
 import { sceneLimits, sceneOf, type PageScene } from './scene.ts';
-import { unpack } from './unpack.ts';
+import { unpackAll } from './unpack.ts';
 
 /** Reconnaît et lit un fichier exporté de Mural, dans le navigateur seulement. Le nom et l’extension ne comptent pas : ses premiers octets décident. */
 export const boardFileLimits = Object.freeze({ bytes: 100 * 1024 * 1024, pages: 30, seconds: 240 });
@@ -28,7 +28,15 @@ export async function fileKind(file: Blob): Promise<BoardFileKind> {
 }
 
 export const boardName = (fileName: string) => fileName.replace(/\.(?:pdf|csv|zip|txt)$/iu, '').replace(/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/gu, ' ').replace(/\s+/gu, ' ').trim().slice(0, 120).replace(/\p{Cs}/gu, '') || t('Tableau repris de Mural');
-const emptyCounts = (): Counts => ({ sticky: 0, shape: 0, text: 0, line: 0, area: 0, picture: 0, frozen: 0, shadow: 0, unseen: 0, simplified: 0, cutText: 0 });
+const emptyCounts = (): Counts => ({ sticky: 0, shape: 0, text: 0, line: 0, area: 0, picture: 0, frozen: 0, shadow: 0, unseen: 0, simplified: 0, cutText: 0, illegible: 0, faint: 0, notes: 0 });
+
+/** Une archive devient les fichiers qu’elle contient ; tout autre fichier reste seul. Une archive dans l’archive ne s’ouvre pas. */
+export async function expand(file: File): Promise<File[]> {
+  if (!file.size || file.size > boardFileLimits.bytes || await fileKind(file) !== 'zip') return [file];
+  const files = unpackAll(new Uint8Array(await file.arrayBuffer())).map(({ name, bytes }) => new File([bytes as BlobPart], name));
+  if (!files.length) throw new Error(t('Cette archive ne contient ni PDF ni CSV. Dans Mural, choisissez le format « PDF file ».'));
+  return files;
+}
 
 export async function readBoardFile(file: File, signal: AbortSignal, progress?: ReadingProgress): Promise<PreparedFile> {
   if (!file.size) throw new Error(t('Ce fichier est vide.'));
@@ -36,28 +44,31 @@ export async function readBoardFile(file: File, signal: AbortSignal, progress?: 
   const kind = await fileKind(file);
   signal.throwIfAborted();
   if (kind === 'pdf') return readPdf(file, signal, progress);
-  if (kind === 'zip') {
-    const inside = unpack(new Uint8Array(await file.arrayBuffer()));
-    signal.throwIfAborted();
-    const unpacked = inside && new File([inside.bytes as BlobPart], inside.name);
-    // Une archive dans l’archive ne s’ouvre pas.
-    if (unpacked && await fileKind(unpacked) !== 'zip') return { ...await readBoardFile(unpacked, signal, progress), name: boardName(file.name) };
-    throw new Error(t('Cette archive ne contient ni PDF ni CSV. Dans Mural, choisissez le format « PDF file ».'));
-  }
   if (kind === 'text' && file.size <= notesCsvLimits.bytes && !/^\s*</u.test(await file.slice(0, 200).text())) {
-    const notes = notesFromCsv(await file.text(), () => crypto.randomUUID());
+    const notes = notesFromCsv(decoded(await file.arrayBuffer()), () => crypto.randomUUID());
     signal.throwIfAborted();
-    if (notes) return { name: boardName(file.name), kind: 'csv', objects: notes.objects, textFormats: [], counts: { ...emptyCounts(), sticky: notes.objects.length }, pages: 1, flat: false, omitted: notes.left, missingPictures: 0 };
+    if (notes) return { name: boardName(file.name), kind: 'csv', objects: notes.objects, textFormats: [], counts: { ...emptyCounts(), sticky: notes.objects.length, cutText: notes.cut }, pages: 1, flat: false, omitted: notes.left, missingPictures: 0 };
   }
   throw new Error(t('Ce fichier n’est pas un export de Mural. Dans Mural, choisissez le format « PDF file ».'));
 }
 
+/** Un tableur français enregistre souvent en Windows-1252 : ses accents ne sont pas de l’UTF-8. */
+function decoded(bytes: ArrayBuffer) {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+  catch { return new TextDecoder('windows-1252').decode(bytes); }
+}
+
 /** Vrai si la première page a l’air d’un tableau : plusieurs post-it. Un rapport ou une facture n’en a pas. */
+const judged = new WeakMap<File, boolean>();
 export async function looksLikeBoard(file: File, signal: AbortSignal) {
+  const known = judged.get(file);
+  if (known !== undefined) return known;
   if (file.size > boardFileLimits.bytes || await fileKind(file) !== 'pdf') return false;
   const { pdf, alive, close } = await openPdfDocument(file, signal, { fontDetails: true });
   try {
-    const { counts } = (await analysed(await pdf.getPage(1), pdf, AbortSignal.any([signal, alive, AbortSignal.timeout(30_000)]))).result;
+    const analyse = async (document: PDFDocumentProxy, work: AbortSignal) => analysed(await untilAborted(document.getPage(1), work), document, work);
+    const { counts } = (await analyse(pdf, AbortSignal.any([signal, alive, AbortSignal.timeout(30_000)]))).result;
+    judged.set(file, counts.sticky >= 3);
     return counts.sticky >= 3;
   } finally { void close().catch(() => {}); }
 }
@@ -70,12 +81,13 @@ async function readPdf(file: File, signal: AbortSignal, progress?: ReadingProgre
   const patience = visibleDeadline(boardFileLimits.seconds), deadline = patience.signal, work = AbortSignal.any([signal, alive, deadline]);
   try {
     const pages = Math.min(pdf.numPages, boardFileLimits.pages);
-    const info = await pdf.getMetadata().then(({ info }) => info as Record<string, unknown>, () => undefined);
+    const info = await untilAborted(pdf.getMetadata(), work).then(({ info }) => info as Record<string, unknown>, () => undefined);
+    work.throwIfAborted();
     const diagnostic: PdfDiagnostic = { format: 'canevif-pdf-diagnostic', version: 1, madeBy: knownMaker(info?.Producer, info?.Creator), pages: pdf.numPages,
       megabytes: Math.ceil(file.size / 1024 ** 2), seconds: 0, details: [] };
     const scenes: PageScene[] = [];
     const counts = emptyCounts();
-    let bytes = 0, pictures = 0, missingPictures = 0, flat = true;
+    let bytes = 0, pictures = 0, missingPictures = 0, total = 0, flat = true;
     for (let number = 1; number <= pages; number += 1) {
       work.throwIfAborted();
       progress?.({ page: number, pages });
@@ -85,7 +97,9 @@ async function readPdf(file: File, signal: AbortSignal, progress?: ReadingProgre
       bytes += scene.bytes;
       pictures += scene.pictureBytes;
       missingPictures += scene.missing;
-      if (scene.objects.some(({ type }) => type !== 'image')) flat = false;
+      if (scene.counts.sticky + scene.counts.shape + scene.counts.text + scene.counts.line + scene.counts.area) flat = false;
+      total += scene.objects.length;
+      if (total > sceneLimits.objects) throw new Error(t('Ce tableau compte plus de {max} objets. Dans Mural, choisissez « Selection » pour l’exporter en plusieurs morceaux.', { max: sceneLimits.objects.toLocaleString(locale) }));
       for (const key of Object.keys(counts) as (keyof Counts)[]) counts[key] += scene.counts[key];
       scenes.push(scene);
     }
@@ -122,7 +136,7 @@ async function draw(page: PDFPageProxy, canvas: HTMLCanvasElement, box: Box, sca
     background: 'rgba(0,0,0,0)', operationsFilter: ((index: number, list: OperatorList) => filter(index, list)) as never });
   const cancel = () => task.cancel();
   signal.addEventListener('abort', cancel, { once: true });
-  try { await task.promise; }
+  try { await untilAborted(task.promise, signal); }
   catch (error) { signal.throwIfAborted(); throw error; }
   finally { signal.removeEventListener('abort', cancel); }
 }
@@ -137,7 +151,7 @@ async function analysed(page: PDFPageProxy, pdf: PDFDocumentProxy, signal: Abort
   canvas.width = canvas.height = 1;
   await draw(page, canvas, { x0: 0, y0: 0, x1: 1, y1: 1 }, 1, (index, seen) => { list = seen; return seen.fnArray[index] === 1; }, signal);
   signal.throwIfAborted();
-  const layers = await pdf.getOptionalContentConfig({ intent: 'display' });
+  const layers = await untilAborted(pdf.getOptionalContentConfig({ intent: 'display' }), signal);
   const fonts = new Map<string, PdfFont>();
   const marks = readMarks(list, { width, height, transform, visible: layer => { try { return layers.isVisible(layer as never); } catch { return false; } },
     font: name => {
@@ -145,14 +159,15 @@ async function analysed(page: PDFPageProxy, pdf: PDFDocumentProxy, signal: Abort
       if (known) fonts.set(name, known);
       return known;
     } });
-  const links = await linksOf(page), shadows = new Map<string, boolean>();
+  const { links, notes } = await linksOf(page, signal), shadows = new Map<string, boolean>();
   const result = rebuild(marks, { id: () => crypto.randomUUID(), isShadow: mark => shadowed(page, mark, shadows),
     link: box => links.find(link => (box.x0 + box.x1) / 2 >= link.box.x0 && (box.x0 + box.x1) / 2 <= link.box.x1 && (box.y0 + box.y1) / 2 >= link.box.y0 && (box.y0 + box.y1) / 2 <= link.box.y1)?.url });
+  result.counts.notes = notes;
   return { width, height, list, fonts, marks, result };
 }
 
 async function readPage(pdf: PDFDocumentProxy, number: number, signal: AbortSignal, diagnostic: PdfDiagnostic, progress: (done: number, total: number) => void, room: (own: number) => number): Promise<PageScene & { bytes: number }> {
-  const page = await pdf.getPage(number), canvas = document.createElement('canvas');
+  const page = await untilAborted(pdf.getPage(number), signal), canvas = document.createElement('canvas');
   try {
     const { width, height, list, fonts, marks, result: { objects, formats, leftovers, counts, unwrapped } } = await analysed(page, pdf, signal);
     diagnostic.details.push(pageDiagnostic(list, marks, fonts, leftovers, counts));
@@ -164,10 +179,11 @@ async function readPage(pdf: PDFDocumentProxy, number: number, signal: AbortSign
       const share = Math.min(sceneLimits.picture, Math.floor(3 * (budget - used) / (leftovers.length - index)), budget - used);
       const url = await snapshot(page, canvas, leftover, marks.masks, share, signal);
       const { box, op } = leftover;
-      const place = { id: crypto.randomUUID(), op, x: box.x0, y: box.y0, w: Math.max(1, box.x1 - box.x0), h: Math.max(1, box.y1 - box.y0) };
-      if (url === null) continue;
+      const place = { id: crypto.randomUUID(), op, ...(leftover.parent && { frameParentId: leftover.parent }), ...(leftover.link && { linkUrl: leftover.link }), x: box.x0, y: box.y0, w: Math.max(1, box.x1 - box.x0), h: Math.max(1, box.y1 - box.y0) };
+      const kind = leftover.picture ? 'picture' : 'frozen';
+      if (url === null) { counts[kind] -= 1; continue; }
       if (url) { used += url.length; pictures.push({ ...place, type: 'image', url }); }
-      else { missing += 1; pictures.push({ ...place, type: 'rect', shape: 'rectangle', fill: '#f1f3f5', stroke: '#868e96', strokeWidth: 1, fontSize: 14, text: t('Image non reprise') }); }
+      else { counts[kind] -= 1; missing += 1; pictures.push({ ...place, type: 'rect', shape: 'rectangle', fill: '#f1f3f5', stroke: '#868e96', strokeWidth: 1, fontSize: 14, text: t('Image non reprise') }); }
     }
     return { width, height, objects: [...objects, ...pictures].sort((a, b) => a.op - b.op), formats, counts, unwrapped, pictureBytes: used, bytes: own + used, missing };
   } finally {
@@ -237,13 +253,15 @@ function shadowed(page: PDFPageProxy, { image, alpha }: ImageMark, known: Map<st
 }
 
 /** Liens web du PDF : gardés comme une adresse sur l’objet, jamais demandés. */
-async function linksOf(page: PDFPageProxy) {
-  const annotations = await page.getAnnotations({ intent: 'display' }).catch(() => []);
+async function linksOf(page: PDFPageProxy, signal: AbortSignal) {
+  const annotations = await untilAborted(page.getAnnotations({ intent: 'display' }), signal).catch(() => []);
+  signal.throwIfAborted();
   const viewport = page.getViewport({ scale: 1 });
-  return annotations.slice(0, 5000).flatMap((annotation: { subtype?: string; url?: unknown; rect?: number[] }) => {
+  const notes = annotations.filter(({ subtype }: { subtype?: string }) => subtype !== 'Link' && subtype !== 'Popup').length;
+  return { notes, links: annotations.slice(0, 2000).flatMap((annotation: { subtype?: string; url?: unknown; rect?: number[] }) => {
     const url = annotation.subtype === 'Link' && typeof annotation.url === 'string' ? normalizeObjectLink(annotation.url) : undefined;
     if (!url || annotation.rect?.length !== 4) return [];
     const [ax, ay] = viewport.convertToViewportPoint(annotation.rect[0], annotation.rect[1]), [bx, by] = viewport.convertToViewportPoint(annotation.rect[2], annotation.rect[3]);
     return [{ url, box: { x0: Math.min(ax, bx), y0: Math.min(ay, by), x1: Math.max(ax, bx), y1: Math.max(ay, by) } }];
-  });
+  }) };
 }
