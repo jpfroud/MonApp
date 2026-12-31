@@ -8,6 +8,7 @@
   "agile",
   "project"
  ],
+ "guide": "1 h · 4 à 10 personnes",
  "keywords": "rétrospective bateau voilier ancre vent île récif rétro projet",
  "scene": {
   "objects": [
@@ -15,7 +16,7 @@
     "id": "57ecdbd3-b1b9-5d50-a1d4-a4a2ae647496",
     "type": "text",
     "x": 0,
-    "y": -165,
+    "y": -229,
     "w": 1880,
     "h": 80,
     "text": "Bilan en voilier",
@@ -26,7 +27,7 @@
     "id": "a8eb8b9f-9589-5fd2-a8e2-1c4f44dbf495",
     "type": "text",
     "x": 0,
-    "y": -81,
+    "y": -145,
     "w": 1880,
     "h": 37,
     "text": "Votre équipe est le bateau. Commencez par l’île, puis le vent, l’ancre et les récifs. Un post-it par idée.",
@@ -34,6 +35,23 @@
    },
    {
     "id": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 258,
+    "h": 44,
+    "text": "1 h · 4 à 10 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b",
     "type": "frame",
     "x": 0,
     "y": 0,
@@ -48,7 +66,7 @@
     "fontWeight": "bold"
    },
    {
-    "id": "e08d3812-cdc8-5d42-a46d-c2105f6c29ce",
+    "id": "8949852f-b957-5c02-afb3-e21f0a34d4c0",
     "type": "table",
     "x": 0,
     "y": 1200,
@@ -132,7 +150,7 @@
     "textColor": "#1f3547"
    },
    {
-    "id": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b",
+    "id": "f4b73ea1-ef02-5223-a4ac-d95cb390edfe",
     "type": "ellipse",
     "shape": "ellipse",
     "x": 1704,
@@ -146,10 +164,10 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "f4b73ea1-ef02-5223-a4ac-d95cb390edfe",
+    "id": "2dd70fc1-e60b-5052-a793-8a6405105ca0",
     "type": "ellipse",
     "shape": "ellipse",
     "x": 1240,
@@ -163,10 +181,10 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "2dd70fc1-e60b-5052-a793-8a6405105ca0",
+    "id": "14161e5c-64d8-52e6-a0ca-656da499b433",
     "type": "line",
     "x": 1660,
     "y": 414,
@@ -191,10 +209,10 @@
      "x": 0,
      "y": 0.12
     },
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "14161e5c-64d8-52e6-a0ca-656da499b433",
+    "id": "8df23900-d773-5e6a-a6d2-f701e39212b5",
     "type": "line",
     "x": 1600,
     "y": 412,
@@ -219,10 +237,10 @@
      "x": 0,
      "y": 0.3
     },
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "8df23900-d773-5e6a-a6d2-f701e39212b5",
+    "id": "6496a4a8-3a09-5dd0-abc2-c8b162859cca",
     "type": "line",
     "x": 1616,
     "y": 390,
@@ -247,10 +265,10 @@
      "x": 0,
      "y": 0.3
     },
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "6496a4a8-3a09-5dd0-abc2-c8b162859cca",
+    "id": "50693413-25d4-5cd8-a29d-6ed3c7c8189f",
     "type": "line",
     "x": 1674,
     "y": 384,
@@ -275,10 +293,10 @@
      "x": 0,
      "y": -0.3
     },
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "50693413-25d4-5cd8-a29d-6ed3c7c8189f",
+    "id": "7756570e-002a-520b-af6c-51626051897d",
     "type": "line",
     "x": 1674,
     "y": 412,
@@ -303,10 +321,10 @@
      "x": 0,
      "y": -0.3
     },
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "7756570e-002a-520b-af6c-51626051897d",
+    "id": "fe77c347-9ddb-5f3d-aa51-89a5e75ff9a7",
     "type": "rect",
     "shape": "rectangle",
     "x": 8,
@@ -320,10 +338,10 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "fe77c347-9ddb-5f3d-aa51-89a5e75ff9a7",
+    "id": "c6c0af26-1ff2-56bd-a1dd-88b497ea14b3",
     "type": "line",
     "x": 938,
     "y": 180,
@@ -343,10 +361,10 @@
     "strokeWidth": 10,
     "lineStartArrow": "none",
     "lineEndArrow": "none",
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "c6c0af26-1ff2-56bd-a1dd-88b497ea14b3",
+    "id": "49dfaddf-c89b-504a-a4b3-c28ba6adea8b",
     "type": "rect",
     "shape": "triangle",
     "x": 956,
@@ -360,10 +378,10 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "49dfaddf-c89b-504a-a4b3-c28ba6adea8b",
+    "id": "2995a7de-6b54-5e42-aa16-f82900806caf",
     "type": "rect",
     "shape": "triangle",
     "x": 780,
@@ -377,26 +395,7 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
-   },
-   {
-    "id": "2995a7de-6b54-5e42-aa16-f82900806caf",
-    "type": "rect",
-    "shape": "trapezoid",
-    "x": 730,
-    "y": 540,
-    "w": 440,
-    "h": 110,
-    "text": "Notre équipe",
-    "fill": "#8a4b20",
-    "stroke": "#6b3814",
-    "strokeWidth": 2,
-    "textColor": "#ffffff",
-    "fontSize": 24,
-    "fontWeight": "bold",
-    "textAlign": "center",
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
-    "figure": "manual-operation"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
     "id": "7541520f-edf8-5e44-ad16-71fdd6bda0e4",
@@ -425,10 +424,29 @@
      "x": 0,
      "y": 0.12
     },
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
     "id": "e1ba715f-9a1f-5d4a-a202-3f7c84139084",
+    "type": "rect",
+    "shape": "trapezoid",
+    "x": 730,
+    "y": 540,
+    "w": 440,
+    "h": 110,
+    "text": "Notre équipe",
+    "fill": "#8a4b20",
+    "stroke": "#6b3814",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b",
+    "figure": "manual-operation"
+   },
+   {
+    "id": "165cdbdd-d5d1-599b-a3d5-8430fd59d20f",
     "type": "ellipse",
     "shape": "ellipse",
     "x": 608,
@@ -442,10 +460,10 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "165cdbdd-d5d1-599b-a3d5-8430fd59d20f",
+    "id": "73860769-f309-5ffc-a8f9-bb56ea465adb",
     "type": "line",
     "x": 622,
     "y": 692,
@@ -465,10 +483,10 @@
     "strokeWidth": 9,
     "lineStartArrow": "none",
     "lineEndArrow": "none",
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "73860769-f309-5ffc-a8f9-bb56ea465adb",
+    "id": "6ab14b93-440d-5828-a762-186e51dce1b0",
     "type": "line",
     "x": 594,
     "y": 712,
@@ -488,10 +506,10 @@
     "strokeWidth": 9,
     "lineStartArrow": "none",
     "lineEndArrow": "none",
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "6ab14b93-440d-5828-a762-186e51dce1b0",
+    "id": "e24e4c3c-3efc-500a-a264-dd98b7b6d526",
     "type": "line",
     "x": 574,
     "y": 758,
@@ -516,10 +534,10 @@
      "x": 0,
      "y": 0.42
     },
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "e24e4c3c-3efc-500a-a264-dd98b7b6d526",
+    "id": "c5b1a60c-6735-542e-a222-393535c7f0b6",
     "type": "rect",
     "shape": "rounded-rectangle",
     "x": 40,
@@ -534,10 +552,10 @@
     "fontSize": 24,
     "fontWeight": "bold",
     "textAlign": "center",
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "c5b1a60c-6735-542e-a222-393535c7f0b6",
+    "id": "27ac2d57-bcab-54ac-a6e3-bb7c4c4ac304",
     "type": "sticky",
     "x": 40,
     "y": 164,
@@ -545,10 +563,10 @@
     "h": 168,
     "text": "Une aide, un outil, une habitude",
     "fill": "#c2ece6",
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "27ac2d57-bcab-54ac-a6e3-bb7c4c4ac304",
+    "id": "e740fed6-4044-5473-a4a8-b90c0da97665",
     "type": "sticky",
     "x": 232,
     "y": 164,
@@ -556,10 +574,10 @@
     "h": 168,
     "text": "",
     "fill": "#c2ece6",
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "e740fed6-4044-5473-a4a8-b90c0da97665",
+    "id": "8240d3c5-0864-5084-acf2-741fe6e3d875",
     "type": "sticky",
     "x": 424,
     "y": 164,
@@ -567,10 +585,10 @@
     "h": 168,
     "text": "",
     "fill": "#c2ece6",
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "8240d3c5-0864-5084-acf2-741fe6e3d875",
+    "id": "2fac4e89-bfbe-536a-a70a-9a7fd6bb07b5",
     "type": "line",
     "x": 620,
     "y": 200,
@@ -590,10 +608,10 @@
     "strokeWidth": 5,
     "lineStartArrow": "none",
     "lineEndArrow": "arrow",
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "2fac4e89-bfbe-536a-a70a-9a7fd6bb07b5",
+    "id": "27da43f2-e107-5ce7-a60b-5cd55bbc1a0b",
     "type": "line",
     "x": 620,
     "y": 250,
@@ -613,10 +631,10 @@
     "strokeWidth": 5,
     "lineStartArrow": "none",
     "lineEndArrow": "arrow",
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "27da43f2-e107-5ce7-a60b-5cd55bbc1a0b",
+    "id": "710c0da2-f35f-5126-a1df-668d3bf84361",
     "type": "line",
     "x": 620,
     "y": 300,
@@ -636,10 +654,10 @@
     "strokeWidth": 5,
     "lineStartArrow": "none",
     "lineEndArrow": "arrow",
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "710c0da2-f35f-5126-a1df-668d3bf84361",
+    "id": "d9b913e0-bc38-5daf-a6da-e79d3077735e",
     "type": "rect",
     "shape": "rounded-rectangle",
     "x": 1240,
@@ -654,10 +672,10 @@
     "fontSize": 24,
     "fontWeight": "bold",
     "textAlign": "center",
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "d9b913e0-bc38-5daf-a6da-e79d3077735e",
+    "id": "e3851ae9-7c3a-55bb-af48-e55aeb2a63ce",
     "type": "sticky",
     "x": 1240,
     "y": 180,
@@ -665,10 +683,10 @@
     "h": 168,
     "text": "Ce que nous voulons atteindre",
     "fill": "#c9edcf",
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "e3851ae9-7c3a-55bb-af48-e55aeb2a63ce",
+    "id": "666c9e10-c97b-577e-a122-b0a7557839ce",
     "type": "sticky",
     "x": 1432,
     "y": 180,
@@ -676,10 +694,10 @@
     "h": 168,
     "text": "",
     "fill": "#c9edcf",
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "666c9e10-c97b-577e-a122-b0a7557839ce",
+    "id": "94844faf-b8d8-5af0-a34d-84b9bdea6808",
     "type": "sticky",
     "x": 1624,
     "y": 180,
@@ -687,10 +705,10 @@
     "h": 168,
     "text": "",
     "fill": "#c9edcf",
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "94844faf-b8d8-5af0-a34d-84b9bdea6808",
+    "id": "2082b3cd-57d1-58cc-aa0f-a12b2130f84d",
     "type": "rect",
     "shape": "rounded-rectangle",
     "x": 120,
@@ -705,10 +723,10 @@
     "fontSize": 24,
     "fontWeight": "bold",
     "textAlign": "center",
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "2082b3cd-57d1-58cc-aa0f-a12b2130f84d",
+    "id": "ad0d0911-123b-56c5-af2e-67402cdc6c5c",
     "type": "sticky",
     "x": 120,
     "y": 892,
@@ -716,10 +734,10 @@
     "h": 168,
     "text": "Un frein, une attente",
     "fill": "#f9d3e0",
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "ad0d0911-123b-56c5-af2e-67402cdc6c5c",
+    "id": "ba0221c9-a370-545a-afd1-02da4b7dd686",
     "type": "sticky",
     "x": 312,
     "y": 892,
@@ -727,10 +745,10 @@
     "h": 168,
     "text": "",
     "fill": "#f9d3e0",
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "ba0221c9-a370-545a-afd1-02da4b7dd686",
+    "id": "e6d55aae-40da-586f-a197-36c9a75eb489",
     "type": "sticky",
     "x": 504,
     "y": 892,
@@ -738,10 +756,10 @@
     "h": 168,
     "text": "",
     "fill": "#f9d3e0",
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "e6d55aae-40da-586f-a197-36c9a75eb489",
+    "id": "c32d9a9b-7b43-585b-a114-dd404eb380b2",
     "type": "rect",
     "shape": "triangle",
     "x": 1190,
@@ -755,10 +773,10 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "c32d9a9b-7b43-585b-a114-dd404eb380b2",
+    "id": "437be656-6d59-5ef2-a955-39955916a05d",
     "type": "rect",
     "shape": "triangle",
     "x": 1290,
@@ -772,10 +790,10 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "437be656-6d59-5ef2-a955-39955916a05d",
+    "id": "b90958a1-c7b0-5fe4-abd7-2dcdd0c40eb9",
     "type": "rect",
     "shape": "triangle",
     "x": 1420,
@@ -789,10 +807,10 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "b90958a1-c7b0-5fe4-abd7-2dcdd0c40eb9",
+    "id": "31d4e082-62a2-5091-a23d-acafec952d16",
     "type": "rect",
     "shape": "rounded-rectangle",
     "x": 1190,
@@ -807,10 +825,10 @@
     "fontSize": 24,
     "fontWeight": "bold",
     "textAlign": "center",
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "31d4e082-62a2-5091-a23d-acafec952d16",
+    "id": "e47c45df-f71a-536f-a63c-1fcb3f7ec459",
     "type": "sticky",
     "x": 1190,
     "y": 892,
@@ -818,10 +836,10 @@
     "h": 168,
     "text": "Ce qui pourrait mal tourner",
     "fill": "#e2d6f9",
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "e47c45df-f71a-536f-a63c-1fcb3f7ec459",
+    "id": "593fad52-2430-5caf-abf1-98631afa90c6",
     "type": "sticky",
     "x": 1382,
     "y": 892,
@@ -829,10 +847,10 @@
     "h": 168,
     "text": "",
     "fill": "#e2d6f9",
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    },
    {
-    "id": "593fad52-2430-5caf-abf1-98631afa90c6",
+    "id": "e08d3812-cdc8-5d42-a46d-c2105f6c29ce",
     "type": "sticky",
     "x": 1574,
     "y": 892,
@@ -840,7 +858,7 @@
     "h": 168,
     "text": "",
     "fill": "#e2d6f9",
-    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424"
+    "frameParentId": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b"
    }
   ]
  }

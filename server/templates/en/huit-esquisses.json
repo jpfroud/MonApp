@@ -1,0 +1,30 @@
+{
+ "name": "Eight sketches in eight minutes",
+ "description": "Sketch eight different solutions, one per minute, to get past the first idea.",
+ "guide": "20–30 min · 2–8 people",
+ "keywords": "crazy fast drawing ideation frames minute solution screen",
+ "texts": {
+  "1": "1",
+  "2": "2",
+  "3": "3",
+  "4": "4",
+  "5": "5",
+  "6": "6",
+  "7": "7",
+  "8": "8",
+  "Huit esquisses en huit minutes": "Eight sketches in eight minutes",
+  "Une minute par cadre, au crayon ou avec des formes. Des traits et des mots suffisent : on cherche des idées, pas de beaux dessins.": "One minute per frame, with the pen or with shapes. Lines and words are enough: you want ideas, not pretty drawings.",
+  "20 à 30 min · 2 à 8 personnes": "20–30 min · 2–8 people",
+  "La première idée": "Your first idea",
+  "Votre dossier est prêt !": "Your file is ready!",
+  "La plus simple": "The simplest one",
+  "Sans aucun écran": "No screen at all",
+  "Pour un enfant": "For a child",
+  "Avec un budget illimité": "With no budget limit",
+  "En dix secondes": "In ten seconds",
+  "L’inverse de la première": "The opposite of the first",
+  "La plus folle": "The wildest one",
+  "Mes deux préférées, et pourquoi": "My two favorites, and why",
+  "Le numéro 3, parce que tout le monde peut s’en servir": "Number 3, because anyone can use it"
+ }
+}

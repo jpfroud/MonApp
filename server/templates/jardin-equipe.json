@@ -1,0 +1,658 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Le jardin de l’équipe",
+ "description": "Ce qui fleurit, ce qui pousse, ce qui étouffe et ce que l’on plante : un bilan en images, sans vocabulaire de projet.",
+ "category": "reviewing",
+ "also": [
+  "connecting",
+  "teams"
+ ],
+ "guide": "30 à 45 min · 4 à 12 personnes",
+ "keywords": "rétrospective métaphore fleurs épines bourgeons graines mauvaises herbes",
+ "scene": {
+  "objects": [
+   {
+    "id": "ba342ffe-4a64-5578-a36b-2e196765678d",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1920,
+    "h": 80,
+    "text": "Le jardin de l’équipe",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "b8b6458f-2d08-53fb-a337-fe13b09311c8",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1920,
+    "h": 37,
+    "text": "Imaginez votre équipe comme un jardin. Commencez par les fleurs : on oublie souvent de les regarder.",
+    "fontSize": 24
+   },
+   {
+    "id": "886a67de-5b2a-5049-a084-b6785be6ebcf",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 340,
+    "h": 44,
+    "text": "30 à 45 min · 4 à 12 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "ce5f6053-0d6d-594b-a6bd-1b36e4430691",
+    "type": "frame",
+    "x": 0,
+    "y": 0,
+    "w": 1920,
+    "h": 1040,
+    "text": "Notre jardin ce trimestre",
+    "fill": "#eaf6fd",
+    "stroke": "#a9cdea",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "5a470bbf-1ee8-5a24-a10f-8b6ab70e96e7",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1740,
+    "y": 40,
+    "w": 120,
+    "h": 120,
+    "text": "",
+    "fill": "#ffd23f",
+    "stroke": "#e8a400",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "f483d538-f0c9-5b24-a136-0689879f1d49",
+    "type": "rect",
+    "shape": "rectangle",
+    "x": 8,
+    "y": 420,
+    "w": 1904,
+    "h": 612,
+    "text": "",
+    "fill": "#d9efcf",
+    "stroke": "#d9efcf",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "515e9902-8cba-5dab-a949-afe0e2c0c1d2",
+    "type": "rect",
+    "shape": "rectangle",
+    "x": 8,
+    "y": 700,
+    "w": 1904,
+    "h": 332,
+    "text": "",
+    "fill": "#d8bfa3",
+    "stroke": "#d8bfa3",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "554d28ae-45c8-541c-a28e-61ea3232f0b1",
+    "type": "line",
+    "x": 230,
+    "y": 240,
+    "w": 0,
+    "h": 220,
+    "points": [
+     {
+      "x": 0,
+      "y": 220
+     },
+     {
+      "x": 0,
+      "y": 0
+     }
+    ],
+    "stroke": "#2a7f3f",
+    "strokeWidth": 9,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "21ffd98b-e14f-5690-ae02-6e084b2c925e",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 246,
+    "y": 178,
+    "w": 64,
+    "h": 64,
+    "text": "",
+    "fill": "#f29abb",
+    "stroke": "#c2255c",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "f456d15d-247f-5279-a352-815fc9711b0d",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 222,
+    "y": 219.56921938165306,
+    "w": 64,
+    "h": 64,
+    "text": "",
+    "fill": "#f29abb",
+    "stroke": "#c2255c",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "845de294-c223-552e-a769-ade69136c14e",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 174,
+    "y": 219.56921938165306,
+    "w": 64,
+    "h": 64,
+    "text": "",
+    "fill": "#f29abb",
+    "stroke": "#c2255c",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "fa1f0c0d-b25e-5eed-af44-f43c93081d3e",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 150,
+    "y": 178,
+    "w": 64,
+    "h": 64,
+    "text": "",
+    "fill": "#f29abb",
+    "stroke": "#c2255c",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "f7c6b283-cae8-5471-a88e-453d0493af70",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 173.99999999999997,
+    "y": 136.43078061834694,
+    "w": 64,
+    "h": 64,
+    "text": "",
+    "fill": "#f29abb",
+    "stroke": "#c2255c",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "6b1ffc04-5b26-5f2c-a770-890f81526227",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 222,
+    "y": 136.43078061834694,
+    "w": 64,
+    "h": 64,
+    "text": "",
+    "fill": "#f29abb",
+    "stroke": "#c2255c",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "c4cb0854-a2f5-5d78-a1e8-53f61a9f25db",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 200,
+    "y": 180,
+    "w": 60,
+    "h": 60,
+    "text": "",
+    "fill": "#ffd23f",
+    "stroke": "#e8a400",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "f18bc951-9282-5c27-a791-ba565227bc60",
+    "type": "line",
+    "x": 860,
+    "y": 300,
+    "w": 0,
+    "h": 160,
+    "points": [
+     {
+      "x": 0,
+      "y": 160
+     },
+     {
+      "x": 0,
+      "y": 0
+     }
+    ],
+    "stroke": "#2a7f3f",
+    "strokeWidth": 9,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "7671c69f-52df-517a-a980-8f6dfb60b65e",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 832,
+    "y": 230,
+    "w": 56,
+    "h": 84,
+    "text": "",
+    "fill": "#e2d6f9",
+    "stroke": "#6f45c9",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "6e53e3b4-9c89-5ea0-ac59-c32b11266ae1",
+    "type": "line",
+    "x": 1390,
+    "y": 280,
+    "w": 50,
+    "h": 180,
+    "points": [
+     {
+      "x": 50,
+      "y": 180
+     },
+     {
+      "x": 0,
+      "y": 0
+     }
+    ],
+    "stroke": "#7a6a2b",
+    "strokeWidth": 8,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "lineRoute": "curve",
+    "bend": {
+     "x": 0,
+     "y": -0.2
+    },
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "6c526c34-a8e7-51fa-abc3-5f2b51855b18",
+    "type": "line",
+    "x": 1446,
+    "y": 280,
+    "w": 4,
+    "h": 180,
+    "points": [
+     {
+      "x": 4,
+      "y": 180
+     },
+     {
+      "x": 0,
+      "y": 0
+     }
+    ],
+    "stroke": "#7a6a2b",
+    "strokeWidth": 8,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "lineRoute": "curve",
+    "bend": {
+     "x": 0,
+     "y": -0.08
+    },
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "5296d435-d0db-5da3-afe4-bedf0ca43290",
+    "type": "line",
+    "x": 1460,
+    "y": 280,
+    "w": 50,
+    "h": 180,
+    "points": [
+     {
+      "x": 0,
+      "y": 180
+     },
+     {
+      "x": 50,
+      "y": 0
+     }
+    ],
+    "stroke": "#7a6a2b",
+    "strokeWidth": 8,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "lineRoute": "curve",
+    "bend": {
+     "x": 0,
+     "y": 0.2
+    },
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "84d96b87-97a4-595a-a9ad-2ca9cb4580e6",
+    "type": "line",
+    "x": 1470,
+    "y": 280,
+    "w": 90,
+    "h": 180,
+    "points": [
+     {
+      "x": 0,
+      "y": 180
+     },
+     {
+      "x": 90,
+      "y": 0
+     }
+    ],
+    "stroke": "#7a6a2b",
+    "strokeWidth": 8,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "lineRoute": "curve",
+    "bend": {
+     "x": 0,
+     "y": 0.25
+    },
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "d49faa22-7a42-547d-ac6b-75a728386c1b",
+    "type": "line",
+    "x": 1340,
+    "y": 280,
+    "w": 90,
+    "h": 180,
+    "points": [
+     {
+      "x": 90,
+      "y": 180
+     },
+     {
+      "x": 0,
+      "y": 0
+     }
+    ],
+    "stroke": "#7a6a2b",
+    "strokeWidth": 8,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "lineRoute": "curve",
+    "bend": {
+     "x": 0,
+     "y": -0.25
+    },
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "40c0f8be-248e-5a24-a866-bb0dd2077e11",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 40,
+    "y": 460,
+    "w": 576,
+    "h": 52,
+    "text": "Les fleurs : ce qui va bien",
+    "fill": "#c2255c",
+    "stroke": "#c2255c",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "35e1c5d9-90b5-56c3-a220-81b58ffece4c",
+    "type": "sticky",
+    "x": 52,
+    "y": 524,
+    "w": 168,
+    "h": 168,
+    "text": "Notre entraide",
+    "fill": "#f9d3e0",
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "42305b47-532a-545d-a9b9-de2a9b03db5d",
+    "type": "sticky",
+    "x": 244,
+    "y": 524,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "fce25c23-25b9-5ca7-a9c9-babc216ea2fd",
+    "type": "sticky",
+    "x": 436,
+    "y": 524,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "01c8c62b-ae80-5e54-a139-9911091069d8",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 672,
+    "y": 460,
+    "w": 576,
+    "h": 52,
+    "text": "Les bourgeons : ce qui promet",
+    "fill": "#6f45c9",
+    "stroke": "#6f45c9",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "cf5b667a-1d84-5054-ab6a-868942fc5492",
+    "type": "sticky",
+    "x": 684,
+    "y": 524,
+    "w": 168,
+    "h": 168,
+    "text": "Le nouvel outil de suivi",
+    "fill": "#e2d6f9",
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "501b1d6b-fd4e-557a-af74-b4815a7f320a",
+    "type": "sticky",
+    "x": 876,
+    "y": 524,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "dda47e97-b979-5693-ab7d-860024d79156",
+    "type": "sticky",
+    "x": 1068,
+    "y": 524,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "23715210-ae4b-54e2-ab78-a726244722e3",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1304,
+    "y": 460,
+    "w": 576,
+    "h": 52,
+    "text": "Les herbes folles : ce qui étouffe",
+    "fill": "#c25700",
+    "stroke": "#c25700",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "3ae5a163-899f-5aea-a93d-cef6ea6f5be0",
+    "type": "sticky",
+    "x": 1316,
+    "y": 524,
+    "w": 168,
+    "h": 168,
+    "text": "Les tâches sans responsable",
+    "fill": "#ffdcb8",
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "ca736623-b847-5c7a-a501-32d044b6a08c",
+    "type": "sticky",
+    "x": 1508,
+    "y": 524,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "64c5fd3a-c4e1-5a74-abc9-3e1d01b9a60b",
+    "type": "sticky",
+    "x": 1700,
+    "y": 524,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "33912098-63d5-50c3-a2f1-3e75ca753db2",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 40,
+    "y": 734,
+    "w": 1840,
+    "h": 52,
+    "text": "Les graines : ce que nous plantons pour la prochaine saison",
+    "fill": "#2a7f3f",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "fce5ecd9-b035-5266-acf6-793bca4228ea",
+    "type": "sticky",
+    "x": 40,
+    "y": 806,
+    "w": 448,
+    "h": 200,
+    "text": "Une idée, qui l’arrose et jusqu’à quand",
+    "fill": "#c9edcf",
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "5714385b-9965-575f-a810-eade6c773af7",
+    "type": "sticky",
+    "x": 504,
+    "y": 806,
+    "w": 448,
+    "h": 200,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "31213181-536f-5e96-ad83-be5dda4f9d47",
+    "type": "sticky",
+    "x": 968,
+    "y": 806,
+    "w": 448,
+    "h": 200,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   },
+   {
+    "id": "0d25d291-d596-50f2-a0bf-d5bff80523ed",
+    "type": "sticky",
+    "x": 1432,
+    "y": 806,
+    "w": 448,
+    "h": 200,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "ce5f6053-0d6d-594b-a6bd-1b36e4430691"
+   }
+  ]
+ }
+}

@@ -1,0 +1,712 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Regards croisés sur une idée",
+ "description": "Examiner une idée avec les yeux de six personnes concernées, pour la renforcer avant de la défendre.",
+ "category": "ideas",
+ "also": [
+  "prioritizing",
+  "design-thinking"
+ ],
+ "guide": "30 à 45 min · 3 à 8 personnes",
+ "keywords": "points de vue rôles perspectives critique constructive améliorer proposition",
+ "scene": {
+  "objects": [
+   {
+    "id": "fdca30f8-c205-5b7c-affc-6cf0b008d0d0",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1900,
+    "h": 80,
+    "text": "Regards croisés sur une idée",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "842f3116-7a0c-5a2a-a706-2a9aac0e3da2",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1900,
+    "h": 37,
+    "text": "Tout le monde adopte le même regard en même temps, cinq minutes chacun. On ne défend rien : on écrit ce que cette personne dirait.",
+    "fontSize": 24
+   },
+   {
+    "id": "f80d8a94-4f35-55c8-aa2e-84fb76f3c8b6",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 327,
+    "h": 44,
+    "text": "30 à 45 min · 3 à 8 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "b9e20983-129e-5242-a756-88f8d5e2ce4f",
+    "type": "frame",
+    "x": 0,
+    "y": 0,
+    "w": 1900,
+    "h": 1066,
+    "text": "Autour de notre idée",
+    "fill": "#f5f7f9",
+    "stroke": "#e3e9ee",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "97bfe159-f5fc-5209-a167-b89dce64f2c6",
+    "type": "connector",
+    "x": 328,
+    "y": 346,
+    "w": 622,
+    "h": 244,
+    "fromId": "d5bd59ca-46cc-587e-a73a-7614f8fdca2f",
+    "toId": "ea3fa974-86d3-54bd-ad07-b8374ccea5fa",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 622,
+      "y": 244
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "stroke": "#1c65c2",
+    "strokeWidth": 5
+   },
+   {
+    "id": "5c976f34-5805-5d93-a23d-4757440e8601",
+    "type": "connector",
+    "x": 950,
+    "y": 346,
+    "w": 0,
+    "h": 244,
+    "fromId": "df7fd6eb-6cc0-53c6-a8ef-212bce0e4f3e",
+    "toId": "ea3fa974-86d3-54bd-ad07-b8374ccea5fa",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 244
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "stroke": "#c25700",
+    "strokeWidth": 5
+   },
+   {
+    "id": "da151849-5465-5084-ac31-342db585fafb",
+    "type": "connector",
+    "x": 950,
+    "y": 346,
+    "w": 622,
+    "h": 244,
+    "fromId": "91d7d084-4c61-5ec7-aeff-39383937cf86",
+    "toId": "ea3fa974-86d3-54bd-ad07-b8374ccea5fa",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 622,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 244
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 5
+   },
+   {
+    "id": "72c3b220-1dfa-5a46-ad8e-3703603be035",
+    "type": "connector",
+    "x": 328,
+    "y": 590,
+    "w": 622,
+    "h": 166,
+    "fromId": "f235087a-fddf-5ffa-a811-ba6dea004cc2",
+    "toId": "ea3fa974-86d3-54bd-ad07-b8374ccea5fa",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 166
+     },
+     {
+      "x": 622,
+      "y": 0
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "stroke": "#c2255c",
+    "strokeWidth": 5
+   },
+   {
+    "id": "635d52b5-04b8-5a5a-acc8-c45f0c7c2f93",
+    "type": "connector",
+    "x": 950,
+    "y": 590,
+    "w": 0,
+    "h": 166,
+    "fromId": "7fe80be6-a74a-51a2-aff0-86652d94e701",
+    "toId": "ea3fa974-86d3-54bd-ad07-b8374ccea5fa",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 166
+     },
+     {
+      "x": 0,
+      "y": 0
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "stroke": "#5b7083",
+    "strokeWidth": 5
+   },
+   {
+    "id": "cf2d67d3-966c-59d0-a01e-c9503aeef9c1",
+    "type": "connector",
+    "x": 950,
+    "y": 590,
+    "w": 622,
+    "h": 166,
+    "fromId": "0892eef1-ec48-5fbd-a031-db506bc84e81",
+    "toId": "ea3fa974-86d3-54bd-ad07-b8374ccea5fa",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 622,
+      "y": 166
+     },
+     {
+      "x": 0,
+      "y": 0
+     }
+    ],
+    "lineRoute": "straight",
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "stroke": "#6f45c9",
+    "strokeWidth": 5
+   },
+   {
+    "id": "360660d4-45cb-5669-af1d-873056980510",
+    "type": "table",
+    "x": 0,
+    "y": 1098,
+    "w": 1900,
+    "h": 186,
+    "text": "canevif/table\n[[\"Notre idée, renforcée\",\"La question à laquelle nous ne savons pas répondre\"],[\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 950
+     },
+     {
+      "x": 2304257,
+      "y": 950
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 130
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 5992579
+     },
+     {
+      "x": 511,
+      "y": 5992579
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "ea3fa974-86d3-54bd-ad07-b8374ccea5fa",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 700,
+    "y": 470,
+    "w": 500,
+    "h": 240,
+    "text": "Un guichet mobile dans les villages",
+    "fill": "#ffffff",
+    "stroke": "#1f3547",
+    "strokeWidth": 5,
+    "textColor": "#1f3547",
+    "fontSize": 28,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
+   },
+   {
+    "id": "63774182-653f-5971-a9fd-9dd2f31fe695",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 40,
+    "y": 76,
+    "w": 576,
+    "h": 56,
+    "text": "Qui s’en servira",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
+   },
+   {
+    "id": "e5a533f4-fb23-5c7f-ae30-462b32a59bb5",
+    "type": "sticky",
+    "x": 52,
+    "y": 148,
+    "w": 168,
+    "h": 168,
+    "text": "Est-ce que cela me simplifie la vie ?",
+    "fill": "#cfe4fb",
+    "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
+   },
+   {
+    "id": "ca492ef2-749c-5248-a4e3-a03f435a6f02",
+    "type": "sticky",
+    "x": 244,
+    "y": 148,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
+   },
+   {
+    "id": "de10ce63-ce72-5fce-a0a8-2c73ad2bf2c0",
+    "type": "sticky",
+    "x": 436,
+    "y": 148,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
+   },
+   {
+    "id": "d5bd59ca-46cc-587e-a73a-7614f8fdca2f",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 308,
+    "y": 326,
+    "w": 40,
+    "h": 40,
+    "text": "",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
+   },
+   {
+    "id": "3cfbd8b4-0007-5cd7-a78a-d539581ba0a1",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 662,
+    "y": 76,
+    "w": 576,
+    "h": 56,
+    "text": "Qui le fera tourner",
+    "fill": "#c25700",
+    "stroke": "#c25700",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
+   },
+   {
+    "id": "8e0a9025-33f9-5dec-a8b7-c41acf607c84",
+    "type": "sticky",
+    "x": 674,
+    "y": 148,
+    "w": 168,
+    "h": 168,
+    "text": "Avec quel temps, quel matériel ?",
+    "fill": "#ffdcb8",
+    "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
+   },
+   {
+    "id": "38e06e88-a983-57cc-a379-efd262558182",
+    "type": "sticky",
+    "x": 866,
+    "y": 148,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
+   },
+   {
+    "id": "c4ecb526-e45d-5d11-a81c-be2733e632a5",
+    "type": "sticky",
+    "x": 1058,
+    "y": 148,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
+   },
+   {
+    "id": "df7fd6eb-6cc0-53c6-a8ef-212bce0e4f3e",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 930,
+    "y": 326,
+    "w": 40,
+    "h": 40,
+    "text": "",
+    "fill": "#c25700",
+    "stroke": "#c25700",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
+   },
+   {
+    "id": "64b54421-64ab-555f-a80c-91e00fe0d80f",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1284,
+    "y": 76,
+    "w": 576,
+    "h": 56,
+    "text": "Qui paie",
+    "fill": "#2a7f3f",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
+   },
+   {
+    "id": "aa92bd44-24f0-569b-a4a0-d51739810871",
+    "type": "sticky",
+    "x": 1296,
+    "y": 148,
+    "w": 168,
+    "h": 168,
+    "text": "Que coûte l’idée la troisième année ?",
+    "fill": "#c9edcf",
+    "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
+   },
+   {
+    "id": "9a5ce944-ad8a-5b14-a36a-61ea011bc038",
+    "type": "sticky",
+    "x": 1488,
+    "y": 148,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
+   },
+   {
+    "id": "72a09e14-77f9-565c-a2d5-a54355788a4d",
+    "type": "sticky",
+    "x": 1680,
+    "y": 148,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
+   },
+   {
+    "id": "91d7d084-4c61-5ec7-aeff-39383937cf86",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1552,
+    "y": 326,
+    "w": 40,
+    "h": 40,
+    "text": "",
+    "fill": "#2a7f3f",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
+   },
+   {
+    "id": "4b024b93-a468-58d9-ac4c-9c847fda233c",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 40,
+    "y": 790,
+    "w": 576,
+    "h": 56,
+    "text": "Qui y perd",
+    "fill": "#c2255c",
+    "stroke": "#c2255c",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
+   },
+   {
+    "id": "ba73ee17-1f15-5272-a5ce-21924e0e50ef",
+    "type": "sticky",
+    "x": 52,
+    "y": 862,
+    "w": 168,
+    "h": 168,
+    "text": "Que vais-je devoir abandonner ?",
+    "fill": "#f9d3e0",
+    "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
+   },
+   {
+    "id": "97479e4e-d787-575e-aa6d-4ad4e5592106",
+    "type": "sticky",
+    "x": 244,
+    "y": 862,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
+   },
+   {
+    "id": "9b0197dd-2d7b-5274-a6a3-278aba8df41f",
+    "type": "sticky",
+    "x": 436,
+    "y": 862,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
+   },
+   {
+    "id": "f235087a-fddf-5ffa-a811-ba6dea004cc2",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 308,
+    "y": 736,
+    "w": 40,
+    "h": 40,
+    "text": "",
+    "fill": "#c2255c",
+    "stroke": "#c2255c",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
+   },
+   {
+    "id": "98ec22c8-a52a-5ff9-ac79-35ced621bd0a",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 662,
+    "y": 790,
+    "w": 576,
+    "h": 56,
+    "text": "Qui n’y croit pas",
+    "fill": "#5b7083",
+    "stroke": "#5b7083",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
+   },
+   {
+    "id": "c478b14c-95ff-5e7b-af47-abb5e1804415",
+    "type": "sticky",
+    "x": 674,
+    "y": 862,
+    "w": 168,
+    "h": 168,
+    "text": "Pourquoi cela marcherait-il cette fois ?",
+    "fill": "#e3e9ee",
+    "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
+   },
+   {
+    "id": "aa30872a-d56e-51c0-a2d1-58282ac444c3",
+    "type": "sticky",
+    "x": 866,
+    "y": 862,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
+   },
+   {
+    "id": "142c83e7-7ffb-5264-afe6-36bf52a5f626",
+    "type": "sticky",
+    "x": 1058,
+    "y": 862,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
+   },
+   {
+    "id": "7fe80be6-a74a-51a2-aff0-86652d94e701",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 930,
+    "y": 736,
+    "w": 40,
+    "h": 40,
+    "text": "",
+    "fill": "#5b7083",
+    "stroke": "#5b7083",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
+   },
+   {
+    "id": "79b23991-7b46-53f3-af15-db4e294d4df1",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1284,
+    "y": 790,
+    "w": 576,
+    "h": 56,
+    "text": "Qui arrive dans dix ans",
+    "fill": "#6f45c9",
+    "stroke": "#6f45c9",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
+   },
+   {
+    "id": "b9230aaf-1cdc-5c1c-af45-1f30c200ac7e",
+    "type": "sticky",
+    "x": 1296,
+    "y": 862,
+    "w": 168,
+    "h": 168,
+    "text": "Qu’est-ce qui aura mal vieilli ?",
+    "fill": "#e2d6f9",
+    "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
+   },
+   {
+    "id": "32241a9d-5122-501f-a969-bd88f93fb588",
+    "type": "sticky",
+    "x": 1488,
+    "y": 862,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
+   },
+   {
+    "id": "51937d15-f896-5b07-a150-7d57359075b8",
+    "type": "sticky",
+    "x": 1680,
+    "y": 862,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
+   },
+   {
+    "id": "0892eef1-ec48-5fbd-a031-db506bc84e81",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1552,
+    "y": 736,
+    "w": 40,
+    "h": 40,
+    "text": "",
+    "fill": "#6f45c9",
+    "stroke": "#6f45c9",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "b9e20983-129e-5242-a756-88f8d5e2ce4f"
+   }
+  ]
+ }
+}

@@ -1,10 +1,12 @@
 {
  "name": "Who does what (RACI)",
  "description": "For each activity: who does it, who answers for it, who is consulted and who is informed.",
+ "guide": "45 min · 3–8 people",
  "keywords": "raci responsibilities roles matrix accountable consulted informed",
  "texts": {
   "Qui fait quoi": "Who does what",
   "Une lettre par case. Un seul A par ligne : une activité a une seule personne qui en répond.": "One letter per cell. Only one A per row: each activity has a single person who answers for it.",
+  "45 min · 3 à 8 personnes": "45 min · 3–8 people",
   "R": "R",
   "Réalise le travail": "Does the work (responsible)",
   "A": "A",

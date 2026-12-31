@@ -1,6 +1,7 @@
 {
  "name": "Agenda and minutes",
  "description": "Prepare the meeting, then record decisions and next steps in the same place.",
+ "guide": "1 h · 3–12 people",
  "keywords": "meeting committee notes decisions action items",
  "texts": {
   "1": "1",
@@ -11,6 +12,7 @@
   "6": "6",
   "Ordre du jour et compte rendu": "Agenda and minutes",
   "Envoyez la partie gauche avant la réunion. Remplissez la partie droite ensemble, avant de se quitter.": "Share the left side before the meeting. Fill in the right side together before everyone leaves.",
+  "1 h · 3 à 12 personnes": "1 h · 3–12 people",
   "Avant la réunion": "Before the meeting",
   "Le but : à la fin, nous aurons…": "The goal: by the end, we will have…",
   "Date et lieu": "Date and place",

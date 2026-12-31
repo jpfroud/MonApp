@@ -14,6 +14,7 @@ export default {
     name: ['Parcours usager', 'User journey'],
     description: ['Suivre une personne du premier besoin à la réponse : ce qu’elle fait, ce qu’elle ressent, ce qui la gêne.', 'Follow a person from first need to final answer: what they do, how they feel, what gets in the way.'],
     category: 'research', also: ['services', 'design-thinking'],
+    time: 90, people: [3, 8],
     keywords: ['customer journey carte d’expérience client citoyen démarche émotion irritants', 'customer journey map experience citizen emotions pain points'],
     draw(b) {
       const label = 200, step = 344, W = label + 5 * step + 40;
@@ -39,6 +40,7 @@ export default {
     name: ['Carte d’empathie', 'Empathy map'],
     description: ['Se mettre à la place d’une personne : ce qu’elle dit, pense, fait et ressent.', 'Put yourself in someone’s place: what they say, think, do and feel.'],
     category: 'research', also: ['services', 'design-thinking'],
+    time: [30, 45], people: [3, 8],
     keywords: ['empathie usager dit pense fait ressent entretien écoute besoins', 'empathy user says thinks does feels interview listening needs'],
     draw(b) {
       const w = 784, middle = 296, W = 2 * w + middle + 48;
@@ -62,6 +64,7 @@ export default {
     name: ['Persona', 'Persona'],
     description: ['Le portrait d’un usager type, nourri par des entretiens, pour décider en pensant à lui.', 'A portrait of a typical user, based on interviews, to keep in mind when deciding.'],
     category: 'research', also: ['services', 'design-thinking'],
+    time: 45, people: [2, 6],
     keywords: ['profil usager portrait type fiche utilisateur client besoins', 'profile user portrait archetype customer needs'],
     draw(b) {
       const W = 1760;
@@ -96,6 +99,7 @@ export default {
     name: ['Les coulisses d’un service', 'Service blueprint'],
     description: ['Ce que l’usager voit, ce que font les agents en coulisse et les outils qui tiennent le tout.', 'What the public sees, what staff do behind the scenes, and the tools that hold it together.'],
     category: 'research', also: ['services', 'design-thinking', 'project'],
+    time: [90, 120], people: [4, 10],
     keywords: ['service blueprint plan de service coulisses agents guichet back office parcours', 'service blueprint backstage frontstage staff back office journey'],
     draw(b) {
       const label = 220, step = 340, W = label + 5 * step + 40;

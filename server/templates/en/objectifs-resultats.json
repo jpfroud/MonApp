@@ -1,10 +1,12 @@
 {
  "name": "Objectives and key results (OKR)",
  "description": "Three motivating objectives, each with results you can measure.",
+ "guide": "1 h 30 min · 3–8 people",
  "keywords": "okr indicators targets quarter measure goals",
  "texts": {
   "Objectifs et résultats clés": "Objectives and key results",
   "L’objectif dit où l’on va, sans chiffre. Les résultats clés disent comment on saura que l’on y est.": "The objective says where you are going, without numbers. Key results say how you will know you have arrived.",
+  "1 h 30 · 3 à 8 personnes": "1 h 30 min · 3–8 people",
   "Objectif 1": "Objective 1",
   "Rendre une démarche simple pour tous": "Make a procedure simple for everyone",
   "Résultat clé": "Key result",

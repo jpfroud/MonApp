@@ -8,6 +8,7 @@ export default {
     name: ['Commencer, arrêter, continuer', 'Start, stop, continue'],
     description: ['Un bilan court : ce que l’équipe commence, arrête et garde, puis trois décisions.', 'A short retrospective: what the team starts, stops and keeps, then three decisions.'],
     category: 'reviewing', also: ['agile', 'meetings'],
+    time: 25, people: [4, 10],
     keywords: ['rétrospective rétro bilan amélioration continue équipe', 'retrospective retro continuous improvement team'],
     draw(b) {
       const W = 1856;
@@ -22,6 +23,7 @@ export default {
     name: ['Bilan en voilier', 'Sailboat retrospective'],
     description: ['Le vent qui pousse l’équipe, l’ancre qui la retient, les récifs à éviter et l’île à atteindre.', 'The wind that carries the team, the anchor that holds it back, the reefs to avoid and the island to reach.'],
     category: 'reviewing', also: ['agile', 'project'],
+    time: 60, people: [4, 10],
     keywords: ['rétrospective bateau voilier ancre vent île récif rétro projet', 'retrospective boat sail anchor wind island rocks retro project'],
     draw(b) {
       const W = 1880;
@@ -37,9 +39,10 @@ export default {
       b.line(938, 180, 938, 560, { color: '#6b4a2b', width: 10, zone: sea, layer: 1 });
       b.shape(956, 200, 190, 320, '', { shape: 'triangle', fill: '#ffffff', stroke: '#7d95a8', ...on });
       b.shape(780, 270, 144, 250, '', { shape: 'triangle', fill: '#ffdcb8', stroke: '#c25700', ...on });
+      // La corde part de derrière la coque.
+      b.line(806, 646, 632, 676, { color: '#33475a', width: 4, pattern: 'dashed', bend: 0.12, zone: sea, layer: 1 });
       b.shape(730, 540, 440, 110, ['Notre équipe', 'Our team'], { shape: 'trapezoid', figure: 'manual-operation', fill: '#8a4b20', stroke: '#6b3814', color: '#ffffff', size: 24, bold: true, ...on });
       const iron = { color: '#33475a', width: 9, zone: sea, layer: 1 };
-      b.line(806, 646, 632, 676, { ...iron, width: 4, pattern: 'dashed', bend: 0.12 });
       b.shape(608, 664, 28, 28, '', { shape: 'ellipse', fill: '#b9dcf2', stroke: '#33475a', strokeWidth: 6, ...on });
       b.line(622, 692, 622, 800, iron);
       b.line(594, 712, 650, 712, iron);
@@ -61,6 +64,7 @@ export default {
     name: ['Cinq pourquoi', 'Five whys'],
     description: ['Partir d’un problème constaté et remonter, question après question, jusqu’à une cause que l’on peut corriger.', 'Start from an observed problem and work back, question by question, to something you can fix.'],
     category: 'solving', also: ['reviewing'],
+    time: 30, people: [2, 6],
     keywords: ['5 pourquoi cause racine problème incident analyse qualité', '5 whys root cause problem incident analysis quality'],
     draw(b) {
       const W = 1900;
@@ -89,6 +93,7 @@ export default {
     name: ['Causes et effet', 'Cause and effect'],
     description: ['Un schéma en arête de poisson pour chercher toutes les causes d’un problème avant d’agir.', 'A fishbone diagram to look for every cause of a problem before acting.'],
     category: 'solving', also: ['reviewing'],
+    time: [45, 60], people: [3, 8],
     keywords: ['ishikawa arête de poisson 5m diagramme cause problème qualité', 'ishikawa fishbone diagram root cause problem quality'],
     draw(b) {
       const W = 2080;

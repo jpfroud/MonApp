@@ -1,10 +1,12 @@
 {
  "name": "Swimlane process",
  "description": "Who does what, in what order, from the request to the reply.",
+ "guide": "1 h to 1 h 30 min · 3–8 people",
  "keywords": "swimlane flowchart procedure steps workflow bpmn diagram",
  "texts": {
   "Processus par couloirs": "Swimlane process",
   "Un couloir par acteur, une action par case. Décrivez ce qui se passe vraiment, puis cherchez les attentes et les allers-retours.": "One lane per actor, one action per box. Describe what really happens, then look for delays and back-and-forth.",
+  "1 h à 1 h 30 · 3 à 8 personnes": "1 h to 1 h 30 min · 3–8 people",
   "Usager": "Applicant",
   "Accueil": "Front desk",
   "Service instructeur": "Case team",

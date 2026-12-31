@@ -8,6 +8,7 @@
   "agile",
   "project"
  ],
+ "guide": "1 h 30 · 3 à 8 personnes",
  "keywords": "okr indicateurs cibles trimestre mesure ambition cap",
  "scene": {
   "objects": [
@@ -15,7 +16,7 @@
     "id": "d704b7c4-9b71-5de3-ac0a-6c4f8b260d9e",
     "type": "text",
     "x": 0,
-    "y": -165,
+    "y": -229,
     "w": 1920,
     "h": 80,
     "text": "Objectifs et résultats clés",
@@ -26,7 +27,7 @@
     "id": "35b49627-1c08-533e-aa32-2249fdb9fd14",
     "type": "text",
     "x": 0,
-    "y": -81,
+    "y": -145,
     "w": 1920,
     "h": 37,
     "text": "L’objectif dit où l’on va, sans chiffre. Les résultats clés disent comment on saura que l’on y est.",
@@ -34,6 +35,23 @@
    },
    {
     "id": "8958b422-ed1e-5de3-a796-99d9d7230549",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 274,
+    "h": 44,
+    "text": "1 h 30 · 3 à 8 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "e35d755b-1305-5c1f-a952-8faf653f03de",
     "type": "frame",
     "x": 0,
     "y": 0,
@@ -48,7 +66,7 @@
     "fontWeight": "bold"
    },
    {
-    "id": "00e53205-056c-55d4-a3d8-c5a578f7d632",
+    "id": "51390d97-f756-5db9-a212-5438f8b3b56d",
     "type": "table",
     "x": 24,
     "y": 272,
@@ -166,10 +184,10 @@
     "strokeWidth": 1,
     "fontSize": 20,
     "textColor": "#1f3547",
-    "frameParentId": "8958b422-ed1e-5de3-a796-99d9d7230549"
+    "frameParentId": "e35d755b-1305-5c1f-a952-8faf653f03de"
    },
    {
-    "id": "0ce59626-9eb4-5552-aae3-b525b9251620",
+    "id": "a5254697-e478-5d18-aa81-eb1bc4c8d32f",
     "type": "frame",
     "x": 652,
     "y": 0,
@@ -184,7 +202,7 @@
     "fontWeight": "bold"
    },
    {
-    "id": "a607935b-7957-5393-a8a1-a6bddccfbe71",
+    "id": "f208073d-f914-5667-adbd-40cfbc3a0101",
     "type": "table",
     "x": 676,
     "y": 272,
@@ -302,10 +320,10 @@
     "strokeWidth": 1,
     "fontSize": 20,
     "textColor": "#1f3547",
-    "frameParentId": "0ce59626-9eb4-5552-aae3-b525b9251620"
+    "frameParentId": "a5254697-e478-5d18-aa81-eb1bc4c8d32f"
    },
    {
-    "id": "d0e25ec6-9c33-573e-a1af-2c63aa013977",
+    "id": "6b7d458a-c992-5392-a86f-680552cc95ad",
     "type": "frame",
     "x": 1304,
     "y": 0,
@@ -320,7 +338,7 @@
     "fontWeight": "bold"
    },
    {
-    "id": "c24ff930-31b6-5e07-af4f-f0aa85c798c6",
+    "id": "72382dff-a5b7-57af-ae3a-c55a023767a7",
     "type": "table",
     "x": 1328,
     "y": 272,
@@ -438,10 +456,10 @@
     "strokeWidth": 1,
     "fontSize": 20,
     "textColor": "#1f3547",
-    "frameParentId": "d0e25ec6-9c33-573e-a1af-2c63aa013977"
+    "frameParentId": "6b7d458a-c992-5392-a86f-680552cc95ad"
    },
    {
-    "id": "e35d755b-1305-5c1f-a952-8faf653f03de",
+    "id": "00e53205-056c-55d4-a3d8-c5a578f7d632",
     "type": "sticky",
     "x": 24,
     "y": 72,
@@ -449,10 +467,10 @@
     "h": 168,
     "text": "Rendre une démarche simple pour tous",
     "fill": "#cfe4fb",
-    "frameParentId": "8958b422-ed1e-5de3-a796-99d9d7230549"
+    "frameParentId": "e35d755b-1305-5c1f-a952-8faf653f03de"
    },
    {
-    "id": "51390d97-f756-5db9-a212-5438f8b3b56d",
+    "id": "06d2524f-c578-5881-ac4d-12e6064ac90a",
     "type": "sticky",
     "x": 24,
     "y": 744,
@@ -460,10 +478,10 @@
     "h": 168,
     "text": "Première action",
     "fill": "#cfe4fb",
-    "frameParentId": "8958b422-ed1e-5de3-a796-99d9d7230549"
+    "frameParentId": "e35d755b-1305-5c1f-a952-8faf653f03de"
    },
    {
-    "id": "06d2524f-c578-5881-ac4d-12e6064ac90a",
+    "id": "0ce59626-9eb4-5552-aae3-b525b9251620",
     "type": "text",
     "x": 216,
     "y": 784,
@@ -472,10 +490,10 @@
     "text": "Où en sommes-nous ? À relire tous les mois, avec une note de confiance de 1 à 5.",
     "fontSize": 20,
     "textColor": "#1f3547",
-    "frameParentId": "8958b422-ed1e-5de3-a796-99d9d7230549"
+    "frameParentId": "e35d755b-1305-5c1f-a952-8faf653f03de"
    },
    {
-    "id": "a5254697-e478-5d18-aa81-eb1bc4c8d32f",
+    "id": "a607935b-7957-5393-a8a1-a6bddccfbe71",
     "type": "sticky",
     "x": 676,
     "y": 72,
@@ -483,10 +501,10 @@
     "h": 168,
     "text": "Un objectif qui compte pour nos usagers",
     "fill": "#c2ece6",
-    "frameParentId": "0ce59626-9eb4-5552-aae3-b525b9251620"
+    "frameParentId": "a5254697-e478-5d18-aa81-eb1bc4c8d32f"
    },
    {
-    "id": "f208073d-f914-5667-adbd-40cfbc3a0101",
+    "id": "311ea7c5-d136-5ef2-a23b-2d506cf7d2fb",
     "type": "sticky",
     "x": 676,
     "y": 744,
@@ -494,10 +512,10 @@
     "h": 168,
     "text": "Première action",
     "fill": "#c2ece6",
-    "frameParentId": "0ce59626-9eb4-5552-aae3-b525b9251620"
+    "frameParentId": "a5254697-e478-5d18-aa81-eb1bc4c8d32f"
    },
    {
-    "id": "311ea7c5-d136-5ef2-a23b-2d506cf7d2fb",
+    "id": "d0e25ec6-9c33-573e-a1af-2c63aa013977",
     "type": "text",
     "x": 868,
     "y": 784,
@@ -506,10 +524,10 @@
     "text": "Où en sommes-nous ? À relire tous les mois, avec une note de confiance de 1 à 5.",
     "fontSize": 20,
     "textColor": "#1f3547",
-    "frameParentId": "0ce59626-9eb4-5552-aae3-b525b9251620"
+    "frameParentId": "a5254697-e478-5d18-aa81-eb1bc4c8d32f"
    },
    {
-    "id": "6b7d458a-c992-5392-a86f-680552cc95ad",
+    "id": "c24ff930-31b6-5e07-af4f-f0aa85c798c6",
     "type": "sticky",
     "x": 1328,
     "y": 72,
@@ -517,10 +535,10 @@
     "h": 168,
     "text": "Un objectif qui compte pour l’équipe",
     "fill": "#e2d6f9",
-    "frameParentId": "d0e25ec6-9c33-573e-a1af-2c63aa013977"
+    "frameParentId": "6b7d458a-c992-5392-a86f-680552cc95ad"
    },
    {
-    "id": "72382dff-a5b7-57af-ae3a-c55a023767a7",
+    "id": "e97fb2bc-a315-5554-a61f-a40b1dd0280d",
     "type": "sticky",
     "x": 1328,
     "y": 744,
@@ -528,10 +546,10 @@
     "h": 168,
     "text": "Première action",
     "fill": "#e2d6f9",
-    "frameParentId": "d0e25ec6-9c33-573e-a1af-2c63aa013977"
+    "frameParentId": "6b7d458a-c992-5392-a86f-680552cc95ad"
    },
    {
-    "id": "e97fb2bc-a315-5554-a61f-a40b1dd0280d",
+    "id": "a6aa50d7-607c-5f8d-a45d-0d6690258d07",
     "type": "text",
     "x": 1520,
     "y": 784,
@@ -540,7 +558,7 @@
     "text": "Où en sommes-nous ? À relire tous les mois, avec une note de confiance de 1 à 5.",
     "fontSize": 20,
     "textColor": "#1f3547",
-    "frameParentId": "d0e25ec6-9c33-573e-a1af-2c63aa013977"
+    "frameParentId": "6b7d458a-c992-5392-a86f-680552cc95ad"
    }
   ]
  }

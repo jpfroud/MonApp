@@ -1,10 +1,12 @@
 {
  "name": "Project timeline",
  "description": "Twelve weeks at a glance: stages, who leads them and milestones to meet.",
+ "guide": "1 h · 2–8 people",
  "keywords": "gantt calendar milestones stages weeks schedule",
  "texts": {
   "Planning de projet": "Project timeline",
   "Étirez une barre pour changer sa durée, glissez-la pour la décaler. Un losange marque une date à tenir.": "Stretch a bar to change its length, drag it to shift it. A diamond marks a date to meet.",
+  "1 h · 2 à 8 personnes": "1 h · 2–8 people",
   "Semaine après semaine": "Week by week",
   "Étape": "Stage",
   "Sem. 1": "Wk 1",

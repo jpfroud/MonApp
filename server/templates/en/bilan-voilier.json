@@ -1,10 +1,12 @@
 {
  "name": "Sailboat retrospective",
  "description": "The wind that carries the team, the anchor that holds it back, the reefs to avoid and the island to reach.",
+ "guide": "1 h · 4–10 people",
  "keywords": "retrospective boat sail anchor wind island rocks retro project",
  "texts": {
   "Bilan en voilier": "Sailboat retrospective",
   "Votre équipe est le bateau. Commencez par l’île, puis le vent, l’ancre et les récifs. Un post-it par idée.": "Your team is the boat. Start with the island, then the wind, the anchor and the reefs. One idea per note.",
+  "1 h · 4 à 10 personnes": "1 h · 4–10 people",
   "Notre traversée": "Our journey",
   "Notre équipe": "Our team",
   "Le vent : ce qui nous pousse": "The wind: what carries us",

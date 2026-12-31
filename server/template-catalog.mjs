@@ -12,7 +12,7 @@ export const templateFolder = new URL('./templates/', import.meta.url);
 const keywordLimit = 200;
 
 export function readTemplateFile(slug, text) {
-  const { name, description, category, also = [], keywords = '', scene } = JSON.parse(text);
+  const { name, description, category, also = [], guide, keywords = '', scene } = JSON.parse(text);
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(slug)) throw new Error('Le nom du fichier s’écrit en minuscules, chiffres et tirets.');
   if (!templateCategories.some(({ id }) => id === category)) throw new Error('La catégorie est inconnue.');
   if (!Array.isArray(also) || new Set([category, ...also]).size !== also.length + 1 || !also.every(key => templateCategories.some(({ id }) => id === key))) {
@@ -29,14 +29,14 @@ export function readTemplateFile(slug, text) {
   return {
     id: `canevif.${slug}`, name: nameText(name, 'Le nom du modèle', templateLimits.name),
     description: requiredText(description, 'La description du modèle', templateLimits.description), category,
-    ...(also.length && { also }), ...(keywords && { keywords }),
+    ...(also.length && { also }), ...(guide !== undefined && { guide: nameText(guide, 'La durée et le nombre de personnes', templateLimits.name) }), ...(keywords && { keywords }),
     objects: stored.objects.length, bytes: Buffer.byteLength(payload), w, h, payload,
     ...(background !== undefined && { background: boardBackgroundInput(background) }),
   };
 }
 
-/** Le même dessin avec ses textes dans une autre langue : `name`, `description`, `keywords` et `texts`, du français vers cette langue ; les cases d’un tableau et les étiquettes s’y trouvent une à une. */
-export function translateTemplate(text, { name, description, keywords, texts }) {
+/** Le même dessin avec ses textes dans une autre langue : `name`, `description`, `guide`, `keywords` et `texts`, du français vers cette langue ; les cases d’un tableau et les étiquettes s’y trouvent une à une. */
+export function translateTemplate(text, { name, description, guide, keywords, texts }) {
   const template = JSON.parse(text);
   // Ces parties portent des textes ou des positions dans le texte, que cette fonction ne sait pas encore traduire.
   for (const part of ['textFormats', 'tableFields']) if (template.scene[part]?.length) throw new Error(`Un modèle traduit ne peut pas encore contenir « ${part} ».`);
@@ -48,7 +48,7 @@ export function translateTemplate(text, { name, description, keywords, texts }) 
     ...(typeof object.text === 'string' && { text: object.type === 'table' ? serializeTableText(parseTableText(object.text).map(row => row.map(said))) : said(object.text) }),
     ...(object.tags && { tags: object.tags.map(said) }) }));
   const { stickyTags } = template.scene;
-  return JSON.stringify({ ...template, name, description, keywords, scene: { ...template.scene, objects,
+  return JSON.stringify({ ...template, name, description, ...(template.guide !== undefined && { guide }), keywords, scene: { ...template.scene, objects,
     ...(stickyTags && { stickyTags: stickyTags.map(tag => ({ ...tag, label: said(tag.label) })) }) } });
 }
 

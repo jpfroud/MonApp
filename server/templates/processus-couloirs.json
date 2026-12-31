@@ -8,6 +8,7 @@
   "services",
   "project"
  ],
+ "guide": "1 h à 1 h 30 · 3 à 8 personnes",
  "keywords": "couloirs logigramme procédure étapes flux circuit démarche bpmn schéma",
  "scene": {
   "objects": [
@@ -15,7 +16,7 @@
     "id": "ed5da5aa-0288-5969-a9b6-f66be281dc7a",
     "type": "text",
     "x": 0,
-    "y": -165,
+    "y": -229,
     "w": 1960,
     "h": 80,
     "text": "Processus par couloirs",
@@ -26,7 +27,7 @@
     "id": "429b8c6d-dc90-55f8-ad46-e5d8c419af52",
     "type": "text",
     "x": 0,
-    "y": -81,
+    "y": -145,
     "w": 1960,
     "h": 37,
     "text": "Un couloir par acteur, une action par case. Décrivez ce qui se passe vraiment, puis cherchez les attentes et les allers-retours.",
@@ -34,6 +35,23 @@
    },
    {
     "id": "2cab777b-e6ca-5051-a793-7e03b113cbbc",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 327,
+    "h": 44,
+    "text": "1 h à 1 h 30 · 3 à 8 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "18abf58b-e38a-5137-afa8-ae76e9fafd76",
     "type": "frame",
     "x": 0,
     "y": 0,
@@ -48,7 +66,7 @@
     "fontWeight": "bold"
    },
    {
-    "id": "18abf58b-e38a-5137-afa8-ae76e9fafd76",
+    "id": "02348d8d-c46f-540e-a184-4ab5a438773f",
     "type": "frame",
     "x": 0,
     "y": 262,
@@ -63,7 +81,7 @@
     "fontWeight": "bold"
    },
    {
-    "id": "02348d8d-c46f-540e-a184-4ab5a438773f",
+    "id": "e92babc4-2456-52d8-aec4-0dcd82586583",
     "type": "frame",
     "x": 0,
     "y": 524,
@@ -78,14 +96,14 @@
     "fontWeight": "bold"
    },
    {
-    "id": "099fcf8c-fd4f-55a0-a517-5384cfb78913",
+    "id": "e45feded-5520-5462-a9fa-b1d7481e6b2d",
     "type": "connector",
     "x": 125,
     "y": 146,
     "w": 250,
     "h": 0,
-    "fromId": "e92babc4-2456-52d8-aec4-0dcd82586583",
-    "toId": "869edc98-8a35-502f-a454-e49400ee59ab",
+    "fromId": "869edc98-8a35-502f-a454-e49400ee59ab",
+    "toId": "6f3a7b87-a2c3-5216-a55b-70b1616e0901",
     "lineAnchors": "outline",
     "points": [
      {
@@ -104,14 +122,14 @@
     "strokeWidth": 3
    },
    {
-    "id": "e45feded-5520-5462-a9fa-b1d7481e6b2d",
+    "id": "f339b45f-afce-5fdc-a461-64f892d66e59",
     "type": "connector",
     "x": 375,
     "y": 146,
     "w": 0,
     "h": 262,
-    "fromId": "869edc98-8a35-502f-a454-e49400ee59ab",
-    "toId": "6f3a7b87-a2c3-5216-a55b-70b1616e0901",
+    "fromId": "6f3a7b87-a2c3-5216-a55b-70b1616e0901",
+    "toId": "d71d58b1-e264-5588-aaa8-fe027cb4f6de",
     "lineAnchors": "outline",
     "points": [
      {
@@ -130,14 +148,14 @@
     "strokeWidth": 3
    },
    {
-    "id": "f339b45f-afce-5fdc-a461-64f892d66e59",
+    "id": "d128fb40-b3d7-544c-a3dc-db7ce22b7db4",
     "type": "connector",
     "x": 375,
     "y": 408,
     "w": 300,
     "h": 0,
-    "fromId": "6f3a7b87-a2c3-5216-a55b-70b1616e0901",
-    "toId": "d71d58b1-e264-5588-aaa8-fe027cb4f6de",
+    "fromId": "d71d58b1-e264-5588-aaa8-fe027cb4f6de",
+    "toId": "aca9bd91-87f3-54f1-a2af-a83c91d95f92",
     "lineAnchors": "outline",
     "points": [
      {
@@ -156,14 +174,14 @@
     "strokeWidth": 3
    },
    {
-    "id": "d128fb40-b3d7-544c-a3dc-db7ce22b7db4",
+    "id": "2c565a13-0574-5747-af44-971646293264",
     "type": "connector",
     "x": 675,
     "y": 146,
     "w": 0,
     "h": 262,
-    "fromId": "d71d58b1-e264-5588-aaa8-fe027cb4f6de",
-    "toId": "aca9bd91-87f3-54f1-a2af-a83c91d95f92",
+    "fromId": "aca9bd91-87f3-54f1-a2af-a83c91d95f92",
+    "toId": "c6d5f5ca-99a7-558d-a060-c4655f738add",
     "lineAnchors": "outline",
     "points": [
      {
@@ -183,14 +201,14 @@
     "text": "Non"
    },
    {
-    "id": "2c565a13-0574-5747-af44-971646293264",
+    "id": "7f87da0f-597b-590b-a8c2-6d39ba7f8493",
     "type": "connector",
     "x": 375,
     "y": 146,
     "w": 300,
     "h": 0,
-    "fromId": "aca9bd91-87f3-54f1-a2af-a83c91d95f92",
-    "toId": "869edc98-8a35-502f-a454-e49400ee59ab",
+    "fromId": "c6d5f5ca-99a7-558d-a060-c4655f738add",
+    "toId": "6f3a7b87-a2c3-5216-a55b-70b1616e0901",
     "lineAnchors": "outline",
     "points": [
      {
@@ -210,14 +228,14 @@
     "linePattern": "dashed"
    },
    {
-    "id": "7f87da0f-597b-590b-a8c2-6d39ba7f8493",
+    "id": "8de2d3a4-3d17-5ece-a529-b2aa661ab36e",
     "type": "connector",
     "x": 675,
     "y": 408,
     "w": 310,
     "h": 262,
-    "fromId": "d71d58b1-e264-5588-aaa8-fe027cb4f6de",
-    "toId": "c6d5f5ca-99a7-558d-a060-c4655f738add",
+    "fromId": "aca9bd91-87f3-54f1-a2af-a83c91d95f92",
+    "toId": "e678e622-3a0c-5a93-acbf-223ed9906f45",
     "lineAnchors": "outline",
     "points": [
      {
@@ -237,45 +255,19 @@
     "text": "Oui"
    },
    {
-    "id": "8de2d3a4-3d17-5ece-a529-b2aa661ab36e",
+    "id": "2ff7d83e-3857-523d-aa04-a54061d1f3a1",
     "type": "connector",
     "x": 985,
     "y": 670,
     "w": 300,
     "h": 0,
-    "fromId": "c6d5f5ca-99a7-558d-a060-c4655f738add",
-    "toId": "e678e622-3a0c-5a93-acbf-223ed9906f45",
-    "lineAnchors": "outline",
-    "points": [
-     {
-      "x": 0,
-      "y": 0
-     },
-     {
-      "x": 300,
-      "y": 0
-     }
-    ],
-    "lineRoute": "elbow",
-    "lineStartArrow": "none",
-    "lineEndArrow": "arrow",
-    "stroke": "#5b7083",
-    "strokeWidth": 3
-   },
-   {
-    "id": "2ff7d83e-3857-523d-aa04-a54061d1f3a1",
-    "type": "connector",
-    "x": 1285,
-    "y": 408,
-    "w": 300,
-    "h": 262,
     "fromId": "e678e622-3a0c-5a93-acbf-223ed9906f45",
     "toId": "f8155aa6-0590-58a1-a4d3-2c53f596c662",
     "lineAnchors": "outline",
     "points": [
      {
       "x": 0,
-      "y": 262
+      "y": 0
      },
      {
       "x": 300,
@@ -291,12 +283,38 @@
    {
     "id": "6bb84288-dc7d-51a0-a08f-48889ac00bea",
     "type": "connector",
+    "x": 1285,
+    "y": 408,
+    "w": 300,
+    "h": 262,
+    "fromId": "f8155aa6-0590-58a1-a4d3-2c53f596c662",
+    "toId": "99cbaab2-b66b-52a2-a12c-2e555dcfecd3",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 262
+     },
+     {
+      "x": 300,
+      "y": 0
+     }
+    ],
+    "lineRoute": "elbow",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#5b7083",
+    "strokeWidth": 3
+   },
+   {
+    "id": "1711c578-4f44-5a23-a61b-0da8a80baf51",
+    "type": "connector",
     "x": 1585,
     "y": 146,
     "w": 0,
     "h": 262,
-    "fromId": "f8155aa6-0590-58a1-a4d3-2c53f596c662",
-    "toId": "99cbaab2-b66b-52a2-a12c-2e555dcfecd3",
+    "fromId": "99cbaab2-b66b-52a2-a12c-2e555dcfecd3",
+    "toId": "d3d46b10-dee8-5bd0-ad56-ab26b25e063b",
     "lineAnchors": "outline",
     "points": [
      {
@@ -315,14 +333,14 @@
     "strokeWidth": 3
    },
    {
-    "id": "1711c578-4f44-5a23-a61b-0da8a80baf51",
+    "id": "42c0bc6b-ac12-56e8-ad93-e8d039233dc5",
     "type": "connector",
     "x": 1585,
     "y": 146,
     "w": 260,
     "h": 0,
-    "fromId": "99cbaab2-b66b-52a2-a12c-2e555dcfecd3",
-    "toId": "d3d46b10-dee8-5bd0-ad56-ab26b25e063b",
+    "fromId": "d3d46b10-dee8-5bd0-ad56-ab26b25e063b",
+    "toId": "099fcf8c-fd4f-55a0-a517-5384cfb78913",
     "lineAnchors": "outline",
     "points": [
      {
@@ -341,7 +359,7 @@
     "strokeWidth": 3
    },
    {
-    "id": "42c0bc6b-ac12-56e8-ad93-e8d039233dc5",
+    "id": "9a0f8bb0-a74c-5743-ae1d-a197d74c4f5f",
     "type": "frame",
     "x": 0,
     "y": 806,
@@ -356,7 +374,7 @@
     "fontWeight": "bold"
    },
    {
-    "id": "e92babc4-2456-52d8-aec4-0dcd82586583",
+    "id": "869edc98-8a35-502f-a454-e49400ee59ab",
     "type": "ellipse",
     "shape": "ellipse",
     "x": 40,
@@ -370,10 +388,10 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "2cab777b-e6ca-5051-a793-7e03b113cbbc"
+    "frameParentId": "18abf58b-e38a-5137-afa8-ae76e9fafd76"
    },
    {
-    "id": "869edc98-8a35-502f-a454-e49400ee59ab",
+    "id": "6f3a7b87-a2c3-5216-a55b-70b1616e0901",
     "type": "rect",
     "shape": "rounded-rectangle",
     "x": 270,
@@ -387,10 +405,10 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "2cab777b-e6ca-5051-a793-7e03b113cbbc"
+    "frameParentId": "18abf58b-e38a-5137-afa8-ae76e9fafd76"
    },
    {
-    "id": "6f3a7b87-a2c3-5216-a55b-70b1616e0901",
+    "id": "d71d58b1-e264-5588-aaa8-fe027cb4f6de",
     "type": "rect",
     "shape": "rounded-rectangle",
     "x": 270,
@@ -404,10 +422,10 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "18abf58b-e38a-5137-afa8-ae76e9fafd76"
+    "frameParentId": "02348d8d-c46f-540e-a184-4ab5a438773f"
    },
    {
-    "id": "d71d58b1-e264-5588-aaa8-fe027cb4f6de",
+    "id": "aca9bd91-87f3-54f1-a2af-a83c91d95f92",
     "type": "rect",
     "shape": "diamond",
     "x": 540,
@@ -421,10 +439,10 @@
     "textColor": "#1f3547",
     "fontSize": 18,
     "textAlign": "center",
-    "frameParentId": "18abf58b-e38a-5137-afa8-ae76e9fafd76"
+    "frameParentId": "02348d8d-c46f-540e-a184-4ab5a438773f"
    },
    {
-    "id": "aca9bd91-87f3-54f1-a2af-a83c91d95f92",
+    "id": "c6d5f5ca-99a7-558d-a060-c4655f738add",
     "type": "rect",
     "shape": "rounded-rectangle",
     "x": 555,
@@ -438,10 +456,10 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "2cab777b-e6ca-5051-a793-7e03b113cbbc"
+    "frameParentId": "18abf58b-e38a-5137-afa8-ae76e9fafd76"
    },
    {
-    "id": "c6d5f5ca-99a7-558d-a060-c4655f738add",
+    "id": "e678e622-3a0c-5a93-acbf-223ed9906f45",
     "type": "rect",
     "shape": "rounded-rectangle",
     "x": 880,
@@ -455,10 +473,10 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "02348d8d-c46f-540e-a184-4ab5a438773f"
+    "frameParentId": "e92babc4-2456-52d8-aec4-0dcd82586583"
    },
    {
-    "id": "e678e622-3a0c-5a93-acbf-223ed9906f45",
+    "id": "f8155aa6-0590-58a1-a4d3-2c53f596c662",
     "type": "rect",
     "shape": "rounded-rectangle",
     "x": 1180,
@@ -472,10 +490,10 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "02348d8d-c46f-540e-a184-4ab5a438773f"
+    "frameParentId": "e92babc4-2456-52d8-aec4-0dcd82586583"
    },
    {
-    "id": "f8155aa6-0590-58a1-a4d3-2c53f596c662",
+    "id": "99cbaab2-b66b-52a2-a12c-2e555dcfecd3",
     "type": "rect",
     "shape": "rounded-rectangle",
     "x": 1480,
@@ -489,10 +507,10 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "18abf58b-e38a-5137-afa8-ae76e9fafd76"
+    "frameParentId": "02348d8d-c46f-540e-a184-4ab5a438773f"
    },
    {
-    "id": "99cbaab2-b66b-52a2-a12c-2e555dcfecd3",
+    "id": "d3d46b10-dee8-5bd0-ad56-ab26b25e063b",
     "type": "rect",
     "shape": "rounded-rectangle",
     "x": 1480,
@@ -506,10 +524,10 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "2cab777b-e6ca-5051-a793-7e03b113cbbc"
+    "frameParentId": "18abf58b-e38a-5137-afa8-ae76e9fafd76"
    },
    {
-    "id": "d3d46b10-dee8-5bd0-ad56-ab26b25e063b",
+    "id": "099fcf8c-fd4f-55a0-a517-5384cfb78913",
     "type": "ellipse",
     "shape": "ellipse",
     "x": 1760,
@@ -523,10 +541,10 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "2cab777b-e6ca-5051-a793-7e03b113cbbc"
+    "frameParentId": "18abf58b-e38a-5137-afa8-ae76e9fafd76"
    },
    {
-    "id": "9a0f8bb0-a74c-5743-ae1d-a197d74c4f5f",
+    "id": "b23622d0-8c06-5db6-a741-abbdb7cd411f",
     "type": "sticky",
     "x": 32,
     "y": 878,
@@ -534,10 +552,10 @@
     "h": 168,
     "text": "Une attente trop longue",
     "fill": "#c9edcf",
-    "frameParentId": "42c0bc6b-ac12-56e8-ad93-e8d039233dc5"
+    "frameParentId": "9a0f8bb0-a74c-5743-ae1d-a197d74c4f5f"
    },
    {
-    "id": "b23622d0-8c06-5db6-a741-abbdb7cd411f",
+    "id": "1e6bd07a-d2a9-50ce-adaf-0feaa2103e89",
     "type": "sticky",
     "x": 224,
     "y": 878,
@@ -545,10 +563,10 @@
     "h": 168,
     "text": "Une étape en double",
     "fill": "#c9edcf",
-    "frameParentId": "42c0bc6b-ac12-56e8-ad93-e8d039233dc5"
+    "frameParentId": "9a0f8bb0-a74c-5743-ae1d-a197d74c4f5f"
    },
    {
-    "id": "1e6bd07a-d2a9-50ce-adaf-0feaa2103e89",
+    "id": "010263d1-f8dc-5c4c-a880-7ea35ac9729b",
     "type": "sticky",
     "x": 416,
     "y": 878,
@@ -556,10 +574,10 @@
     "h": 168,
     "text": "Une pièce déjà connue",
     "fill": "#c9edcf",
-    "frameParentId": "42c0bc6b-ac12-56e8-ad93-e8d039233dc5"
+    "frameParentId": "9a0f8bb0-a74c-5743-ae1d-a197d74c4f5f"
    },
    {
-    "id": "010263d1-f8dc-5c4c-a880-7ea35ac9729b",
+    "id": "039a3fbe-8111-5376-aa0a-8c6e0bfebe14",
     "type": "sticky",
     "x": 608,
     "y": 878,
@@ -567,10 +585,10 @@
     "h": 168,
     "text": "",
     "fill": "#c9edcf",
-    "frameParentId": "42c0bc6b-ac12-56e8-ad93-e8d039233dc5"
+    "frameParentId": "9a0f8bb0-a74c-5743-ae1d-a197d74c4f5f"
    },
    {
-    "id": "039a3fbe-8111-5376-aa0a-8c6e0bfebe14",
+    "id": "ffba76a0-4b9e-5a81-ab22-1f07ef1230ec",
     "type": "sticky",
     "x": 800,
     "y": 878,
@@ -578,10 +596,10 @@
     "h": 168,
     "text": "",
     "fill": "#c9edcf",
-    "frameParentId": "42c0bc6b-ac12-56e8-ad93-e8d039233dc5"
+    "frameParentId": "9a0f8bb0-a74c-5743-ae1d-a197d74c4f5f"
    },
    {
-    "id": "ffba76a0-4b9e-5a81-ab22-1f07ef1230ec",
+    "id": "7ae4b087-70e4-56e4-a431-99e2979f1bce",
     "type": "sticky",
     "x": 992,
     "y": 878,
@@ -589,10 +607,10 @@
     "h": 168,
     "text": "",
     "fill": "#c9edcf",
-    "frameParentId": "42c0bc6b-ac12-56e8-ad93-e8d039233dc5"
+    "frameParentId": "9a0f8bb0-a74c-5743-ae1d-a197d74c4f5f"
    },
    {
-    "id": "7ae4b087-70e4-56e4-a431-99e2979f1bce",
+    "id": "1ed91e79-e44b-5a37-afd7-47ccf68375cf",
     "type": "sticky",
     "x": 1184,
     "y": 878,
@@ -600,10 +618,10 @@
     "h": 168,
     "text": "",
     "fill": "#c9edcf",
-    "frameParentId": "42c0bc6b-ac12-56e8-ad93-e8d039233dc5"
+    "frameParentId": "9a0f8bb0-a74c-5743-ae1d-a197d74c4f5f"
    },
    {
-    "id": "1ed91e79-e44b-5a37-afd7-47ccf68375cf",
+    "id": "5b72370b-f9e1-5872-a423-13276f474c39",
     "type": "sticky",
     "x": 1376,
     "y": 878,
@@ -611,10 +629,10 @@
     "h": 168,
     "text": "",
     "fill": "#c9edcf",
-    "frameParentId": "42c0bc6b-ac12-56e8-ad93-e8d039233dc5"
+    "frameParentId": "9a0f8bb0-a74c-5743-ae1d-a197d74c4f5f"
    },
    {
-    "id": "5b72370b-f9e1-5872-a423-13276f474c39",
+    "id": "d96b79e2-9043-5bac-aa72-2f096926fa2d",
     "type": "sticky",
     "x": 1568,
     "y": 878,
@@ -622,7 +640,7 @@
     "h": 168,
     "text": "",
     "fill": "#c9edcf",
-    "frameParentId": "42c0bc6b-ac12-56e8-ad93-e8d039233dc5"
+    "frameParentId": "9a0f8bb0-a74c-5743-ae1d-a197d74c4f5f"
    }
   ]
  }

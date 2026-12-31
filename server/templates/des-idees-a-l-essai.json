@@ -3,6 +3,7 @@
  "version": 3,
  "name": "Des idées à l’essai",
  "description": "Une question, des idées en nombre, puis le plus petit essai à lancer cette semaine.",
+ "guide": "1 h · 4 à 10 personnes",
  "category": "ideas",
  "also": [
   "design-thinking"
@@ -14,7 +15,7 @@
     "id": "441c4f6e-cbe2-5af2-8c5c-76429e6fdbc4",
     "type": "text",
     "x": 0,
-    "y": -160,
+    "y": -220,
     "w": 1880,
     "h": 72,
     "text": "Des idées à l’essai",
@@ -25,11 +26,28 @@
     "id": "dd224bf5-185f-598e-bb3f-755f32905b50",
     "type": "text",
     "x": 0,
-    "y": -78,
+    "y": -138,
     "w": 1880,
     "h": 40,
     "text": "Partez d’une question précise, proposez sans juger, puis gardez ce qui peut se tester en une semaine.",
     "fontSize": 22
+   },
+   {
+    "id": "ce72a571-3e84-5f6b-aafc-e5aaf095c980",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -84,
+    "w": 258,
+    "h": 44,
+    "text": "1 h · 4 à 10 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
    },
    {
     "id": "f0e796ff-2492-5643-b740-bd24fa2552ac",

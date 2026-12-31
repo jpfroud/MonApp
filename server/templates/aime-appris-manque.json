@@ -1,0 +1,572 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Aimé, appris, manqué, souhaité",
+ "description": "Quatre regards sur une période de travail, puis les trois décisions qui en sortent.",
+ "category": "reviewing",
+ "also": [
+  "agile"
+ ],
+ "guide": "45 min à 1 h · 4 à 10 personnes",
+ "keywords": "rétrospective 4l rétro itération équipe apprentissage",
+ "scene": {
+  "objects": [
+   {
+    "id": "275859ba-35e1-57e1-a606-c5ebe01af92b",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1984,
+    "h": 80,
+    "text": "Aimé, appris, manqué, souhaité",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "18f2e3eb-85d2-579b-a21f-5df14a9c3509",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1984,
+    "h": 37,
+    "text": "Deux minutes par colonne, en silence. Lisez ensuite tout haut, puis rapprochez les post-it qui se répondent.",
+    "fontSize": 24
+   },
+   {
+    "id": "454d6436-5e0b-5d7c-a6c8-049a96a0823e",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 344,
+    "h": 44,
+    "text": "45 min à 1 h · 4 à 10 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "51c7c910-752b-53be-a7bc-5b2f8813a511",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": 0,
+    "w": 400,
+    "h": 60,
+    "text": "Ce qui m’a donné de l’énergie",
+    "fill": "#f1faf2",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 2,
+    "textColor": "#1d5b2c",
+    "fontSize": 20,
+    "textAlign": "center"
+   },
+   {
+    "id": "c92b17ee-16fb-5775-ac85-060a153a24f5",
+    "type": "frame",
+    "x": 0,
+    "y": 137,
+    "w": 400,
+    "h": 592,
+    "text": "Aimé",
+    "fill": "#f1faf2",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "c8dcc089-8889-5073-a3d4-085b21e560c3",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 528,
+    "y": 0,
+    "w": 400,
+    "h": 60,
+    "text": "Ce que je sais maintenant faire",
+    "fill": "#f0f6fe",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#143f78",
+    "fontSize": 20,
+    "textAlign": "center"
+   },
+   {
+    "id": "625fec72-c0cd-58b5-a70d-caf670c94e3d",
+    "type": "frame",
+    "x": 528,
+    "y": 137,
+    "w": 400,
+    "h": 592,
+    "text": "Appris",
+    "fill": "#f0f6fe",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "ee867cf8-7ea3-57ff-abe9-91142b3f116d",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1056,
+    "y": 0,
+    "w": 400,
+    "h": 60,
+    "text": "Ce qui nous a fait défaut",
+    "fill": "#fdf3f6",
+    "stroke": "#c2255c",
+    "strokeWidth": 2,
+    "textColor": "#8a1c46",
+    "fontSize": 20,
+    "textAlign": "center"
+   },
+   {
+    "id": "0b37f1bd-63ce-5ff1-a8c6-34a4dd23df5b",
+    "type": "frame",
+    "x": 1056,
+    "y": 137,
+    "w": 400,
+    "h": 592,
+    "text": "Manqué",
+    "fill": "#fdf3f6",
+    "stroke": "#f9d3e0",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "b7a30867-8bb6-56e4-a7dd-9ff9ba5dfcd4",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1584,
+    "y": 0,
+    "w": 400,
+    "h": 60,
+    "text": "Ce que j’aimerais voir demain",
+    "fill": "#f7f3fd",
+    "stroke": "#6f45c9",
+    "strokeWidth": 2,
+    "textColor": "#4a2a8c",
+    "fontSize": 20,
+    "textAlign": "center"
+   },
+   {
+    "id": "da5e20dd-3481-5dd7-ad0b-d7b95c47f2b6",
+    "type": "frame",
+    "x": 1584,
+    "y": 137,
+    "w": 400,
+    "h": 592,
+    "text": "Souhaité",
+    "fill": "#f7f3fd",
+    "stroke": "#e2d6f9",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "5f4bd849-addb-5bf7-a31e-2ea0c02a4991",
+    "type": "table",
+    "x": 0,
+    "y": 769,
+    "w": 1984,
+    "h": 260,
+    "text": "canevif/table\n[[\"Ce que nous décidons\",\"Qui s’en charge\",\"Pour quand\"],[\"Une action, pas une intention\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 1344
+     },
+     {
+      "x": 2304257,
+      "y": 340
+     },
+     {
+      "x": 2304513,
+      "y": 300
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 68
+     },
+     {
+      "x": 2330113,
+      "y": 68
+     },
+     {
+      "x": 2330369,
+      "y": 68
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 5992579
+     },
+     {
+      "x": 511,
+      "y": 5992579
+     },
+     {
+      "x": 767,
+      "y": 5992579
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "3f89ee55-1b79-58a1-aec0-44d72087949e",
+    "type": "sticky",
+    "x": 20,
+    "y": 157,
+    "w": 168,
+    "h": 168,
+    "text": "La revue à deux le jeudi",
+    "fill": "#c9edcf",
+    "frameParentId": "c92b17ee-16fb-5775-ac85-060a153a24f5"
+   },
+   {
+    "id": "62a23bd6-feb3-5d52-a34b-c8dd7db07083",
+    "type": "sticky",
+    "x": 212,
+    "y": 157,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "c92b17ee-16fb-5775-ac85-060a153a24f5"
+   },
+   {
+    "id": "a255b1ff-3ac9-59f9-a79c-b1b0ba84a5b3",
+    "type": "sticky",
+    "x": 20,
+    "y": 349,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "c92b17ee-16fb-5775-ac85-060a153a24f5"
+   },
+   {
+    "id": "e0c3c15f-8188-589c-af27-9ce6e24d1b10",
+    "type": "sticky",
+    "x": 212,
+    "y": 349,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "c92b17ee-16fb-5775-ac85-060a153a24f5"
+   },
+   {
+    "id": "a5ac7cc1-8deb-534a-a51c-21eae64990d2",
+    "type": "sticky",
+    "x": 20,
+    "y": 541,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "c92b17ee-16fb-5775-ac85-060a153a24f5"
+   },
+   {
+    "id": "0cd7c379-c87d-5b17-a2dc-b6405a5f948c",
+    "type": "sticky",
+    "x": 212,
+    "y": 541,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "c92b17ee-16fb-5775-ac85-060a153a24f5"
+   },
+   {
+    "id": "bacf0248-bd08-52bb-a343-1616003ef7c2",
+    "type": "sticky",
+    "x": 548,
+    "y": 157,
+    "w": 168,
+    "h": 168,
+    "text": "Demander l’avis des usagers plus tôt",
+    "fill": "#cfe4fb",
+    "frameParentId": "625fec72-c0cd-58b5-a70d-caf670c94e3d"
+   },
+   {
+    "id": "a1d6f4b7-610e-5b8a-a477-b83599eb1653",
+    "type": "sticky",
+    "x": 740,
+    "y": 157,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "625fec72-c0cd-58b5-a70d-caf670c94e3d"
+   },
+   {
+    "id": "eb4c35ed-3676-558a-a5dd-03aa4dd9ff2d",
+    "type": "sticky",
+    "x": 548,
+    "y": 349,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "625fec72-c0cd-58b5-a70d-caf670c94e3d"
+   },
+   {
+    "id": "4e79a876-4530-5573-a5ff-c71d92a498b8",
+    "type": "sticky",
+    "x": 740,
+    "y": 349,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "625fec72-c0cd-58b5-a70d-caf670c94e3d"
+   },
+   {
+    "id": "724544c1-2d8a-55b9-ac33-2a0a4ee94f1f",
+    "type": "sticky",
+    "x": 548,
+    "y": 541,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "625fec72-c0cd-58b5-a70d-caf670c94e3d"
+   },
+   {
+    "id": "292feb55-20d5-52a8-a734-7f16d65d5017",
+    "type": "sticky",
+    "x": 740,
+    "y": 541,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "625fec72-c0cd-58b5-a70d-caf670c94e3d"
+   },
+   {
+    "id": "1840cc1b-d79e-517e-a250-39000a19f120",
+    "type": "sticky",
+    "x": 1076,
+    "y": 157,
+    "w": 168,
+    "h": 168,
+    "text": "Un environnement d’essai stable",
+    "fill": "#f9d3e0",
+    "frameParentId": "0b37f1bd-63ce-5ff1-a8c6-34a4dd23df5b"
+   },
+   {
+    "id": "0fad1ddc-37f2-5ac6-ad95-094de091bb8d",
+    "type": "sticky",
+    "x": 1268,
+    "y": 157,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "0b37f1bd-63ce-5ff1-a8c6-34a4dd23df5b"
+   },
+   {
+    "id": "9ccf6b99-597f-5a6b-a1a2-4fabdcfdd068",
+    "type": "sticky",
+    "x": 1076,
+    "y": 349,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "0b37f1bd-63ce-5ff1-a8c6-34a4dd23df5b"
+   },
+   {
+    "id": "a2054d19-9dd0-5cfd-adec-54dbf7f53a81",
+    "type": "sticky",
+    "x": 1268,
+    "y": 349,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "0b37f1bd-63ce-5ff1-a8c6-34a4dd23df5b"
+   },
+   {
+    "id": "61306974-e394-596e-a141-d453870a7b87",
+    "type": "sticky",
+    "x": 1076,
+    "y": 541,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "0b37f1bd-63ce-5ff1-a8c6-34a4dd23df5b"
+   },
+   {
+    "id": "7af97b43-81b5-5dc4-aedc-65846ee429a8",
+    "type": "sticky",
+    "x": 1268,
+    "y": 541,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "0b37f1bd-63ce-5ff1-a8c6-34a4dd23df5b"
+   },
+   {
+    "id": "adc76d4b-bc7a-5e00-a20f-399b151bda45",
+    "type": "sticky",
+    "x": 1604,
+    "y": 157,
+    "w": 168,
+    "h": 168,
+    "text": "Une journée sans réunion",
+    "fill": "#e2d6f9",
+    "frameParentId": "da5e20dd-3481-5dd7-ad0b-d7b95c47f2b6"
+   },
+   {
+    "id": "aa8941a3-3405-5652-ac86-7216dd9ca95b",
+    "type": "sticky",
+    "x": 1796,
+    "y": 157,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "da5e20dd-3481-5dd7-ad0b-d7b95c47f2b6"
+   },
+   {
+    "id": "148f4e08-80f4-5ebc-af83-820f12317c6d",
+    "type": "sticky",
+    "x": 1604,
+    "y": 349,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "da5e20dd-3481-5dd7-ad0b-d7b95c47f2b6"
+   },
+   {
+    "id": "e2233879-618d-5ee9-abe9-714880c8f9dd",
+    "type": "sticky",
+    "x": 1796,
+    "y": 349,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "da5e20dd-3481-5dd7-ad0b-d7b95c47f2b6"
+   },
+   {
+    "id": "904034b8-ee6a-5c58-a15a-cd98dc47258c",
+    "type": "sticky",
+    "x": 1604,
+    "y": 541,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "da5e20dd-3481-5dd7-ad0b-d7b95c47f2b6"
+   },
+   {
+    "id": "144f9b38-453a-5800-aa55-c165b7f232f3",
+    "type": "sticky",
+    "x": 1796,
+    "y": 541,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "da5e20dd-3481-5dd7-ad0b-d7b95c47f2b6"
+   }
+  ],
+  "gridAreas": [
+   {
+    "objectId": "c92b17ee-16fb-5775-ac85-060a153a24f5",
+    "noteIds": [
+     "3f89ee55-1b79-58a1-aec0-44d72087949e",
+     "62a23bd6-feb3-5d52-a34b-c8dd7db07083",
+     "a255b1ff-3ac9-59f9-a79c-b1b0ba84a5b3",
+     "e0c3c15f-8188-589c-af27-9ce6e24d1b10",
+     "a5ac7cc1-8deb-534a-a51c-21eae64990d2",
+     "0cd7c379-c87d-5b17-a2dc-b6405a5f948c"
+    ]
+   },
+   {
+    "objectId": "625fec72-c0cd-58b5-a70d-caf670c94e3d",
+    "noteIds": [
+     "bacf0248-bd08-52bb-a343-1616003ef7c2",
+     "a1d6f4b7-610e-5b8a-a477-b83599eb1653",
+     "eb4c35ed-3676-558a-a5dd-03aa4dd9ff2d",
+     "4e79a876-4530-5573-a5ff-c71d92a498b8",
+     "724544c1-2d8a-55b9-ac33-2a0a4ee94f1f",
+     "292feb55-20d5-52a8-a734-7f16d65d5017"
+    ]
+   },
+   {
+    "objectId": "0b37f1bd-63ce-5ff1-a8c6-34a4dd23df5b",
+    "noteIds": [
+     "1840cc1b-d79e-517e-a250-39000a19f120",
+     "0fad1ddc-37f2-5ac6-ad95-094de091bb8d",
+     "9ccf6b99-597f-5a6b-a1a2-4fabdcfdd068",
+     "a2054d19-9dd0-5cfd-adec-54dbf7f53a81",
+     "61306974-e394-596e-a141-d453870a7b87",
+     "7af97b43-81b5-5dc4-aedc-65846ee429a8"
+    ]
+   },
+   {
+    "objectId": "da5e20dd-3481-5dd7-ad0b-d7b95c47f2b6",
+    "noteIds": [
+     "adc76d4b-bc7a-5e00-a20f-399b151bda45",
+     "aa8941a3-3405-5652-ac86-7216dd9ca95b",
+     "148f4e08-80f4-5ebc-af83-820f12317c6d",
+     "e2233879-618d-5ee9-abe9-714880c8f9dd",
+     "904034b8-ee6a-5c58-a15a-cd98dc47258c",
+     "144f9b38-453a-5800-aa55-c165b7f232f3"
+    ]
+   }
+  ]
+ }
+}

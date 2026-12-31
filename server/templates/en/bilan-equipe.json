@@ -1,6 +1,7 @@
 {
  "name": "Team retrospective",
  "description": "Four questions to look back on a stretch of work and choose one thing to try next.",
+ "guide": "45 min to 1 h · 4–10 people",
  "keywords": "retro continuous improvement",
  "texts": {
   "Bilan d’équipe": "Team retrospective",
@@ -12,6 +13,7 @@
   "Ce que nous avons appris": "What we learned",
   "Ce que l’on ferait autrement": "What we’d do differently",
   "Ce que nous essayons ensuite": "What we’ll try next",
-  "Un essai, qui le lance, quand on en reparle": "One thing to try, who starts it, when we check in"
+  "Un essai, qui le lance, quand on en reparle": "One thing to try, who starts it, when we check in",
+  "45 min à 1 h · 4 à 10 personnes": "45 min to 1 h · 4–10 people"
  }
 }

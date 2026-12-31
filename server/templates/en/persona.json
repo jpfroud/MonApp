@@ -1,10 +1,12 @@
 {
  "name": "Persona",
  "description": "A portrait of a typical user, based on interviews, to keep in mind when deciding.",
+ "guide": "45 min · 2–6 people",
  "keywords": "profile user portrait archetype customer needs",
  "texts": {
   "Persona": "Persona",
   "Un personnage inventé, mais des besoins réels : appuyez chaque ligne sur au moins deux entretiens.": "A made-up character with real needs: back up each line with at least two interviews.",
+  "45 min · 2 à 6 personnes": "45 min · 2–6 people",
   "Qui est-ce ?": "Who is it?",
   "Un prénom, un âge": "A first name, an age",
   "Sa situation": "Situation",

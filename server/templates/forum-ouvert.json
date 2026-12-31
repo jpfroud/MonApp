@@ -1,0 +1,540 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Forum ouvert",
+ "description": "Les participants proposent eux-mêmes les ateliers, les inscrivent dans la grille et vont là où ils sont utiles.",
+ "category": "meetings",
+ "also": [
+  "ideas"
+ ],
+ "guide": "2 h à 4 h · 15 à 100 personnes",
+ "keywords": "open space marché aux ateliers grille événement séminaire grand groupe",
+ "scene": {
+  "objects": [
+   {
+    "id": "5b28f79e-a2bf-511b-a569-dfca29b425e6",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 2000,
+    "h": 80,
+    "text": "Forum ouvert",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "35b4209a-6a77-56d9-a396-b21455488892",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 2000,
+    "h": 37,
+    "text": "Une grande question, des sujets proposés sur place. Qui propose un atelier l’ouvre et note ce qui s’y dit.",
+    "fontSize": 24
+   },
+   {
+    "id": "66bc4e50-72c7-52d7-a5d3-d3e084f005e4",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 331,
+    "h": 44,
+    "text": "2 h à 4 h · 15 à 100 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "a7d3e644-351f-58c7-a79c-ce00c4c53de5",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": 0,
+    "w": 2000,
+    "h": 96,
+    "text": "Notre question : comment rendre nos services plus simples d’ici un an ?",
+    "fill": "#6f45c9",
+    "stroke": "#6f45c9",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 30,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "53299739-c00b-575b-a117-217e4e5a7b09",
+    "type": "frame",
+    "x": 0,
+    "y": 181,
+    "w": 400,
+    "h": 784,
+    "text": "Ateliers proposés",
+    "fill": "#fffbe6",
+    "stroke": "#fff2a8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "9a960a41-1a41-591f-ad56-f22c2030feb8",
+    "type": "frame",
+    "x": 432,
+    "y": 128,
+    "w": 1568,
+    "h": 837,
+    "text": "Le programme",
+    "fill": "#f0f6fe",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "45d25944-a625-5609-aaa0-ff7923fbc6f9",
+    "type": "table",
+    "x": 456,
+    "y": 200,
+    "w": 1520,
+    "h": 741.0000000000001,
+    "text": "canevif/table\n[[\"Horaire\",\"Salle A\",\"Salle B\",\"Salle C\",\"Le jardin\"],[\"10 h 00\",\"\",\"\",\"\",\"\"],[\"11 h 00\",\"\",\"\",\"\",\"\"],[\"14 h 00\",\"\",\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 180
+     },
+     {
+      "x": 2304257,
+      "y": 335
+     },
+     {
+      "x": 2304513,
+      "y": 335
+     },
+     {
+      "x": 2304769,
+      "y": 335
+     },
+     {
+      "x": 2305025,
+      "y": 335
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 228
+     },
+     {
+      "x": 2330113,
+      "y": 228
+     },
+     {
+      "x": 2330369,
+      "y": 228
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 1861058
+     },
+     {
+      "x": 511,
+      "y": 1861058
+     },
+     {
+      "x": 767,
+      "y": 1861058
+     },
+     {
+      "x": 1023,
+      "y": 1861058
+     },
+     {
+      "x": 1279,
+      "y": 1861058
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1032
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1032
+     },
+     {
+      "x": 2561023,
+      "y": 16777215
+     },
+     {
+      "x": 5120769,
+      "y": 1032
+     },
+     {
+      "x": 2561279,
+      "y": 16777215
+     },
+     {
+      "x": 5121025,
+      "y": 1032
+     },
+     {
+      "x": 5145601,
+      "y": 1024
+     },
+     {
+      "x": 5145857,
+      "y": 8
+     },
+     {
+      "x": 5146113,
+      "y": 8
+     },
+     {
+      "x": 5146369,
+      "y": 8
+     },
+     {
+      "x": 5146625,
+      "y": 8
+     },
+     {
+      "x": 5171201,
+      "y": 1024
+     },
+     {
+      "x": 5171457,
+      "y": 8
+     },
+     {
+      "x": 5171713,
+      "y": 8
+     },
+     {
+      "x": 5171969,
+      "y": 8
+     },
+     {
+      "x": 5172225,
+      "y": 8
+     },
+     {
+      "x": 5196801,
+      "y": 1024
+     },
+     {
+      "x": 5197057,
+      "y": 8
+     },
+     {
+      "x": 5197313,
+      "y": 8
+     },
+     {
+      "x": 5197569,
+      "y": 8
+     },
+     {
+      "x": 5197825,
+      "y": 8
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547",
+    "frameParentId": "9a960a41-1a41-591f-ad56-f22c2030feb8"
+   },
+   {
+    "id": "251481c3-6b7f-57c1-a9e8-2222d08259fa",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": 997,
+    "w": 482,
+    "h": 110,
+    "text": "Les personnes présentes sont les bonnes.",
+    "fill": "#f1faf2",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 2,
+    "textColor": "#1d5b2c",
+    "fontSize": 22,
+    "textAlign": "center"
+   },
+   {
+    "id": "fae173de-9235-57a0-a0b4-444822886bbc",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 506,
+    "y": 997,
+    "w": 482,
+    "h": 110,
+    "text": "Cela commence quand cela commence.",
+    "fill": "#ecfaf8",
+    "stroke": "#0e7a6f",
+    "strokeWidth": 2,
+    "textColor": "#0b544c",
+    "fontSize": 22,
+    "textAlign": "center"
+   },
+   {
+    "id": "a2f3a47d-2ad3-5c0c-af15-68ec532282c3",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1012,
+    "y": 997,
+    "w": 482,
+    "h": 110,
+    "text": "Vous n’apprenez rien, n’apportez rien ? Changez d’atelier.",
+    "fill": "#fdf3f6",
+    "stroke": "#c2255c",
+    "strokeWidth": 2,
+    "textColor": "#8a1c46",
+    "fontSize": 22,
+    "textAlign": "center"
+   },
+   {
+    "id": "caaffd51-08c4-592e-a9da-a33ef1b16670",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1518,
+    "y": 997,
+    "w": 482,
+    "h": 110,
+    "text": "Quand c’est fini, c’est fini.",
+    "fill": "#fff5eb",
+    "stroke": "#c25700",
+    "strokeWidth": 2,
+    "textColor": "#7a3b00",
+    "fontSize": 22,
+    "textAlign": "center"
+   },
+   {
+    "id": "6387c482-53ca-5a6a-ad4d-8067b7f57f23",
+    "type": "table",
+    "x": 0,
+    "y": 1139,
+    "w": 2000,
+    "h": 296,
+    "text": "canevif/table\n[[\"Atelier\",\"Ce qui en ressort\",\"La suite, et qui la mène\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 420
+     },
+     {
+      "x": 2304257,
+      "y": 900
+     },
+     {
+      "x": 2304513,
+      "y": 680
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 80
+     },
+     {
+      "x": 2330113,
+      "y": 80
+     },
+     {
+      "x": 2330369,
+      "y": 80
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 5992579
+     },
+     {
+      "x": 511,
+      "y": 5992579
+     },
+     {
+      "x": 767,
+      "y": 5992579
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "e84be1f1-ad71-5c10-a968-af4f486c2c70",
+    "type": "sticky",
+    "x": 20,
+    "y": 201,
+    "w": 168,
+    "h": 168,
+    "text": "Un titre et votre prénom",
+    "fill": "#fff2a8",
+    "frameParentId": "53299739-c00b-575b-a117-217e4e5a7b09"
+   },
+   {
+    "id": "2231c37a-6b83-5c71-a2a3-71b855e22a27",
+    "type": "sticky",
+    "x": 212,
+    "y": 201,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "53299739-c00b-575b-a117-217e4e5a7b09"
+   },
+   {
+    "id": "cff58d6b-2227-52f5-a0d5-5a4ee093d220",
+    "type": "sticky",
+    "x": 20,
+    "y": 393,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "53299739-c00b-575b-a117-217e4e5a7b09"
+   },
+   {
+    "id": "3360b649-f172-5727-a6c9-2fa5d7f1551f",
+    "type": "sticky",
+    "x": 212,
+    "y": 393,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "53299739-c00b-575b-a117-217e4e5a7b09"
+   },
+   {
+    "id": "b0dd64c2-93f0-52da-a9df-da1d935bc299",
+    "type": "sticky",
+    "x": 20,
+    "y": 585,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "53299739-c00b-575b-a117-217e4e5a7b09"
+   },
+   {
+    "id": "a5b9f5b7-43f7-5d6e-a041-1097cd9bc6e7",
+    "type": "sticky",
+    "x": 212,
+    "y": 585,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "53299739-c00b-575b-a117-217e4e5a7b09"
+   },
+   {
+    "id": "7bd9408d-b27f-5387-a51a-9aab4e18fe0d",
+    "type": "sticky",
+    "x": 20,
+    "y": 777,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "53299739-c00b-575b-a117-217e4e5a7b09"
+   },
+   {
+    "id": "c37cdcfc-72b7-520d-a8da-5aa725e6581b",
+    "type": "sticky",
+    "x": 212,
+    "y": 777,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "53299739-c00b-575b-a117-217e4e5a7b09"
+   },
+   {
+    "id": "43e5c821-09e6-5983-a9bd-e9559b5e0b67",
+    "type": "sticky",
+    "x": 720,
+    "y": 272,
+    "w": 168,
+    "h": 168,
+    "text": "Glissez un atelier dans une case",
+    "fill": "#fff2a8",
+    "frameParentId": "9a960a41-1a41-591f-ad56-f22c2030feb8"
+   }
+  ],
+  "gridAreas": [
+   {
+    "objectId": "53299739-c00b-575b-a117-217e4e5a7b09",
+    "noteIds": [
+     "e84be1f1-ad71-5c10-a968-af4f486c2c70",
+     "2231c37a-6b83-5c71-a2a3-71b855e22a27",
+     "cff58d6b-2227-52f5-a0d5-5a4ee093d220",
+     "3360b649-f172-5727-a6c9-2fa5d7f1551f",
+     "b0dd64c2-93f0-52da-a9df-da1d935bc299",
+     "a5b9f5b7-43f7-5d6e-a041-1097cd9bc6e7",
+     "7bd9408d-b27f-5387-a51a-9aab4e18fe0d",
+     "c37cdcfc-72b7-520d-a8da-5aa725e6581b"
+    ]
+   }
+  ]
+ }
+}

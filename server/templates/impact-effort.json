@@ -9,6 +9,7 @@
   "agile",
   "project"
  ],
+ "guide": "30 à 45 min · 3 à 8 personnes",
  "keywords": "matrice priorités gains rapides valeur coût 2x2 décider",
  "scene": {
   "objects": [
@@ -16,7 +17,7 @@
     "id": "a72a369e-6e76-595f-ac17-2e625e89e20b",
     "type": "text",
     "x": 0,
-    "y": -165,
+    "y": -229,
     "w": 1888,
     "h": 80,
     "text": "Impact et effort",
@@ -27,7 +28,7 @@
     "id": "b2d4e6ac-46cb-5aba-a3d6-619089b1d637",
     "type": "text",
     "x": 0,
-    "y": -81,
+    "y": -145,
     "w": 1888,
     "h": 37,
     "text": "Placez d’abord chaque idée de bas en haut selon son impact, puis de gauche à droite selon l’effort. Comparez, ne notez pas.",
@@ -35,6 +36,23 @@
    },
    {
     "id": "cdca7456-8a68-5939-a07c-09ed9fa34021",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 327,
+    "h": 44,
+    "text": "30 à 45 min · 3 à 8 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "57dea78d-e69b-5c32-aff2-edaccec0949a",
     "type": "frame",
     "x": 0,
     "y": 53,
@@ -49,7 +67,7 @@
     "fontWeight": "bold"
    },
    {
-    "id": "62f4f47c-da1b-5e50-ab18-08fe2a3e71e8",
+    "id": "e63259bf-97f1-5d07-a18a-0d76f91539ae",
     "type": "frame",
     "x": 640,
     "y": 0,
@@ -64,7 +82,7 @@
     "fontWeight": "bold"
    },
    {
-    "id": "885b1d1d-53a1-50c2-af01-d353f5b4176a",
+    "id": "c2ff92f2-ec85-510a-a5ee-a2985d493798",
     "type": "frame",
     "x": 1276,
     "y": 0,
@@ -79,7 +97,7 @@
     "fontWeight": "bold"
    },
    {
-    "id": "e5eec971-9d05-5bc7-a5cd-3d5eba008ad3",
+    "id": "ec0c220a-0c79-57c4-a3f9-ad9b99f2f54c",
     "type": "frame",
     "x": 640,
     "y": 484,
@@ -94,7 +112,7 @@
     "fontWeight": "bold"
    },
    {
-    "id": "936004c1-e763-5a77-a898-108a1753d38e",
+    "id": "af5f26f5-65f5-53d1-a507-450f1abebbce",
     "type": "frame",
     "x": 1276,
     "y": 484,
@@ -109,7 +127,7 @@
     "fontWeight": "bold"
    },
    {
-    "id": "cae5c18e-2d59-57b5-acfa-c777804b11f3",
+    "id": "b1e1b971-e3b2-5597-a7ad-bde18171f4bb",
     "type": "line",
     "x": 640,
     "y": 972,
@@ -131,7 +149,7 @@
     "lineEndArrow": "arrow"
    },
    {
-    "id": "b1e1b971-e3b2-5597-a7ad-bde18171f4bb",
+    "id": "1cdeddcf-450e-5978-a159-1ed9bb7e96bb",
     "type": "text",
     "x": 640,
     "y": 984,
@@ -143,7 +161,7 @@
     "textAlign": "center"
    },
    {
-    "id": "1cdeddcf-450e-5978-a159-1ed9bb7e96bb",
+    "id": "83a9a273-9faf-5c41-a133-b8a1ea3e84f7",
     "type": "line",
     "x": 612,
     "y": 0,
@@ -165,7 +183,7 @@
     "lineEndArrow": "arrow"
    },
    {
-    "id": "83a9a273-9faf-5c41-a133-b8a1ea3e84f7",
+    "id": "5b62d370-3cd2-592e-aa6a-f74fdc5404de",
     "type": "text",
     "x": 450,
     "y": 436,
@@ -177,7 +195,7 @@
     "textAlign": "right"
    },
    {
-    "id": "57dea78d-e69b-5c32-aff2-edaccec0949a",
+    "id": "dc20abc1-3318-5ddc-a778-222ac1499389",
     "type": "sticky",
     "x": 20,
     "y": 73,
@@ -185,10 +203,10 @@
     "h": 168,
     "text": "Une idée par post-it",
     "fill": "#fff2a8",
-    "frameParentId": "cdca7456-8a68-5939-a07c-09ed9fa34021"
+    "frameParentId": "57dea78d-e69b-5c32-aff2-edaccec0949a"
    },
    {
-    "id": "dc20abc1-3318-5ddc-a778-222ac1499389",
+    "id": "957a04cc-de91-5a6a-a9bc-2aae583c4d34",
     "type": "sticky",
     "x": 212,
     "y": 73,
@@ -196,76 +214,76 @@
     "h": 168,
     "text": "",
     "fill": "#fff2a8",
-    "frameParentId": "cdca7456-8a68-5939-a07c-09ed9fa34021"
-   },
-   {
-    "id": "957a04cc-de91-5a6a-a9bc-2aae583c4d34",
-    "type": "sticky",
-    "x": 20,
-    "y": 265,
-    "w": 168,
-    "h": 168,
-    "text": "",
-    "fill": "#fff2a8",
-    "frameParentId": "cdca7456-8a68-5939-a07c-09ed9fa34021"
+    "frameParentId": "57dea78d-e69b-5c32-aff2-edaccec0949a"
    },
    {
     "id": "ce00b4e6-5394-581f-afed-7e754ae30be5",
     "type": "sticky",
+    "x": 20,
+    "y": 265,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "57dea78d-e69b-5c32-aff2-edaccec0949a"
+   },
+   {
+    "id": "7a9bd160-f07a-5385-ab48-379d7db5d53d",
+    "type": "sticky",
     "x": 212,
     "y": 265,
     "w": 168,
     "h": 168,
     "text": "",
     "fill": "#fff2a8",
-    "frameParentId": "cdca7456-8a68-5939-a07c-09ed9fa34021"
-   },
-   {
-    "id": "7a9bd160-f07a-5385-ab48-379d7db5d53d",
-    "type": "sticky",
-    "x": 20,
-    "y": 457,
-    "w": 168,
-    "h": 168,
-    "text": "",
-    "fill": "#fff2a8",
-    "frameParentId": "cdca7456-8a68-5939-a07c-09ed9fa34021"
+    "frameParentId": "57dea78d-e69b-5c32-aff2-edaccec0949a"
    },
    {
     "id": "c9d42408-079b-56c1-a3c7-abd31e6030b2",
     "type": "sticky",
+    "x": 20,
+    "y": 457,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "57dea78d-e69b-5c32-aff2-edaccec0949a"
+   },
+   {
+    "id": "c4495a7e-8abb-5965-a4e6-162896b94ff1",
+    "type": "sticky",
     "x": 212,
     "y": 457,
     "w": 168,
     "h": 168,
     "text": "",
     "fill": "#fff2a8",
-    "frameParentId": "cdca7456-8a68-5939-a07c-09ed9fa34021"
-   },
-   {
-    "id": "c4495a7e-8abb-5965-a4e6-162896b94ff1",
-    "type": "sticky",
-    "x": 20,
-    "y": 649,
-    "w": 168,
-    "h": 168,
-    "text": "",
-    "fill": "#fff2a8",
-    "frameParentId": "cdca7456-8a68-5939-a07c-09ed9fa34021"
+    "frameParentId": "57dea78d-e69b-5c32-aff2-edaccec0949a"
    },
    {
     "id": "91db4b15-7121-5006-a62f-a0f550240d4f",
     "type": "sticky",
+    "x": 20,
+    "y": 649,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "57dea78d-e69b-5c32-aff2-edaccec0949a"
+   },
+   {
+    "id": "0fd1b653-6840-57e4-a156-deb27fe7d50c",
+    "type": "sticky",
     "x": 212,
     "y": 649,
     "w": 168,
     "h": 168,
     "text": "",
     "fill": "#fff2a8",
-    "frameParentId": "cdca7456-8a68-5939-a07c-09ed9fa34021"
+    "frameParentId": "57dea78d-e69b-5c32-aff2-edaccec0949a"
    },
    {
-    "id": "0fd1b653-6840-57e4-a156-deb27fe7d50c",
+    "id": "e1ad9d05-2693-54f0-ad5b-267d73ebc911",
     "type": "sticky",
     "x": 20,
     "y": 841,
@@ -273,10 +291,10 @@
     "h": 168,
     "text": "",
     "fill": "#fff2a8",
-    "frameParentId": "cdca7456-8a68-5939-a07c-09ed9fa34021"
+    "frameParentId": "57dea78d-e69b-5c32-aff2-edaccec0949a"
    },
    {
-    "id": "e1ad9d05-2693-54f0-ad5b-267d73ebc911",
+    "id": "62f4f47c-da1b-5e50-ab18-08fe2a3e71e8",
     "type": "sticky",
     "x": 212,
     "y": 841,
@@ -284,10 +302,10 @@
     "h": 168,
     "text": "",
     "fill": "#fff2a8",
-    "frameParentId": "cdca7456-8a68-5939-a07c-09ed9fa34021"
+    "frameParentId": "57dea78d-e69b-5c32-aff2-edaccec0949a"
    },
    {
-    "id": "e63259bf-97f1-5d07-a18a-0d76f91539ae",
+    "id": "885b1d1d-53a1-50c2-af01-d353f5b4176a",
     "type": "text",
     "x": 664,
     "y": 60,
@@ -296,10 +314,10 @@
     "text": "Beaucoup d’effet pour peu d’effort",
     "fontSize": 20,
     "textColor": "#1d5b2c",
-    "frameParentId": "62f4f47c-da1b-5e50-ab18-08fe2a3e71e8"
+    "frameParentId": "e63259bf-97f1-5d07-a18a-0d76f91539ae"
    },
    {
-    "id": "c2ff92f2-ec85-510a-a5ee-a2985d493798",
+    "id": "e5eec971-9d05-5bc7-a5cd-3d5eba008ad3",
     "type": "text",
     "x": 1300,
     "y": 60,
@@ -308,10 +326,10 @@
     "text": "Vaut l’effort, avec un plan",
     "fontSize": 20,
     "textColor": "#143f78",
-    "frameParentId": "885b1d1d-53a1-50c2-af01-d353f5b4176a"
+    "frameParentId": "c2ff92f2-ec85-510a-a5ee-a2985d493798"
    },
    {
-    "id": "ec0c220a-0c79-57c4-a3f9-ad9b99f2f54c",
+    "id": "936004c1-e763-5a77-a898-108a1753d38e",
     "type": "text",
     "x": 664,
     "y": 544,
@@ -320,10 +338,10 @@
     "text": "Facile, mais change peu",
     "fontSize": 20,
     "textColor": "#33475a",
-    "frameParentId": "e5eec971-9d05-5bc7-a5cd-3d5eba008ad3"
+    "frameParentId": "ec0c220a-0c79-57c4-a3f9-ad9b99f2f54c"
    },
    {
-    "id": "af5f26f5-65f5-53d1-a507-450f1abebbce",
+    "id": "cae5c18e-2d59-57b5-acfa-c777804b11f3",
     "type": "text",
     "x": 1300,
     "y": 544,
@@ -332,14 +350,13 @@
     "text": "Coûte plus que cela n’apporte",
     "fontSize": 20,
     "textColor": "#8a1c46",
-    "frameParentId": "936004c1-e763-5a77-a898-108a1753d38e"
+    "frameParentId": "af5f26f5-65f5-53d1-a507-450f1abebbce"
    }
   ],
   "gridAreas": [
    {
-    "objectId": "cdca7456-8a68-5939-a07c-09ed9fa34021",
+    "objectId": "57dea78d-e69b-5c32-aff2-edaccec0949a",
     "noteIds": [
-     "57dea78d-e69b-5c32-aff2-edaccec0949a",
      "dc20abc1-3318-5ddc-a778-222ac1499389",
      "957a04cc-de91-5a6a-a9bc-2aae583c4d34",
      "ce00b4e6-5394-581f-afed-7e754ae30be5",
@@ -348,7 +365,8 @@
      "c4495a7e-8abb-5965-a4e6-162896b94ff1",
      "91db4b15-7121-5006-a62f-a0f550240d4f",
      "0fd1b653-6840-57e4-a156-deb27fe7d50c",
-     "e1ad9d05-2693-54f0-ad5b-267d73ebc911"
+     "e1ad9d05-2693-54f0-ad5b-267d73ebc911",
+     "62f4f47c-da1b-5e50-ab18-08fe2a3e71e8"
     ]
    }
   ]

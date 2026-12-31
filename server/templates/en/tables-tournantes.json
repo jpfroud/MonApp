@@ -1,0 +1,25 @@
+{
+ "name": "Rotating tables",
+ "description": "Four tables, four questions: groups move from table to table and build on what others wrote.",
+ "guide": "1 h to 1 h 30 min · 12–32 people",
+ "keywords": "large group conversation cafe rotation participatory consultation",
+ "texts": {
+  "Tables tournantes": "Rotating tables",
+  "Un hôte reste à chaque table et résume aux arrivants. Les autres changent de table toutes les quinze minutes.": "A host stays at each table and sums up for newcomers. Everyone else moves on every fifteen minutes.",
+  "1 h à 1 h 30 · 12 à 32 personnes": "1 h to 1 h 30 min · 12–32 people",
+  "Table 1": "Table 1",
+  "Qu’est-ce qui marche déjà ?": "What already works?",
+  "Une idée par post-it": "One idea per note",
+  "Table 2": "Table 2",
+  "Qu’est-ce qui nous manque ?": "What are we missing?",
+  "Table 4": "Table 4",
+  "Quel premier pas faire ?": "What first step could we take?",
+  "Table 3": "Table 3",
+  "Qui faut-il associer ?": "Who should be involved?",
+  "Ce que les hôtes retiennent": "What the hosts take away",
+  "Table 1 : l’idée qui revient le plus": "Table 1: the idea that came up most",
+  "Table 2 : l’idée qui revient le plus": "Table 2: the idea that came up most",
+  "Table 3 : l’idée qui revient le plus": "Table 3: the idea that came up most",
+  "Table 4 : l’idée qui revient le plus": "Table 4: the idea that came up most"
+ }
+}

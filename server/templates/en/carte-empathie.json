@@ -1,10 +1,12 @@
 {
  "name": "Empathy map",
  "description": "Put yourself in someone’s place: what they say, think, do and feel.",
+ "guide": "30–45 min · 3–8 people",
  "keywords": "empathy user says thinks does feels interview listening needs",
  "texts": {
   "Carte d’empathie": "Empathy map",
   "Une seule personne à la fois. Partez d’un entretien ou d’une observation, et gardez ses mots.": "One person at a time. Start from an interview or an observation, and keep their own words.",
+  "30 à 45 min · 3 à 8 personnes": "30–45 min · 3–8 people",
   "Ce qu’elle dit": "What they say",
   "Une phrase entendue, telle quelle": "A sentence you heard, word for word",
   "Ce qu’elle pense": "What they think",

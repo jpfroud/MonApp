@@ -1,0 +1,495 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Entretien individuel",
+ "description": "Un point régulier à deux : le moral, les sujets de chacun, l’aide attendue et ce que l’on se promet.",
+ "category": "meetings",
+ "also": [
+  "teams"
+ ],
+ "guide": "30 min · 2 personnes",
+ "keywords": "tête-à-tête 1:1 point hebdomadaire manager responsable suivi collaborateur",
+ "scene": {
+  "objects": [
+   {
+    "id": "28389ac1-6799-5df3-aea9-4e01c2f9b1d3",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 1760,
+    "h": 80,
+    "text": "Entretien individuel",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "6e4688d5-3156-57a7-abe5-684b28246fa5",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 1760,
+    "h": 37,
+    "text": "Chacun prépare son côté la veille. La personne accompagnée parle en premier et occupe la plus grande part du temps.",
+    "fontSize": 24
+   },
+   {
+    "id": "ca8c27d8-9c83-53d6-a10c-2cd53f2106fd",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 251,
+    "h": 44,
+    "text": "30 min · 2 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "85433d76-7f22-5a46-a14c-d1924f7c1caa",
+    "type": "frame",
+    "x": 0,
+    "y": 0,
+    "w": 1760,
+    "h": 250,
+    "text": "Comment allez-vous en ce moment ?",
+    "fill": "#fffbe6",
+    "stroke": "#fff2a8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "dfc0dd88-211e-53d1-af84-6648b4ec829e",
+    "type": "frame",
+    "x": 0,
+    "y": 335,
+    "w": 592,
+    "h": 400,
+    "text": "Mes sujets",
+    "fill": "#f0f6fe",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "1c84e3e7-0257-5872-ae7b-1045f0e4c898",
+    "type": "frame",
+    "x": 624,
+    "y": 335,
+    "w": 592,
+    "h": 400,
+    "text": "Les sujets de mon responsable",
+    "fill": "#f7f3fd",
+    "stroke": "#e2d6f9",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "497e67df-1e52-57fb-a0d4-c7cf8bd4095a",
+    "type": "frame",
+    "x": 1248,
+    "y": 282,
+    "w": 512,
+    "h": 453,
+    "text": "L’aide dont j’ai besoin",
+    "fill": "#ecfaf8",
+    "stroke": "#c2ece6",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "1c7b3220-ad0f-556a-ad6f-bae79289cf60",
+    "type": "table",
+    "x": 0,
+    "y": 767,
+    "w": 1760,
+    "h": 260,
+    "text": "canevif/table\n[[\"Ce que nous nous promettons\",\"Qui\",\"Pour quand\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 1000
+     },
+     {
+      "x": 2304257,
+      "y": 380
+     },
+     {
+      "x": 2304513,
+      "y": 380
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 68
+     },
+     {
+      "x": 2330113,
+      "y": 68
+     },
+     {
+      "x": 2330369,
+      "y": 68
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 5992579
+     },
+     {
+      "x": 511,
+      "y": 5992579
+     },
+     {
+      "x": 767,
+      "y": 5992579
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "90985c6e-abbf-5056-aeb8-dc1f35686d0e",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 32,
+    "y": 76,
+    "w": 320,
+    "h": 72,
+    "text": "Épuisé",
+    "fill": "#f9c0c6",
+    "stroke": "#f9c0c6",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "85433d76-7f22-5a46-a14c-d1924f7c1caa"
+   },
+   {
+    "id": "aa52f537-b977-5832-a4b5-848344e18c95",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 376,
+    "y": 76,
+    "w": 320,
+    "h": 72,
+    "text": "Sous pression",
+    "fill": "#ffdcb8",
+    "stroke": "#ffdcb8",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "85433d76-7f22-5a46-a14c-d1924f7c1caa"
+   },
+   {
+    "id": "a897b4ad-f7ea-5ba8-ab99-683fe9932593",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 720,
+    "y": 76,
+    "w": 320,
+    "h": 72,
+    "text": "Ça va",
+    "fill": "#fff2a8",
+    "stroke": "#fff2a8",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "85433d76-7f22-5a46-a14c-d1924f7c1caa"
+   },
+   {
+    "id": "fb7553f3-f5cd-5533-af23-6b4c5ff16f11",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1064,
+    "y": 76,
+    "w": 320,
+    "h": 72,
+    "text": "Bien",
+    "fill": "#d7f0db",
+    "stroke": "#d7f0db",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "85433d76-7f22-5a46-a14c-d1924f7c1caa"
+   },
+   {
+    "id": "96584f59-f33b-5c4d-a479-03a7ff61d502",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1408,
+    "y": 76,
+    "w": 320,
+    "h": 72,
+    "text": "En pleine forme",
+    "fill": "#a9dfb4",
+    "stroke": "#a9dfb4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "85433d76-7f22-5a46-a14c-d1924f7c1caa"
+   },
+   {
+    "id": "748bbdf6-9c1f-5903-a418-d4aeb53c0902",
+    "type": "text",
+    "x": 32,
+    "y": 206,
+    "w": 1696,
+    "h": 31,
+    "text": "Déplacez le repère sous votre réponse, puis dites pourquoi, si vous le souhaitez.",
+    "fontSize": 20,
+    "textColor": "#5c4a00",
+    "frameParentId": "85433d76-7f22-5a46-a14c-d1924f7c1caa"
+   },
+   {
+    "id": "5ef457c6-4586-5ad4-ae15-e16f71efefbc",
+    "type": "rect",
+    "shape": "triangle",
+    "x": 1010,
+    "y": 152,
+    "w": 44,
+    "h": 44,
+    "text": "",
+    "fill": "#5c4a00",
+    "stroke": "#5c4a00",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "85433d76-7f22-5a46-a14c-d1924f7c1caa"
+   },
+   {
+    "id": "15a20bcf-3f84-5849-a2d9-0b979628779c",
+    "type": "sticky",
+    "x": 20,
+    "y": 355,
+    "w": 168,
+    "h": 168,
+    "text": "Une réussite récente",
+    "fill": "#cfe4fb",
+    "frameParentId": "dfc0dd88-211e-53d1-af84-6648b4ec829e"
+   },
+   {
+    "id": "b656321a-23c9-5d2d-ab20-0a44c93fe873",
+    "type": "sticky",
+    "x": 212,
+    "y": 355,
+    "w": 168,
+    "h": 168,
+    "text": "Ce qui me ralentit",
+    "fill": "#cfe4fb",
+    "frameParentId": "dfc0dd88-211e-53d1-af84-6648b4ec829e"
+   },
+   {
+    "id": "95b433b0-70ad-573e-a898-86c9fda31408",
+    "type": "sticky",
+    "x": 404,
+    "y": 355,
+    "w": 168,
+    "h": 168,
+    "text": "Une décision attendue",
+    "fill": "#cfe4fb",
+    "frameParentId": "dfc0dd88-211e-53d1-af84-6648b4ec829e"
+   },
+   {
+    "id": "8ea630d3-9a80-5d6f-a70b-c3f19f4cd4b6",
+    "type": "sticky",
+    "x": 20,
+    "y": 547,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "dfc0dd88-211e-53d1-af84-6648b4ec829e"
+   },
+   {
+    "id": "5103656e-b2dd-52ed-aed7-0eb11eb8fab1",
+    "type": "sticky",
+    "x": 212,
+    "y": 547,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "dfc0dd88-211e-53d1-af84-6648b4ec829e"
+   },
+   {
+    "id": "a44f6f98-b8ed-54da-a929-95677a4dff9a",
+    "type": "sticky",
+    "x": 404,
+    "y": 547,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "dfc0dd88-211e-53d1-af84-6648b4ec829e"
+   },
+   {
+    "id": "71694fe2-b02e-5e1f-af22-ec8dc8668efe",
+    "type": "sticky",
+    "x": 644,
+    "y": 355,
+    "w": 168,
+    "h": 168,
+    "text": "Un retour précis",
+    "fill": "#e2d6f9",
+    "frameParentId": "1c84e3e7-0257-5872-ae7b-1045f0e4c898"
+   },
+   {
+    "id": "5a1fb598-1d2d-547f-afaf-9ff4df3cc074",
+    "type": "sticky",
+    "x": 836,
+    "y": 355,
+    "w": 168,
+    "h": 168,
+    "text": "Une information à partager",
+    "fill": "#e2d6f9",
+    "frameParentId": "1c84e3e7-0257-5872-ae7b-1045f0e4c898"
+   },
+   {
+    "id": "6cf3cdaf-8ba9-5e44-af5f-dde6ff266936",
+    "type": "sticky",
+    "x": 1028,
+    "y": 355,
+    "w": 168,
+    "h": 168,
+    "text": "Une question ouverte",
+    "fill": "#e2d6f9",
+    "frameParentId": "1c84e3e7-0257-5872-ae7b-1045f0e4c898"
+   },
+   {
+    "id": "11ba08ac-2d69-5fe3-a56d-c8424c0538ed",
+    "type": "sticky",
+    "x": 644,
+    "y": 547,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "1c84e3e7-0257-5872-ae7b-1045f0e4c898"
+   },
+   {
+    "id": "4dbb3938-9f99-543f-a092-623a00ca57c7",
+    "type": "sticky",
+    "x": 836,
+    "y": 547,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "1c84e3e7-0257-5872-ae7b-1045f0e4c898"
+   },
+   {
+    "id": "1bc50cf5-ee54-5664-a144-c0084b9cb01c",
+    "type": "sticky",
+    "x": 1028,
+    "y": 547,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "1c84e3e7-0257-5872-ae7b-1045f0e4c898"
+   },
+   {
+    "id": "9a8afd14-c8d6-5521-a347-4bd3b0c894b6",
+    "type": "sticky",
+    "x": 1280,
+    "y": 362,
+    "w": 448,
+    "h": 160,
+    "text": "Du temps, un avis, un contact, une formation…",
+    "fill": "#c2ece6",
+    "frameParentId": "497e67df-1e52-57fb-a0d4-c7cf8bd4095a"
+   },
+   {
+    "id": "c37f4221-8fe2-5437-aa37-dd8fbbab83dd",
+    "type": "sticky",
+    "x": 1280,
+    "y": 546,
+    "w": 448,
+    "h": 160,
+    "text": "",
+    "fill": "#c2ece6",
+    "frameParentId": "497e67df-1e52-57fb-a0d4-c7cf8bd4095a"
+   }
+  ],
+  "gridAreas": [
+   {
+    "objectId": "dfc0dd88-211e-53d1-af84-6648b4ec829e",
+    "noteIds": [
+     "15a20bcf-3f84-5849-a2d9-0b979628779c",
+     "b656321a-23c9-5d2d-ab20-0a44c93fe873",
+     "95b433b0-70ad-573e-a898-86c9fda31408",
+     "8ea630d3-9a80-5d6f-a70b-c3f19f4cd4b6",
+     "5103656e-b2dd-52ed-aed7-0eb11eb8fab1",
+     "a44f6f98-b8ed-54da-a929-95677a4dff9a"
+    ]
+   },
+   {
+    "objectId": "1c84e3e7-0257-5872-ae7b-1045f0e4c898",
+    "noteIds": [
+     "71694fe2-b02e-5e1f-af22-ec8dc8668efe",
+     "5a1fb598-1d2d-547f-afaf-9ff4df3cc074",
+     "6cf3cdaf-8ba9-5e44-af5f-dde6ff266936",
+     "11ba08ac-2d69-5fe3-a56d-c8424c0538ed",
+     "4dbb3938-9f99-543f-a092-623a00ca57c7",
+     "1bc50cf5-ee54-5664-a144-c0084b9cb01c"
+    ]
+   }
+  ]
+ }
+}

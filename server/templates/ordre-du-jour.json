@@ -7,6 +7,7 @@
  "also": [
   "project"
  ],
+ "guide": "1 h · 3 à 12 personnes",
  "keywords": "réunion comité point séance relevé de décisions actions notes",
  "scene": {
   "objects": [
@@ -14,7 +15,7 @@
     "id": "b4d3cb48-97ff-5bda-a662-8d964f9c648f",
     "type": "text",
     "x": 0,
-    "y": -165,
+    "y": -229,
     "w": 1964,
     "h": 80,
     "text": "Ordre du jour et compte rendu",
@@ -25,7 +26,7 @@
     "id": "e6b820ee-6306-5b53-a748-17748d22a553",
     "type": "text",
     "x": 0,
-    "y": -81,
+    "y": -145,
     "w": 1964,
     "h": 37,
     "text": "Envoyez la partie gauche avant la réunion. Remplissez la partie droite ensemble, avant de se quitter.",
@@ -33,6 +34,23 @@
    },
    {
     "id": "012bba03-ed2e-5e41-afd6-0e2ff2fe84b7",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 258,
+    "h": 44,
+    "text": "1 h · 3 à 12 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "85f4aab6-7612-5b06-ad6e-ae78393307fb",
     "type": "frame",
     "x": 0,
     "y": 0,
@@ -47,7 +65,7 @@
     "fontWeight": "bold"
    },
    {
-    "id": "4fc7fb59-6907-57b8-a53a-2dc57ef59253",
+    "id": "245d12ca-b453-5245-a168-50e486c5bfb1",
     "type": "text",
     "x": 0,
     "y": 364,
@@ -58,7 +76,7 @@
     "fontWeight": "bold"
    },
    {
-    "id": "245d12ca-b453-5245-a168-50e486c5bfb1",
+    "id": "0391b237-e937-569b-a2c1-0bb689b70bee",
     "type": "table",
     "x": 0,
     "y": 416,
@@ -218,7 +236,7 @@
     "textColor": "#1f3547"
    },
    {
-    "id": "0391b237-e937-569b-a2c1-0bb689b70bee",
+    "id": "550813f6-b261-567f-ab25-68ff0b6d08a2",
     "type": "frame",
     "x": 940,
     "y": 53,
@@ -233,7 +251,7 @@
     "fontWeight": "bold"
    },
    {
-    "id": "049637d0-a0a5-542e-a0da-719c69b23acf",
+    "id": "615fcf8b-304f-5c66-ac01-1686897ffa30",
     "type": "frame",
     "x": 1756,
     "y": 53,
@@ -248,7 +266,7 @@
     "fontWeight": "bold"
    },
    {
-    "id": "f886b401-1104-5001-a983-d30377b29a2e",
+    "id": "fe621d1b-ab72-5f79-a44c-78376d25556c",
     "type": "text",
     "x": 940,
     "y": 301,
@@ -259,7 +277,7 @@
     "fontWeight": "bold"
    },
    {
-    "id": "fe621d1b-ab72-5f79-a44c-78376d25556c",
+    "id": "1b4e0ddb-f8d7-5d2a-aed8-0b700d9d318c",
     "type": "table",
     "x": 940,
     "y": 353,
@@ -355,7 +373,7 @@
     "textColor": "#1f3547"
    },
    {
-    "id": "85f4aab6-7612-5b06-ad6e-ae78393307fb",
+    "id": "81f68a4e-baeb-5670-ac30-5396c7044bf5",
     "type": "sticky",
     "x": 32,
     "y": 84,
@@ -363,10 +381,10 @@
     "h": 208,
     "text": "Le but : à la fin, nous aurons…",
     "fill": "#cfe4fb",
-    "frameParentId": "012bba03-ed2e-5e41-afd6-0e2ff2fe84b7"
+    "frameParentId": "85f4aab6-7612-5b06-ad6e-ae78393307fb"
    },
    {
-    "id": "81f68a4e-baeb-5670-ac30-5396c7044bf5",
+    "id": "d27eb00c-e884-56e5-a053-d9526640c08d",
     "type": "text",
     "x": 468,
     "y": 80,
@@ -376,10 +394,10 @@
     "fontSize": 20,
     "fontWeight": "bold",
     "textColor": "#143f78",
-    "frameParentId": "012bba03-ed2e-5e41-afd6-0e2ff2fe84b7"
+    "frameParentId": "85f4aab6-7612-5b06-ad6e-ae78393307fb"
    },
    {
-    "id": "d27eb00c-e884-56e5-a053-d9526640c08d",
+    "id": "0ef67d9b-d922-5eed-acfe-39c677bb1506",
     "type": "text",
     "x": 468,
     "y": 108,
@@ -388,10 +406,10 @@
     "text": "Jour, heure, salle ou lien",
     "fontSize": 20,
     "textColor": "#1f3547",
-    "frameParentId": "012bba03-ed2e-5e41-afd6-0e2ff2fe84b7"
+    "frameParentId": "85f4aab6-7612-5b06-ad6e-ae78393307fb"
    },
    {
-    "id": "0ef67d9b-d922-5eed-acfe-39c677bb1506",
+    "id": "babd6c37-c784-51d6-a6f1-09c9041462ef",
     "type": "text",
     "x": 468,
     "y": 154,
@@ -401,10 +419,10 @@
     "fontSize": 20,
     "fontWeight": "bold",
     "textColor": "#143f78",
-    "frameParentId": "012bba03-ed2e-5e41-afd6-0e2ff2fe84b7"
+    "frameParentId": "85f4aab6-7612-5b06-ad6e-ae78393307fb"
    },
    {
-    "id": "babd6c37-c784-51d6-a6f1-09c9041462ef",
+    "id": "d220717d-922c-5497-ab05-0cfa4e2b8a10",
     "type": "text",
     "x": 468,
     "y": 182,
@@ -413,10 +431,10 @@
     "text": "Qui décide, qui contribue",
     "fontSize": 20,
     "textColor": "#1f3547",
-    "frameParentId": "012bba03-ed2e-5e41-afd6-0e2ff2fe84b7"
+    "frameParentId": "85f4aab6-7612-5b06-ad6e-ae78393307fb"
    },
    {
-    "id": "d220717d-922c-5497-ab05-0cfa4e2b8a10",
+    "id": "a38ebd87-63fd-5d8b-aaac-3aa20eb34fe7",
     "type": "text",
     "x": 468,
     "y": 228,
@@ -426,10 +444,10 @@
     "fontSize": 20,
     "fontWeight": "bold",
     "textColor": "#143f78",
-    "frameParentId": "012bba03-ed2e-5e41-afd6-0e2ff2fe84b7"
+    "frameParentId": "85f4aab6-7612-5b06-ad6e-ae78393307fb"
    },
    {
-    "id": "a38ebd87-63fd-5d8b-aaac-3aa20eb34fe7",
+    "id": "4fc7fb59-6907-57b8-a53a-2dc57ef59253",
     "type": "text",
     "x": 468,
     "y": 256,
@@ -438,10 +456,10 @@
     "text": "Documents utiles",
     "fontSize": 20,
     "textColor": "#1f3547",
-    "frameParentId": "012bba03-ed2e-5e41-afd6-0e2ff2fe84b7"
+    "frameParentId": "85f4aab6-7612-5b06-ad6e-ae78393307fb"
    },
    {
-    "id": "550813f6-b261-567f-ab25-68ff0b6d08a2",
+    "id": "10264503-9ccb-5c3b-a0d7-8a09e61313eb",
     "type": "sticky",
     "x": 960,
     "y": 73,
@@ -449,10 +467,10 @@
     "h": 168,
     "text": "Une décision par post-it",
     "fill": "#c9edcf",
-    "frameParentId": "0391b237-e937-569b-a2c1-0bb689b70bee"
+    "frameParentId": "550813f6-b261-567f-ab25-68ff0b6d08a2"
    },
    {
-    "id": "10264503-9ccb-5c3b-a0d7-8a09e61313eb",
+    "id": "ac5e7e51-726a-52c4-ae6d-fbff29d00c2a",
     "type": "sticky",
     "x": 1152,
     "y": 73,
@@ -460,10 +478,10 @@
     "h": 168,
     "text": "",
     "fill": "#c9edcf",
-    "frameParentId": "0391b237-e937-569b-a2c1-0bb689b70bee"
+    "frameParentId": "550813f6-b261-567f-ab25-68ff0b6d08a2"
    },
    {
-    "id": "ac5e7e51-726a-52c4-ae6d-fbff29d00c2a",
+    "id": "386f7168-1b25-584c-adb7-f93b9168df85",
     "type": "sticky",
     "x": 1344,
     "y": 73,
@@ -471,10 +489,10 @@
     "h": 168,
     "text": "",
     "fill": "#c9edcf",
-    "frameParentId": "0391b237-e937-569b-a2c1-0bb689b70bee"
+    "frameParentId": "550813f6-b261-567f-ab25-68ff0b6d08a2"
    },
    {
-    "id": "386f7168-1b25-584c-adb7-f93b9168df85",
+    "id": "049637d0-a0a5-542e-a0da-719c69b23acf",
     "type": "sticky",
     "x": 1536,
     "y": 73,
@@ -482,10 +500,10 @@
     "h": 168,
     "text": "",
     "fill": "#c9edcf",
-    "frameParentId": "0391b237-e937-569b-a2c1-0bb689b70bee"
+    "frameParentId": "550813f6-b261-567f-ab25-68ff0b6d08a2"
    },
    {
-    "id": "615fcf8b-304f-5c66-ac01-1686897ffa30",
+    "id": "f886b401-1104-5001-a983-d30377b29a2e",
     "type": "sticky",
     "x": 1776,
     "y": 73,
@@ -493,23 +511,23 @@
     "h": 168,
     "text": "À traiter une autre fois",
     "fill": "#fff2a8",
-    "frameParentId": "049637d0-a0a5-542e-a0da-719c69b23acf"
+    "frameParentId": "615fcf8b-304f-5c66-ac01-1686897ffa30"
    }
   ],
   "gridAreas": [
    {
-    "objectId": "0391b237-e937-569b-a2c1-0bb689b70bee",
+    "objectId": "550813f6-b261-567f-ab25-68ff0b6d08a2",
     "noteIds": [
-     "550813f6-b261-567f-ab25-68ff0b6d08a2",
      "10264503-9ccb-5c3b-a0d7-8a09e61313eb",
      "ac5e7e51-726a-52c4-ae6d-fbff29d00c2a",
-     "386f7168-1b25-584c-adb7-f93b9168df85"
+     "386f7168-1b25-584c-adb7-f93b9168df85",
+     "049637d0-a0a5-542e-a0da-719c69b23acf"
     ]
    },
    {
-    "objectId": "049637d0-a0a5-542e-a0da-719c69b23acf",
+    "objectId": "615fcf8b-304f-5c66-ac01-1686897ffa30",
     "noteIds": [
-     "615fcf8b-304f-5c66-ac01-1686897ffa30"
+     "f886b401-1104-5001-a983-d30377b29a2e"
     ]
    }
   ]

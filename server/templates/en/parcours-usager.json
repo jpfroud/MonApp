@@ -1,10 +1,12 @@
 {
  "name": "User journey",
  "description": "Follow a person from first need to final answer: what they do, how they feel, what gets in the way.",
+ "guide": "1 h 30 min · 3–8 people",
  "keywords": "customer journey map experience citizen emotions pain points",
  "texts": {
   "Parcours usager": "User journey",
   "Choisissez une personne et une situation précises. Remplissez ligne par ligne, avec ce que vous avez entendu ou observé.": "Choose one specific person and situation. Fill in row by row, with what you have heard or observed.",
+  "1 h 30 · 3 à 8 personnes": "1 h 30 min · 3–8 people",
   "Du premier besoin à la réponse": "From first need to answer",
   "Avoir un besoin": "Has a need",
   "Se renseigner": "Looks for information",

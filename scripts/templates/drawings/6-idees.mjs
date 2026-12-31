@@ -5,6 +5,7 @@ export default {
     name: ['Remue-méninges', 'Brainstorm'],
     description: ['Beaucoup d’idées en peu de temps, rapprochées par thème, puis trois pistes à garder.', 'Many ideas in little time, grouped by theme, then three to take forward.'],
     category: 'ideas', also: ['design-thinking', 'meetings'],
+    time: [30, 45], people: [4, 12],
     keywords: ['brainstorming idéation créativité affinités regroupement vote idées', 'brainstorming ideation creativity affinity clustering vote'],
     draw(b) {
       const W = 1720;
@@ -23,6 +24,7 @@ export default {
     name: ['Carte mentale', 'Mind map'],
     description: ['Un sujet au centre, des branches autour : pour déplier une idée ou préparer un document.', 'One topic in the middle, branches around it: to unfold an idea or prepare a document.'],
     category: 'ideas', also: ['learning', 'planning'],
+    time: 30, people: [1, 8],
     keywords: ['mind map arborescence branches plan synthèse schéma heuristique', 'mind map tree branches outline summary'],
     draw(b) {
       const W = 1720;

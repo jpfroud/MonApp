@@ -1,0 +1,481 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Déroulé d’atelier",
+ "description": "Préparer un atelier minute par minute : le but de chaque séquence, la consigne, le matériel et qui anime.",
+ "category": "meetings",
+ "also": [
+  "learning",
+  "project"
+ ],
+ "guide": "30 min à 1 h · 1 à 4 personnes",
+ "keywords": "animation conducteur séquence facilitateur préparer séminaire timing",
+ "scene": {
+  "objects": [
+   {
+    "id": "ac3cd738-4682-51f9-a05c-eaee750b5c59",
+    "type": "text",
+    "x": 0,
+    "y": -229,
+    "w": 2000,
+    "h": 80,
+    "text": "Déroulé d’atelier",
+    "fontSize": 56,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "eec7b121-f63d-57ca-ad95-8d19458b0332",
+    "type": "text",
+    "x": 0,
+    "y": -145,
+    "w": 2000,
+    "h": 37,
+    "text": "Commencez par le résultat attendu, puis remontez. Gardez dix minutes d’avance : une séquence déborde toujours.",
+    "fontSize": 24
+   },
+   {
+    "id": "5d15035a-e4b4-587e-ad1e-68aa67f1311d",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 331,
+    "h": 44,
+    "text": "30 min à 1 h · 1 à 4 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "12d5a235-25e3-5c75-a3bf-7e0b61d63a3c",
+    "type": "frame",
+    "x": 0,
+    "y": 0,
+    "w": 646,
+    "h": 236,
+    "text": "Le résultat attendu",
+    "fill": "#f1faf2",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "1f5f96a0-5109-5831-abd3-8d4f67e03a2f",
+    "type": "frame",
+    "x": 677,
+    "y": 0,
+    "w": 646,
+    "h": 236,
+    "text": "Qui vient, et pourquoi",
+    "fill": "#f0f6fe",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "78c71ea7-8eee-5d1b-aaed-4bde824f38f4",
+    "type": "frame",
+    "x": 1354,
+    "y": 0,
+    "w": 646,
+    "h": 236,
+    "text": "À éviter",
+    "fill": "#fdf3f6",
+    "stroke": "#f9d3e0",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "d7a2122f-c245-50b6-a0b8-8b68033a5f08",
+    "type": "table",
+    "x": 0,
+    "y": 268,
+    "w": 2000,
+    "h": 632,
+    "text": "canevif/table\n[[\"Heure\",\"Durée\",\"But\",\"Ce que l’on fait\",\"Matériel\",\"Qui anime\"],[\"9 h 00\",\"10 min\",\"Accueillir\",\"Le but, les règles, une question pour se lancer\",\"Musique, badges\",\"\"],[\"9 h 10\",\"20 min\",\"Partager les faits\",\"Trois chiffres, puis les questions du groupe\",\"Une page imprimée\",\"\"],[\"9 h 30\",\"30 min\",\"Trouver des idées\",\"Seul cinq minutes, puis par groupes de quatre\",\"Post-it, feutres\",\"\"],[\"10 h 00\",\"15 min\",\"Faire une pause\",\"\",\"Café, eau\",\"\"],[\"10 h 15\",\"30 min\",\"Choisir\",\"Trois votes par personne, puis on discute les écarts\",\"Gommettes\",\"\"],[\"10 h 45\",\"15 min\",\"Conclure\",\"Qui fait quoi, pour quand, et un mot de la fin\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 150
+     },
+     {
+      "x": 2304257,
+      "y": 130
+     },
+     {
+      "x": 2304513,
+      "y": 320
+     },
+     {
+      "x": 2304769,
+      "y": 760
+     },
+     {
+      "x": 2305025,
+      "y": 380
+     },
+     {
+      "x": 2305281,
+      "y": 260
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 72
+     },
+     {
+      "x": 2330113,
+      "y": 72
+     },
+     {
+      "x": 2330369,
+      "y": 72
+     },
+     {
+      "x": 2330625,
+      "y": 72
+     },
+     {
+      "x": 2330881,
+      "y": 72
+     },
+     {
+      "x": 2331137,
+      "y": 72
+     },
+     {
+      "x": 2331393,
+      "y": 72
+     },
+     {
+      "x": 2331649,
+      "y": 72
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 7292361
+     },
+     {
+      "x": 511,
+      "y": 7292361
+     },
+     {
+      "x": 767,
+      "y": 7292361
+     },
+     {
+      "x": 1023,
+      "y": 7292361
+     },
+     {
+      "x": 1279,
+      "y": 7292361
+     },
+     {
+      "x": 1535,
+      "y": 7292361
+     },
+     {
+      "x": 102655,
+      "y": 16249853
+     },
+     {
+      "x": 102911,
+      "y": 16249853
+     },
+     {
+      "x": 103167,
+      "y": 16249853
+     },
+     {
+      "x": 103423,
+      "y": 16249853
+     },
+     {
+      "x": 103679,
+      "y": 16249853
+     },
+     {
+      "x": 103935,
+      "y": 16249853
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1032
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     },
+     {
+      "x": 2561023,
+      "y": 16777215
+     },
+     {
+      "x": 5120769,
+      "y": 1024
+     },
+     {
+      "x": 2561279,
+      "y": 16777215
+     },
+     {
+      "x": 5121025,
+      "y": 1024
+     },
+     {
+      "x": 2561535,
+      "y": 16777215
+     },
+     {
+      "x": 5121281,
+      "y": 1024
+     },
+     {
+      "x": 5145857,
+      "y": 8
+     },
+     {
+      "x": 5171457,
+      "y": 8
+     },
+     {
+      "x": 5197057,
+      "y": 8
+     },
+     {
+      "x": 5222657,
+      "y": 8
+     },
+     {
+      "x": 5248257,
+      "y": 8
+     },
+     {
+      "x": 5273857,
+      "y": 8
+     },
+     {
+      "x": 5299457,
+      "y": 8
+     },
+     {
+      "x": 5325057,
+      "y": 8
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "579361df-1bf9-58a7-a39a-085d19d175e1",
+    "type": "frame",
+    "x": 0,
+    "y": 932,
+    "w": 984,
+    "h": 268,
+    "text": "Avant",
+    "fill": "#fffbe6",
+    "stroke": "#fff2a8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "f2aa8270-22a9-53a0-ab15-14b05b672f9b",
+    "type": "frame",
+    "x": 1016,
+    "y": 932,
+    "w": 984,
+    "h": 268,
+    "text": "Après",
+    "fill": "#ecfaf8",
+    "stroke": "#c2ece6",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "91731e27-fd8b-5a78-a579-1662e53bf238",
+    "type": "sticky",
+    "x": 24,
+    "y": 72,
+    "w": 598,
+    "h": 140,
+    "text": "À la fin, nous aurons choisi…",
+    "fill": "#c9edcf",
+    "frameParentId": "12d5a235-25e3-5c75-a3bf-7e0b61d63a3c"
+   },
+   {
+    "id": "f4cfa913-9da9-540e-a3e3-a2137160ef37",
+    "type": "sticky",
+    "x": 701,
+    "y": 72,
+    "w": 598,
+    "h": 140,
+    "text": "Ceux qui décident, ceux qui font, ceux qui utilisent",
+    "fill": "#cfe4fb",
+    "frameParentId": "1f5f96a0-5109-5831-abd3-8d4f67e03a2f"
+   },
+   {
+    "id": "943ca692-3e05-55cc-a6ef-cab480d5cc70",
+    "type": "sticky",
+    "x": 1378,
+    "y": 72,
+    "w": 598,
+    "h": 140,
+    "text": "Un tour de table de trente minutes",
+    "fill": "#f9d3e0",
+    "frameParentId": "78c71ea7-8eee-5d1b-aaed-4bde824f38f4"
+   },
+   {
+    "id": "20931d8b-d807-5220-a2cd-3da6fa21a53b",
+    "type": "sticky",
+    "x": 24,
+    "y": 1004,
+    "w": 168,
+    "h": 168,
+    "text": "Réserver la salle",
+    "fill": "#fff2a8",
+    "frameParentId": "579361df-1bf9-58a7-a39a-085d19d175e1"
+   },
+   {
+    "id": "61139db1-3280-5a4b-ab3e-8463253019a7",
+    "type": "sticky",
+    "x": 216,
+    "y": 1004,
+    "w": 168,
+    "h": 168,
+    "text": "Envoyer l’invitation",
+    "fill": "#fff2a8",
+    "frameParentId": "579361df-1bf9-58a7-a39a-085d19d175e1"
+   },
+   {
+    "id": "03161bf6-d571-524c-a7ce-5138ec91ad6b",
+    "type": "sticky",
+    "x": 408,
+    "y": 1004,
+    "w": 168,
+    "h": 168,
+    "text": "Essayer les outils",
+    "fill": "#fff2a8",
+    "frameParentId": "579361df-1bf9-58a7-a39a-085d19d175e1"
+   },
+   {
+    "id": "4b308c09-c516-5538-a2af-8977afb8125c",
+    "type": "sticky",
+    "x": 600,
+    "y": 1004,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "579361df-1bf9-58a7-a39a-085d19d175e1"
+   },
+   {
+    "id": "e8fde0ae-3f2d-553f-aa20-01cb9b7c9e87",
+    "type": "sticky",
+    "x": 792,
+    "y": 1004,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "579361df-1bf9-58a7-a39a-085d19d175e1"
+   },
+   {
+    "id": "65761393-20a3-5491-a6a6-29538210643f",
+    "type": "sticky",
+    "x": 1040,
+    "y": 1004,
+    "w": 168,
+    "h": 168,
+    "text": "Envoyer les photos",
+    "fill": "#c2ece6",
+    "frameParentId": "f2aa8270-22a9-53a0-ab15-14b05b672f9b"
+   },
+   {
+    "id": "10664fb8-7c87-5d3b-ae73-b97484ccc562",
+    "type": "sticky",
+    "x": 1232,
+    "y": 1004,
+    "w": 168,
+    "h": 168,
+    "text": "Écrire à chaque responsable",
+    "fill": "#c2ece6",
+    "frameParentId": "f2aa8270-22a9-53a0-ab15-14b05b672f9b"
+   },
+   {
+    "id": "45c8acfe-4fce-5f59-a3bb-28a10e0c04f2",
+    "type": "sticky",
+    "x": 1424,
+    "y": 1004,
+    "w": 168,
+    "h": 168,
+    "text": "Fixer le prochain point",
+    "fill": "#c2ece6",
+    "frameParentId": "f2aa8270-22a9-53a0-ab15-14b05b672f9b"
+   },
+   {
+    "id": "53abc4cc-9db5-55e1-a74e-85d543c61731",
+    "type": "sticky",
+    "x": 1616,
+    "y": 1004,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c2ece6",
+    "frameParentId": "f2aa8270-22a9-53a0-ab15-14b05b672f9b"
+   },
+   {
+    "id": "107c4c73-0552-50b8-abd5-25ff4c34878d",
+    "type": "sticky",
+    "x": 1808,
+    "y": 1004,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c2ece6",
+    "frameParentId": "f2aa8270-22a9-53a0-ab15-14b05b672f9b"
+   }
+  ]
+ }
+}

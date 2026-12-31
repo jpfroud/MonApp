@@ -1,0 +1,19 @@
+{
+ "name": "Glad, mad, sad",
+ "description": "Talk about how it felt before talking about what was delivered. For a tense or intense period.",
+ "guide": "45 min to 1 h · 4–10 people",
+ "keywords": "retrospective emotions feelings mood team tension listening",
+ "texts": {
+  "Content, frustré, déçu": "Glad, mad, sad",
+  "Parlez de vous, pas des autres : « j’ai été… quand… ». Personne ne répond ni ne se justifie pendant la lecture.": "Speak for yourself, not for others: “I felt… when…”. Nobody replies or defends themselves while notes are read.",
+  "45 min à 1 h · 4 à 10 personnes": "45 min to 1 h · 4–10 people",
+  "Content": "Glad",
+  "J’ai été content quand nous avons fini à temps": "I was glad when we finished on time",
+  "Frustré": "Mad",
+  "J’ai été frustré quand le plan a changé trois fois": "I was mad when the plan changed three times",
+  "Déçu": "Sad",
+  "J’ai été déçu que l’essai n’ait pas eu lieu": "I was sad that the trial did not happen",
+  "Ce dont nous avons besoin pour la suite": "What we need going forward",
+  "Une demande claire, adressée à quelqu’un": "A clear request, made to someone"
+ }
+}

@@ -1,10 +1,12 @@
 {
  "name": "Mind map",
  "description": "One topic in the middle, branches around it: to unfold an idea or prepare a document.",
+ "guide": "30 min · 1–8 people",
  "keywords": "mind map tree branches outline summary",
  "texts": {
   "Carte mentale": "Mind map",
   "Écrivez le sujet au centre. Choisissez un nœud et cliquez sur son + pour ajouter une branche.": "Write the topic in the middle. Select a node and click its + to add a branch.",
+  "30 min · 1 à 8 personnes": "30 min · 1–8 people",
   "Notre sujet": "Our topic",
   "Pourquoi ?": "Why?",
   "Le constat": "What we see",

@@ -7,6 +7,7 @@
  "also": [
   "agile"
  ],
+ "guide": "15 min · 3 à 10 personnes",
  "keywords": "réunion quotidienne mêlée daily stand-up debout matin équipe",
  "scene": {
   "objects": [
@@ -14,7 +15,7 @@
     "id": "c2077ddb-f052-5e42-a679-f042d7ad2398",
     "type": "text",
     "x": 0,
-    "y": -165,
+    "y": -229,
     "w": 1720,
     "h": 80,
     "text": "Point quotidien",
@@ -25,7 +26,7 @@
     "id": "32dd0b2c-66da-5547-a4e5-c1825b099fa4",
     "type": "text",
     "x": 0,
-    "y": -81,
+    "y": -145,
     "w": 1720,
     "h": 37,
     "text": "Chacun parle deux minutes. Ce qui demande plus de temps va à droite et se traite après, à quelques-uns.",
@@ -33,6 +34,23 @@
    },
    {
     "id": "3c4fab10-c847-5998-af5e-93c02c8ba73e",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 295,
+    "h": 44,
+    "text": "15 min · 3 à 10 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "7bbbf198-a63b-5b4a-a227-19285608ea13",
     "type": "table",
     "x": 0,
     "y": 0,
@@ -168,7 +186,7 @@
     "textColor": "#1f3547"
    },
    {
-    "id": "7bbbf198-a63b-5b4a-a227-19285608ea13",
+    "id": "643d37a7-06a3-5806-a210-809118adbc5a",
     "type": "frame",
     "x": 1320,
     "y": 53,
@@ -183,7 +201,7 @@
     "fontWeight": "bold"
    },
    {
-    "id": "7e1d152d-43e5-59f2-a009-1f6ae0582d9c",
+    "id": "000d626d-275b-51c1-a706-7887d8d7c3e9",
     "type": "text",
     "x": 1320,
     "y": 661,
@@ -193,7 +211,7 @@
     "fontSize": 18
    },
    {
-    "id": "643d37a7-06a3-5806-a210-809118adbc5a",
+    "id": "ab15628f-8d54-54eb-a0dd-01716456ff5a",
     "type": "sticky",
     "x": 1340,
     "y": 73,
@@ -201,10 +219,10 @@
     "h": 168,
     "text": "Un sujet et les personnes utiles",
     "fill": "#ffdcb8",
-    "frameParentId": "7bbbf198-a63b-5b4a-a227-19285608ea13"
+    "frameParentId": "643d37a7-06a3-5806-a210-809118adbc5a"
    },
    {
-    "id": "ab15628f-8d54-54eb-a0dd-01716456ff5a",
+    "id": "02c744af-e0f5-5e61-a750-e9ce8de905d9",
     "type": "sticky",
     "x": 1532,
     "y": 73,
@@ -212,32 +230,32 @@
     "h": 168,
     "text": "",
     "fill": "#ffdcb8",
-    "frameParentId": "7bbbf198-a63b-5b4a-a227-19285608ea13"
-   },
-   {
-    "id": "02c744af-e0f5-5e61-a750-e9ce8de905d9",
-    "type": "sticky",
-    "x": 1340,
-    "y": 265,
-    "w": 168,
-    "h": 168,
-    "text": "",
-    "fill": "#ffdcb8",
-    "frameParentId": "7bbbf198-a63b-5b4a-a227-19285608ea13"
+    "frameParentId": "643d37a7-06a3-5806-a210-809118adbc5a"
    },
    {
     "id": "c52d2c27-2ee8-5146-a8cc-591bfaafbe1e",
     "type": "sticky",
+    "x": 1340,
+    "y": 265,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "643d37a7-06a3-5806-a210-809118adbc5a"
+   },
+   {
+    "id": "2bce193b-bb3d-53a3-a10d-e023d7b95354",
+    "type": "sticky",
     "x": 1532,
     "y": 265,
     "w": 168,
     "h": 168,
     "text": "",
     "fill": "#ffdcb8",
-    "frameParentId": "7bbbf198-a63b-5b4a-a227-19285608ea13"
+    "frameParentId": "643d37a7-06a3-5806-a210-809118adbc5a"
    },
    {
-    "id": "2bce193b-bb3d-53a3-a10d-e023d7b95354",
+    "id": "2da66cfb-3263-5438-a109-8616ecbc4268",
     "type": "sticky",
     "x": 1340,
     "y": 457,
@@ -245,10 +263,10 @@
     "h": 168,
     "text": "",
     "fill": "#ffdcb8",
-    "frameParentId": "7bbbf198-a63b-5b4a-a227-19285608ea13"
+    "frameParentId": "643d37a7-06a3-5806-a210-809118adbc5a"
    },
    {
-    "id": "2da66cfb-3263-5438-a109-8616ecbc4268",
+    "id": "7e1d152d-43e5-59f2-a009-1f6ae0582d9c",
     "type": "sticky",
     "x": 1532,
     "y": 457,
@@ -256,19 +274,19 @@
     "h": 168,
     "text": "",
     "fill": "#ffdcb8",
-    "frameParentId": "7bbbf198-a63b-5b4a-a227-19285608ea13"
+    "frameParentId": "643d37a7-06a3-5806-a210-809118adbc5a"
    }
   ],
   "gridAreas": [
    {
-    "objectId": "7bbbf198-a63b-5b4a-a227-19285608ea13",
+    "objectId": "643d37a7-06a3-5806-a210-809118adbc5a",
     "noteIds": [
-     "643d37a7-06a3-5806-a210-809118adbc5a",
      "ab15628f-8d54-54eb-a0dd-01716456ff5a",
      "02c744af-e0f5-5e61-a750-e9ce8de905d9",
      "c52d2c27-2ee8-5146-a8cc-591bfaafbe1e",
      "2bce193b-bb3d-53a3-a10d-e023d7b95354",
-     "2da66cfb-3263-5438-a109-8616ecbc4268"
+     "2da66cfb-3263-5438-a109-8616ecbc4268",
+     "7e1d152d-43e5-59f2-a009-1f6ae0582d9c"
     ]
    }
   ]

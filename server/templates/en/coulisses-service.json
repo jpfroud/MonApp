@@ -1,10 +1,12 @@
 {
  "name": "Service blueprint",
  "description": "What the public sees, what staff do behind the scenes, and the tools that hold it together.",
+ "guide": "1 h 30 min to 2 h · 4–10 people",
  "keywords": "service blueprint backstage frontstage staff back office journey",
  "texts": {
   "Les coulisses d’un service": "Service blueprint",
   "Décrivez d’abord le chemin de l’usager. Descendez ensuite, étape par étape, jusqu’à ce qui rend ce chemin possible.": "Describe the path people follow first. Then go down, step by step, to what makes that path possible.",
+  "1 h 30 à 2 h · 4 à 10 personnes": "1 h 30 min to 2 h · 4–10 people",
   "Étape par étape": "Step by step",
   "Découvrir": "Discover",
   "Demander": "Request",

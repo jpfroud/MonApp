@@ -8,6 +8,7 @@
   "services",
   "design-thinking"
  ],
+ "guide": "1 h 30 · 3 à 8 personnes",
  "keywords": "customer journey carte d’expérience client citoyen démarche émotion irritants",
  "scene": {
   "objects": [
@@ -15,7 +16,7 @@
     "id": "a6e8dea7-474e-57da-a093-1599abcfbe23",
     "type": "text",
     "x": 0,
-    "y": -165,
+    "y": -229,
     "w": 1960,
     "h": 80,
     "text": "Parcours usager",
@@ -26,7 +27,7 @@
     "id": "ce8c25d1-30df-58a3-ae36-6134201fadd5",
     "type": "text",
     "x": 0,
-    "y": -81,
+    "y": -145,
     "w": 1960,
     "h": 37,
     "text": "Choisissez une personne et une situation précises. Remplissez ligne par ligne, avec ce que vous avez entendu ou observé.",
@@ -34,6 +35,23 @@
    },
    {
     "id": "adb88441-22cb-5e47-abbb-997c5d2552f0",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 0,
+    "y": -88,
+    "w": 274,
+    "h": 44,
+    "text": "1 h 30 · 3 à 8 personnes",
+    "fill": "#e6edf4",
+    "stroke": "#e6edf4",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2",
     "type": "frame",
     "x": 0,
     "y": 0,
@@ -48,7 +66,7 @@
     "fontWeight": "bold"
    },
    {
-    "id": "8df9a520-00a1-5b8a-a9d5-8ea1dbfc4f97",
+    "id": "736a1be9-a88a-5c86-a046-e0f5172a19c8",
     "type": "table",
     "x": 20,
     "y": 172,
@@ -150,17 +168,17 @@
     "strokeWidth": 1,
     "fontSize": 20,
     "textColor": "#1f3547",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "eb33148d-8b8d-5a8a-ab17-942a42331026",
+    "id": "6551df1c-5ae8-5e44-a33a-7d207d96ed21",
     "type": "connector",
     "x": 392,
     "y": 588,
     "w": 344,
     "h": 44,
-    "fromId": "b998c48e-12f3-5176-a406-a9082986f177",
-    "toId": "4e3d97ee-5385-5ae9-ae7f-fd180ec7834b",
+    "fromId": "bf9bbcd3-6f0c-5aff-aeed-b492d40dcdf8",
+    "toId": "96528ed3-95fa-542f-a5ee-9a87501c674f",
     "lineAnchors": "outline",
     "points": [
      {
@@ -179,14 +197,14 @@
     "strokeWidth": 4
    },
    {
-    "id": "6551df1c-5ae8-5e44-a33a-7d207d96ed21",
+    "id": "cda2e89e-8859-5f4f-a92d-18535b9e5a67",
     "type": "connector",
     "x": 736,
     "y": 588,
     "w": 344,
     "h": 76,
-    "fromId": "4e3d97ee-5385-5ae9-ae7f-fd180ec7834b",
-    "toId": "5f2ea7ff-9221-54ee-ab08-9be7ac8d6821",
+    "fromId": "96528ed3-95fa-542f-a5ee-9a87501c674f",
+    "toId": "928f8ae8-8ce0-5faf-a662-a977ef9d8cd7",
     "lineAnchors": "outline",
     "points": [
      {
@@ -205,14 +223,14 @@
     "strokeWidth": 4
    },
    {
-    "id": "cda2e89e-8859-5f4f-a92d-18535b9e5a67",
+    "id": "17d3deda-1ba7-5c66-a354-af91c18ab653",
     "type": "connector",
     "x": 1080,
     "y": 664,
     "w": 344,
     "h": 16,
-    "fromId": "5f2ea7ff-9221-54ee-ab08-9be7ac8d6821",
-    "toId": "fb03c07c-e2ba-5e31-aeb2-3b084d428ba2",
+    "fromId": "928f8ae8-8ce0-5faf-a662-a977ef9d8cd7",
+    "toId": "1887164b-ea32-579f-a1a4-742dd842cdd6",
     "lineAnchors": "outline",
     "points": [
      {
@@ -231,14 +249,14 @@
     "strokeWidth": 4
    },
    {
-    "id": "17d3deda-1ba7-5c66-a354-af91c18ab653",
+    "id": "05b3d964-c694-5d37-aa2c-8619027156b2",
     "type": "connector",
     "x": 1424,
     "y": 584,
     "w": 344,
     "h": 96,
-    "fromId": "fb03c07c-e2ba-5e31-aeb2-3b084d428ba2",
-    "toId": "a768bf8c-9535-5d9d-a406-6a7c304f623d",
+    "fromId": "1887164b-ea32-579f-a1a4-742dd842cdd6",
+    "toId": "4243983f-2d08-55b8-aa9d-faae7df22191",
     "lineAnchors": "outline",
     "points": [
      {
@@ -257,7 +275,7 @@
     "strokeWidth": 4
    },
    {
-    "id": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2",
+    "id": "2ac26773-354e-5c4f-a19f-7613b7b7ca61",
     "type": "rect",
     "shape": "block-arrow",
     "x": 226,
@@ -272,11 +290,11 @@
     "fontSize": 20,
     "fontWeight": "bold",
     "textAlign": "center",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0",
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2",
     "figure": "arrow-tag"
    },
    {
-    "id": "2ac26773-354e-5c4f-a19f-7613b7b7ca61",
+    "id": "147207cd-37f4-5eed-ac9f-cb20a93b0034",
     "type": "rect",
     "shape": "block-arrow",
     "x": 570,
@@ -291,11 +309,11 @@
     "fontSize": 20,
     "fontWeight": "bold",
     "textAlign": "center",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0",
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2",
     "figure": "arrow-tag"
    },
    {
-    "id": "147207cd-37f4-5eed-ac9f-cb20a93b0034",
+    "id": "b29025dc-10db-54b8-a108-d3d8173c2c40",
     "type": "rect",
     "shape": "block-arrow",
     "x": 914,
@@ -310,11 +328,11 @@
     "fontSize": 20,
     "fontWeight": "bold",
     "textAlign": "center",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0",
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2",
     "figure": "arrow-tag"
    },
    {
-    "id": "b29025dc-10db-54b8-a108-d3d8173c2c40",
+    "id": "15005a69-9690-55ad-aa1d-b7e81cddc718",
     "type": "rect",
     "shape": "block-arrow",
     "x": 1258,
@@ -329,11 +347,11 @@
     "fontSize": 20,
     "fontWeight": "bold",
     "textAlign": "center",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0",
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2",
     "figure": "arrow-tag"
    },
    {
-    "id": "15005a69-9690-55ad-aa1d-b7e81cddc718",
+    "id": "8df9a520-00a1-5b8a-a9d5-8ea1dbfc4f97",
     "type": "rect",
     "shape": "block-arrow",
     "x": 1602,
@@ -348,11 +366,11 @@
     "fontSize": 20,
     "fontWeight": "bold",
     "textAlign": "center",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0",
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2",
     "figure": "arrow-tag"
    },
    {
-    "id": "736a1be9-a88a-5c86-a046-e0f5172a19c8",
+    "id": "730d6f74-ee79-5069-a7a1-01c98773cb6c",
     "type": "sticky",
     "x": 234,
     "y": 187,
@@ -360,10 +378,10 @@
     "h": 154,
     "text": "Une action, avec un verbe",
     "fill": "#cfe4fb",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "730d6f74-ee79-5069-a7a1-01c98773cb6c",
+    "id": "bd9b006e-0229-5779-ae89-d3a891b650f8",
     "type": "sticky",
     "x": 396,
     "y": 187,
@@ -371,10 +389,10 @@
     "h": 154,
     "text": "",
     "fill": "#cfe4fb",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "bd9b006e-0229-5779-ae89-d3a891b650f8",
+    "id": "1b77fb83-f2bc-58f4-a550-b6f17b3332b3",
     "type": "sticky",
     "x": 578,
     "y": 187,
@@ -382,10 +400,10 @@
     "h": 154,
     "text": "",
     "fill": "#cfe4fb",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "1b77fb83-f2bc-58f4-a550-b6f17b3332b3",
+    "id": "21079786-7679-51dd-a82f-3458cb5d3cd2",
     "type": "sticky",
     "x": 740,
     "y": 187,
@@ -393,10 +411,10 @@
     "h": 154,
     "text": "",
     "fill": "#cfe4fb",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "21079786-7679-51dd-a82f-3458cb5d3cd2",
+    "id": "f1df7568-6a14-57a0-abd6-89487a168a8a",
     "type": "sticky",
     "x": 922,
     "y": 187,
@@ -404,10 +422,10 @@
     "h": 154,
     "text": "",
     "fill": "#cfe4fb",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "f1df7568-6a14-57a0-abd6-89487a168a8a",
+    "id": "168ecfba-1a7a-59d4-aa8f-e9e3d2f4b834",
     "type": "sticky",
     "x": 1084,
     "y": 187,
@@ -415,10 +433,10 @@
     "h": 154,
     "text": "",
     "fill": "#cfe4fb",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "168ecfba-1a7a-59d4-aa8f-e9e3d2f4b834",
+    "id": "dded00ec-b3e8-5e91-a00a-6c787f45d15d",
     "type": "sticky",
     "x": 1266,
     "y": 187,
@@ -426,10 +444,10 @@
     "h": 154,
     "text": "",
     "fill": "#cfe4fb",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "dded00ec-b3e8-5e91-a00a-6c787f45d15d",
+    "id": "31718b18-1904-5b33-a28f-e6fedae5465e",
     "type": "sticky",
     "x": 1428,
     "y": 187,
@@ -437,10 +455,10 @@
     "h": 154,
     "text": "",
     "fill": "#cfe4fb",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "31718b18-1904-5b33-a28f-e6fedae5465e",
+    "id": "833f96e7-3e35-5b2a-a6e5-30c72953de11",
     "type": "sticky",
     "x": 1610,
     "y": 187,
@@ -448,10 +466,10 @@
     "h": 154,
     "text": "",
     "fill": "#cfe4fb",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "833f96e7-3e35-5b2a-a6e5-30c72953de11",
+    "id": "500932c8-31d7-50a6-ae43-04c6a2dadf35",
     "type": "sticky",
     "x": 1772,
     "y": 187,
@@ -459,10 +477,10 @@
     "h": 154,
     "text": "",
     "fill": "#cfe4fb",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "500932c8-31d7-50a6-ae43-04c6a2dadf35",
+    "id": "47908663-eb14-5a1f-aa67-f78fe6cc3307",
     "type": "sticky",
     "x": 234,
     "y": 371,
@@ -470,10 +488,10 @@
     "h": 154,
     "text": "Guichet, site, téléphone",
     "fill": "#c2ece6",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "47908663-eb14-5a1f-aa67-f78fe6cc3307",
+    "id": "6eb3a42d-0123-5b14-a2d1-24b70ce3ddb6",
     "type": "sticky",
     "x": 396,
     "y": 371,
@@ -481,10 +499,10 @@
     "h": 154,
     "text": "",
     "fill": "#c2ece6",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "6eb3a42d-0123-5b14-a2d1-24b70ce3ddb6",
+    "id": "7cd22178-629f-5810-a09f-a54300fdeb80",
     "type": "sticky",
     "x": 578,
     "y": 371,
@@ -492,10 +510,10 @@
     "h": 154,
     "text": "",
     "fill": "#c2ece6",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "7cd22178-629f-5810-a09f-a54300fdeb80",
+    "id": "d1179165-dc67-57cd-a57a-3fe2b9e26c83",
     "type": "sticky",
     "x": 740,
     "y": 371,
@@ -503,10 +521,10 @@
     "h": 154,
     "text": "",
     "fill": "#c2ece6",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "d1179165-dc67-57cd-a57a-3fe2b9e26c83",
+    "id": "0fb5f5e5-d3bd-5738-a9ff-d5cd3c69a267",
     "type": "sticky",
     "x": 922,
     "y": 371,
@@ -514,10 +532,10 @@
     "h": 154,
     "text": "",
     "fill": "#c2ece6",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "0fb5f5e5-d3bd-5738-a9ff-d5cd3c69a267",
+    "id": "1d516e81-a296-5ea8-a377-f03315bb2939",
     "type": "sticky",
     "x": 1084,
     "y": 371,
@@ -525,10 +543,10 @@
     "h": 154,
     "text": "",
     "fill": "#c2ece6",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "1d516e81-a296-5ea8-a377-f03315bb2939",
+    "id": "dff86626-e027-50cf-af27-c999522e88cd",
     "type": "sticky",
     "x": 1266,
     "y": 371,
@@ -536,10 +554,10 @@
     "h": 154,
     "text": "",
     "fill": "#c2ece6",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "dff86626-e027-50cf-af27-c999522e88cd",
+    "id": "0eaa56ed-fd08-5cf1-ade6-07ab1d336bdc",
     "type": "sticky",
     "x": 1428,
     "y": 371,
@@ -547,10 +565,10 @@
     "h": 154,
     "text": "",
     "fill": "#c2ece6",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "0eaa56ed-fd08-5cf1-ade6-07ab1d336bdc",
+    "id": "c208a4ef-fd2f-5dad-a2bf-71644dc20a01",
     "type": "sticky",
     "x": 1610,
     "y": 371,
@@ -558,10 +576,10 @@
     "h": 154,
     "text": "",
     "fill": "#c2ece6",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "c208a4ef-fd2f-5dad-a2bf-71644dc20a01",
+    "id": "b1ec22ae-5aa7-51ac-a4f8-1d2e99f17331",
     "type": "sticky",
     "x": 1772,
     "y": 371,
@@ -569,10 +587,10 @@
     "h": 154,
     "text": "",
     "fill": "#c2ece6",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "b1ec22ae-5aa7-51ac-a4f8-1d2e99f17331",
+    "id": "6b36e150-a5aa-5ec5-a5eb-90006122b83b",
     "type": "sticky",
     "x": 234,
     "y": 739,
@@ -580,10 +598,10 @@
     "h": 154,
     "text": "Un doute, une attente",
     "fill": "#f9d3e0",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "6b36e150-a5aa-5ec5-a5eb-90006122b83b",
+    "id": "5e107cab-4050-5999-a2d5-6fa1fb3a9480",
     "type": "sticky",
     "x": 396,
     "y": 739,
@@ -591,10 +609,10 @@
     "h": 154,
     "text": "",
     "fill": "#f9d3e0",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "5e107cab-4050-5999-a2d5-6fa1fb3a9480",
+    "id": "092cc59d-2b20-51f0-a627-8d561bfe0562",
     "type": "sticky",
     "x": 578,
     "y": 739,
@@ -602,10 +620,10 @@
     "h": 154,
     "text": "",
     "fill": "#f9d3e0",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "092cc59d-2b20-51f0-a627-8d561bfe0562",
+    "id": "8221a86e-82c9-5823-ab9d-2e2be27f3b47",
     "type": "sticky",
     "x": 740,
     "y": 739,
@@ -613,10 +631,10 @@
     "h": 154,
     "text": "",
     "fill": "#f9d3e0",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "8221a86e-82c9-5823-ab9d-2e2be27f3b47",
+    "id": "ebf9e913-0907-55db-a18f-f868b257fc73",
     "type": "sticky",
     "x": 922,
     "y": 739,
@@ -624,10 +642,10 @@
     "h": 154,
     "text": "",
     "fill": "#f9d3e0",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "ebf9e913-0907-55db-a18f-f868b257fc73",
+    "id": "d65f298b-6e6c-548c-a600-1bc09b21da52",
     "type": "sticky",
     "x": 1084,
     "y": 739,
@@ -635,10 +653,10 @@
     "h": 154,
     "text": "",
     "fill": "#f9d3e0",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "d65f298b-6e6c-548c-a600-1bc09b21da52",
+    "id": "6af10a4c-f8ea-5e36-adc2-9c3960f39ae4",
     "type": "sticky",
     "x": 1266,
     "y": 739,
@@ -646,10 +664,10 @@
     "h": 154,
     "text": "",
     "fill": "#f9d3e0",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "6af10a4c-f8ea-5e36-adc2-9c3960f39ae4",
+    "id": "ca8f2b1e-ccf8-5dbb-a21c-e8fa04fc2cae",
     "type": "sticky",
     "x": 1428,
     "y": 739,
@@ -657,10 +675,10 @@
     "h": 154,
     "text": "",
     "fill": "#f9d3e0",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "ca8f2b1e-ccf8-5dbb-a21c-e8fa04fc2cae",
+    "id": "c555eb5c-844a-5263-a972-2801d926c7b8",
     "type": "sticky",
     "x": 1610,
     "y": 739,
@@ -668,10 +686,10 @@
     "h": 154,
     "text": "",
     "fill": "#f9d3e0",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "c555eb5c-844a-5263-a972-2801d926c7b8",
+    "id": "08e99cf0-c54d-53bd-a26f-9183e0ad1efa",
     "type": "sticky",
     "x": 1772,
     "y": 739,
@@ -679,10 +697,10 @@
     "h": 154,
     "text": "",
     "fill": "#f9d3e0",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "08e99cf0-c54d-53bd-a26f-9183e0ad1efa",
+    "id": "80ecd410-019e-5ced-a7d9-d83ad21acce4",
     "type": "sticky",
     "x": 234,
     "y": 923,
@@ -690,10 +708,10 @@
     "h": 154,
     "text": "Comment pourrions-nous…",
     "fill": "#c9edcf",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "80ecd410-019e-5ced-a7d9-d83ad21acce4",
+    "id": "a9b89ea2-8edc-5a2b-a037-a38f4374d939",
     "type": "sticky",
     "x": 396,
     "y": 923,
@@ -701,10 +719,10 @@
     "h": 154,
     "text": "",
     "fill": "#c9edcf",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "a9b89ea2-8edc-5a2b-a037-a38f4374d939",
+    "id": "f7b5b20d-9ad7-5a9a-a7f5-08a89e27bd2c",
     "type": "sticky",
     "x": 578,
     "y": 923,
@@ -712,10 +730,10 @@
     "h": 154,
     "text": "",
     "fill": "#c9edcf",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "f7b5b20d-9ad7-5a9a-a7f5-08a89e27bd2c",
+    "id": "8e365b2f-6e56-520c-a4c8-bb2a7deb09d2",
     "type": "sticky",
     "x": 740,
     "y": 923,
@@ -723,10 +741,10 @@
     "h": 154,
     "text": "",
     "fill": "#c9edcf",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "8e365b2f-6e56-520c-a4c8-bb2a7deb09d2",
+    "id": "1457dd59-c0ba-577d-a973-0d6e3aaed345",
     "type": "sticky",
     "x": 922,
     "y": 923,
@@ -734,10 +752,10 @@
     "h": 154,
     "text": "",
     "fill": "#c9edcf",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "1457dd59-c0ba-577d-a973-0d6e3aaed345",
+    "id": "18860d4f-e647-5a0f-a71c-6d672b2ddb4c",
     "type": "sticky",
     "x": 1084,
     "y": 923,
@@ -745,10 +763,10 @@
     "h": 154,
     "text": "",
     "fill": "#c9edcf",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "18860d4f-e647-5a0f-a71c-6d672b2ddb4c",
+    "id": "2a4d6af2-54bd-511a-a537-2749df39adc0",
     "type": "sticky",
     "x": 1266,
     "y": 923,
@@ -756,10 +774,10 @@
     "h": 154,
     "text": "",
     "fill": "#c9edcf",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "2a4d6af2-54bd-511a-a537-2749df39adc0",
+    "id": "954193ff-cf15-5d1d-afb3-149775b5b6cf",
     "type": "sticky",
     "x": 1428,
     "y": 923,
@@ -767,10 +785,10 @@
     "h": 154,
     "text": "",
     "fill": "#c9edcf",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "954193ff-cf15-5d1d-afb3-149775b5b6cf",
+    "id": "fdcd3c99-51c8-5062-ace1-83673e4f9e0b",
     "type": "sticky",
     "x": 1610,
     "y": 923,
@@ -778,10 +796,10 @@
     "h": 154,
     "text": "",
     "fill": "#c9edcf",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "fdcd3c99-51c8-5062-ace1-83673e4f9e0b",
+    "id": "b998c48e-12f3-5176-a406-a9082986f177",
     "type": "sticky",
     "x": 1772,
     "y": 923,
@@ -789,10 +807,10 @@
     "h": 154,
     "text": "",
     "fill": "#c9edcf",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "b998c48e-12f3-5176-a406-a9082986f177",
+    "id": "bf9bbcd3-6f0c-5aff-aeed-b492d40dcdf8",
     "type": "ellipse",
     "shape": "ellipse",
     "x": 364,
@@ -806,10 +824,10 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "bf9bbcd3-6f0c-5aff-aeed-b492d40dcdf8",
+    "id": "3f0ffc61-2951-574e-a4cb-426c58599153",
     "type": "ellipse",
     "shape": "ellipse",
     "x": 380,
@@ -823,10 +841,10 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "3f0ffc61-2951-574e-a4cb-426c58599153",
+    "id": "3eaa25e6-2e71-5973-a5fb-5c1762034f9e",
     "type": "ellipse",
     "shape": "ellipse",
     "x": 398,
@@ -840,10 +858,10 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "3eaa25e6-2e71-5973-a5fb-5c1762034f9e",
+    "id": "4e3d97ee-5385-5ae9-ae7f-fd180ec7834b",
     "type": "line",
     "x": 379,
     "y": 643,
@@ -863,10 +881,10 @@
     "strokeWidth": 3,
     "lineStartArrow": "none",
     "lineEndArrow": "none",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "4e3d97ee-5385-5ae9-ae7f-fd180ec7834b",
+    "id": "96528ed3-95fa-542f-a5ee-9a87501c674f",
     "type": "ellipse",
     "shape": "ellipse",
     "x": 708,
@@ -880,10 +898,10 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "96528ed3-95fa-542f-a5ee-9a87501c674f",
+    "id": "2fc97bc9-d818-5a56-a5b1-2b92eea61850",
     "type": "ellipse",
     "shape": "ellipse",
     "x": 724,
@@ -897,10 +915,10 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "2fc97bc9-d818-5a56-a5b1-2b92eea61850",
+    "id": "e7dacc0c-ebdd-5488-a36d-ceeaea01bb3f",
     "type": "ellipse",
     "shape": "ellipse",
     "x": 742,
@@ -914,10 +932,10 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "e7dacc0c-ebdd-5488-a36d-ceeaea01bb3f",
+    "id": "5f2ea7ff-9221-54ee-ab08-9be7ac8d6821",
     "type": "line",
     "x": 723,
     "y": 596,
@@ -942,10 +960,10 @@
      "x": 0,
      "y": 0.32
     },
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "5f2ea7ff-9221-54ee-ab08-9be7ac8d6821",
+    "id": "928f8ae8-8ce0-5faf-a662-a977ef9d8cd7",
     "type": "ellipse",
     "shape": "ellipse",
     "x": 1052,
@@ -959,10 +977,10 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "928f8ae8-8ce0-5faf-a662-a977ef9d8cd7",
+    "id": "3ec12591-b21f-5655-afc6-1dc566933e57",
     "type": "ellipse",
     "shape": "ellipse",
     "x": 1068,
@@ -976,10 +994,10 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "3ec12591-b21f-5655-afc6-1dc566933e57",
+    "id": "b4e416a4-fba3-5dc9-a3b3-51005c498043",
     "type": "ellipse",
     "shape": "ellipse",
     "x": 1086,
@@ -993,10 +1011,10 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "b4e416a4-fba3-5dc9-a3b3-51005c498043",
+    "id": "fb03c07c-e2ba-5e31-aeb2-3b084d428ba2",
     "type": "line",
     "x": 1067,
     "y": 678,
@@ -1021,10 +1039,10 @@
      "x": 0,
      "y": -0.32
     },
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "fb03c07c-e2ba-5e31-aeb2-3b084d428ba2",
+    "id": "1887164b-ea32-579f-a1a4-742dd842cdd6",
     "type": "ellipse",
     "shape": "ellipse",
     "x": 1396,
@@ -1038,10 +1056,10 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "1887164b-ea32-579f-a1a4-742dd842cdd6",
+    "id": "e08920e3-f061-5f11-aecd-73a13c57ed8b",
     "type": "ellipse",
     "shape": "ellipse",
     "x": 1412,
@@ -1055,10 +1073,10 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "e08920e3-f061-5f11-aecd-73a13c57ed8b",
+    "id": "0f0e4c4f-9926-54b4-afde-63dfedacecd7",
     "type": "ellipse",
     "shape": "ellipse",
     "x": 1430,
@@ -1072,10 +1090,10 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "0f0e4c4f-9926-54b4-afde-63dfedacecd7",
+    "id": "a768bf8c-9535-5d9d-a406-6a7c304f623d",
     "type": "line",
     "x": 1411,
     "y": 694,
@@ -1100,10 +1118,10 @@
      "x": 0,
      "y": -0.32
     },
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "a768bf8c-9535-5d9d-a406-6a7c304f623d",
+    "id": "4243983f-2d08-55b8-aa9d-faae7df22191",
     "type": "ellipse",
     "shape": "ellipse",
     "x": 1740,
@@ -1117,10 +1135,10 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "4243983f-2d08-55b8-aa9d-faae7df22191",
+    "id": "e59d2c0e-b75d-514a-a0bb-58731d161fc0",
     "type": "ellipse",
     "shape": "ellipse",
     "x": 1756,
@@ -1134,10 +1152,10 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "e59d2c0e-b75d-514a-a0bb-58731d161fc0",
+    "id": "2ad9d146-bb17-563f-aa79-8e768e2b6010",
     "type": "ellipse",
     "shape": "ellipse",
     "x": 1774,
@@ -1151,10 +1169,10 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    },
    {
-    "id": "2ad9d146-bb17-563f-aa79-8e768e2b6010",
+    "id": "eb33148d-8b8d-5a8a-ab17-942a42331026",
     "type": "line",
     "x": 1755,
     "y": 592,
@@ -1179,7 +1197,7 @@
      "x": 0,
      "y": 0.32
     },
-    "frameParentId": "adb88441-22cb-5e47-abbb-997c5d2552f0"
+    "frameParentId": "2f4922fb-563c-59ce-a4ce-27ffb3c5e1e2"
    }
   ]
  }
