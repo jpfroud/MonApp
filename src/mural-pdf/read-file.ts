@@ -111,10 +111,10 @@ async function readPdf(file: File, signal: AbortSignal, progress?: ReadingProgre
       scenes.push(scene);
     }
     diagnostic.seconds = Math.round((performance.now() - started) / 1000);
-    const { objects: placed, textFormats } = sceneOf(scenes, number => t('Page {number}', { number }));
+    const { objects: placed, textFormats, baselines } = sceneOf(scenes, number => t('Page {number}', { number }));
     // Trop lourd : inutile de mettre en page des milliers de textes pour l’apprendre.
     if (sceneProblem(placed, textFormats)) throw new Error(t('Ce tableau est trop lourd. Dans Mural, choisissez « Selection » pour l’exporter en plusieurs morceaux.'));
-    const { objects, smaller } = fitTexts(placed, textFormats, new Set(scenes.flatMap(({ unwrapped }) => unwrapped)));
+    const { objects, smaller } = fitTexts(placed, textFormats, new Set(scenes.flatMap(({ unwrapped }) => unwrapped)), baselines);
     counts.smaller = smaller;
     work.throwIfAborted();
     if (!objects.length) throw new Error(t('Ce PDF ne montre rien à reprendre.'));
@@ -179,7 +179,7 @@ async function analysed(page: PDFPageProxy, pdf: PDFDocumentProxy, signal: Abort
 async function readPage(pdf: PDFDocumentProxy, number: number, signal: AbortSignal, diagnostic: PdfDiagnostic, progress: (done: number, total: number) => void, room: (own: number) => number): Promise<PageScene & { bytes: number }> {
   const page = await untilAborted(pdf.getPage(number), signal), canvas = document.createElement('canvas');
   try {
-    const { width, height, list, fonts, marks, result: { objects, formats, leftovers, counts, unwrapped } } = await analysed(page, pdf, signal);
+    const { width, height, list, fonts, marks, result: { objects, formats, leftovers, counts, unwrapped, baselines } } = await analysed(page, pdf, signal);
     diagnostic.details.push(pageDiagnostic(list, marks, fonts, leftovers, counts));
     const pictures: RebuiltObject[] = [], own = new Blob([JSON.stringify([objects, formats])]).size, budget = Math.max(0, room(own));
     let used = 0, missing = 0;
@@ -200,7 +200,7 @@ async function readPage(pdf: PDFDocumentProxy, number: number, signal: AbortSign
       if (url) { used += url.length; pictures.push({ ...place, type: 'image', url }); }
       else { counts[kind] -= 1; missing += 1; pictures.push({ ...place, type: 'rect', shape: 'rectangle', fill: '#f1f3f5', stroke: '#868e96', strokeWidth: 1, fontSize: 14, text: t('Image non reprise') }); }
     }
-    return { width, height, objects: [...objects, ...pictures].sort((a, b) => a.op - b.op), formats, counts, unwrapped, pictureBytes: used, bytes: own + used, missing };
+    return { width, height, objects: [...objects, ...pictures].sort((a, b) => a.op - b.op), formats, counts, unwrapped, baselines, pictureBytes: used, bytes: own + used, missing };
   } finally {
     canvas.width = canvas.height = 0;
     page.cleanup();

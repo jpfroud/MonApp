@@ -324,8 +324,20 @@ test('tableau large et dense : aucun texte coupé, aucun mot brisé, un nom prop
   const objects = await scene(page, (await boards(page))[0].id), plain = text => text.replace(/\s+/gu, ' ').replace(/(\p{L}-) /gu, '$1').trim(); // « rendez- | vous » : une coupure permise
   const shown = drawn.map(lines => plain(lines.join(' ')));
   const written = objects.filter(({ text }) => text);
-  expect(written).toHaveLength(66);
+  expect(written).toHaveLength(83);
   for (const { text, type, w, h } of written) expect(shown, `${type} ${w} × ${h}`).toContain(plain(text));
+  // Aucune citation ne finit sur un guillemet seul, et chaque boîte a la hauteur de toutes ses lignes.
+  for (const lines of drawn) if (lines.length > 1) expect(lines.at(-1).trim()).toMatch(/[\p{L}\p{N}]/u);
+  // Les mêmes mots reviennent à plusieurs largeurs : le dessin et le tableau se comparent dans leur ordre.
+  const quoted = lines => /^[«“"]/u.test(plain(lines)), quotes = written.filter(({ text }) => quoted(text)), quoteLines = drawn.filter(lines => quoted(lines.join(' ')));
+  expect([quotes.length, quoteLines.length]).toEqual([12, 12]);
+  for (const [index, { text, h }] of quotes.entries()) expect(h, text).toBeGreaterThanOrEqual(quoteLines[index].length * 30 * 1.35);
+  // Un chiffre qui remplissait son post-it le remplit encore.
+  const digits = [82, 90, 100, 100, 82];
+  for (const [index, size] of digits.entries()) expect(objects.find(({ text, type }) => type === 'sticky' && text === String(index + 1)).fontSize ?? 0, `chiffre ${index + 1}`).toBeGreaterThanOrEqual(size * 0.7);
+  // Le titre reste au-dessus du nombre, sur sa propre ligne d’écriture.
+  const [title, score] = ['Total', '42'].map(value => objects.find(({ text }) => text === value));
+  expect(title.y + 24 * 1.35).toBeLessThan(score.y + score.h / 2 - 216 * 0.4);
   // La carte garde son grand nombre et son petit titre, chacun à sa taille ; le trait sans longueur n’existe pas.
   expect(objects.find(({ text }) => text === '42')).toMatchObject({ type: 'text', fontSize: 216 });
   expect(objects.find(({ text }) => text === 'Total')).toMatchObject({ type: 'text', fontSize: 24, fontWeight: 'bold', textColor: '#2458a6' });

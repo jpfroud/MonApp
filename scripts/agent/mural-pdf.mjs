@@ -25,10 +25,10 @@ for (let number = 1; number <= Math.min(30, pdf.numPages); number += 1) {
   const page = await pdf.getPage(number), { width, height, transform } = page.getViewport({ scale: 1 }), list = await page.getOperatorList(), fonts = new Map();
   const marks = readMarks(list, { width, height, transform, visible: layer => layers.isVisible(layer),
     font: name => { if (page.commonObjs.has(name)) fonts.set(name, page.commonObjs.get(name)); return fonts.get(name); } });
-  const { objects, formats, leftovers, counts, unwrapped } = rebuild(marks, { id: () => randomUUID() });
+  const { objects, formats, leftovers, counts, unwrapped, baselines } = rebuild(marks, { id: () => randomUUID() });
   details.push(pageDiagnostic(list, marks, fonts, leftovers, counts));
   const frames = leftovers.map(({ box: { x0, y0, x1, y1 }, op }) => ({ id: randomUUID(), op, type: 'rect', shape: 'rectangle', x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0), fill: '#f1f3f5', stroke: '#868e96', strokeWidth: 1, text: '' }));
-  pages.push({ width, height, objects: [...objects, ...frames].sort((a, b) => a.op - b.op), formats, counts, unwrapped, pictureBytes: 0, missing: 0 });
+  pages.push({ width, height, objects: [...objects, ...frames].sort((a, b) => a.op - b.op), formats, counts, unwrapped, baselines, pictureBytes: 0, missing: 0 });
 }
 const { objects, textFormats } = sceneOf(pages, number => `Page ${number}`);
 let refused = 0;

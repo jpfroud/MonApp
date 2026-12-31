@@ -48,7 +48,9 @@ Décrit par la session de pilotage, sans contenu. Un seul fichier : d’autres t
 
 | Écart | Cause | Correction |
 |---|---|---|
-| Textes coupés et mots brisés dans les formes et post-it pleins | Seuls les textes libres étaient mesurés. Une taille fixe désactive l’ajustement de Canevif, dont la police et la marge sont plus grandes | Taille du PDF si elle tient avec 4 % de réserve ; sinon la plus grande qui montre tout sans briser un mot, ou « Auto ». Le compte rendu les compte |
+| Textes coupés et mots brisés dans les formes et post-it pleins | Seuls les textes libres étaient mesurés. Une taille fixe désactive l’ajustement de Canevif, dont la police et la marge sont plus grandes | Taille du PDF si elle tient avec 4 % de réserve ; sinon la plus grande qui montre tout sans briser un mot. « Auto », qui plafonne bas, ne sert que s’il n’est pas plus petit. Le compte rendu les compte |
+| Guillemet seul en dernière ligne d’un texte libre, coupé en bas | Canevif garde « » » avec son mot, pas ” ni " | La boîte s’élargit jusqu’à ce que le signe rejoigne son mot, et garde la hauteur d’une ligne de plus si une police un peu plus large l’exigeait |
+| Petit titre contre le grand nombre | Le haut d’une ligne ne tombe pas à la même place d’une police à l’autre | Chaque texte libre est calé sur la ligne d’écriture du PDF |
 | Nombre de 216 devenu minuscule dans une carte | Une seule taille par objet | Au-delà d’un rapport de 1,6, la forme reste nue et chaque taille a son texte |
 | Trait de longueur nulle | Présent dans le PDF, invisible | Ignoré, sauf s’il a des bouts ronds ou carrés |
 | Nom « Mots_du_titre_AAAA-MM-JJ_HH-MM-SS » | Nom de fichier de Mural | Titre seul, avec ses espaces |

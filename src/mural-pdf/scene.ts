@@ -5,7 +5,7 @@ import type { Counts, RebuiltObject } from './rebuild.ts';
 
 /** Réunit les pages lues en un seul tableau, à une taille où un post-it se lit. Module pur. */
 export const sceneLimits = Object.freeze({ objects: 10_000, bytes: 6 * 1024 * 1024, pictures: 4 * 1024 * 1024, picture: 750_000 });
-export type PageScene = { width: number; height: number; objects: RebuiltObject[]; formats: { objectId: string; format: BoardLabelTextFormat }[]; counts: Counts; unwrapped: string[]; pictureBytes: number; missing: number };
+export type PageScene = { width: number; height: number; objects: RebuiltObject[]; formats: { objectId: string; format: BoardLabelTextFormat }[]; counts: Counts; unwrapped: string[]; baselines: [id: string, down: number][]; pictureBytes: number; missing: number };
 
 const median = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1];
 const between = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
@@ -37,7 +37,7 @@ export function sceneOf(pages: readonly PageScene[], title: (page: number) => st
         ...(object.points && { points: object.points.map(({ x, y }) => ({ x: round(x * scale), y: round(y * scale) })) }), ...(holds && !object.frameParentId && { frameParentId: area }) });
     }
   }
-  return { objects, textFormats };
+  return { objects, textFormats, baselines: new Map(pages.flatMap(({ baselines }) => baselines.map(([id, down]) => [id, down * scale] as const))) };
 }
 
 function nesting(objects: readonly BoardObject[]) {

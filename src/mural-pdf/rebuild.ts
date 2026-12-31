@@ -12,7 +12,8 @@ import { joinBlocks, joinLines, lineText, most, onBoard, writeBlock, type TextLi
 export type Leftover = { ops: number[]; box: Box; /** Rang de la dernière marque : sa couche. */ op: number; picture: boolean; /** Son image montrerait ce que la page cache : un cadre vide. */ hollow?: boolean; /** Zone qui le contient. */ parent?: string; link?: string };
 export type RebuiltObject = BoardObject & { op: number };
 export type Rebuilt = { objects: RebuiltObject[]; formats: { objectId: string; format: BoardLabelTextFormat }[]; leftovers: Leftover[]; counts: Counts;
-  /** Textes libres dont chaque ligne est entière : rien ne doit y passer à la ligne. */ unwrapped: string[] };
+  /** Textes libres dont chaque ligne est entière : rien ne doit y passer à la ligne. */ unwrapped: string[];
+  /** Distance du haut de chaque texte libre droit à sa première ligne d’écriture. */ baselines: [id: string, down: number][] };
 export type Counts = { sticky: number; shape: number; text: number; line: number; area: number; picture: number; frozen: number; shadow: number; unseen: number; simplified: number; cutText: number;
   /** Textes où une lettre illisible manque. */ illegible: number; /** Textes de la couleur de leur fond. */ faint: number; /** Textes écrits plus petit pour tenir dans leur forme. */ smaller: number; /** Notes et tampons ajoutés au PDF, non repris. */ notes: number };
 
@@ -482,7 +483,7 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
   for (const { used, mark, points, op } of heads) if (!used) { if (mark.fill) kept.push(mark); else lines.push({ mark, points, curved: false, start: false, end: false, op }); }
 
   // 8. Objets.
-  const objects: RebuiltObject[] = [], formats: Rebuilt['formats'] = [], unwrapped: string[] = [];
+  const objects: RebuiltObject[] = [], formats: Rebuilt['formats'] = [], unwrapped: string[] = [], baselines: Rebuilt['baselines'] = [];
   const faded = (color: string, value: number) => value < 0.99 ? color + Math.round(value * 255).toString(16).padStart(2, '0') : color;
   const opacity = (value: number) => value < 0.99 ? { opacity: Math.round(value * 100) / 100 } : {};
   const pattern = (dash: number[], width: number) => !dash.length ? {} : { linePattern: dash[0] <= 1.6 * width ? 'dotted' as const : 'dashed' as const };
@@ -581,6 +582,7 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
     checkInk(known);
     const textAlign = uneven <= Math.max(3, 0.05 * width) ? 'center' as const : margins.every(([left]) => left <= 8 + 0.03 * width) ? 'left' as const : margins.every(([, right]) => right <= 8 + 0.03 * width) ? 'right' as const : written.align;
     const objectId = id(), top = known[0].v - size * 1.05;
+    baselines.push([objectId, known[0].v - top]);
     objects.push({ id: objectId, op: most(known.map(({ op }) => op)), ...opacity(known[0].alpha), type: 'text', x: frame.x0, y: top, w: width, h: known.at(-1)!.v - top + size * 0.45, ...wording(objectId, written), textAlign, ...linked(lineBox(known[0])) });
     if (written.text.split('\n').filter(Boolean).length === known.length) unwrapped.push(objectId);
     counts.text += 1;
@@ -593,6 +595,7 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
     const spare = Math.max(size * 0.5, (u1 - u0) * 0.08), pad = written.align === 'left' ? [0, 2 * spare] : written.align === 'right' ? [2 * spare, 0] : [spare, spare];
     const w = u1 - u0 + pad[0] + pad[1], h = last - first + size * 1.5, centre = onBoard(u0 - pad[0] + w / 2, first - size + h / 2, angle);
     const objectId = id(), rotation = ((angle + 180) % 360 + 360) % 360 - 180;
+    if (Math.abs(rotation) <= 0.5) baselines.push([objectId, first - (centre.y - h / 2)]);
     objects.push({ id: objectId, op: most(written0.map(line => line.op)), ...opacity(written0[0].alpha), type: 'text', x: centre.x - w / 2, y: centre.y - h / 2, w, h, ...wording(objectId, written), textAlign: written.align,
       ...(Math.abs(rotation) > 0.5 && { rotation, rotationActive: true }), ...linked(lineBox(written0[0])) });
     if (written.text.split('\n').filter(Boolean).length === written0.length) unwrapped.push(objectId);
@@ -667,7 +670,7 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
       if (own) root.set(own.id, { id: above.id, depth: above.depth + 1 });
     } else if (own) root.set(own.id, { id: own.id, depth: 0 });
   }
-  return { objects, formats, leftovers, counts, unwrapped };
+  return { objects, formats, leftovers, counts, unwrapped, baselines };
 }
 
 /** Restes à rendre en images : une seule par dessin, et jamais plus que la limite. */

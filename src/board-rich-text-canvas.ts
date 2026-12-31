@@ -358,20 +358,31 @@ export function stickyLabelOverflows(object: BoardObject, format?: BoardLabelTex
   return Boolean(object.text?.trim()) && stickyLabel(object, format).overflows;
 }
 
-/** Tout le libellé d’une forme se voit, sans mot coupé entre deux lignes ni signe resté seul sur la dernière. */
-export function shapeLabelWhole(object: BoardObject, format?: BoardLabelTextFormat) {
+/** Tout le texte se voit, sans mot coupé entre deux lignes ni signe resté seul sur la dernière. */
+export function labelIsWhole(object: BoardObject, format?: BoardLabelTextFormat) {
   if (!object.text?.trim()) return true;
-  const { padding, textColor } = textStyle(object);
   const source = normalizeBoardRichTextLines(object.text);
-  const area = shapeLabelArea(object), inset = shapeLabelInset(area, padding);
-  const { overflows, lines } = richCanvasLayout(object, source, format?.label.basis === source ? format : plainLabelFormat(source),
-    { x: 0, y: 0, width: area.box.w - inset * 2, height: area.box.h - inset * 2 }, textColor);
-  return !overflows && lines.every(({ start }, index) => {
-    const before = source[start - 1] ?? '\n';
-    if (!index || before === '\n') return true;
-    const next = source.slice(start, lines[index + 1]?.start ?? source.length).split('\n')[0].trim();
-    return !(/[\p{L}\p{N}\p{M}]/u.test(before) && /^[\p{L}\p{N}\p{M}]/u.test(next) && !wrapsBetweenCharacters(before + next[0])) && !/^[^\p{L}\p{N}]{1,2}$/u.test(next);
+  const { overflows, lines } = object.type === 'sticky' ? stickyLabel(object, format) : shapeLayout(object, source, format);
+  let read = 0;
+  return !overflows && lines.every((line, index) => {
+    const shown = (typeof line === 'string' ? line : source.slice(line.start, line.end)).trim();
+    const start = source.indexOf(shown, read), before = source[start - 1] ?? '\n';
+    if (start < 0) return true;
+    read = start + shown.length;
+    if (!index || /[\n\r]/u.test(source.slice(source.slice(0, start).trimEnd().length, start))) return true;
+    return !(/[\p{L}\p{N}\p{M}]/u.test(before) && /^[\p{L}\p{N}\p{M}]/u.test(shown) && !wrapsBetweenCharacters(before + shown[0])) && !/^[^\p{L}\p{N}]{1,2}$/u.test(shown);
   });
+}
+
+function shapeLayout(object: BoardObject, source: string, format?: BoardLabelTextFormat) {
+  const { padding, textColor } = textStyle(object), area = object.type === 'text' ? undefined : shapeLabelArea(object), inset = area ? shapeLabelInset(area, padding) : padding;
+  const { w, h } = area?.box ?? object;
+  return richCanvasLayout(object, source, format?.label.basis === source ? format : plainLabelFormat(source), { x: 0, y: 0, width: w - inset * 2, height: area ? h - inset * 2 : Infinity }, textColor);
+}
+
+/** Distance du haut d’un texte libre à sa première ligne d’écriture. */
+export function textBaseline(object: BoardObject, format?: BoardLabelTextFormat) {
+  return textStyle(object).padding + shapeLayout(object, normalizeBoardRichTextLines(object.text ?? ''), format).baseline;
 }
 
 /** Une partie du texte d’une forme ne se voit pas : la forme est trop petite pour la taille choisie. */

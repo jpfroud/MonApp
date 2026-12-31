@@ -165,8 +165,12 @@ export function denseBoard() {
     board.shape(x, y, w, h, { fill: ['#ffe27a', '#bcd9ff', '#a9e8c1'][index % 3], ...(border && { stroke: '#2458a6', width: border }) }, folded(words, room, size), { size, border: border / 2 });
     x += w + 60;
   }
-  board.object(6000, 1200, card => card.outline(532, 330, { fill: '#383838', fillAlpha: 0.1, at: -3 }).outline(526, 324, { fill: '#ffffff', stroke: '#cccccc', width: 1 })
+  board.object(6000, 1380, card => card.outline(532, 330, { fill: '#383838', fillAlpha: 0.1, at: -3 }).outline(526, 324, { fill: '#ffffff', stroke: '#cccccc', width: 1 })
     .words(30, 20, 460, 40, [[['Total', { bold: true }]]], { size: 24, color: '#2458a6' }).words(30, 70, 460, 250, ['42'], { size: 216 }));
+  // Des chiffres énormes dans des post-it, et des citations que leur guillemet fait déborder.
+  [82, 90, 100, 100, 82].forEach((size, index) => board.shape(200 + index * 160, 1560, 138, 138, { fill: '#ffe27a' }, [[[String(index + 1), { bold: true }]]], { size, border: 0 }));
+  const quotes = ['« Nous voulons surtout préparer ensemble les prochaines rencontres de la rentrée »', '“ Nous voulons surtout préparer ensemble les prochaines rencontres de rentrée ”', '" Nous voulons préparer ensemble les toutes prochaines rencontres de rentrée "'];
+  for (let index = 0; index < 12; index += 1) { const w = 262 + index * 9, lines = folded(quotes[index % 3].split(' '), w - 13, 30); board.words(1200 + index * 380, 1200, w, lines.length * 36.3 + 13, lines, { size: 30 }); }
   board.object(7000, 1200, empty => empty.write('1.5 1.5 m 1.5 1.5 l', '3 w', '[] 0 d', '/DeviceRGB CS 0 0 0 SCN', '/Gt100 gs', 'S'));
   return board;
 }
