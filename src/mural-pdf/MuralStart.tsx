@@ -44,9 +44,10 @@ export default function MuralStart({ accountId, files, close, setImporting, open
     reading.current = { id: next.id, controller };
     patch(next.id, { state: 'reading' });
     try {
-      const inside = await expand(next.file);
+      const { files: inside, left } = await expand(next.file);
       signal.throwIfAborted();
       if (inside.length !== 1 || inside[0] !== next.file) {
+        if (left) setNotice(plural(left, '{count} fichier de l’archive n’est pas repris : dix à la fois, 100 Mio en tout. Déposez-le à part.', '{count} fichiers de l’archive ne sont pas repris : dix à la fois, 100 Mio en tout. Déposez-les à part.', { count: number(left) }));
         // Chaque fichier d’une archive prend sa propre place dans la liste.
         change(list => list.flatMap(item => item.id === next.id ? inside.map(file => ({ id: crypto.randomUUID(), fileName: file.name, file, name: '', state: 'waiting' as const })) : [item]));
         return;

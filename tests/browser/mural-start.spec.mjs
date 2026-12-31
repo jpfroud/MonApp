@@ -251,3 +251,41 @@ test('le parcours en anglais, jusqu’au compte rendu', async ({ browser, baseUR
     await expect(button(dialog, 'Open my board')).toBeVisible();
   } finally { await context.close(); }
 });
+
+test('l’image d’un dessin non reconnu ne montre que ce que la page montre', async ({ page }) => {
+  await registerByApi(page, 'Camille Martin');
+  await page.goto('/');
+  const sheet = new Sheet();
+  // Une lettre découpe un texte ; un disque peint découpe aussi une photo ; un motif suit des mots ordinaires.
+  sheet.write('q', 'BT 7 Tr /F1 60 Tf 1 0 0 1 100 800 Tm (O) Tj ET', 'BT 0 Tr /F1 30 Tf 1 0 0 1 100 810 Tm (MMMMMMMMMMMM) Tj ET', 'Q');
+  sheet.write('q', '0.8 0.9 0.8 rg', '300 500 m 300 555 255 600 200 600 c 145 600 100 555 100 500 c 100 445 145 400 200 400 c 255 400 300 445 300 500 c h W f').image(100, 400, 200, 200).write('Q');
+  sheet.write('BT 0 0 0 rg /F1 30 Tf 1 0 0 1 600 800 Tm (Bonjour ) Tj /Pattern cs /P0 scn (Motif) Tj ET');
+  await button(page.locator('.library-actions'), 'Venir de Mural').click();
+  await field(page).setInputFiles(pdf('Découpes.pdf', [sheet]));
+  await button(start(page), 'Créer mon tableau').click({ timeout: 30_000 });
+  await expect(start(page).getByText('Tableau créé. Vous seul le voyez.')).toBeVisible();
+  const [{ id }] = await boards(page), objects = await scene(page, id);
+  expect(objects.filter(({ text }) => text).map(({ text }) => text)).toEqual(['Bonjour']);
+  /** Étendue de l’encre d’une image, dans l’unité du tableau, et ses quatre coins. */
+  const inked = image => page.evaluate(async ({ url, x, y, w, h }) => {
+    const picture = new Image();
+    picture.src = url;
+    await picture.decode();
+    const canvas = document.createElement('canvas');
+    [canvas.width, canvas.height] = [picture.naturalWidth, picture.naturalHeight];
+    const context = canvas.getContext('2d');
+    context.drawImage(picture, 0, 0);
+    const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height);
+    let left = width, right = 0;
+    for (let index = 3; index < data.length; index += 4) if (data[index] > 40) { const at = (index >> 2) % width; left = Math.min(left, at); right = Math.max(right, at); }
+    return { left: x + left / width * w, right: x + (right + 1) / width * w, y, corner: data[(Math.floor(height * 0.04) * width + Math.floor(width * 0.04)) * 4 + 3] };
+  }, image);
+  const pictures = await Promise.all(objects.filter(({ type }) => type === 'image').map(inked));
+  // Selon la police, la lettre découpe un morceau du texte ou le cache en entier : jamais plus que sa largeur.
+  for (const { right } of pictures.filter(({ left, y }) => left < 500 && y < 260)) expect(right).toBeLessThan(150);
+  const photo = pictures.find(({ y }) => y > 350), motif = pictures.find(({ left }) => left > 600);
+  expect(photo && motif).toBeTruthy();
+  expect(photo.corner).toBeLessThan(10);
+  expect(motif.left).toBeGreaterThan(700);
+  expect(motif.right).toBeLessThan(800);
+});

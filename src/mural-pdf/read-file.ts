@@ -7,10 +7,10 @@ import { openPdfDocument, untilAborted } from '../pdf-import';
 import { locale, t } from '../i18n/text.ts';
 import { fitTexts } from './fit-texts';
 import { knownMaker, pageDiagnostic, type PdfDiagnostic } from './diagnostic.ts';
-import { paints, readMarks, TooComplexPage, type Box, type ImageMark, type OperatorList, type PdfFont } from './marks.ts';
+import { paints, pdfOps, readMarks, TooComplexPage, type Box, type ImageMark, type OperatorList, type PageMarks, type PdfFont } from './marks.ts';
 import { notesCsvLimits, notesFromCsv } from './notes-csv.ts';
 import { rebuild, type Counts, type Leftover, type RebuiltObject } from './rebuild.ts';
-import { sceneLimits, sceneOf, type PageScene } from './scene.ts';
+import { sceneLimits, sceneOf, sceneProblem, type PageScene } from './scene.ts';
 import { unpackAll } from './unpack.ts';
 
 /** Reconnaît et lit un fichier exporté de Mural, dans le navigateur seulement. Le nom et l’extension ne comptent pas : ses premiers octets décident. */
@@ -31,11 +31,11 @@ export const boardName = (fileName: string) => fileName.replace(/\.(?:pdf|csv|zi
 const emptyCounts = (): Counts => ({ sticky: 0, shape: 0, text: 0, line: 0, area: 0, picture: 0, frozen: 0, shadow: 0, unseen: 0, simplified: 0, cutText: 0, illegible: 0, faint: 0, notes: 0 });
 
 /** Une archive devient les fichiers qu’elle contient ; tout autre fichier reste seul. Une archive dans l’archive ne s’ouvre pas. */
-export async function expand(file: File): Promise<File[]> {
-  if (!file.size || file.size > boardFileLimits.bytes || await fileKind(file) !== 'zip') return [file];
-  const files = unpackAll(new Uint8Array(await file.arrayBuffer())).map(({ name, bytes }) => new File([bytes as BlobPart], name));
+export async function expand(file: File): Promise<{ files: File[]; left: number }> {
+  if (!file.size || file.size > boardFileLimits.bytes || await fileKind(file) !== 'zip') return { files: [file], left: 0 };
+  const unpacked = unpackAll(new Uint8Array(await file.arrayBuffer())), files = unpacked.files.map(({ name, bytes }) => new File([bytes as BlobPart], name));
   if (!files.length) throw new Error(t('Cette archive ne contient ni PDF ni CSV. Dans Mural, choisissez le format « PDF file ».'));
-  return files;
+  return { files, left: unpacked.left };
 }
 
 export async function readBoardFile(file: File, signal: AbortSignal, progress?: ReadingProgress): Promise<PreparedFile> {
@@ -105,6 +105,8 @@ async function readPdf(file: File, signal: AbortSignal, progress?: ReadingProgre
     }
     diagnostic.seconds = Math.round((performance.now() - started) / 1000);
     const { objects: placed, textFormats } = sceneOf(scenes, number => t('Page {number}', { number }));
+    // Trop lourd : inutile de mettre en page des milliers de textes pour l’apprendre.
+    if (sceneProblem(placed, textFormats)) throw new Error(t('Ce tableau est trop lourd. Dans Mural, choisissez « Selection » pour l’exporter en plusieurs morceaux.'));
     const objects = fitTexts(placed, textFormats, new Set(scenes.flatMap(({ unwrapped }) => unwrapped)));
     work.throwIfAborted();
     if (!objects.length) throw new Error(t('Ce PDF ne montre rien à reprendre.'));
@@ -177,11 +179,16 @@ async function readPage(pdf: PDFDocumentProxy, number: number, signal: AbortSign
       signal.throwIfAborted();
       progress(index, leftovers.length);
       const share = Math.min(sceneLimits.picture, Math.floor(3 * (budget - used) / (leftovers.length - index)), budget - used);
-      const url = await snapshot(page, canvas, leftover, marks.masks, share, signal);
+      const url = leftover.hollow ? '' : await snapshot(page, canvas, leftover, list, marks, share, signal);
       const { box, op } = leftover;
       const place = { id: crypto.randomUUID(), op, ...(leftover.parent && { frameParentId: leftover.parent }), ...(leftover.link && { linkUrl: leftover.link }), x: box.x0, y: box.y0, w: Math.max(1, box.x1 - box.x0), h: Math.max(1, box.y1 - box.y0) };
       const kind = leftover.picture ? 'picture' : 'frozen';
-      if (url === null) { counts[kind] -= 1; continue; }
+      if (url === null) {
+        counts[kind] -= 1;
+        // Des mots que la page elle-même ne montre pas : comptés, comme les autres.
+        if (leftover.ops.some(op => list.fnArray[op] === pdfOps.showText)) counts.unseen += 1;
+        continue;
+      }
       if (url) { used += url.length; pictures.push({ ...place, type: 'image', url }); }
       else { counts[kind] -= 1; missing += 1; pictures.push({ ...place, type: 'rect', shape: 'rectangle', fill: '#f1f3f5', stroke: '#868e96', strokeWidth: 1, fontSize: 14, text: t('Image non reprise') }); }
     }
@@ -193,13 +200,25 @@ async function readPage(pdf: PDFDocumentProxy, number: number, signal: AbortSign
 }
 
 /** L’image d’un reste, seul sur un fond transparent. Vide si elle ne tient pas ; `null` si elle ne montre rien. */
-async function snapshot(page: PDFPageProxy, canvas: HTMLCanvasElement, { box, ops }: Leftover, masks: ReadonlySet<number>, limit: number, signal: AbortSignal) {
-  const kept = new Set(ops), w = Math.max(1, box.x1 - box.x0), h = Math.max(1, box.y1 - box.y0);
+async function snapshot(page: PDFPageProxy, canvas: HTMLCanvasElement, { box, ops }: Leftover, gestures: OperatorList, { masks, clippers, advances }: PageMarks, limit: number, signal: AbortSignal) {
+  const kept = new Set(ops), swaps = new Map<number, unknown[]>();
+  // Un tracé peint et découpant, qui n’est pas de ce reste, découpe encore : il se rejoue sans encre.
+  for (const op of clippers) if (!kept.has(op)) swaps.set(op, [pdfOps.endPath, ...(gestures.argsArray[op] as unknown[]).slice(1)]);
+  // Un texte part d’où finit le précédent du même bloc : celui-ci avance sans encre.
+  for (const op of ops) {
+    if (gestures.fnArray[op] !== pdfOps.showText) continue;
+    for (let before = op - 1; before >= 0 && gestures.fnArray[before] !== pdfOps.beginText && !swaps.has(before); before -= 1) {
+      if (gestures.fnArray[before] === pdfOps.showText && !kept.has(before) && !masks.has(before) && advances.has(before)) swaps.set(before, [[advances.get(before)!]]);
+    }
+  }
+  const w = Math.max(1, box.x1 - box.x0), h = Math.max(1, box.y1 - box.y0);
   let scale = Math.min(3, longestSide / Math.max(w, h));
   for (let attempt = 0; attempt < 5; attempt += 1, scale *= 0.62) {
     canvas.width = Math.max(1, Math.min(longestSide, Math.ceil(w * scale)));
     canvas.height = Math.max(1, Math.min(longestSide, Math.ceil(h * scale)));
-    await draw(page, canvas, box, scale, (index, list) => !paints(list, index) || kept.has(index) || masks.has(index), signal);
+    const gone = [...swaps].map(([op, args]) => { const own = gestures.argsArray[op]; (gestures.argsArray as unknown[])[op] = args; return [op, own] as const; });
+    try { await draw(page, canvas, box, scale, (index, list) => !paints(list, index) || kept.has(index) || masks.has(index) || swaps.has(index), signal); }
+    finally { for (const [op, own] of gone) (gestures.argsArray as unknown[])[op] = own; }
     const points = canvas.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, canvas.width, canvas.height).data;
     let opaque = true, inked = false;
     for (let index = 3; index < points.length; index += 4) { if (points[index]) inked = true; if (points[index] < 250) opaque = false; }

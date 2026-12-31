@@ -804,6 +804,10 @@
     "one": "{count} unrecognized drawing, kept as an image in its place.",
     "other": "{count} unrecognized drawings, kept as images in their place."
   },
+  "{count} fichier de l’archive n’est pas repris : dix à la fois, 100 Mio en tout. Déposez-le à part. | {count} fichiers de l’archive ne sont pas repris : dix à la fois, 100 Mio en tout. Déposez-les à part.": {
+    "one": "{count} file in the archive is not brought over: ten at a time, 100 MiB in all. Drop it separately.",
+    "other": "{count} files in the archive are not brought over: ten at a time, 100 MiB in all. Drop them separately."
+  },
   "{count} forme | {count} formes": {
     "one": "{count} shape",
     "other": "{count} shapes"

@@ -7,7 +7,7 @@
  * PDF, à garder hors du dépôt. Les images et dessins non reconnus y sont des cadres vides : seul le navigateur sait les dessiner.
  */
 import { randomUUID } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { boardObjectInput } from '../../server/validation.mjs';
@@ -42,5 +42,5 @@ if (values.squelette) {
       rotation ? `angle ${Math.round(rotation)}` : '', lineEndArrow === 'arrow' ? 'flèche' : '', frameParentId ? `dans ${rank.get(frameParentId)}` : ''].filter(Boolean).join(' '));
   }
 }
-if (values.sortie) writeFileSync(values.sortie, JSON.stringify({ format: 'canevif-board', version: 2, name: 'PDF', scene: { objects, textFormats } }), { mode: 0o600 });
+if (values.sortie) { writeFileSync(values.sortie, JSON.stringify({ format: 'canevif-board', version: 2, name: 'PDF', scene: { objects, textFormats } }), { mode: 0o600 }); chmodSync(values.sortie, 0o600); }
 await loading.destroy();

@@ -23,6 +23,8 @@ export function sceneOf(pages: readonly PageScene[], title: (page: number) => st
   const scale = sceneScale(pages.flatMap(page => page.objects));
   const columns = Math.ceil(Math.sqrt(pages.length)), wide = Math.max(...pages.map(({ width }) => width)) * scale, high = Math.max(...pages.map(({ height }) => height)) * scale;
   const round = (value: number) => Math.round(value * 100) / 100;
+  /** Un trait peut être plat ; une forme garde une épaisseur, sans quoi le serveur refuserait tout le tableau. */
+  const size = ({ points }: BoardObject, value: number) => points ? round(value * scale) : Math.max(0.01, round(value * scale));
   for (const [index, page] of pages.entries()) {
     const left = (index % columns) * (wide + 200), top = Math.floor(index / columns) * (high + 260);
     // Une zone par page, si tout y tient ; au-delà des limites d’une zone, les objets restent simplement à leur place.
@@ -30,7 +32,7 @@ export function sceneOf(pages: readonly PageScene[], title: (page: number) => st
     const holds = area && page.objects.length < frameHierarchyLimits.members && nesting(page.objects) + 1 < frameHierarchyLimits.depth;
     if (area) objects.push({ id: area, type: 'frame', shape: 'rectangle', x: left, y: top, w: round(page.width * scale), h: round(page.height * scale), fill: '#ffffff', text: title(index + 1), layer: objects.length });
     for (const { op: _, ...object } of page.objects) {
-      objects.push({ ...object, x: round(left + object.x * scale), y: round(top + object.y * scale), w: round(object.w * scale), h: round(object.h * scale), layer: objects.length,
+      objects.push({ ...object, x: round(left + object.x * scale), y: round(top + object.y * scale), w: size(object, object.w), h: size(object, object.h), layer: objects.length,
         ...(object.fontSize !== undefined && { fontSize: round(between(object.fontSize * scale, 1, 2000)) }), ...(object.strokeWidth !== undefined && { strokeWidth: round(between(object.strokeWidth * scale, 0, 32)) }),
         ...(object.points && { points: object.points.map(({ x, y }) => ({ x: round(x * scale), y: round(y * scale) })) }), ...(holds && !object.frameParentId && { frameParentId: area }) });
     }

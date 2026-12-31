@@ -9,7 +9,7 @@ import { joinBlocks, joinLines, lineText, most, onBoard, writeBlock, type TextLi
  * Des marques d’une page vers des objets modifiables. Module pur. Rien ne disparaît en silence : une marque devient un objet,
  * le détail d’un objet (ombre, contour, pointe), ou rejoint un « reste », que l’appelant dessine en image à la même place.
  */
-export type Leftover = { ops: number[]; box: Box; /** Rang de la dernière marque : sa couche. */ op: number; picture: boolean; /** Zone qui le contient. */ parent?: string; link?: string };
+export type Leftover = { ops: number[]; box: Box; /** Rang de la dernière marque : sa couche. */ op: number; picture: boolean; /** Son image montrerait ce que la page cache : un cadre vide. */ hollow?: boolean; /** Zone qui le contient. */ parent?: string; link?: string };
 export type RebuiltObject = BoardObject & { op: number };
 export type Rebuilt = { objects: RebuiltObject[]; formats: { objectId: string; format: BoardLabelTextFormat }[]; leftovers: Leftover[]; counts: Counts;
   /** Textes libres dont chaque ligne est entière : rien ne doit y passer à la ligne. */ unwrapped: string[] };
@@ -213,10 +213,13 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
       if (follows < 0.7 * steps.length) return;
     } else if (thin > 4) return;
     const points: [number, number][] = [];
+    /** Rang du prochain tiret droit après chacun. */
+    const following = new Array<number>(pieces.length).fill(pieces.length);
+    for (let index = pieces.length - 2; index >= 0; index -= 1) following[index] = pieces[index + 1].dx !== undefined ? index + 1 : following[index + 1];
     let last: typeof pieces[number] | undefined;
     for (const [index, piece] of pieces.entries()) {
       if (piece.dx === undefined) {
-        const next = pieces.slice(index + 1).find(({ dx }) => dx !== undefined);
+        const next = pieces[following[index]];
         const cross = last && next ? last.dx! * next.dy! - last.dy! * next.dx! : 0;
         // Un tiret plié occupe le coude : là où se croisent les droites d’avant et d’après.
         const t = last && next && Math.abs(cross) > 0.1 ? ((next.cx - last.cx) * next.dy! - (next.cy - last.cy) * next.dx!) / cross : undefined;
@@ -291,12 +294,14 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
   const under = grid<Placed & { shape?: Shape }>();
   for (const shape of drawn) under.add({ box: boxed(shape), op: shape.op, shape });
   for (const mark of kept) under.add({ box: mark.box, op: mark.op });
-  function holder(box: Box, op: number) {
+  /** `opaque` : la première qui cache vraiment ce qui est dessous. */
+  function holder(box: Box, op: number, opaque = false) {
     const [x, y] = middle(box);
     let top: (Placed & { shape?: Shape }) | undefined;
     for (const candidate of under.at(x, y)) {
       if (candidate.op >= op || top && candidate.op < top.op) continue;
       const { shape } = candidate;
+      if (opaque && !(shape?.fill && shape.opacity > 0.5)) continue;
       if (shape) {
         const at = inside(shape, x, y);
         if (at.x < 0 || at.y < 0 || at.x > shape.w || at.y > shape.h) continue;
@@ -334,7 +339,10 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
       if (!decorations.has(item)) continue;
       for (const edge of [item.box.x0, item.box.x1]) {
         if (edge < x + 0.1 * size || edge > x + width - 0.1 * size) continue;
-        const index = stops.reduce((best, stop, at) => Math.abs(stop + x - edge) < Math.abs(stops[best] + x - edge) ? at : best, 0);
+        // Par moitiés : une ligne peut compter des centaines de milliers de lettres.
+        let low = 0, high = stops.length - 1;
+        while (low < high) { const half = (low + high) >> 1; if (stops[half] + x < edge) low = half + 1; else high = half; }
+        const index = low > 0 && Math.abs(stops[low - 1] + x - edge) < Math.abs(stops[low] + x - edge) ? low - 1 : low;
         if (index > 0 && !/\p{M}/u.test(text[index]) && !/[\udc00-\udfff]/u.test(text[index])) cuts.add(index);
       }
     }
@@ -500,6 +508,9 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
     // Sans ombre ni contour : un fond clair et coloré, avec des mots.
     return !shape.stroke && shape.shape !== 'ellipse' && shape.lines.length > 0 && luminance(shape.fill) > 90 && !(isGrey(shape.fill) && luminance(shape.fill) > 235);
   }
+  const headings = grid<Placed & { line: TextLine }>();
+  for (const line of free) headings.add({ box: lineBox(line), op: line.op, line });
+  for (const { lines: [line] } of framed) headings.add({ box: lineBox(line), op: line.op, line });
   const noteSet = new Set(notes);
   const largest = (box: Box) => parentsOf(box, Infinity).find(({ area }) => area);
 
@@ -510,7 +521,7 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
     // Un trait de largeur nulle reste le plus fin visible.
     const border = Math.min(32, Math.max(0.75, lineWidth));
     if (shape.area) {
-      const title = [...free, ...framed.map(({ lines: [first] }) => first)].find(line => { const at = lineBox(line); return contains(box, at, 2) && at.y0 - box.y0 < 0.2 * h && at.y0 - box.y0 < 4 * line.size; });
+      const title = headings.near({ ...box, y1: box.y0 + 0.2 * h }).sort((a, b) => a.op - b.op).map(({ line }) => line).find(line => { const at = lineBox(line); return contains(box, at, 2) && at.y0 - box.y0 < 0.2 * h && at.y0 - box.y0 < 4 * line.size; });
       objects.push({ ...base, type: 'frame', shape: 'rectangle', text: title ? lineText(title).trim().slice(0, 200) : '', frameTitleHidden: true, fill: paint ?? '#00000000',
         ...(edge ? { stroke: edge, strokeWidth: border, ...pattern(dash, lineWidth) } : { strokeWidth: 0 }) });
       counts.area += 1;
@@ -519,7 +530,7 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
     const note = noteSet.has(shape) || Boolean(fill && !stroke && (shape.shape === 'rectangle' || shape.shape === 'rounded-rectangle') && noteSizes.has(`${Math.round(w / 2)} ${Math.round(h / 2)}`));
     const turned = !angle ? {} : ['rectangle', 'rounded-rectangle', 'ellipse'].includes(shape.shape) ? { rotation: angle, rotationActive: true } : { rotation: angle, turned: true };
     const written = shape.lines.length ? writeBlock(shape.lines, shape.room ?? 0.82 * w) : undefined;
-    if (written && fill && close(written.color, fill)) counts.faint += 1;
+    if (shape.lines.length) checkInk(shape.lines);
     const align = written && alignment(shape, written);
     const words = written ? { ...wording(shape.id, written), textAlign: align } : {};
     if (note) {
@@ -536,9 +547,12 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
 
   function close(ink: string, paper: string) { return [1, 3, 5].every(at => Math.abs(Number.parseInt(ink.slice(at, at + 2), 16) - Number.parseInt(paper.slice(at, at + 2), 16)) < 16); }
   /** Un texte libre pris sur la même couleur ne se lisait pas dans le PDF ; il pourrait se lire ici. */
-  function checkInk(line: TextLine, ink: string) {
-    const box = lineBox(line), paper = holder(box, line.op);
-    if (close(ink, paper?.fill ?? '#ffffff')) counts.faint += 1;
+  function checkInk(lines: readonly TextLine[]) {
+    const lost = lines.some(line => {
+      const paper = holder(lineBox(line), line.op, true)?.fill ?? '#ffffff';
+      return line.pieces.some(({ color, text }) => text.trim() && close(color, paper));
+    });
+    if (lost) counts.faint += 1;
   }
   /** Marges de chaque côté du texte : égales, il est centré. */
   function alignment(shape: Shape, written: Written) {
@@ -556,7 +570,7 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
   for (const { lines: known, frame } of framed) {
     const width = frame.x1 - frame.x0, written = writeBlock(known, Math.min(width - 13, 0.97 * width)), { size } = known[0];
     const margins = known.map(({ u0, u1 }) => [u0 - frame.x0, frame.x1 - u1] as const), uneven = most(margins.map(([left, right]) => Math.abs(left - right)));
-    checkInk(known[0], written.color);
+    checkInk(known);
     const textAlign = uneven <= Math.max(3, 0.05 * width) ? 'center' as const : margins.every(([left]) => left <= 8 + 0.03 * width) ? 'left' as const : margins.every(([, right]) => right <= 8 + 0.03 * width) ? 'right' as const : written.align;
     const objectId = id(), top = known[0].v - size * 1.05;
     objects.push({ id: objectId, op: most(known.map(({ op }) => op)), ...opacity(known[0].alpha), type: 'text', x: frame.x0, y: top, w: width, h: known.at(-1)!.v - top + size * 0.45, ...wording(objectId, written), textAlign, ...linked(lineBox(known[0])) });
@@ -565,7 +579,7 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
   }
   for (const block of joinBlocks(free.sort((a, b) => a.op - b.op))) {
     const written = writeBlock(block.lines), { angle, size, lines: written0 } = block;
-    checkInk(written0[0], written.color);
+    checkInk(written0);
     const u0 = -most(written0.map(line => -line.u0)), u1 = most(written0.map(line => line.u1)), first = written0[0].v, last = written0.at(-1)!.v;
     // Un peu de large : la police du tableau n’a pas la largeur de celle du PDF.
     const spare = Math.max(size * 0.5, (u1 - u0) * 0.08), pad = written.align === 'left' ? [0, 2 * spare] : written.align === 'right' ? [2 * spare, 0] : [spare, spare];
@@ -623,7 +637,7 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, link }: {
   for (const object of objects) if (object.linePattern === undefined) delete object.linePattern;
 
   // 9. Restes : chaque image seule, les tracés voisins ensemble.
-  const leftovers = gather(kept.filter(({ box }) => !isEmpty(box)), objects, grid<Placed>());
+  const leftovers = gather(kept.filter(({ box }) => !isEmpty(box)), objects, new Grid<Placed>(step, whole, { left: rebuildLimits.comparisons }));
   for (const { picture } of leftovers) counts[picture ? 'picture' : 'frozen'] += 1;
 
   // 10. Couches, puis zones parentes, dans les limites d’un tableau.
@@ -653,11 +667,13 @@ function gather(marks: readonly Mark[], objects: readonly RebuiltObject[], betwe
   const sorted = [...marks].sort((a, b) => a.op - b.op);
   let slack = 4, clusters: Leftover[] = [];
   for (const { x, y, w, h, op } of objects) between.add({ box: { x0: x, y0: y, x1: x + w, y1: y + h }, op });
+  // Un autre reste posé entre deux dessins compte aussi : réunis, ils passeraient par-dessus.
+  for (const { box, op } of sorted) between.add({ box, op });
   const union = (a: Box, b: Box): Box => ({ x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) });
-  for (const loose of [false, false, true, true, true]) {
+  try { for (const loose of [false, false, true, true, true]) {
     clusters = [];
     for (const mark of sorted) {
-      const near = clusters.slice(-12).reverse().find(cluster => (loose || mark.kind !== 'image' && !cluster.picture) && overlaps(cluster.box, mark.box, slack)
+      const near = clusters.slice(-12).reverse().find(cluster => Boolean(cluster.hollow) === Boolean(mark.hollow) && (loose || mark.kind !== 'image' && !cluster.picture) && overlaps(cluster.box, mark.box, slack)
         // Un objet reconnu entre les deux, au même endroit, garderait sa couche : ne pas les réunir par-dessus lui.
         && !between.near(union(cluster.box, mark.box)).some(({ op }) => op > cluster.op && op < mark.op));
       if (near) {
@@ -665,13 +681,17 @@ function gather(marks: readonly Mark[], objects: readonly RebuiltObject[], betwe
         near.op = mark.op;
         near.picture &&= mark.kind === 'image';
         near.box = union(near.box, mark.box);
-      } else clusters.push({ ops: [mark.op], box: { ...mark.box }, op: mark.op, picture: mark.kind === 'image' });
+      } else clusters.push({ ops: [mark.op], box: { ...mark.box }, op: mark.op, picture: mark.kind === 'image', ...(mark.hollow && { hollow: true }) });
     }
     if (clusters.length <= rebuildLimits.leftovers) return clusters;
     slack *= 6;
+  } } catch (error) {
+    if (!(error instanceof TooComplexPage)) throw error;
+    clusters = sorted.map(mark => ({ ops: [mark.op], box: { ...mark.box }, op: mark.op, picture: mark.kind === 'image', ...(mark.hollow && { hollow: true }) }));
   }
+  if (clusters.length <= rebuildLimits.leftovers) return clusters;
   // Dernier recours : tout ce qui dépasse tient dans une seule image, au fond, plutôt que de manquer.
   const extra = clusters.splice(rebuildLimits.leftovers - 1);
   const box = extra.reduce((all, { box }) => union(all, box), extra[0].box);
-  return [...clusters, { ops: extra.flatMap(({ ops }) => ops), box, op: extra[0].op, picture: false }];
+  return [...clusters, { ops: extra.flatMap(({ ops }) => ops), box, op: extra[0].op, picture: false, ...(extra.some(({ hollow }) => hollow) && { hollow: true }) }];
 }

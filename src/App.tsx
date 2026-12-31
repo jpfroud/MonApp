@@ -2126,7 +2126,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
     setMuralFiles(files);
     setMuralImportTrigger(trigger ?? document.body);
   }
-  const droppingFile = useFileDrop(!nativeImporting && !muralImportTrigger, files => startFromMural(document.querySelector<HTMLElement>('#create-more'), files));
+  const droppingFile = useFileDrop(!nativeImporting && (!muralImportTrigger || !MuralStart), files => startFromMural(document.querySelector<HTMLElement>('#create-more'), files), !!muralImportTrigger);
 
   const importChoices: { label: string; icon: IconName; disabled?: boolean; open: (trigger: HTMLButtonElement) => void }[] = [
     { label: t('Tableau Canevif (JSON)'), icon: 'upload', open: () => setImportOpen(true) },

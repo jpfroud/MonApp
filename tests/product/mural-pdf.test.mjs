@@ -214,21 +214,24 @@ test('CSV : colonnes reconnues par leur titre, sinon par leur contenu', () => {
 
 test('archive : un PDF d’abord, un CSV sinon, et jamais plus que les limites', () => {
   const files = { 'data/notes.csv': strToU8('text\nUn'), 'page.html': strToU8('<script>1</script>'), 'mural.pdf': strToU8('%PDF-1.7') };
-  assert.equal(unpackAll(zipSync(files))[0].name, 'mural.pdf');
-  assert.equal(unpackAll(zipSync({ 'data/notes.csv': files['data/notes.csv'], 'page.html': files['page.html'] }))[0].name, 'notes.csv');
-  assert.deepEqual(unpackAll(zipSync({ 'un.pdf': files['mural.pdf'], 'deux.pdf': files['mural.pdf'] })).map(({ name }) => name), ['un.pdf', 'deux.pdf']);
-  assert.deepEqual(unpackAll(zipSync({ 'page.html': files['page.html'] })), []);
-  assert.deepEqual(unpackAll(zipSync(Object.fromEntries(Array.from({ length: 2100 }, (_, index) => [`${index}.csv`, strToU8('a')])))), []);
+  assert.equal(unpackAll(zipSync(files)).files[0].name, 'mural.pdf');
+  assert.equal(unpackAll(zipSync({ 'data/notes.csv': files['data/notes.csv'], 'page.html': files['page.html'] })).files[0].name, 'notes.csv');
+  assert.deepEqual(unpackAll(zipSync({ 'un.pdf': files['mural.pdf'], 'deux.pdf': files['mural.pdf'] })).files.map(({ name }) => name), ['un.pdf', 'deux.pdf']);
+  assert.deepEqual(unpackAll(zipSync({ 'page.html': files['page.html'] })).files, []);
+  assert.deepEqual(unpackAll(zipSync(Object.fromEntries(Array.from({ length: 2100 }, (_, index) => [`${index}.csv`, strToU8('a')])))).files, []);
+  // Au-delà de dix, le reste est compté.
+  const many = unpackAll(zipSync(Object.fromEntries(Array.from({ length: 14 }, (_, index) => [`${index}.pdf`, strToU8('%PDF')]))));
+  assert.deepEqual([many.files.length, many.left], [10, 4]);
   // Une archive qui annonce des milliards d’octets, ou bien moins que son contenu.
   for (const size of [0xfffffff0, 4]) {
     const lying = zipSync({ 'a.pdf': new Uint8Array(1_000_000) }), view = new DataView(lying.buffer);
     let end = lying.length - 22;
     const directory = view.getUint32(end + 16, true);
     view.setUint32(directory + 24, size, true);
-    const read = unpackAll(lying);
+    const read = unpackAll(lying).files;
     assert.ok(read.every(({ bytes }) => bytes.length <= 1_000_000));
   }
-  assert.deepEqual(unpackAll(new Uint8Array([0x50, 0x4b, 3, 4])), []);
+  assert.deepEqual(unpackAll(new Uint8Array([0x50, 0x4b, 3, 4])).files, []);
 });
 
 // Cas trouvés par les relectures.
@@ -248,8 +251,15 @@ test('découpe irrégulière, lettres absentes ou découpe par des lettres : le 
   assert.doesNotMatch(JSON.stringify(apart.objects), /Secret/u);
   const letters = await raw(['q', 'BT 7 Tr /F1 40 Tf 1 0 0 1 100 500 Tm (O) Tj ET', 'BT 0 Tr /F1 16 Tf 1 0 0 1 100 500 Tm (Secret de lettre) Tj ET', 'Q']);
   assert.doesNotMatch(JSON.stringify(letters.objects), /Secret/u);
-  const faint = await draw(sheet => sheet.text(100, 100, 'Blanc sur blanc', { color: '#ffffff' }));
-  assert.equal(faint.counts.faint, 1);
+  // Les bouts d’une longue ligne aussi : seules les lettres dans la découpe restent.
+  const long = await draw(sheet => sheet.write('q 100 480 m 300 480 l 310 495 l 300 510 l 100 510 l h W n').text(102, 505, 'Une ligne visible au début puis Secret', { size: 16 }).write('Q'));
+  assert.match(texts(long)[0], /^Une ligne visible au début/u);
+  assert.doesNotMatch(JSON.stringify(long.objects), /Secret/u);
+  const inked = await raw(['q', 'BT 4 Tr /F1 40 Tf 1 0 0 1 100 500 Tm (O) Tj ET', 'BT 0 Tr /F1 16 Tf 1 0 0 1 100 500 Tm (Secret de lettre) Tj ET', 'Q']);
+  assert.ok(inked.leftovers.length > 0 && inked.leftovers.every(({ hollow }) => hollow));
+  const faint = await draw(sheet => sheet.text(100, 100, 'Blanc sur blanc', { color: '#ffffff' }).rect(100, 200, 300, 80, { stroke: '#333333' }).text(110, 245, 'Blanc dans un cadre', { color: '#ffffff' })
+    .text(100, 400, 'Noir puis ').text(100 + textWidth('Noir puis ', 16), 400, 'blanc', { color: '#ffffff' }).rect(600, 100, 200, 100, { fill: '#112233' }).text(620, 150, 'Lisible', { color: '#ffffff' }));
+  assert.equal(faint.counts.faint, 3);
 });
 
 test('l’ordre des couches suit le dessin : le contour peint en dernier ne cache pas le texte', async () => {
@@ -314,6 +324,14 @@ test('fichiers faits pour figer la page : refusés ou lus en peu de temps', asyn
   await limited(sheet => sheet.write('BT /F1 16 Tf 1e12 0 0 1 100 500 Tm (a) Tj ET', 'BT /F1 1e12 Tf 1 0 0 1 100 500 Tm (a) Tj ET'), 'une lettre démesurée');
   await limited(sheet => sheet.write(`BT /F1 1 Tf 0.001 0 0 1 100 500 Tm [${'(a)-300'.repeat(300_000)}] TJ ET`), 'des centaines de milliers d’écarts');
   await limited(sheet => { for (let index = 0; index < 30_000; index += 1) sheet.rect(100 + index % 7, 100, 900, 700, { fill: '#a9e8c1' }); }, 'des rectangles empilés');
+  const many = textWidth('a', 1) * 0.001;
+  await limited(sheet => { sheet.write(`BT /F1 1 Tf 0.001 0 0 1 100 500 Tm (${'a'.repeat(300_000)}) Tj ET`); for (let index = 0; index < 10_000; index += 1) sheet.rect(100 + index * many * 25, 500.15, many * 12, 0.01, { fill: '#000000' }); }, 'des milliers de soulignements');
+  await limited(sheet => { for (let index = 0; index < 3000; index += 1) sheet.rect(index % 60 * 20, Math.floor(index / 60) * 10, 18, 8, { fill: '#eeeeee', stroke: '#333333' }).rect(index % 60 * 20 + 2, Math.floor(index / 60) * 10 + 1, 6, 6, { fill: '#aa0000' }); for (let index = 0; index < 40_000; index += 1) sheet.text(1300 + index % 100 * 3, 600 + Math.floor(index / 100), 'a', { size: 1 }); }, 'des zones et des lettres isolées');
+  await limited(sheet => sheet.write('BT 7 Tr /F1 9 Tf (x) Tj ET\n'.repeat(60_000)), 'des découpes par des lettres');
+  // Un grand tableau honnête, plein d’images dispersées, passe.
+  const busy = await draw(sheet => { for (let index = 0; index < 600; index += 1) sheet.image(index % 40 * 40, Math.floor(index / 40) * 60, 14, 14); for (let index = 0; index < 3000; index += 1) sheet.note(index % 60 * 26, Math.floor(index / 60) * 19 + 15, '#ffe27a', ['a'], { side: 12, size: 4, shadow: false }); });
+  assert.equal(busy.counts.sticky, 3000);
+  assert.equal(new Set(busy.leftovers.flatMap(({ ops }) => ops)).size, 600);
   // Des blocs jamais refermés, lus directement : dans la page, pdf.js les suit dans un fil à part, que le délai arrête.
   assert.throws(() => readMarks({ fnArray: new Uint8Array(400_000).fill(pdfOps.save), argsArray: [] }, { width: 100, height: 100, transform: [1, 0, 0, 1, 0, 0], font: () => undefined }), TooComplexPage);
   const started = performance.now();
