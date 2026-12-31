@@ -897,3 +897,16 @@ Décidé par la session de pilotage, par délégation, le 30 décembre 2026.
 | A-142.5 | Le volet du planificateur ne s’ouvre plus à la pose ; « Titre et colonnes » l’ouvre | L’ouvrir d’office (lot 133) |
 | A-142.7 | L’invitation à voter nomme la personne qui lance le vote, là où la liste des présents la montre ; rien n’est enregistré | « L’animation du tableau » pour tous |
 | A-142.6 | Le premier objet d’une autre personne ne recadre plus la vue s’il est déjà visible (précise A-25.6) | Toujours recadrer |
+
+### [Lots 145 à 148 · 1.0.10 et 1.0.11](../../specs/018-experience-mural/lots/148-lettres-et-essais.md)
+
+Choisi par les agents, en autonomie, le 31 décembre 2026. **À revoir par le propriétaire.** Le détail et la façon de revenir en arrière sont dans chaque fiche.
+
+| ID | Choix retenu | Écarté |
+|---|---|---|
+| A-145.1 | Renommage refusé par Windows : 20 secondes de reprise, puis décompression droit dans le dossier final, marqué en dernier ([fiche](../../specs/018-experience-mural/lots/145-version-1-0-10.md)) | Copier le dossier provisoire |
+| A-146.1 | 118 modèles, un exemple rempli par zone, trois catégories de plus. Les méthodes déposées portent un autre nom ; les registres de marques n’ont pas été consultés ([fiche](../../specs/018-experience-mural/lots/146-bibliotheque-de-modeles.md)) | Un nombre rond, des modèles tout remplis, les noms d’origine |
+| A-147.1 | Le PDF de Mural se lit dans le navigateur. Ce qui n’est pas sûr reste une image à sa place ([fiche](../../specs/018-experience-mural/lots/147-venir-de-mural-seul.md)) | Convertir sur le serveur ; deviner davantage |
+| A-148.1 | La fenêtre d’un texte rendu laisse 1,5 seconde à un champ tout juste ouvert, puis recueille ce qui se tape encore | Attendre sans limite que le champ se ferme |
+
+**Accord écrit du propriétaire**, 31 décembre 2026 : CVE-2026-159452 dans l’image PostgreSQL, [EXC-10](../security/controls.md#exceptions). La même bibliothèque dans Node.js n’est **pas** couverte.

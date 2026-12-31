@@ -267,6 +267,10 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T165 [Lot 142](lots/142-comme-mural.md) : 1.0.8 : ce qui surprendrait une personne habituée à Mural
 - [x] T166 [Lot 143](lots/143-securite-en-clair.md) : 1.0.8 : sécurité en clair et petits défauts
 - [x] T167 [Lot 144](lots/144-apres-1-0-8.md) : après la 1.0.8 : hauteur d’un texte, parties de la CI, image PostgreSQL, charge
+- [x] T168 [Lot 145](lots/145-version-1-0-10.md) : 1.0.10 : installation Windows malgré un fichier tenu par un autre programme
+- [x] T169 [Lot 146](lots/146-bibliotheque-de-modeles.md) : 1.0.11 : 118 modèles, en français et en anglais
+- [ ] T170 [Lot 147](lots/147-venir-de-mural-seul.md) : 1.0.11 : venir de Mural seul, par un PDF ; reste l’essai sur un vrai export
+- [x] T171 [Lot 148](lots/148-lettres-et-essais.md) : 1.0.11 : lettres tapées à l’ouverture d’un texte rendu, essais instables
 
 ## Clôture
 
