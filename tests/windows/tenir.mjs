@@ -1,7 +1,6 @@
 // Un antivirus ou l’indexation tient un fichier à peine écrit : Windows refuse alors de renommer son dossier, ou de le remplacer.
 import { spawn } from 'node:child_process';
-import { closeSync, openSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { rmSync, writeFileSync } from 'node:fs';
 
 const windows = process.platform === 'win32';
 
@@ -11,29 +10,34 @@ export function refusing(text, call, flag) {
   return windows ? text : text.replace(call, () => `if (Test-Path -LiteralPath '${flag}') { throw (New-Object System.IO.IOException 'Access to the path is denied (essai).', -2147024891) }; ${call}`);
 }
 
-/** Ouvre un fichier du premier dossier de `parent` nommé comme `pattern`, dès qu’il paraît, et le garde ouvert jusqu’à release(). */
-export function holdFolder(parent, pattern, flag, { seconds } = {}) {
-  let handle, timer;
-  const place = { held: false, release() { clearInterval(timer); if (handle !== undefined) closeSync(handle); handle = undefined; rmSync(flag, { force: true }); } };
-  const taken = () => { place.held = true; clearInterval(timer); if (seconds) setTimeout(place.release, seconds * 1000).unref(); };
-  if (!windows) writeFileSync(flag, '');
-  timer = setInterval(() => {
-    try {
-      const folder = readdirSync(parent).find(name => pattern.test(name));
-      const file = folder && readdirSync(join(parent, folder), { withFileTypes: true }).find(entry => entry.isFile());
-      if (!file) return;
-      handle = openSync(join(parent, folder, file.name), 'r');
-      taken();
-    } catch { /* Pas encore là, ou en cours d’écriture. */ }
-  }, 1);
+const quoted = text => `'${text.replaceAll("'", "''")}'`;
+/** Un PowerShell qui prend un fichier sans permettre de l’effacer ni de le remplacer : Node, lui, le permet toujours. */
+async function holder(command, flag) {
+  let child, closed = Promise.resolve();
+  const place = { held: !windows, async release() { rmSync(flag, { force: true }); child?.kill(); await closed; } };
+  if (!windows) { writeFileSync(flag, ''); return place; }
+  child = spawn('powershell', ['-NoProfile', '-Command', `$f = $null; [Console]::Out.WriteLine('pret'); ${command}; [Console]::Out.WriteLine('tenu'); Start-Sleep 600`]);
+  closed = new Promise(resolve => child.on('close', resolve));
+  let said = '';
+  await new Promise((resolve, reject) => {
+    child.stdout.on('data', data => { said += data; place.held = said.includes('tenu'); if (said.includes('pret')) resolve(); });
+    child.once('close', () => reject(new Error('le programme qui tient le fichier s’est arrêté')));
+  });
   return place;
 }
 
-/** Tient un fichier sans permettre de le remplacer. Node ouvre toujours en le permettant : c’est PowerShell qui tient. */
+/** Prend un fichier du premier dossier de `parent` nommé comme `pattern`, dès qu’il paraît, et le garde jusqu’à release(). */
+export const holdFolder = (parent, pattern, flag) => holder(`while (-not $f) { try { foreach ($d in [IO.Directory]::GetDirectories(${quoted(parent)})) { if ([IO.Path]::GetFileName($d) -cmatch ${quoted(pattern.source)}) { $f = [IO.File]::Open([IO.Directory]::GetFiles($d)[0], 'Open', 'Read', 'Read'); break } } } catch { } }`, flag);
+
+/** Tient un fichier qui existe déjà. */
 export async function holdFile(file, flag) {
-  if (!windows) { writeFileSync(flag, ''); return { release: async () => rmSync(flag, { force: true }) }; }
-  const child = spawn('powershell', ['-NoProfile', '-Command', `$f = [IO.File]::Open('${file.replaceAll("'", "''")}', 'Open', 'Read', 'Read'); [Console]::Out.WriteLine('tenu'); [void][Console]::In.ReadLine(); $f.Dispose()`]);
-  const closed = new Promise(resolve => child.on('close', resolve));
-  await new Promise((resolve, reject) => { child.stdout.once('data', resolve); child.once('close', () => reject(new Error('fichier non tenu'))); });
-  return { release: async () => { child.stdin.end('\n'); await closed; } };
+  const place = await holder(`$f = [IO.File]::Open(${quoted(file)}, 'Open', 'Read', 'Read')`, flag);
+  while (!place.held) await new Promise(resolve => setTimeout(resolve, 20));
+  return place;
+}
+
+/** Rend ce qui est tenu un instant après que le script a dit qu’il attend : il a donc bien été refusé. */
+export function releaseOnce(hold, waiting) {
+  let released;
+  return text => { if (!released && waiting.test(text)) released = setTimeout(() => { void hold.release(); }, 1500); };
 }

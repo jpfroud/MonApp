@@ -13,7 +13,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { currentDepot, fakePublication, formerDepot, pastedCommand, placeUpdater } from './fausse-publication.mjs';
-import { holdFile, holdFolder, refusing } from './tenir.mjs';
+import { holdFile, holdFolder, refusing, releaseOnce } from './tenir.mjs';
 
 const repository = fileURLToPath(new URL('../../', import.meta.url));
 const root = mkdtempSync(join(tmpdir(), 'canevif ps-')); // Une espace dans le chemin, comme chez beaucoup de monde.
@@ -789,13 +789,13 @@ const marked = folder => existsSync(join(folder, '.zip-verifie'));
 test('la commande à coller : un fichier tenu quelques secondes n’arrête pas l’installation', async () => {
   await succeeds('aaaaaaa');
   const { at, folders, paste } = pasteFrom('tenu-un-temps');
-  const hold = holdFolder(at, provisional, flag, { seconds: 4 });
+  const hold = await holdFolder(at, provisional, flag);
   try {
-    const done = await paste();
+    const done = await paste(releaseOnce(hold, waiting));
     assert.ok(hold.held, 'le fichier a bien été tenu');
     assert.equal(done.code, 0, done.output);
     assert.match(done.output, waiting);
-  } finally { hold.release(); }
+  } finally { await hold.release(); }
   assert.equal(serves(), '1.0.1');
   assert.deepEqual(folders(), ['canevif-1.0.1']);
   assert.ok(marked(join(at, 'canevif-1.0.1')));
@@ -804,13 +804,13 @@ test('la commande à coller : un fichier tenu quelques secondes n’arrête pas 
 test('la commande à coller : un fichier tenu jusqu’au bout, l’installation aboutit, et ses restes partent au lancement suivant', async () => {
   await succeeds('aaaaaaa');
   const { at, folders, paste } = pasteFrom('tenu-longtemps');
-  const hold = holdFolder(at, provisional, flag);
+  const hold = await holdFolder(at, provisional, flag);
   try {
     const done = await paste();
     assert.ok(hold.held, 'le fichier a bien été tenu');
     assert.equal(done.code, 0, done.output);
     assert.match(done.output, waiting);
-  } finally { hold.release(); }
+  } finally { await hold.release(); }
   assert.equal(serves(), '1.0.1');
   const folder = join(at, 'canevif-1.0.1');
   assert.ok(marked(folder));
@@ -828,12 +828,12 @@ test('la commande à coller : un fichier tenu jusqu’au bout, l’installation 
 test('la commande à coller : coupée pendant qu’elle remplit le dossier final, il est écarté au lancement suivant', async () => {
   await succeeds('aaaaaaa');
   const { at, folders, paste } = pasteFrom('coupee');
-  const hold = holdFolder(at, provisional, flag), first = join(at, 'canevif-1.0.1');
+  const hold = await holdFolder(at, provisional, flag), first = join(at, 'canevif-1.0.1');
   let timer;
   try {
     const cut = await paste((text, child) => { if (child) timer = setInterval(() => { if (existsSync(first)) { clearInterval(timer); child.kill('SIGKILL'); } }, 1); });
     assert.notEqual(cut.code, 0, cut.output);
-  } finally { clearInterval(timer); hold.release(); }
+  } finally { clearInterval(timer); await hold.release(); }
   assert.ok(existsSync(first) && !marked(first), 'un dossier incomplet est resté, sans sa marque');
   assert.equal(serves(), 'aaaaaaa');
   writeFileSync(join(first, 'a-moi.txt'), 'essai');
@@ -842,6 +842,30 @@ test('la commande à coller : coupée pendant qu’elle remplit le dossier final
   assert.equal(serves(), '1.0.1');
   assert.deepEqual(folders(), ['canevif-1.0.1', 'canevif-1.0.1-2'], 'l’incomplet est laissé tel quel');
   assert.ok(!marked(first) && existsSync(join(first, 'a-moi.txt')) && marked(join(at, 'canevif-1.0.1-2')));
+});
+
+test('la commande à coller, deux fois dans la même fenêtre : le reste du premier essai ne gêne pas le second', async () => {
+  await succeeds('aaaaaaa');
+  const { at, folders, paste } = pasteFrom('meme-fenetre'), script = join(root, '1.0.1', 'coller.ps1');
+  writeFileSync(script, readFileSync(script, 'utf8').replace('\uFEFF', () => `\uFEFF$reste = New-Item -ItemType Directory -Force "${at}/canevif-1.0.1.neuf-$PID"; Set-Content "$reste/mise-a-jour.ps1" 'reste'\n`));
+  const done = await paste();
+  assert.equal(done.code, 0, done.output);
+  assert.equal(serves(), '1.0.1');
+  assert.deepEqual(folders(), ['canevif-1.0.1']);
+});
+
+test('la commande à coller : le dossier qu’une autre fenêtre vient de poser n’est ni complété, ni effacé', async () => {
+  const create = '[IO.Directory]::CreateDirectory($dossier) | Out-Null';
+  const { at, folders, paste } = pasteFrom('deux-fenetres', text => { assert.equal(text.split(create).length, 2); return refusing(text, move, flag).replace(create, () => `${create}; [IO.File]::WriteAllText((Join-Path $dossier 'a-elle.txt'), 'x')`); });
+  const hold = await holdFolder(at, provisional, flag);
+  try {
+    const { code, output } = await paste();
+    assert.notEqual(code, 0);
+    assert.match(output.replace(/\s+/gu, ' '), /Une autre fenetre/u);
+    assert.doesNotMatch(output, /place sur le disque/u);
+  } finally { await hold.release(); }
+  assert.ok(folders().includes('canevif-1.0.1'));
+  assert.deepEqual(readdirSync(join(at, 'canevif-1.0.1')), ['a-elle.txt']);
 });
 
 test('la commande à coller : un accès refusé ne se dit pas manque de place, et inversement', async () => {
@@ -862,15 +886,15 @@ test('-MettreAJour : un fichier tenu dans le dossier provisoire n’arrête pas 
   const script = join(root, '1.0.0', 'mise-a-jour.ps1'), today = readFileSync(script, 'utf8');
   writeFileSync(script, refusing(today, move, flag));
   try {
-    for (const seconds of [4, 0]) {
+    for (const brief of [true, false]) {
       publishBoth();
       publication.publish('1.0.1', '2026-12-26T10:00:00Z', heavyVersion());
       await succeeds('1.0.0');
-      const hold = holdFolder(root, provisional, flag, { seconds });
+      const hold = await holdFolder(root, provisional, flag);
       try {
-        assert.match(await succeeds('1.0.0', update), waiting);
+        assert.match(await succeeds('1.0.0', update, '', 'canevif.ps1', brief ? releaseOnce(hold, waiting) : undefined), waiting);
         assert.ok(hold.held, 'le fichier a bien été tenu');
-      } finally { hold.release(); }
+      } finally { await hold.release(); }
       assert.equal(serves(), '1.0.1');
       assert.ok(beside().includes('canevif-1.0.1') && !beside().some(name => /^canevif-1\.0\.1-2|\.partiel$/u.test(name)), beside().join());
       rmSync(home(), { recursive: true, force: true });
@@ -888,26 +912,26 @@ test('copie des données et état de l’installation : un fichier tenu un insta
   const folder = join(home(), 'copies'), incomplete = /\.incomplete$/u;
   try {
     writeFileSync(script, refusing(today, '[IO.Directory]::Move($essai, $lieu)', flag));
-    let hold = holdFolder(folder, incomplete, flag, { seconds: 4 });
-    try { assert.match(await succeeds('aaaaaaa', ['-Sauvegarder']), waiting); assert.ok(hold.held); } finally { hold.release(); }
+    let hold = await holdFolder(folder, incomplete, flag);
+    try { assert.match(await succeeds('aaaaaaa', ['-Sauvegarder'], '', 'canevif.ps1', releaseOnce(hold, waiting)), waiting); assert.ok(hold.held); } finally { await hold.release(); }
     assert.equal(copies().length, 1);
     assert.doesNotMatch(copies()[0], incomplete);
-    hold = holdFolder(folder, incomplete, flag);
+    hold = await holdFolder(folder, incomplete, flag);
     try {
       const said = await fails('aaaaaaa', ['-Sauvegarder']);
       assert.ok(hold.held);
       assert.match(said, /refuse l'accès/u);
       assert.doesNotMatch(said, /place sur le disque/u);
-    } finally { hold.release(); }
+    } finally { await hold.release(); }
     assert.deepEqual([serves(), copies().filter(name => !incomplete.test(name)).length, fake().copies], ['aaaaaaa', 1, {}]);
 
     writeFileSync(script, refusing(today, '[IO.File]::Replace($neuf, $fichierEtat, [NullString]::Value)', flag));
     const file = await holdFile(join(home(), 'etat.json'), flag);
-    let released;
-    const done = await play('aaaaaaa', ['-Inscription', 'fermee'], '', 'canevif.ps1', text => { if (!released && waiting.test(text)) released = file.release(); });
-    await (released ?? file.release());
-    assert.equal(done.code, 0, done.output);
-    assert.ok(released, 'l’état a bien été tenu');
+    try {
+      const done = await play('aaaaaaa', ['-Inscription', 'fermee'], '', 'canevif.ps1', releaseOnce(file, waiting));
+      assert.equal(done.code, 0, done.output);
+      assert.match(done.output, waiting);
+    } finally { await file.release(); }
     assert.equal(fake().canevif.environnement.CANEVIF_PASSWORD_REGISTRATION, '0');
     assert.ok(!existsSync(join(home(), 'etat.json.neuf')));
   } finally { writeFileSync(script, today); }

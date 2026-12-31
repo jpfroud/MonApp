@@ -12,7 +12,7 @@ import { after, before, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { prepareHttps } from '../../../server/https.mjs';
 import { fakePublication, pastedCommand, placeUpdater } from '../../windows/fausse-publication.mjs';
-import { holdFile, refusing } from '../../windows/tenir.mjs';
+import { holdFile, refusing, releaseOnce } from '../../windows/tenir.mjs';
 
 const repository = fileURLToPath(new URL('../../../', import.meta.url));
 const root = mkdtempSync(join(tmpdir(), 'canevif-ps-'));
@@ -781,14 +781,13 @@ test('l’état de l’installation tenu un instant par un autre programme : la 
   const script = join(root, 'bbbbbbb', 'canevif-kubernetes.ps1'), today = readFileSync(script, 'utf8'), flag = join(root, 'tenu');
   writeFileSync(script, refusing(today, '[IO.File]::Replace($neuf, $fichierEtat, [NullString]::Value)', flag));
   const file = await holdFile(join(profile, 'Canevif-Kubernetes', uid, 'etat.json'), flag);
-  let released;
-  watch = text => { if (!released && /Windows refuse encore/u.test(text)) released = file.release(); };
+  watch = releaseOnce(file, /Windows refuse encore/u);
   try {
     const done = await install('bbbbbbb');
     assert.equal(done.code, 0, done.output);
-    assert.ok(released, 'l’état a bien été tenu');
+    assert.match(done.output, /Windows refuse encore/u);
     assert.match(state().actuelle, /^bbbbbbb/u);
-  } finally { watch = () => {}; await (released ?? file.release()); writeFileSync(script, today); }
+  } finally { watch = () => {}; await file.release(); writeFileSync(script, today); }
 });
 
 test('un processeur trop ancien pour PostgreSQL : dit avant de toucher à la version en place, sur le nœud de sa base', async () => {

@@ -22,7 +22,11 @@
   $sert = {
     param($vu)
     $marque = Join-Path $vu '.zip-verifie'
-    if (-not (Test-Path -LiteralPath $marque) -or [IO.File]::ReadAllText($marque) -cne $attendue) { return $false }
+    try { return ((Test-Path -LiteralPath $marque) -and [IO.File]::ReadAllText($marque) -ceq $attendue -and (& $entier $vu)) } catch { return $false }
+  }
+  # Chaque fichier nomme par SHA256SUMS est la, avec sa somme.
+  $entier = {
+    param($vu)
     foreach ($ligne in [IO.File]::ReadAllLines((Join-Path $vu 'SHA256SUMS'))) {
       $fichier = Join-Path $vu $ligne.Substring(66)
       if (-not (Test-Path -LiteralPath $fichier -PathType Leaf) -or (& $sommeDe $fichier) -cne $ligne.Substring(0, 64)) { return $false }
@@ -35,11 +39,32 @@
     $flux = [IO.File]::OpenRead($fichier)
     try { [BitConverter]::ToString($calcul.ComputeHash($flux)).Replace('-', '').ToLowerInvariant() } finally { $flux.Dispose(); $calcul.Dispose() }
   }
+  # Un antivirus ou l indexation tient souvent un fichier a peine ecrit : Windows refuse alors de renommer son dossier.
+  $refuse = {
+    param($erreur)
+    $cause = $erreur.Exception
+    while ($cause.InnerException) { $cause = $cause.InnerException }
+    return @(-2147024891, -2147024864, -2147024863) -contains $cause.HResult
+  }
+  $insister = {
+    param($geste)
+    $montre = [Diagnostics.Stopwatch]::StartNew()
+    for ($essais = 1; ; $essais++) {
+      try { return (& $geste) } catch { if (-not (& $refuse $_) -or $montre.Elapsed.TotalSeconds -ge 20) { throw } }
+      if ($essais -eq 1) { Write-Host 'Windows refuse encore l acces a un fichier a peine ecrit, le plus souvent tenu par l antivirus. Nouvel essai, pendant 20 secondes au plus...' }
+      Start-Sleep -Milliseconds 500
+    }
+  }
   $lignes = @(curl.exe @curl -sS "$source/SHA256SUMS.txt")
   if ($LASTEXITCODE) { throw 'Telechargement rate : rien n a ete lance. Verifier l acces a Internet, et le proxy s il y en a un.' }
   $attendue = "$(@($lignes | Where-Object { $_ -cmatch "^[0-9a-f]{64}  $([regex]::Escape($nom))$" }) | Select-Object -First 1)"
   if (-not $attendue) { throw 'Somme absente ou fausse : rien n a ete lance.' }
   $attendue = $attendue.Substring(0, 64)
+  # Ce qu une fois precedente n a pas pu effacer. Un dossier qu une autre fenetre remplit encore reste.
+  foreach ($reste in @(Get-ChildItem -LiteralPath (Split-Path -Parent $base) -ErrorAction SilentlyContinue | Where-Object { $_.PSIsContainer -and $_.Name -cmatch '^canevif-\d+\.\d+\.\d+(-\d+)?\.neuf-\d+$' })) {
+    $qui = $reste.Name -replace '^.*-', ''
+    if ($qui -eq "$PID" -or -not (Get-Process -Id $qui -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $reste.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+  }
   $dossier = $base
   $pret = $false
   for ($rang = 2; Test-Path -LiteralPath $dossier; $rang++) {
@@ -53,14 +78,45 @@
       Write-Host "Telechargement de Canevif $numero, quelques centaines de Mo..."
       curl.exe @curl -o $zip "$source/$nom"
       if ($LASTEXITCODE) { throw 'Telechargement rate : rien n a ete lance. Verifier l acces a Internet, le proxy, et la place sur le disque : 1 Go libre suffit.' }
-      if ((& $sommeDe $zip) -cne $attendue) { throw 'Somme absente ou fausse : rien n a ete lance.' }
+      if ((& $insister { & $sommeDe $zip }) -cne $attendue) { throw 'Somme absente ou fausse : rien n a ete lance.' }
       Add-Type -AssemblyName System.IO.Compression.FileSystem
       try {
         # Sous un nom provisoire : une decompression coupee ne laisse pas un dossier incomplet sous le nom de la version.
-        [IO.Compression.ZipFile]::ExtractToDirectory($zip, $essai)
-        [IO.File]::WriteAllText((Join-Path $essai '.zip-verifie'), $attendue)
-        [IO.Directory]::Move($essai, $dossier)
-      } catch { throw "Decompression ratee : rien n a ete lance. Verifier la place sur le disque : 1 Go libre suffit. $($_.Exception.Message)" }
+        # Un reste de cette meme fenetre, encore tenu : ne rien y meler.
+        if (-not (Test-Path -LiteralPath $essai)) {
+          [IO.Compression.ZipFile]::ExtractToDirectory($zip, $essai)
+          [IO.File]::WriteAllText((Join-Path $essai '.zip-verifie'), $attendue)
+          try { & $insister { [IO.Directory]::Move($essai, $dossier) }; $pret = $true } catch { if (-not (& $refuse $_)) { throw } }
+        }
+        if (-not $pret) {
+          # Le refus dure : decompresser droit dans le dossier final, sans rien a renommer. Sa marque vient en dernier : coupe, il ne ressert pas.
+          Write-Host 'Le refus dure : decompression directement dans le dossier final...'
+          Remove-Item -LiteralPath $essai -Recurse -Force -ErrorAction SilentlyContinue
+          for (; Test-Path -LiteralPath $dossier; $rang++) { $dossier = "$base-$rang" }
+          [IO.Directory]::CreateDirectory($dossier) | Out-Null
+          # Un seul programme remplit ce dossier : un second ne peut pas creer ce fichier, et n efface rien. Il part avec celui qui le tient.
+          $tenu = New-Object System.IO.FileStream (Join-Path $dossier '.en-cours'), ([IO.FileMode]::CreateNew), ([IO.FileAccess]::Write), ([IO.FileShare]::None), 1, ([IO.FileOptions]::DeleteOnClose)
+          $mien = $false
+          try {
+            # Une autre fenetre a pu poser son dossier entier juste avant : il est a elle.
+            $mien = @(Get-ChildItem -LiteralPath $dossier -Force).Count -eq 1
+            if (-not $mien) { throw 'Une autre fenetre vient de creer ce dossier.' }
+            [IO.Compression.ZipFile]::ExtractToDirectory($zip, $dossier)
+            if (-not (& $insister { & $entier $dossier })) { throw 'Un fichier decompresse differe de sa somme.' }
+            [IO.File]::WriteAllText((Join-Path $dossier '.zip-verifie'), $attendue)
+            $pret = $true
+          } finally {
+            $tenu.Dispose()
+            if ($mien -and -not $pret) { Remove-Item -LiteralPath $dossier -Recurse -Force -ErrorAction SilentlyContinue }
+          }
+        }
+      } catch {
+        if (& $refuse $_) { throw "Windows refuse l acces au dossier Canevif de votre compte, ou a un fichier tenu par un autre programme, souvent l antivirus. Rien n a ete lance. Attendre quelques minutes, puis coller de nouveau la meme ligne ; si cela dure, redemarrer le PC avant. $($_.Exception.Message)" }
+        $cause = $_.Exception
+        while ($cause.InnerException) { $cause = $cause.InnerException }
+        $conseil = if (@(-2147024784, -2147024857) -contains $cause.HResult) { 'Verifier la place sur le disque : 1 Go libre suffit.' } else { 'Coller de nouveau la meme ligne.' }
+        throw "Decompression ratee : rien n a ete lance. $conseil $($cause.Message)"
+      }
     } finally {
       Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
       if (Test-Path -LiteralPath $essai) { Remove-Item -LiteralPath $essai -Recurse -Force -ErrorAction SilentlyContinue }
