@@ -191,7 +191,7 @@ export default function TemplatesWindow({ accountId, hint, restoreFocus, choose,
     refocus.current = () => (cards()[Math.max(0, index - 1)] ?? search.current)?.focus();
   }
 
-  const pick = (id: string, name: string, count?: number) => <li key={id}><button type="button" data-count={count || undefined} aria-current={current === id ? 'true' : undefined} onClick={() => setShelf(id)}>{name}</button></li>;
+  const pick = (id: string, name: string, count?: number) => <li key={id}><button type="button" data-count={count || undefined} aria-description={count ? plural(count, '1 modèle', '{count} modèles', { count }) : undefined} aria-current={current === id ? 'true' : undefined} onClick={() => setShelf(id)}>{name}</button></li>;
   return <Dialog title={t('Modèles')} wide initialFocus={isTouchScreen() ? undefined : search} restoreFocus={restoreFocus} onClose={close}>
     <div className="templates">
       <PanelSearch ref={search} label={t('Rechercher un modèle')} placeholder={t('Nom, sujet ou catégorie')} value={query} change={value => { setQuery(value); if (value.trim()) setShelf('all'); }} onKeyDown={event => {

@@ -7,7 +7,7 @@
  "also": [
   "teams"
  ],
- "guide": "20 à 30 min · 1 à 10 personnes",
+ "guide": "20 à 40 min · 1 à 10 personnes",
  "keywords": "préférences travail collaboration présentation personnel nouveau collègue",
  "scene": {
   "objects": [
@@ -40,7 +40,7 @@
     "y": -88,
     "w": 340,
     "h": 44,
-    "text": "20 à 30 min · 1 à 10 personnes",
+    "text": "20 à 40 min · 1 à 10 personnes",
     "fill": "#e6edf4",
     "stroke": "#e6edf4",
     "strokeWidth": 2,

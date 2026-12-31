@@ -90,7 +90,7 @@ export default {
         b.shape(middle - 160, y - 46, 320, 38, text, { fill: '#ffffff', size: 20, bold: true, zone: board });
       });
       const notes = b.zone(0, H + 32, W, 252, 'Et si cela échoue ?|And if it fails?', 'pink');
-      ['La banque refuse : garder le panier|The bank declines: keep the basket', 'La cantine est pleine : prévenir avant de payer|The cafeteria is full: say so before payment', ''].forEach((text, index) => b.note(24 + index * 616, H + 104, text, 'pink', { zone: notes, w: 600, h: 156 }));
+      ['La banque refuse : garder le panier|The bank declines: keep the cart', 'La cantine est pleine : prévenir avant de payer|The cafeteria is full: say so before payment', ''].forEach((text, index) => b.note(24 + index * 616, H + 104, text, 'pink', { zone: notes, w: 600, h: 156 }));
     },
   },
   'modele-de-donnees': {

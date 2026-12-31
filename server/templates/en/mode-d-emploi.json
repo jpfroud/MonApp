@@ -1,12 +1,12 @@
 {
  "name": "My user manual",
  "description": "One page to tell others how to work best with you: your hours, your habits, what helps you.",
- "guide": "20–30 min · 1–10 people",
+ "guide": "20–40 min · 1–10 people",
  "keywords": "working preferences collaboration about me personal readme new colleague",
  "texts": {
   "Mon mode d’emploi": "My user manual",
   "Dix minutes pour l’écrire, trois pour le présenter. Dites seulement ce que vous avez envie de partager.": "Ten minutes to write, three to present. Share only what you are comfortable sharing.",
-  "20 à 30 min · 1 à 10 personnes": "20–30 min · 1–10 people",
+  "20 à 40 min · 1 à 10 personnes": "20–40 min · 1–10 people",
   "Moi": "Me",
   "Votre photo ou un dessin": "Your photo or a drawing",
   "Prénom": "First name",

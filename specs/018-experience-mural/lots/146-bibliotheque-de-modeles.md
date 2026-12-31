@@ -54,7 +54,7 @@ Noms gardés, sans marque trouvée sur le nom seul : PESTEL, SIPOC (seul « SIPO
 
 | Choix | Écarté | Raison | Revenir |
 |---|---|---|---|
-| 118 modèles, dessinés par script | Atteindre un nombre rond ; tableaux faits à la main | Chaque famille a de quoi servir ; les deux langues et les alignements se contrôlent ensemble | Supprimer un dessin et ses deux fichiers |
+| 118 modèles, dont 115 dessinés par script | Atteindre un nombre rond ; tableaux faits à la main | Chaque famille a de quoi servir ; les deux langues et les alignements se contrôlent ensemble | Supprimer un dessin et ses deux fichiers |
 | `guide`, texte facultatif dans le fichier d’un modèle | Deux nombres traduits par la page | Le même texte sur le tableau et dans la fenêtre ; une version précédente l’ignore | Retirer le champ |
 | Un exemple rempli par zone, le reste vide | Tout remplir, ou tout laisser vide | On comprend sans lire de mode d’emploi, et rien à effacer en masse | Modifier le dessin |
 | Espaces insécables ajoutées au français par le script | Les écrire à la main | « ? », « % » ou « € » ne passent plus seuls à la ligne | `unbroken` dans `kit.mjs` |

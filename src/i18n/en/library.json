@@ -1,4 +1,8 @@
 {
+  "1 modèle | {count} modèles": {
+    "one": "1 template",
+    "other": "{count} templates"
+  },
   "1 objet | {count} objets": {
     "one": "1 object",
     "other": "{count} objects"

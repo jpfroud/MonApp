@@ -40,7 +40,7 @@ export function translateTemplate(text, { name, description, guide, keywords, te
   const template = JSON.parse(text);
   if (template.guide !== undefined && !guide) throw new Error('La durée et le nombre de personnes ne sont pas traduits.');
   // Ces parties portent des textes ou des positions dans le texte, que cette fonction ne sait pas encore traduire.
-  for (const part of ['textFormats', 'tableFields']) if (template.scene[part]?.length) throw new Error(`Un modèle traduit ne peut pas encore contenir « ${part} ».`);
+  for (const part of ['textFormats', 'tableFields', 'tableFormulas', 'tableTextFormats']) if (template.scene[part]?.length) throw new Error(`Un modèle traduit ne peut pas encore contenir « ${part} ».`);
   const said = value => {
     if (value && !Object.hasOwn(texts, value)) throw new Error(`Le texte « ${value} » n’est pas traduit.`);
     return value && texts[value];

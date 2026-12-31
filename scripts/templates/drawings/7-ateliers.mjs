@@ -95,7 +95,7 @@ export default {
     keywords: 'animation conducteur séquence facilitateur préparer séminaire timing|facilitation run sheet session plan facilitator prepare offsite timing',
     draw(b) {
       const W = 2000;
-      b.header(W, 'Déroulé d’atelier|Workshop plan', 'Commencez par le résultat attendu, puis remontez. Gardez dix minutes d’avance : une séquence déborde toujours.|Start with the result you want and work backwards. Keep ten minutes in hand: something always runs over.');
+      b.header(W, 'Déroulé d’atelier|Workshop plan', 'Commencez par le résultat attendu, puis remontez. Gardez dix minutes d’avance : une séquence déborde toujours.|Start with the result you want and work backwards. Keep ten minutes in reserve: something always runs over.');
       const top = [['Le résultat attendu|The result we want', 'green', 'À la fin, nous aurons choisi…|By the end, we will have chosen…'], ['Qui vient, et pourquoi|Who is coming, and why', 'blue', 'Ceux qui décident, ceux qui font, ceux qui utilisent|Those who decide, those who do, those who use'], ['À éviter|What to avoid', 'pink', 'Un tour de table de trente minutes|A thirty-minute round of introductions']];
       top.forEach(([title, hue, hint], index) => {
         const x = index * 677;
@@ -163,7 +163,7 @@ export default {
     name: 'Mon mode d’emploi|My user manual',
     description: 'Une page pour dire aux autres comment travailler au mieux avec vous : vos horaires, vos habitudes, ce qui vous aide.|One page to tell others how to work best with you: your hours, your habits, what helps you.',
     category: 'connecting', also: ['teams'],
-    time: [20, 30], people: [1, 10],
+    time: [20, 40], people: [1, 10],
     keywords: 'préférences travail collaboration présentation personnel nouveau collègue|working preferences collaboration about me personal readme new colleague',
     draw(b) {
       const W = 1800;

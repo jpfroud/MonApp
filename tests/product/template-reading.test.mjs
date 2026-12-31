@@ -67,7 +67,7 @@ test('rien ne se recouvre dans un modèle livré : ni texte caché, ni post-it �
   assert.deepEqual(hidden, []);
   // Le contrôle voit bien ce qu’il annonce.
   const note = (id, x) => ({ id, type: 'sticky', x, y: 0, w: 100, h: 100, text: id });
-  const zone = { id: 'zone', type: 'frame', x: 0, y: -80, w: 150, h: 200, text: 'Zone', fontSize: 28 };
+  const zone = { id: 'zone', type: 'frame', x: 0, y: -80, w: 150, h: 200, text: 'Zone', fontSize: 28, fill: '#f5f7f9', shape: 'rectangle' };
   assert.deepEqual(overlaps([note('a', 0), note('b', 100)]), []);
   assert.match(overlaps([note('a', 0), note('b', 60)]).join(), /« b » couvre sticky « a »/u);
   assert.match(overlaps([zone, { ...note('a', 100), frameParentId: 'zone' }]).join(), /dépasse/u);

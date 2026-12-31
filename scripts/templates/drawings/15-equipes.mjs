@@ -131,7 +131,7 @@ export default {
       const key = b.zone(0, 972, 600, 236, 'Repères|Markers', 'blue');
       b.shape(24, 1048, 50, 50, '', { shape: 'ellipse', fill: hues.blue.line, zone: key }); b.text(92, 1060, 480, 'Aujourd’hui|Today', { size: 22, zone: key });
       b.shape(24, 1122, 54, 54, '', { shape: 'star', fill: '#ffd23f', stroke: '#b37a00', zone: key }); b.text(92, 1136, 480, 'Ce que nous voudrions|What we would like', { size: 22, zone: key });
-      b.table(632, 972, [500, 468, 300], [56, 60, 60, 60], [['Ce que nous changeons|What we change', 'À quelles conditions|On what conditions', 'À partir du|Starting on'], ['Les petits achats : l’équipe décide seule|Small purchases: the team decides alone', 'Un total affiché chaque mois|A total posted every month', ''], ...blank(2, 3)], { hue: 'gray', size: 20 });
+      b.table(632, 972, [500, 468, 300], [56, 60, 60, 60], [['Ce que nous changeons|What we change', 'À quelles conditions|Under what conditions', 'À partir du|Starting on'], ['Les petits achats : l’équipe décide seule|Small purchases: the team decides alone', 'Un total affiché chaque mois|A total posted every month', ''], ...blank(2, 3)], { hue: 'gray', size: 20 });
     },
   },
 };
