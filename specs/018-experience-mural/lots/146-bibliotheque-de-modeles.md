@@ -78,4 +78,6 @@ Noms gardés, sans marque trouvée sur le nom seul : PESTEL, SIPOC (seul « SIPO
 - **Démarrage du serveur** : 0,2 s de plus pour lire 118 modèles dans deux langues, et 2 Mo de mémoire.
 - **Deux relectures indépendantes.** La première : aucun point bloquant, trois importants, vingt-trois mineurs. La seconde, par un agent neuf : aucun point bloquant, un important, onze mineurs. Tous corrigés.
 
-**Reste à faire.** Intégrer `main` et la branche après la publication de la 1.0.10, pousser, puis lire la CI. Le commit de la fin n’a pas encore été joué par elle.
+**Après intégration de la 1.0.10 et des lots 147 et 148.** Rejoués : 54 essais produit, 61 parcours sous Chromium, 20 sous Firefox et 20 sous WebKit, tous passés.
+
+**Reste à faire.** Lire la CI, qui n’a pas encore joué ce lot. La 1.0.11 (lot 145) le publie.
