@@ -36,6 +36,8 @@ for (const [moment, first] of [['avant la première lettre', ''], ['après la pr
       const { address } = await board.link({});
       const guest = await board.open();
       await enterVisit(guest, address, { name: 'Vera' });
+      // Avant, la page n’a pas encore le droit d’écrire : un double-clic donné dès l’apparition du tableau n’ouvre rien.
+      await expect(guest.getByText('En direct', { exact: true })).toBeAttached();
       const member = await board.member();
       await (await canvasStage(guest)).dblclick(0, 0);
       await expect(editor(guest)).toBeFocused();
