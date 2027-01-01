@@ -39,7 +39,7 @@ export function step(name) {
 export function plan(wanted = []) {
   const chosen = new Set();
   for (let name of wanted) {
-    if (!contracts.includes(name)) throw new Error(`Contrat inconnu : ${name}. Possibles : ${contracts.join(', ')}.`);
+    if (!contracts.includes(name)) throw new Error(`Unknown contract: ${name}. Possible ones: ${contracts.join(', ')}.`);
     for (; name; name = needs[name]) chosen.add(name);
   }
   return [...migrations, ...contracts.filter(name => chosen.has(name))];
@@ -63,11 +63,11 @@ export const inOrder = steps => steps.toSorted((a, b) => order.indexOf(a.name) -
 export function requireInstalled(installed) {
   const known = installed.filter(({ name, needs }) => name !== namedColumns && (order.includes(name) || !needs || !migrations.includes(needs)));
   for (const { name, digest } of known) {
-    if (!order.includes(name)) throw refusal(`La base PostgreSQL porte l’étape « ${name} », inconnue de cette version de Canevif. Utiliser une version au moins aussi récente.`);
-    if (digest !== step(name).digest) throw refusal(`L’étape « ${name} » de la base PostgreSQL diffère de celle de cette version de Canevif.`);
+    if (!order.includes(name)) throw refusal(`The PostgreSQL database has the step "${name}", unknown to this version of Canevif. Use a version at least as recent.`);
+    if (digest !== step(name).digest) throw refusal(`The step "${name}" of the PostgreSQL database differs from the one of this version of Canevif.`);
   }
   const missing = migrations.filter(name => !installed.some(item => item.name === name));
-  if (missing.length) throw refusal(`Le schéma PostgreSQL n’est pas à jour (${missing.join(', ')}). Lancer d’abord : node server/postgres/manage.mjs migrate.`);
+  if (missing.length) throw refusal(`The PostgreSQL schema is not up to date (${missing.join(', ')}). First run: node server/postgres/manage.mjs migrate.`);
   return known;
 }
 

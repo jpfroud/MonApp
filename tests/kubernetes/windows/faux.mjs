@@ -206,7 +206,7 @@ function single(rest) {
   else if (verb === 'get' && kind === 'pods') say('');
   else if (verb === 'get' && kind === 'job') say({ status: { conditions: [{ type: cluster.sauvegardeRatee ? 'Failed' : 'Complete', status: 'True' }] } });
   else if (verb === 'create' && kind === 'job') say('job créé');
-  else if (verb === 'logs') say(kind.startsWith('controle-') ? 'volume incomplet' : cluster.arretSale && kind.startsWith('copie-') ? 'La base ne s est pas arretee proprement.' : 'Sauvegarde : dit par le journal');
+  else if (verb === 'logs') say(kind.startsWith('controle-') ? 'incomplete volume' : cluster.arretSale && kind.startsWith('copie-') ? 'The database was not shut down cleanly.' : 'Sauvegarde : dit par le journal');
   else if (verb === 'delete') { if (kind.startsWith('deployment,')) { cluster.pose = null; save(); } }
   else if (verb === 'apply' && kind === '-k') {
     const version = basename(dirname(name)), text = readFileSync(join(name, 'kustomization.yaml'), 'utf8');

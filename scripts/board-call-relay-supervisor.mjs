@@ -267,7 +267,7 @@ async function waitForPodReplacement() {
   // Keep the sidecar running without opening a socket or starting a relay.
   const keepAlive = setInterval(() => {}, 60_000);
   try {
-    console.error('Relais média arrêté. Remplacer le Pod pour reprendre les appels.');
+    console.error('Media relay stopped. Replace the Pod to resume calls.');
     await promise;
   } finally {
     clearInterval(keepAlive);
@@ -338,7 +338,7 @@ async function run() {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   run().catch(() => {
-    console.error('Démarrage du superviseur média local refusé.');
+    console.error('Startup of the local media supervisor refused.');
     process.exitCode = 1;
   });
 }

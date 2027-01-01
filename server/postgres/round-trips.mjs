@@ -31,7 +31,7 @@ export class RoundTrips {
    * `step(sql, args)` prépare une lecture prévue ; `footprints()` décrit le schéma ; `size(result)` compte les lignes, `rows(step, result, limit)` rend les premières.
    */
   constructor(engine) {
-    if (engine.exclusive !== true) throw new TypeError('Resservir une lecture demande un seul écrivain à la fois.');
+    if (engine.exclusive !== true) throw new TypeError('Reusing a read requires a single writer at a time.');
     this.#engine = engine;
   }
   get active() { return this.#active; }
@@ -98,7 +98,7 @@ export class RoundTrips {
     try { return plain(); } finally { this.#plainly = false; }
   }
   /** Ce que cette couche ne sait pas retarder (schéma, réglages) : le travail reprend en mode simple. */
-  give() { this.#late ??= new Error('Transaction à rejouer une instruction à la fois'); throw this.#late; }
+  give() { this.#late ??= new Error('Transaction to be replayed one statement at a time'); throw this.#late; }
 
   /** Avant d’abandonner des écritures encore en attente : si l’une aurait été refusée, son refus passait avant l’erreur qui les annule. */
   #settle(from) { if (this.#queue.slice(from).some(step => step.receive)) this.#send([]); }

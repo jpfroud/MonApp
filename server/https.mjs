@@ -11,17 +11,17 @@ const lifetimeDays = 397; // Au-delà, certains navigateurs refusent un certific
 const renewalDays = 30;
 const checkEvery = day / 4;
 
-const wrong = message => new Error(`CANEVIF_HTTPS : ${message}`);
+const wrong = message => new Error(`CANEVIF_HTTPS: ${message}`);
 
 /** `null` quand Canevif ne sert pas le HTTPS lui-même, ce qui est le cas par défaut. */
 export function httpsConfig(env, dbPath) {
   if (env.CANEVIF_HTTPS === undefined || env.CANEVIF_HTTPS === '' || env.CANEVIF_HTTPS === '0') return null;
-  if (env.CANEVIF_HTTPS !== '1') throw wrong('la valeur doit être 0 ou 1.');
-  if (!env.CANEVIF_PUBLIC_ORIGIN) throw wrong('CANEVIF_PUBLIC_ORIGIN doit donner l’adresse https:// de Canevif.');
-  if (env.CANEVIF_SECURE_COOKIES !== '1') throw wrong('CANEVIF_SECURE_COOKIES=1 est nécessaire.');
+  if (env.CANEVIF_HTTPS !== '1') throw wrong('the value must be 0 or 1.');
+  if (!env.CANEVIF_PUBLIC_ORIGIN) throw wrong('CANEVIF_PUBLIC_ORIGIN must give the https:// address of Canevif.');
+  if (env.CANEVIF_SECURE_COOKIES !== '1') throw wrong('CANEVIF_SECURE_COOKIES=1 is required.');
   const { CANEVIF_HTTPS_CERT_FILE: certFile, CANEVIF_HTTPS_KEY_FILE: keyFile } = env;
-  if (Boolean(certFile) !== Boolean(keyFile)) throw wrong('CANEVIF_HTTPS_CERT_FILE et CANEVIF_HTTPS_KEY_FILE vont ensemble.');
-  if (!URL.canParse(env.CANEVIF_PUBLIC_ORIGIN)) throw wrong('CANEVIF_PUBLIC_ORIGIN n’est pas une adresse. Exemple : https://tableau.exemple.fr.');
+  if (Boolean(certFile) !== Boolean(keyFile)) throw wrong('CANEVIF_HTTPS_CERT_FILE and CANEVIF_HTTPS_KEY_FILE go together.');
+  if (!URL.canParse(env.CANEVIF_PUBLIC_ORIGIN)) throw wrong('CANEVIF_PUBLIC_ORIGIN is not an address. Example: https://board.example.com.');
   const name = new URL(env.CANEVIF_PUBLIC_ORIGIN).hostname.replace(/^\[|\]$/gu, '');
   return certFile ? { name, certFile, keyFile } : { name, ownFile: besideDatabase(dbPath, 'https.pem') };
 }
@@ -92,12 +92,12 @@ async function readOwn(path) {
 async function ownPair({ name, ownFile }, now) {
   const kept = await readOwn(ownFile).catch(error => {
     if (['ENOENT', 'EACCES'].includes(error.code)) return null; // Absent, ou écrit par un autre compte : il se refait.
-    throw wrong(`le certificat gardé à côté de la base est illisible (${error.code}).`);
+    throw wrong(`the certificate kept next to the database cannot be read (${error.code}).`);
   });
   if (kept && names(kept.certificate, name) && kept.certificate.validFromDate <= now && kept.certificate.validToDate - now > renewalDays * day) return kept;
   const made = await makePair(name, now);
   await keepPair(ownFile, made);
-  console.log(`Canevif HTTPS : nouveau certificat pour ${name}, empreinte SHA-256 ${made.certificate.fingerprint256}`);
+  console.log(`Canevif HTTPS: new certificate for ${name}, SHA-256 fingerprint ${made.certificate.fingerprint256}`);
   return made;
 }
 
@@ -105,8 +105,8 @@ async function givenPair({ name, certFile, keyFile }, now) {
   let given;
   try { given = pair(await readFile(certFile, 'utf8'), await readFile(keyFile, 'utf8')); }
   // Le message d’origine peut citer le contenu du fichier : seul son code est repris.
-  catch (error) { throw wrong(`le certificat fourni ne peut pas servir (${error.code ?? 'il ne va pas avec sa clé'}).`); }
-  if (!names(given.certificate, name)) throw wrong(`le certificat fourni n’est pas fait pour ${name}.`);
+  catch (error) { throw wrong(`the given certificate cannot be used (${error.code ?? 'it does not match its key'}).`); }
+  if (!names(given.certificate, name)) throw wrong(`the given certificate was not made for ${name}.`);
   return given;
 }
 
@@ -122,7 +122,7 @@ export async function prepareHttps(config, { now = Date.now, every = checkEvery 
   const version = () => config.ownFile ? null : versionOf([config.certFile, config.keyFile]).catch(() => null);
   function warnEnd() {
     const end = current.certificate.validToDate;
-    if (!config.ownFile && end - now() < renewalDays * day) console.error(`Canevif HTTPS : le certificat fourni ${end <= now() ? 'est expiré depuis' : 'se termine'} le ${end.toISOString().slice(0, 10)}${end <= now() ? ' : le remplacer, les navigateurs le refusent' : ''}.`);
+    if (!config.ownFile && end - now() < renewalDays * day) console.error(`Canevif HTTPS: the given certificate ${end <= now() ? 'expired' : 'expires'} on ${end.toISOString().slice(0, 10)}${end <= now() ? ': replace it, browsers refuse it' : ''}.`);
   }
   let seen = await version();
   let current = await load();
@@ -149,7 +149,7 @@ export async function prepareHttps(config, { now = Date.now, every = checkEvery 
       // Une connexion qui n’achève pas son ouverture part au bout de dix secondes, au lieu de deux minutes.
       const server = createServer({ ...options(current), handshakeTimeout: 10_000, ALPNProtocols: ['http/1.1'] }, handler);
       server.on('connection', socket => { sockets.add(socket); socket.once('close', () => sockets.delete(socket)); });
-      const timer = setInterval(() => void check(server).catch(error => console.error(error.message.startsWith('CANEVIF_HTTPS') ? error.message : `Canevif HTTPS : ${error.code ?? error.name}`)), every).unref();
+      const timer = setInterval(() => void check(server).catch(error => console.error(error.message.startsWith('CANEVIF_HTTPS') ? error.message : `Canevif HTTPS: ${error.code ?? error.name}`)), every).unref();
       server.once('close', () => clearInterval(timer));
       return server;
     },

@@ -16,7 +16,7 @@ export function strictTransportSecurity(env) {
   const raw = env.CANEVIF_HSTS_SECONDS;
   const seconds = raw === undefined || raw === '' ? standard : Number(raw);
   if (raw && !/^\d{1,8}$/u.test(raw) || seconds > longest) {
-    throw new Error('CANEVIF_HSTS_SECONDS doit être un nombre entier de secondes, de 0 (faire oublier) à 63072000.');
+    throw new Error('CANEVIF_HSTS_SECONDS must be a whole number of seconds, from 0 (to be forgotten) to 63072000.');
   }
   if (!env.CANEVIF_PUBLIC_ORIGIN) return null;
   const { protocol, hostname } = new URL(env.CANEVIF_PUBLIC_ORIGIN);

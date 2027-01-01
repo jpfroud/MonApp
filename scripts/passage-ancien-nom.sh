@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
-# Passe une installation de la version `aa058e7` ou `4b48470` aux ressources nommées « canevif », et sait revenir.
-#   KUBECTL=oc scripts/passage-ancien-nom.sh verifier <surcouche>        ne change rien ; dit ce qui empêche, et la durée probable
-#   KUBECTL=oc scripts/passage-ancien-nom.sh passer   <surcouche>        une seule coupure, mesurée
-#   KUBECTL=oc scripts/passage-ancien-nom.sh revenir  [--donnees-du-passage]
-#   KUBECTL=oc scripts/passage-ancien-nom.sh effacer                     l’ancienne installation et ses volumes, après accord : plus de retour possible
-#   scripts/passage-ancien-nom.sh docker verifier|passer|revenir|effacer [options de docker compose : -p, -f, --env-file]
-# <surcouche> : le dossier kustomize de l’exploitation, déjà passé aux nouveaux noms. Demande jq ; les commandes suivent CONTEXTE s’il est donné.
-# Sauf « effacer », l’ancienne installation reste entière : volumes lus seulement, jamais effacés. Aucun secret n’est affiché ni passé en argument.
+# Moves an installation of version `aa058e7` or `4b48470` to the resources named "canevif", and can go back.
+#   KUBECTL=oc scripts/passage-ancien-nom.sh check    <overlay>        changes nothing; says what prevents the move, and its likely duration
+#   KUBECTL=oc scripts/passage-ancien-nom.sh move     <overlay>        a single, measured interruption
+#   KUBECTL=oc scripts/passage-ancien-nom.sh rollback [--data-from-move]
+#   KUBECTL=oc scripts/passage-ancien-nom.sh erase                     the former installation and its volumes, after asking: no more rollback
+#   scripts/passage-ancien-nom.sh docker check|move|rollback|erase [docker compose options: -p, -f, --env-file]
+# <overlay>: your own kustomize folder, already moved to the new names. Needs jq; the commands follow CONTEXTE if it is given.
+# Except with "erase", the former installation stays whole: volumes only read, never erased. No secret is shown or passed as an argument.
+# The French names still work: verifier, passer, revenir, effacer, --donnees-du-passage.
 # Interrompu, même brutalement : « revenir » remet l’ancienne version en service depuis n’importe quelle étape.
 # À retirer quand plus aucune installation ne porte l’ancien nom.
 set -euo pipefail
 
 dire() { printf '%s\n' "$*"; }
-arreter() { printf 'ARRÊT : %s\n' "$*" >&2; exit 1; }
-command -v jq > /dev/null || arreter 'jq est nécessaire.'
+arreter() { printf 'STOPPED: %s\n' "$*" >&2; exit 1; }
+command -v jq > /dev/null || arreter 'jq is required.'
 postgres_image=quay.io/sclorg/postgresql-16-c10s@sha256:def1cb88216122bcce23b276c45b826260cdd750c2670bf56555b0296f270d96
 
 # Dans le conteneur de copie. L’ancien est monté en lecture seule. Marque « commencée » d’abord, « finie » en dernier : PostgreSQL et l’essai suivant les lisent.
@@ -21,10 +22,10 @@ read -r -d '' copie <<'COPIE' || true
 set -euo pipefail
 cd /neuf
 if [ -e .copie-en-cours ]; then find . -mindepth 1 -maxdepth 1 ! -name .copie-en-cours ! -name lost+found -exec rm -rf {} +
-elif [ -n "$(find . -mindepth 1 -maxdepth 1 ! -name lost+found -print -quit)" ]; then echo 'Le nouveau volume contient déjà quelque chose : rien n’a été copié.' >&2; exit 3; fi
+elif [ -n "$(find . -mindepth 1 -maxdepth 1 ! -name lost+found -print -quit)" ]; then echo 'The new volume already contains something: nothing was copied.' >&2; exit 3; fi
 if [ -d /ancien/userdata ]; then
-  [ ! -e /ancien/userdata/postmaster.pid ] || { echo 'L’ancienne base tourne encore, ou s’est mal arrêtée.' >&2; exit 4; }
-  LC_ALL=C pg_controldata /ancien/userdata | grep -q '^Database cluster state: *shut down$' || { echo 'L’ancienne base s’est mal arrêtée.' >&2; exit 4; }
+  [ ! -e /ancien/userdata/postmaster.pid ] || { echo 'The former database is still running, or did not stop cleanly.' >&2; exit 4; }
+  LC_ALL=C pg_controldata /ancien/userdata | grep -q '^Database cluster state: *shut down$' || { echo 'The former database did not stop cleanly.' >&2; exit 4; }
 fi
 : > .copie-en-cours
 garder=mode,timestamps,links
@@ -33,17 +34,20 @@ garder=mode,timestamps,links
 find /ancien -mindepth 1 -maxdepth 1 ! -name lost+found ! -name .copie-canevif -exec cp -R --no-dereference --preserve=$garder -t /neuf {} +
 releve() { cd "$1"; find . -mindepth 1 \( -name lost+found -o -name '.copie-*' \) -prune -o \( -type d -printf 'd %m %P\n' -o -type l -printf 'l %l %P\n' -o -type f -printf 'f %m %s %P\n' \) | LC_ALL=C sort
   find . \( -name lost+found -o -name '.copie-*' \) -prune -o -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum; }
-[ "$(releve /ancien | sha256sum)" = "$(releve /neuf | sha256sum)" ] || { echo 'La copie diffère de l’original.' >&2; exit 5; }
+[ "$(releve /ancien | sha256sum)" = "$(releve /neuf | sha256sum)" ] || { echo 'The copy differs from the original.' >&2; exit 5; }
 date -u +%Y-%m-%dT%H:%M:%SZ > .copie-canevif
 rm .copie-en-cours
 sync -f .copie-canevif
-echo "Copie comparée : $(du -sh . | cut -f1)"
+echo "Copy compared: $(du -sh . | cut -f1)"
 COPIE
+
+# Le nom anglais d’une action mène à la sienne ; tout autre mot reste tel quel.
+action_de() { case ${1:-} in check) echo verifier ;; move) echo passer ;; rollback) echo revenir ;; erase) echo effacer ;; *) printf '%s' "${1:-}" ;; esac; }
 
 # --- Docker Compose ----------------------------------------------------------------------------------------------------------------------------
 
 passage_docker() {
-  local action=$1 nom debut; shift
+  local action nom debut; action=$(action_de "${1:-}"); shift || true
   compose() { docker compose "${options[@]}" "$@"; }
   options=("$@")
   projet=$(compose config --format json | jq -r .name)
@@ -53,29 +57,29 @@ passage_docker() {
   # Les nouveaux volumes ne doivent plus servir : first-keys.mjs refuse alors un « docker compose up » lancé sans nouveau passage.
   marquer() {
     ! docker volume inspect "${projet}_canevif-cles" > /dev/null 2>&1 || docker run --rm --network none --user 0:0 -v "${projet}_canevif-cles:/neuf" --entrypoint touch "$postgres_image" /neuf/.retour \
-      || dire 'Ne pas lancer « docker compose up » avec la nouvelle version avant d’avoir effacé canevif-data et canevif-cles.' >&2
+      || dire 'Do not run "docker compose up" with the new version before erasing canevif-data and canevif-cles.' >&2
   }
   ancien=$(conteneur monapp) neuf=$(conteneur canevif)
   if [ "$action" = effacer ]; then effacer_docker; return 0; fi
-  [ -n "$ancien" ] || arreter "aucun ancien service Canevif dans le projet Compose « $projet »."
+  [ -n "$ancien" ] || arreter "no former Canevif service in the Compose project '$projet'."
   case $action in
     verifier | passer)
-      compose config --services | grep -qx canevif || arreter 'ces fichiers Compose ne sont pas ceux d’une version au nouveau nom.'
+      compose config --services | grep -qx canevif || arreter 'these Compose files are not those of a version with the new name.'
       for nom in data cles; do
-        docker volume inspect "${projet}_monapp-$nom" > /dev/null 2>&1 || arreter "volume ${projet}_monapp-$nom introuvable."
+        docker volume inspect "${projet}_monapp-$nom" > /dev/null 2>&1 || arreter "volume ${projet}_monapp-$nom not found."
         # « docker compose up » lancé sans passage est refusé, mais laisse des volumes vides : ceux-là conviennent.
-        ! docker volume inspect "${projet}_canevif-$nom" > /dev/null 2>&1 || [ -z "$(docker run --rm --network none --user 0:0 -v "${projet}_canevif-$nom:/neuf:ro" --entrypoint find "$postgres_image" /neuf -mindepth 1 -print -quit)" ] || arreter "${projet}_canevif-$nom existe déjà. S’il vient d’un passage défait, le regarder puis l’effacer soi-même : rien ne s’écrase ici."
+        ! docker volume inspect "${projet}_canevif-$nom" > /dev/null 2>&1 || [ -z "$(docker run --rm --network none --user 0:0 -v "${projet}_canevif-$nom:/neuf:ro" --entrypoint find "$postgres_image" /neuf -mindepth 1 -print -quit)" ] || arreter "${projet}_canevif-$nom already exists. If it comes from a move that was undone, look at it, then erase it yourself: nothing is overwritten here."
       done
-      dire "Projet $projet : deux petits volumes à copier, la base reste où elle est. Coupure prévue : moins d’une minute."
+      dire "Project $projet: two small volumes to copy, the database stays where it is. Expected interruption: less than a minute."
       [ "$action" = passer ] || return 0
       # Image déjà chargée sur le poste : SANS_CONSTRUCTION=1.
-      [ "${SANS_CONSTRUCTION:-}" = 1 ] || compose build --quiet || arreter 'la nouvelle image ne se construit pas. L’ancien service n’a pas été touché.'
+      [ "${SANS_CONSTRUCTION:-}" = 1 ] || compose build --quiet || arreter 'the new image cannot be built. The former service was not touched.'
       [ -n "$(compose ps --quiet --status running postgres)" ] || compose up --detach --no-deps --wait --wait-timeout 180 postgres
       # Avant la coupure : sauvegarde relue, dans le volume des sauvegardes.
       compose exec -T postgres bash /outils/sauvegarder.sh
       debut=$(date +%s)
       # Toute sortie avant la fin, Ctrl-C compris, rend le service à l’ancien.
-      trap 'compose stop --timeout 45 canevif > /dev/null 2>&1 || true; docker start "$ancien" > /dev/null; retirer_neuf; dire "Passage abandonné : l’ancien service est relancé. Avant de recommencer, effacer soi-même les volumes canevif-data et canevif-cles." >&2' EXIT
+      trap 'compose stop --timeout 45 canevif > /dev/null 2>&1 || true; docker start "$ancien" > /dev/null; retirer_neuf; dire "Move abandoned: the former service is started again. Before trying again, erase the volumes canevif-data and canevif-cles yourself." >&2' EXIT
       trap 'exit 130' INT; trap 'exit 143' TERM HUP
       docker stop --time 45 "$ancien" > /dev/null
       # Personne ne doit retrouver une session d’avant après un retour.
@@ -83,81 +87,81 @@ passage_docker() {
       for nom in data cles; do
         docker volume create --label "com.docker.compose.project=$projet" --label "com.docker.compose.volume=canevif-$nom" "${projet}_canevif-$nom" > /dev/null
         docker run --rm --network none --user 0:0 --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add FSETID --security-opt no-new-privileges \
-          -v "${projet}_monapp-$nom:/ancien:ro" -v "${projet}_canevif-$nom:/neuf" --entrypoint bash "$postgres_image" -c "$copie" || arreter 'copie refusée.'
+          -v "${projet}_monapp-$nom:/ancien:ro" -v "${projet}_canevif-$nom:/neuf" --entrypoint bash "$postgres_image" -c "$copie" || arreter 'the copy was refused.'
       done
-      compose up --detach --wait --wait-timeout 180 canevif || arreter 'le nouveau service n’a pas répondu.'
+      compose up --detach --wait --wait-timeout 180 canevif || arreter 'the new service did not answer.'
       trap - EXIT
-      dire "Passage fait. Coupure mesurée : $(($(date +%s) - debut)) s. L’ancien conteneur est arrêté, ses volumes sont gardés." ;;
+      dire "Move done. Measured interruption: $(($(date +%s) - debut)) s. The former container is stopped, its volumes are kept." ;;
     revenir)
       if [ -z "$neuf" ]; then
-        [ "$(docker inspect --format '{{.State.Running}}' "$ancien")" = false ] || arreter 'le nouveau service n’existe pas : rien à défaire.'
-        docker start "$ancien" > /dev/null; retirer_neuf; dire 'Passage interrompu : l’ancien service est relancé. Avant de recommencer, effacer soi-même les volumes canevif-data et canevif-cles.'; return 0
+        [ "$(docker inspect --format '{{.State.Running}}' "$ancien")" = false ] || arreter 'the new service does not exist: nothing to undo.'
+        docker start "$ancien" > /dev/null; retirer_neuf; dire 'Move interrupted: the former service is started again. Before trying again, erase the volumes canevif-data and canevif-cles yourself.'; return 0
       fi
       reglages_docker() { docker inspect "$1" | jq "$normes"' .[0].Config.Env | map(select(test("^(MONAPP|CANEVIF)_")) | capture("^(?<key>[^=]+)=(?<value>.*)$")) | from_entries | normes'; }
       comparer <(reglages_docker "$neuf") <(reglages_docker "$ancien")
       debut=$(date +%s)
-      trap 'docker start "$neuf" > /dev/null; dire "Retour abandonné : la nouvelle version est relancée." >&2' EXIT
+      trap 'docker start "$neuf" > /dev/null; dire "Rollback abandoned: the new version is started again." >&2' EXIT
       trap 'exit 130' INT; trap 'exit 143' TERM HUP
       docker stop --time 45 "$neuf" > /dev/null
       compose exec -T postgres psql --no-psqlrc -q -v ON_ERROR_STOP=1 canevif -c 'DELETE FROM sessions'
       docker start "$ancien" > /dev/null
       trap - EXIT
       retirer_neuf
-      dire "Ancienne version relancée en $(($(date +%s) - debut)) s, sur la même base : rien de ce qui a été fait depuis n’est perdu. L’adresse d’un lien visiteur créé depuis peut ne plus se réafficher : le lien marche, en refaire un au besoin. Avant un nouveau passage, effacer soi-même les volumes canevif-data et canevif-cles." ;;
-    *) arreter 'docker verifier, passer, revenir ou effacer.' ;;
+      dire "Former version started again in $(($(date +%s) - debut)) s, on the same database: nothing done since is lost. The address of a visitor link created since may no longer be shown again: the link works, create another one if needed. Before a new move, erase the volumes canevif-data and canevif-cles yourself." ;;
+    *) arreter 'docker check, move, rollback or erase.' ;;
   esac
 }
 # L’ancien conteneur et ses deux petits volumes. La base n’a jamais changé de volume : elle n’est pas concernée.
 effacer_docker() {
   local nom vus=() montes combien tous
-  [ -z "$ancien" ] || [ "$(docker inspect --format '{{.State.Running}}' "$ancien")" = false ] || arreter 'l’ancien service tourne encore : rien n’a été effacé.'
-  [ -n "$neuf" ] && [ "$(docker inspect --format '{{.State.Health.Status}}' "$neuf")" = healthy ] || arreter 'la nouvelle version ne répond pas : rien n’a été effacé.'
+  [ -z "$ancien" ] || [ "$(docker inspect --format '{{.State.Running}}' "$ancien")" = false ] || arreter 'the former service is still running: nothing was erased.'
+  [ -n "$neuf" ] && [ "$(docker inspect --format '{{.State.Health.Status}}' "$neuf")" = healthy ] || arreter 'the new version does not answer: nothing was erased.'
   montes=$(docker inspect --format '{{range .Mounts}}{{println .Name}}{{end}}' "$neuf")
   for nom in data cles; do
-    grep -qx "${projet}_canevif-$nom" <<< "$montes" || arreter "la nouvelle version ne se sert pas du volume canevif-$nom : rien n’a été effacé."
+    grep -qx "${projet}_canevif-$nom" <<< "$montes" || arreter "the new version does not use the volume canevif-$nom: nothing was erased."
     # Posée une fois la copie comparée ; un retour en pose une autre.
     docker run --rm --network none --user 0:0 -v "${projet}_canevif-$nom:/neuf:ro" --entrypoint bash "$postgres_image" -c '[ -s /neuf/.copie-canevif ] && [ ! -e /neuf/.retour ] && [ ! -e /neuf/.copie-en-cours ]' \
-      || arreter "canevif-$nom ne vient pas d’un passage terminé par ce script : rien n’a été effacé."
+      || arreter "canevif-$nom does not come from a move finished by this script: nothing was erased."
   done
   # Une liste demandée à part : une panne de Docker n’y passe pas pour une absence.
-  tous=$(docker volume ls -q) || arreter 'Docker ne répond pas : rien n’a été effacé.'
+  tous=$(docker volume ls -q) || arreter 'Docker does not answer: nothing was erased.'
   for nom in data cles; do if grep -qx "${projet}_monapp-$nom" <<< "$tous"; then vus+=("${projet}_monapp-$nom"); fi; done
-  if [ ${#vus[@]} = 0 ]; then [ -z "$ancien" ] || arreter 'l’ancien conteneur est là sans ses volumes : rien n’a été effacé.'; dire 'Aucun volume à l’ancien nom : rien à effacer.'; return 0; fi
+  if [ ${#vus[@]} = 0 ]; then [ -z "$ancien" ] || arreter 'the former container is there without its volumes: nothing was erased.'; dire 'No volume under the former name: nothing to erase.'; return 0; fi
   for nom in "${vus[@]}"; do
-    [ -n "$(docker volume ls -q --filter "name=^$nom\$" --filter "label=com.docker.compose.project=$projet")" ] || arreter "le volume $nom ne porte pas l’étiquette de Canevif : le regarder, et l’effacer soi-même s’il ne sert plus. Rien n’a été effacé."
+    [ -n "$(docker volume ls -q --filter "name=^$nom\$" --filter "label=com.docker.compose.project=$projet")" ] || arreter "the volume $nom does not carry the Canevif label: look at it, and erase it yourself if it is no longer used. Nothing was erased."
   done
-  combien=$(compose exec -T postgres psql --no-psqlrc -q -At -v ON_ERROR_STOP=1 canevif -c "$compte_du_jour" < /dev/null) && [[ $combien =~ ^[1-9][0-9]*\ compte ]] || arreter 'la base ne répond pas, ou n’a aucun compte : rien n’a été effacé.'
+  combien=$(compose exec -T postgres psql --no-psqlrc -q -At -v ON_ERROR_STOP=1 canevif -c "$compte_du_jour" < /dev/null) && [[ $combien =~ ^[1-9][0-9]*\ account ]] || arreter 'the database does not answer, or has no account: nothing was erased.'
   compose exec -T postgres bash /outils/sauvegarder.sh < /dev/null
-  dire "En service : $combien. À effacer pour toujours : l’ancien conteneur et ${vus[*]}, qui gardent d’anciennes copies du mot de passe de la base et de la clé des liens visiteurs."
+  dire "In use: $combien. To be erased for good: the former container and ${vus[*]}, which keep former copies of the database password and of the key of the visitor links."
   accord_effacer
-  { [ "$(docker inspect --format '{{.State.Health.Status}}' "$neuf")" = healthy ] && { [ -z "$ancien" ] || [ "$(docker inspect --format '{{.State.Running}}' "$ancien")" = false ]; }; } || arreter 'l’installation a changé pendant la question : rien n’a été effacé.'
+  { [ "$(docker inspect --format '{{.State.Health.Status}}' "$neuf")" = healthy ] && { [ -z "$ancien" ] || [ "$(docker inspect --format '{{.State.Running}}' "$ancien")" = false ]; }; } || arreter 'the installation changed during the question: nothing was erased.'
   [ -z "$ancien" ] || docker rm "$ancien" > /dev/null
-  docker volume rm "${vus[@]}" > /dev/null || arreter 'un conteneur retient encore ces volumes. La nouvelle version n’est pas touchée : retirer ce conteneur, puis relancer « docker effacer ».'
-  dire 'Effacé. Canevif n’a pas été arrêté.'
+  docker volume rm "${vus[@]}" > /dev/null || arreter 'a container still holds these volumes. The new version is not touched: remove that container, then run "docker erase" again.'
+  dire 'Erased. Canevif was not stopped.'
 }
-compte_du_jour="SELECT (SELECT count(*) FROM users) || ' compte(s), ' || (SELECT count(*) FROM boards) || ' tableau(x)'"
+compte_du_jour="SELECT (SELECT count(*) FROM users) || ' account(s), ' || (SELECT count(*) FROM boards) || ' board(s)'"
 accord_effacer() {
-  dire 'À LIRE : aucune copie n’en est gardée, et revenir à une version d’avant le changement de nom ne sera plus possible. Ce qui n’a été écrit que dans l’ancienne version disparaît aussi.'
-  local reponse=''; read -r -p 'Taper EFFACER pour continuer : ' reponse || true; [ "$reponse" = EFFACER ] || arreter 'rien n’a été effacé.'
+  dire 'READ THIS: no copy of it is kept, and going back to a version from before the change of name will no longer be possible. What was only written in the former version disappears too.'
+  local reponse=''; read -r -p 'Type ERASE to continue: ' reponse || true; [ "$reponse" = ERASE ] || [ "$reponse" = EFFACER ] || arreter 'nothing was erased.'
 }
 
 # Réglages comparés sans l’ancien ni le nouveau nom. Seuls les noms de ceux qui diffèrent s’affichent.
 normes='def normes: tojson | gsub("MONAPP"; "CANEVIF") | gsub("monapp"; "canevif") | fromjson | with_entries(select(.key | test("^CANEVIF_(ANCIENS|NON_LUS)") | not));'
 comparer() { # fichiers : aujourd’hui, avant
   local noms
-  noms=$(jq -nr --slurpfile a "$1" --slurpfile b "$2" 'if ($a | length) != 1 or ($b | length) != 1 then error("réglages illisibles") else [($a[0] + $b[0] | keys[]) | select($a[0][.] != $b[0][.])] | join(", ") end') || arreter 'les réglages des deux versions n’ont pas pu être comparés.'
-  [ -z "$noms" ] || accord "ces réglages reprendraient leur valeur d’avant le passage, et pourraient rouvrir un accès (inscription, liens visiteurs, SSO) : $noms."
+  noms=$(jq -nr --slurpfile a "$1" --slurpfile b "$2" 'if ($a | length) != 1 or ($b | length) != 1 then error("unreadable settings") else [($a[0] + $b[0] | keys[]) | select($a[0][.] != $b[0][.])] | join(", ") end') || arreter 'the settings of the two versions could not be compared.'
+  [ -z "$noms" ] || accord "these settings would go back to their value from before the move, and could open access again (registration, visitor links, SSO): $noms."
 }
 
-accord() { dire "À LIRE : $*"; local reponse=''; read -r -p 'Taper OUI pour continuer : ' reponse || true; [ "$reponse" = OUI ] || arreter 'rien n’a été changé.'; }
+accord() { dire "READ THIS: $*"; local reponse=''; read -r -p 'Type YES to continue: ' reponse || true; [ "$reponse" = YES ] || [ "$reponse" = OUI ] || arreter 'nothing was changed.'; }
 
 # --- Kubernetes et OpenShift -------------------------------------------------------------------------------------------------------------------
 
 k() { "${KUBECTL:-kubectl}" ${CONTEXTE:+--context "$CONTEXTE"} -n "$espace" "$@"; }
 # Le cluster du début jusqu’à la fin, même si une autre fenêtre en choisit un autre entre-temps. Dans un pod, il n’y a pas de contexte.
-viser() { CONTEXTE=${CONTEXTE:-$("${KUBECTL:-kubectl}" config current-context 2> /dev/null || true)}; dire "Cluster : ${CONTEXTE:-celui de ce pod}."; }
+viser() { CONTEXTE=${CONTEXTE:-$("${KUBECTL:-kubectl}" config current-context 2> /dev/null || true)}; dire "Cluster: ${CONTEXTE:-the one of this pod}."; }
 # Présent ou absent ; une erreur du cluster n’est jamais prise pour une absence.
-a() { local vu; vu=$(k get "$@" --ignore-not-found -o name) || arreter "le cluster ne répond pas, ou refuse de lire : $1."; [ -n "$vu" ]; }
+a() { local vu; vu=$(k get "$@" --ignore-not-found -o name) || arreter "the cluster does not answer, or refuses to read: $1."; [ -n "$vu" ]; }
 # Chaque écriture de Canevif avance ce compteur, dans la même transaction, et la copie l’emporte. Vide : la base ne répond pas.
 ecritures() { local lu essai; for essai in 1 2 3 4 5; do if lu=$(sql "$1" canevif -c 'SELECT sum(writes) FROM cv_meta' 2> /dev/null) && [[ $lu =~ ^[0-9]+$ ]]; then echo "$lu"; return 0; fi; [ "$essai" = 5 ] || sleep 3; done; }
 sql() { k exec "$1-0" -c postgres -- psql --no-psqlrc -q -At -v ON_ERROR_STOP=1 "$2" "${@:3}"; }
@@ -200,17 +204,17 @@ dossiers_de() { # dossier ou fichier
 
 lire_surcouche() {
   local noms
-  [ -d "$surcouche" ] || arreter "dossier $surcouche introuvable."
+  [ -d "$surcouche" ] || arreter "folder $surcouche not found."
   # kustomize ignore sans rien dire un correctif dont la cible n’existe plus.
   noms=$(dossiers_de "$surcouche" | sort -u | tr '\n' '\0' | { xargs -0 grep -rniHE 'monapp' || true; } | { grep -viE 'jpfroud/monapp' || true; } | cut -d: -f1,2 | sort -u | sed 's/^/  /')
   if [ -n "$noms" ] && [ "${NOMS_VUS:-}" != 1 ]; then
     printf '%s\n' "$noms"
-    arreter 'ces lignes de la surcouche portent encore l’ancien nom : les renommer, kustomize les ignorerait sans rien dire. S’il ne reste que l’adresse de votre site ou de votre base, relancer avec NOMS_VUS=1.'
+    arreter 'these lines of the overlay still have the former name: rename them, kustomize would ignore them silently. If only the address of your site or of your database is left, run again with NOMS_VUS=1.'
   fi
-  rendu=$("${KUBECTL:-kubectl}" kustomize "$surcouche") || arreter 'la surcouche ne se rend pas.'
+  rendu=$("${KUBECTL:-kubectl}" kustomize "$surcouche") || arreter 'the overlay does not render.'
   espace=$(printf '%s\n' "$rendu" | sed -n 's/^  namespace: //p' | sort | uniq -c | sort -rn | awk 'NR == 1 { print $2 }')
   espace=${ESPACE:-${espace:-$("${KUBECTL:-kubectl}" ${CONTEXTE:+--context "$CONTEXTE"} config view --minify -o jsonpath='{..namespace}')}}
-  [ -n "$espace" ] || arreter 'donner l’espace de noms : ESPACE=…'
+  [ -n "$espace" ] || arreter 'give the namespace: ESPACE=...'
   objets=$(printf '%s\n' "$rendu" | k create --dry-run=client -o json -f - | jq -sc '[.[] | if .kind == "List" then .items[] else . end]')
 }
 rendu_de() { jq -c "[.[] | select($1)]" <<< "$objets"; }
@@ -225,45 +229,45 @@ verifier() {
   lire_surcouche
   local volume octets=0 regles ligne manque partages changes
   if a configmap canevif-passage; then
-    case $(etat etape) in copie | ouverture | demarrage | rendu | reprise) arreter 'un passage a été interrompu ici : lancer d’abord « revenir », qui remet l’ancienne version en service.' ;; esac
+    case $(etat etape) in copie | ouverture | demarrage | rendu | reprise) arreter 'a move was interrupted here: first run "rollback", which starts the former version again.' ;; esac
   fi
-  a deployment monapp || arreter "aucune ancienne installation dans « $espace »."
-  [ "$(jq '[.[] | select(.kind == "Deployment" and .metadata.name == "canevif")] | length' <<< "$objets")" = 1 ] || arreter 'cette surcouche n’est pas celle d’une version au nouveau nom, `17b1daa` ou plus récente.'
-  ! a deployment canevif || arreter 'une installation au nouveau nom existe déjà ici.'
-  [ "$(taille_de deployment monapp)" -ge 1 ] || arreter 'l’ancienne application est à zéro pod : la remettre en service d’abord.'
+  a deployment monapp || arreter "no former installation in '$espace'."
+  [ "$(jq '[.[] | select(.kind == "Deployment" and .metadata.name == "canevif")] | length' <<< "$objets")" = 1 ] || arreter 'this overlay is not the one of a version with the new name, `17b1daa` or later.'
+  ! a deployment canevif || arreter 'an installation with the new name already exists here.'
+  [ "$(taille_de deployment monapp)" -ge 1 ] || arreter 'the former application has zero pods: start it again first.'
   for ligne in 'create persistentvolumeclaims' 'create jobs' 'create networkpolicies' 'create secrets' 'create configmaps' 'delete services' 'delete deployments' 'delete horizontalpodautoscalers' 'delete statefulsets' 'patch cronjobs' 'delete cronjobs' 'delete ingresses' 'create deployments' 'create statefulsets' 'create services' 'create pods --subresource=exec' 'patch deployments --subresource=scale' 'patch statefulsets --subresource=scale'; do
     # shellcheck disable=SC2086
-    k auth can-i $ligne > /dev/null 2>&1 || arreter "droit manquant dans « $espace » : $ligne."
+    k auth can-i $ligne > /dev/null 2>&1 || arreter "permission missing in '$espace': $ligne."
   done
   base=$(a statefulset monapp-postgres && echo oui || echo non)
-  [ "$base" = non ] || [ "$(k get statefulset monapp-postgres -o jsonpath='{.status.readyReplicas}')" = 1 ] || arreter 'l’ancienne base ne répond pas : la réparer d’abord.'
+  [ "$base" = non ] || [ "$(k get statefulset monapp-postgres -o jsonpath='{.status.readyReplicas}')" = 1 ] || arreter 'the former database does not answer: repair it first.'
   for volume in $(volumes); do
-    a persistentvolumeclaim "$(ancien_volume "$volume")" || arreter "$(ancien_volume "$volume") n’existe pas : la surcouche n’a pas la même forme que l’installation en place."
-    ! a persistentvolumeclaim "$volume" || arreter "$volume existe déjà. S’il vient d’un passage défait, le regarder puis l’effacer soi-même : rien ne s’écrase ici."
+    a persistentvolumeclaim "$(ancien_volume "$volume")" || arreter "$(ancien_volume "$volume") does not exist: the overlay does not have the same shape as the current installation."
+    ! a persistentvolumeclaim "$volume" || arreter "$volume already exists. If it comes from a move that was undone, look at it, then erase it yourself: nothing is overwritten here."
   done
-  for volume in $(k get persistentvolumeclaim -o name | sed 's/.*\///' | grep '^monapp' || true); do volumes | grep -qx "canevif${volume#monapp}" || arreter "$volume n’a pas d’équivalent dans la surcouche."; done
+  for volume in $(k get persistentvolumeclaim -o name | sed 's/.*\///' | grep '^monapp' || true); do volumes | grep -qx "canevif${volume#monapp}" || arreter "$volume has no equivalent in the overlay."; done
   if [ -n "$(volumes)" ]; then
-    rendu_de '.kind == "PersistentVolumeClaim"' | jq -c '{apiVersion: "v1", kind: "List", items: .}' | k create --dry-run=server -f - > /dev/null || arreter 'le cluster refuserait les nouveaux volumes.'
+    rendu_de '.kind == "PersistentVolumeClaim"' | jq -c '{apiVersion: "v1", kind: "List", items: .}' | k create --dry-run=server -f - > /dev/null || arreter 'the cluster would refuse the new volumes.'
     # Posés pour de faux, ils ne s’additionnent pas : le quota se compte ici.
     manque=$(k get resourcequota -o json | jq -r --argjson neufs "$(rendu_de '.kind == "PersistentVolumeClaim"')" '
       def octets: capture("^(?<n>[0-9.]+)(?<u>[A-Za-z]*)$") | (.n | tonumber) * ({"": 1, k: 1e3, M: 1e6, G: 1e9, T: 1e12, Ki: 1024, Mi: 1048576, Gi: 1073741824, Ti: 1099511627776}[.u]);
       .items[] | .metadata.name as $nom | .status | . as $s | [["persistentvolumeclaims", ($neufs | length)], ["requests.storage", ([$neufs[].spec.resources.requests.storage | octets] | add)]][]
-      | select($s.hard[.[0]] and (($s.hard[.[0]] | octets) - ($s.used[.[0]] // "0" | octets) < .[1])) | "\($nom) (\(.[0]) : \($s.used[.[0]]) sur \($s.hard[.[0]]))"')
-    [ -z "$manque" ] || arreter "le quota du projet ne laisse pas la place des deux jeux de volumes : $manque."
+      | select($s.hard[.[0]] and (($s.hard[.[0]] | octets) - ($s.used[.[0]] // "0" | octets) < .[1])) | "\($nom) (\(.[0]): \($s.used[.[0]]) of \($s.hard[.[0]]))"')
+    [ -z "$manque" ] || arreter "the project quota leaves no room for both sets of volumes: $manque."
   fi
   # Seuls les objets de Canevif lui-même sont remplacés ; une règle ajoutée par l’exploitant cesserait de protéger sans rien dire.
   regles=$(k get networkpolicy,service -o json | jq -r --argjson livres "$(jq -c '[.[] | select(.kind == "NetworkPolicy" or .kind == "Service") | .metadata.name | ., sub("^canevif"; "monapp")]' <<< "$objets")" '.items[] | select(.metadata.name as $n | $livres | index($n) | not) | select(tostring | test("monapp")) | .metadata.name')
-  [ -z "$regles" ] || [ "${REGLES_VUES:-}" = 1 ] || arreter "ces règles réseau ou services de votre projet visent l’ancien nom et ne vaudraient plus : $(tr '\n' ' ' <<< "$regles"). Leur ajouter le nouveau nom à côté de l’ancien, puis relancer avec REGLES_VUES=1."
+  [ -z "$regles" ] || [ "${REGLES_VUES:-}" = 1 ] || arreter "these network policies or services of your project target the former name and would no longer apply: $(tr '\n' ' ' <<< "$regles"). Add the new name to them next to the former one, then run again with REGLES_VUES=1."
   partages=$(objets_de monapp | jq -r 'select([.spec.rules[]?.http?.paths[]?.backend.service.name, .spec.defaultBackend?.service?.name, .spec.alternateBackends[]?.name] | map(select(. != null and . != "monapp")) | length > 0) | .kind + "/" + .metadata.name')
-  [ -z "$partages" ] || arreter "$(tr '\n' ' ' <<< "$partages")sert aussi une autre application, qui serait coupée : lui donner sa propre adresse d’abord."
+  [ -z "$partages" ] || arreter "$(tr '\n' ' ' <<< "$partages")also serves another application, which would be cut off: give it its own address first."
   if [ "$base" = oui ] && [ "$(k get secret monapp-postgres-tls -o jsonpath='{.metadata.labels.app\.kubernetes\.io/name}')" != canevif-cles ] \
     && [ -z "$(k get service monapp-postgres -o jsonpath='{.metadata.annotations.service\.beta\.openshift\.io/serving-cert-secret-name}')" ] && ! a secret canevif-postgres-tls; then
-    arreter "votre organisation a fourni monapp-postgres-tls : créer canevif-postgres-tls, au nom canevif-postgres.$espace.svc. Aucun certificat ne sera fabriqué à sa place."
+    arreter "your organization provided monapp-postgres-tls: create canevif-postgres-tls, for the name canevif-postgres.$espace.svc. No certificate will be made in its place."
   fi
-  if [ "$base" = oui ]; then octets=$(k exec monapp-postgres-0 -c postgres -- du -sm /var/lib/pgsql/data | cut -f1); [[ $octets =~ ^[0-9]+$ ]] || arreter 'taille de la base illisible.'; fi
-  changes=$(jq -nr --slurpfile a <(reglages monapp) --slurpfile b <(reglages_prevus) '[($a[0] + $b[0] | keys[]) | select($a[0][.] != $b[0][.])] | join(", ")') || arreter 'les réglages des deux versions n’ont pas pu être comparés.'
-  [ -z "$changes" ] || [ "${REGLAGES_VUS:-}" = 1 ] || arreter "ces réglages ne sont pas les mêmes dans la surcouche et dans l’installation en place : $changes. Si c’est voulu, relancer avec REGLAGES_VUS=1."
-  dire "Installation « $espace » : $(volumes | grep -c . || true) volume(s) à copier, base de ${octets} Mo. Coupure probable : $((1 + octets / 3000)) à $((3 + octets / 1200)) minutes, selon le stockage."
+  if [ "$base" = oui ]; then octets=$(k exec monapp-postgres-0 -c postgres -- du -sm /var/lib/pgsql/data | cut -f1); [[ $octets =~ ^[0-9]+$ ]] || arreter 'the size of the database cannot be read.'; fi
+  changes=$(jq -nr --slurpfile a <(reglages monapp) --slurpfile b <(reglages_prevus) '[($a[0] + $b[0] | keys[]) | select($a[0][.] != $b[0][.])] | join(", ")') || arreter 'the settings of the two versions could not be compared.'
+  [ -z "$changes" ] || [ "${REGLAGES_VUS:-}" = 1 ] || arreter "these settings are not the same in the overlay and in the current installation: $changes. If this is intended, run again with REGLAGES_VUS=1."
+  dire "Installation '$espace': $(volumes | grep -c . || true) volume(s) to copy, database of ${octets} MB. Likely interruption: $((1 + octets / 3000)) to $((3 + octets / 1200)) minutes, depending on the storage."
 }
 
 travail_de_copie() { # volume
@@ -285,7 +289,7 @@ fini() { # job délai [délai pour démarrer] : réussi, ou échoué sans attend
     fin=$(k get job "$1" -o jsonpath='{.status.conditions[?(@.status=="True")].type}') || fin=
     case $fin in *Complete*) return 0 ;; *Failed*) k logs "job/$1" --tail 5 >&2 || true; return 1 ;; esac
     if [ $depart != 0 ] && [ $SECONDS -ge $depart ] && phases=$(k get pods -l "job-name=$1" -o jsonpath='{.items[*].status.phase}'); then
-      case $phases in *Running* | *Succeeded*) depart=0 ;; *) printf '%s ne démarre pas.\n' "$1" >&2; return 1 ;; esac
+      case $phases in *Running* | *Succeeded*) depart=0 ;; *) printf '%s does not start.\n' "$1" >&2; return 1 ;; esac
     fi
     [ $SECONDS -lt $limite ] || return 1; sleep 1
   done
@@ -338,10 +342,10 @@ secours() {
   trap - EXIT
   case $etape in
     copie | ouverture)
-      dire 'Passage abandonné : l’ancienne version reprend.' >&2
-      if reprendre abandonne; then dire "L’ancienne version sert de nouveau${debut:+, après $(($(date +%s) - debut)) s de coupure}. Avant de recommencer, effacer soi-même les volumes canevif-…" >&2
-      else dire "Elle n’a pas pu reprendre seule : lancer « revenir » dès que le cluster répond." >&2; fi ;;
-    demarrage) dire 'Interrompu pendant l’ouverture. Regarder les pods « canevif » : s’ils servent, tout est en place ; sinon, lancer « revenir ».' >&2 ;;
+      dire 'Move abandoned: the former version takes over again.' >&2
+      if reprendre abandonne; then dire "The former version is running again${debut:+, after an interruption of $(($(date +%s) - debut)) s}. Before trying again, erase the canevif-... volumes yourself." >&2
+      else dire "It could not take over by itself: run 'rollback' as soon as the cluster answers." >&2; fi ;;
+    demarrage) dire 'Interrupted while opening. Look at the "canevif" pods: if they are running, everything is in place; otherwise, run "rollback".' >&2 ;;
   esac
 }
 
@@ -362,49 +366,49 @@ passer() {
   # Là où le projet interdit toute sortie, le pod qui ferme les sessions doit joindre la base de l’organisation.
   [ "$base" = oui ] || jq -nc '{apiVersion: "networking.k8s.io/v1", kind: "NetworkPolicy", metadata: {name: "canevif-sessions", labels: {"app.kubernetes.io/name": "canevif-sessions"}},
     spec: {podSelector: {matchLabels: {"app.kubernetes.io/name": "canevif-sessions"}}, policyTypes: ["Ingress", "Egress"], egress: [{}]}}' | k apply -f - > /dev/null
-  rendu_de '.kind == "PersistentVolumeClaim"' | poser || arreter 'un nouveau volume est refusé. L’ancienne installation n’a pas été touchée.'
+  rendu_de '.kind == "PersistentVolumeClaim"' | poser || arreter 'a new volume is refused. The former installation was not touched.'
   # Un pod de chaque image, sans réseau ni secret : elles existent, elles démarrent, et le nœud les a déjà.
   k delete job copie-image copie-outils --ignore-not-found > /dev/null
   rendu_de '.kind == "Deployment"' | jq -c --arg neuve "$neuve" --arg outils "$image" '.[0].spec.template.spec as $s | [["copie-image", $neuve, ["node", "-e", "0"]], ["copie-outils", $outils, ["bash", "-c", "command -v cp find sha256sum xargs"]]]
     | map({apiVersion: "batch/v1", kind: "Job", metadata: {name: .[0], labels: {"app.kubernetes.io/name": "canevif-copie"}},
     spec: {backoffLimit: 2, template: {metadata: {labels: {"app.kubernetes.io/name": "canevif-copie"}}, spec: ({automountServiceAccountToken: false, restartPolicy: "Never", securityContext: $s.securityContext, imagePullSecrets: $s.imagePullSecrets,
       containers: [{name: "image", image: .[1], imagePullPolicy: "IfNotPresent", command: .[2], securityContext: $s.containers[0].securityContext, resources: $s.initContainers[0].resources}]} | del(..|nulls))}}})' | poser
-  fini copie-image 600 || arreter 'la nouvelle image ne démarre pas. L’ancienne installation n’a pas été touchée.'
-  [ -z "$(volumes)" ] || fini copie-outils 300 || arreter "l’image qui copie ne démarre pas : $image. En donner une qui contient bash, avec IMAGE_COPIE=… L’ancienne installation n’a pas été touchée."
+  fini copie-image 600 || arreter 'the new image does not start. The former installation was not touched.'
+  [ -z "$(volumes)" ] || fini copie-outils 300 || arreter "the image that copies does not start: $image. Give one that contains bash, with IMAGE_COPIE=... The former installation was not touched."
   if [ -n "$(rendu_de '.kind == "Job" and .metadata.name == "canevif-cles"' | jq -r '.[0].kind // empty')" ]; then
     k delete job canevif-cles --ignore-not-found > /dev/null
     rendu_de '(.metadata.name == "canevif-cles" or .metadata.name == "canevif-cles-script")' | poser
-    fini canevif-cles 600 || arreter 'les Secrets n’ont pas pu être préparés. L’ancienne installation n’a pas été touchée.'
+    fini canevif-cles 600 || arreter 'the Secrets could not be prepared. The former installation was not touched.'
   fi
   if a cronjob monapp-postgres-sauvegarde; then
     k delete job avant-passage --ignore-not-found > /dev/null
     k create job avant-passage --from=cronjob/monapp-postgres-sauvegarde > /dev/null
-    fini avant-passage 7200 300 || arreter 'la sauvegarde d’avant passage a échoué. L’ancienne installation n’a pas été touchée.'
-    dire 'Sauvegarde relue.'
+    fini avant-passage 7200 300 || arreter 'the backup before the move failed. The former installation was not touched.'
+    dire 'Backup checked.'
   fi
 
   trap secours EXIT
   trap 'exit 130' INT; trap 'exit 143' TERM HUP
   noter etape copie; etape=copie
-  dire 'La coupure commence.'
+  dire 'The interruption starts.'
   if a cronjob monapp-postgres-sauvegarde; then
     k patch cronjob monapp-postgres-sauvegarde -p '{"spec":{"suspend":true}}' > /dev/null
-    sans_pod monapp-postgres-sauvegarde || arreter 'une sauvegarde de nuit tourne encore.'
+    sans_pod monapp-postgres-sauvegarde || arreter 'a nightly backup is still running.'
   fi
   debut=$(date +%s)
   k delete horizontalpodautoscaler.autoscaling monapp --ignore-not-found > /dev/null
   k scale deployment/monapp --replicas=0 > /dev/null
-  sans_pod monapp || arreter 'l’ancienne application ne s’arrête pas.'
+  sans_pod monapp || arreter 'the former application does not stop.'
   # Aucune session d’avant ne revit après un retour.
   if [ "$base" = oui ]; then
     sql monapp-postgres canevif -c 'DELETE FROM sessions'
     copiees=$(ecritures monapp-postgres)
-    [ -n "$copiees" ] || arreter 'l’ancienne base ne répond plus.'
+    [ -n "$copiees" ] || arreter 'the former database no longer answers.'
     k scale statefulset/monapp-postgres --replicas=0 > /dev/null
-    sans_pod monapp-postgres || arreter 'l’ancienne base ne s’arrête pas.'
-  else rendu_de '.kind == "ConfigMap"' | poser; rendu_de '.kind == "Deployment"' | jq -c '.[0]' | fermer_sessions || arreter 'les sessions n’ont pas pu être fermées dans la base de l’organisation.'; fi
+    sans_pod monapp-postgres || arreter 'the former database does not stop.'
+  else rendu_de '.kind == "ConfigMap"' | poser; rendu_de '.kind == "Deployment"' | jq -c '.[0]' | fermer_sessions || arreter 'the sessions could not be closed in the database of the organization.'; fi
   for volume in $(volumes); do travail_de_copie "$volume" | k apply -f - > /dev/null; done
-  for volume in $(volumes); do fini "copie-$volume" 21600 300 || arreter "$volume n’a pas pu être copié."; dire "$volume : $(k logs "job/copie-$volume" --tail 1)"; done
+  for volume in $(volumes); do fini "copie-$volume" 21600 300 || arreter "$volume could not be copied."; dire "$volume: $(k logs "job/copie-$volume" --tail 1)"; done
 
   # Deux adresses publiques du même nom se gênent, et la préparation du schéma refuse tant que l’ancien nom répond.
   noter etape ouverture; etape=ouverture
@@ -412,15 +416,15 @@ passer() {
   # Le reste du rendu ; les Secrets et le Job des clés sont déjà là.
   k delete job canevif-schema --ignore-not-found > /dev/null
   rendu_de '(.kind != "Job" or .metadata.name != "canevif-cles") and .kind != "Deployment" and .kind != "HorizontalPodAutoscaler"' | poser
-  [ "$base" = non ] || k rollout status statefulset/canevif-postgres --timeout="${attente}s" > /dev/null || arreter 'la nouvelle base ne démarre pas.'
-  if a job canevif-schema; then fini canevif-schema 1800 300 || arreter 'la préparation du schéma a échoué.'; fi
+  [ "$base" = non ] || k rollout status statefulset/canevif-postgres --timeout="${attente}s" > /dev/null || arreter 'the new database does not start.'
+  if a job canevif-schema; then fini canevif-schema 1800 300 || arreter 'preparing the schema failed.'; fi
 
   # Dès maintenant, quelqu’un peut écrire dans la nouvelle version.
   noter etape demarrage; etape=demarrage
   if ! rendu_de '.kind == "Deployment" or .kind == "HorizontalPodAutoscaler"' | poser; then
-    ! a deployment canevif || arreter 'une partie de la nouvelle application est refusée.'
+    ! a deployment canevif || arreter 'part of the new application is refused.'
     noter etape ouverture; etape=ouverture
-    arreter 'la nouvelle application est refusée par le cluster.'
+    arreter 'the cluster refuses the new application.'
   fi
   if ! servi canevif "$attente"; then
     k logs deployment/canevif -c canevif --tail 8 >&2 || true
@@ -429,14 +433,14 @@ passer() {
     noter autoscaler '[]'; noter pods_neufs 0
     k delete horizontalpodautoscaler.autoscaling canevif --ignore-not-found > /dev/null
     k scale deployment/canevif --replicas=0 > /dev/null
-    sans_pod canevif || arreter 'la nouvelle application ne s’arrête pas.'
+    sans_pod canevif || arreter 'the new application does not stop.'
     # Un pod a pu servir entre deux regards, puis tomber : seule la base le sait. Celle de l’organisation est la même des deux côtés.
     if [ "$base" = oui ]; then
       vues=$(ecritures canevif-postgres)
       if [ "$vues" != "$copiees" ]; then
-        [ -n "$vues" ] || arreter 'la nouvelle installation ne répond pas, sa base non plus : quelqu’un a pu y écrire. « revenir » rapporte ces écritures dès que la base canevif-postgres répond ; « revenir --donnees-du-passage » les laisse dans le volume canevif-postgres.'
-        dire 'La nouvelle installation ne répond pas, mais sa base a changé depuis la copie : retour avec ce qui y a été écrit.' >&2
-        trap 'dire "Retour pas commencé, et rien ne sert : lancer « revenir »." >&2' EXIT
+        [ -n "$vues" ] || arreter 'the new installation does not answer, nor does its database: someone may have written in it. "rollback" brings back what was written as soon as the canevif-postgres database answers; "rollback --data-from-move" leaves it in the canevif-postgres volume.'
+        dire 'The new installation does not answer, but its database changed since the copy: going back with what was written in it.' >&2
+        trap 'dire "Rollback not started, and nothing is running: run \"rollback\"." >&2' EXIT
         # Pas d’accord à demander : les réglages d’avant servaient il y a quelques minutes, et les données sont celles d’aujourd’hui.
         ESPACE=$espace tout_de_suite=oui
         revenir
@@ -444,24 +448,24 @@ passer() {
       fi
     fi
     noter etape ouverture; etape=ouverture
-    arreter 'la nouvelle installation ne répond pas.'
+    arreter 'the new installation does not answer.'
   fi
-  dire "Passage fait. Coupure mesurée : $(($(date +%s) - debut)) s."
+  dire "Move done. Measured interruption: $(($(date +%s) - debut)) s."
   noter etape passe; etape=passe
   ranger
-  dire "Anciens volumes gardés : $(k get persistentvolumeclaim -o name | sed 's/.*\///' | grep '^monapp' | tr '\n' ' ')"
+  dire "Former volumes kept: $(k get persistentvolumeclaim -o name | sed 's/.*\///' | grep '^monapp' | tr '\n' ' ')"
 }
 
 # Lignes de l’ancienne base que la nouvelle n’a plus : ce qu’un retour aux données du passage ferait revivre. Des nombres seulement.
 ecarts() {
   local paire table quoi avant apres
-  for paire in 'users:comptes, ou anciens mots de passe' 'board_members:accès à un tableau' 'organization_members:membres d’un espace' 'board_visitor_links:liens visiteurs' 'board_read_grants:jetons de lecture' 'board_note_grants:jetons d’écriture'; do
+  for paire in 'users:accounts, or former passwords' 'board_members:access to a board' 'organization_members:members of a workspace' 'board_visitor_links:visitor links' 'board_read_grants:read tokens' 'board_note_grants:write tokens'; do
     table=${paire%%:*} quoi=${paire#*:}
-    avant=$(sql monapp-postgres canevif -c "SELECT md5(t::text) FROM $table t" | sort) || arreter 'l’ancienne base n’a pas pu être comparée.'
-    apres=$(sql canevif-postgres canevif -c "SELECT md5(t::text) FROM $table t" | sort) || arreter 'la nouvelle base n’a pas pu être comparée.'
-    dire "  $quoi : $(comm -23 <(echo "$avant") <(echo "$apres") | grep -c . || true) à l’état d’avant, $(comm -13 <(echo "$avant") <(echo "$apres") | grep -c . || true) perdus depuis"
+    avant=$(sql monapp-postgres canevif -c "SELECT md5(t::text) FROM $table t" | sort) || arreter 'the former database could not be compared.'
+    apres=$(sql canevif-postgres canevif -c "SELECT md5(t::text) FROM $table t" | sort) || arreter 'the new database could not be compared.'
+    dire "  $quoi: $(comm -23 <(echo "$avant") <(echo "$apres") | grep -c . || true) in their former state, $(comm -13 <(echo "$avant") <(echo "$apres") | grep -c . || true) lost since"
   done
-  dire '  suspensions, SSO obligatoire et réglages d’espace reviennent aussi à la date du passage'
+  dire '  suspensions, mandatory SSO and workspace settings also go back to the date of the move'
 }
 
 # Un Deployment sur l’entrée, ses ConfigMaps par la commande donnée : tous ses réglages, sans secret ni la version que l’API ajoute.
@@ -482,32 +486,32 @@ renoncer() {
   trap - EXIT
   if { [ "$base" = non ] || { k scale statefulset/monapp-postgres --replicas=0 > /dev/null && k delete service monapp-postgres --ignore-not-found > /dev/null; }; } \
     && { [ "$pods_neufs" = 0 ] || k scale deployment/canevif --replicas="$pods_neufs" > /dev/null; } && poser <<< "$autoscaler"; then
-    if [ "$pods_neufs" = 0 ]; then dire 'Retour interrompu, et rien ne sert : relancer « revenir ». Rien n’est effacé.' >&2; else dire 'Retour abandonné : la nouvelle version reprend.' >&2; fi
-  else dire 'Retour interrompu, et le cluster ne répond pas : relancer « revenir » dès qu’il répond.' >&2; fi
+    if [ "$pods_neufs" = 0 ]; then dire 'Rollback interrupted, and nothing is running: run "rollback" again. Nothing is erased.' >&2; else dire 'Rollback abandoned: the new version takes over again.' >&2; fi
+  else dire 'Rollback interrupted, and the cluster does not answer: run "rollback" again as soon as it does.' >&2; fi
 }
 
 revenir() {
   local jour=oui debut etape cote compter
-  [ "${1:-}" != --donnees-du-passage ] || jour=non
+  case ${1:-} in --donnees-du-passage | --data-from-move) jour=non ;; esac
   viser
   espace=${ESPACE:-$("${KUBECTL:-kubectl}" ${CONTEXTE:+--context "$CONTEXTE"} config view --minify -o jsonpath='{..namespace}')}
-  [ -n "$espace" ] || arreter 'donner l’espace de noms : ESPACE=…'
-  a configmap canevif-passage && a deployment monapp || arreter "aucun passage à défaire dans « $espace »."
+  [ -n "$espace" ] || arreter 'give the namespace: ESPACE=...'
+  a configmap canevif-passage && a deployment monapp || arreter "no move to undo in '$espace'."
   etape=$(etat etape) base=$(etat base) debut=$(date +%s)
   case $etape in
     passe | demarrage) ;;
     copie | ouverture | rendu | reprise)
-      dire "Passage ou retour interrompu (étape « $etape ») : l’ancienne version reprend."
+      dire "Move or rollback interrupted (step '$etape'): the former version takes over again."
       case $etape in copie | ouverture) etape=abandonne ;; *) etape=revenu ;; esac
-      reprendre "$etape" || arreter 'elle n’a pas pu reprendre. Regarder les pods « monapp », puis relancer « revenir ».'
-      dire "Ancienne version en service. Les nouveaux volumes sont gardés ; avant un nouveau passage, les regarder puis les effacer soi-même."; return 0 ;;
-    efface) arreter 'l’ancienne installation a été effacée, ou est en train de l’être : aucun retour possible. « effacer », relancé, termine.' ;;
-    prepare) arreter 'le passage n’avait pas commencé : l’ancienne installation n’a pas été touchée.' ;;
-    *) arreter 'le passage a déjà été défait.' ;;
+      reprendre "$etape" || arreter 'it could not take over again. Look at the "monapp" pods, then run "rollback" again.'
+      dire "Former version running. The new volumes are kept; before a new move, look at them, then erase them yourself."; return 0 ;;
+    efface) arreter 'the former installation was erased, or is being erased: no rollback is possible. Running "erase" again finishes it.' ;;
+    prepare) arreter 'the move had not started: the former installation was not touched.' ;;
+    *) arreter 'the move was already undone.' ;;
   esac
   if [ "${tout_de_suite:-}" = oui ]; then :
   elif a deployment canevif; then comparer <(reglages canevif) <(reglages monapp)
-  elif [ "$etape" = passe ]; then accord 'le Deployment « canevif » n’existe plus : les réglages n’ont pas pu être comparés, et ceux d’avant le passage pourraient rouvrir un accès. Avec une base de l’organisation, les sessions ouvertes depuis restent valables.'; fi
+  elif [ "$etape" = passe ]; then accord 'the "canevif" Deployment no longer exists: the settings could not be compared, and those from before the move could open access again. With a database of the organization, the sessions opened since stay valid.'; fi
   # Notés : un retour tué puis relancé les trouverait à zéro.
   if [ -z "$(etat pods_neufs)" ]; then
     noter autoscaler "$(k get horizontalpodautoscaler.autoscaling -o json | jq -c "[.items[] | select(.metadata.name == \"canevif\") | $propre]")"
@@ -515,29 +519,29 @@ revenir() {
   fi
   pods_neufs=$(etat pods_neufs) autoscaler=$(etat autoscaler)
   # Quelqu’un a pu lancer « effacer » pendant une question.
-  [ "$(etat etape)" != efface ] || arreter 'l’ancienne installation est en train d’être effacée : aucun retour possible.'
+  [ "$(etat etape)" != efface ] || arreter 'the former installation is being erased: no rollback is possible.'
   trap renoncer EXIT
   trap 'exit 130' INT; trap 'exit 143' TERM HUP
   if [ "$base" = oui ]; then # Les deux bases ensemble : chacune a son volume.
     { [ "$(k get statefulset canevif-postgres -o jsonpath='{.status.readyReplicas}')" = 1 ] && [ -n "$(ecritures canevif-postgres)" ]; } || {
-      [ $jour = non ] || arreter 'la nouvelle base ne répond pas : la réparer, ou relancer avec --donnees-du-passage, qui n’en a pas besoin.'
+      [ $jour = non ] || arreter 'the new database does not answer: repair it, or run again with --data-from-move, which does not need it.'
       jour=sans; }
     k scale statefulset/monapp-postgres --replicas=1 > /dev/null; anciens_objets | jq -c '[.[] | select(.kind == "Service" and .metadata.name == "monapp-postgres")]' | poser
     k rollout status statefulset/monapp-postgres --timeout=600s > /dev/null
     if [ $jour != oui ]; then
-      dire 'Revenir aux données du jour du passage ferait revivre :'
-      if [ $jour = sans ]; then dire '  tout ce qui a été fermé depuis ; la nouvelle base ne répond pas, rien n’a pu être compté'; else ecarts; fi
-      accord 'tout ce qui a été écrit depuis le passage manquera ; cela reste dans le volume canevif-postgres.'
+      dire 'Going back to the data of the day of the move would bring back:'
+      if [ $jour = sans ]; then dire '  everything closed since; the new database does not answer, nothing could be counted'; else ecarts; fi
+      accord 'everything written since the move will be missing; it stays in the canevif-postgres volume.'
     fi
   fi
   debut=$(date +%s)
   k delete horizontalpodautoscaler.autoscaling canevif --ignore-not-found > /dev/null
   if a deployment canevif; then k scale deployment/canevif --replicas=0 > /dev/null; fi
-  sans_pod canevif || arreter 'la nouvelle application ne s’arrête pas.'
+  sans_pod canevif || arreter 'the new application does not stop.'
   if [ "$base" = non ]; then
     # Sans application créée, personne n’a rouvert de session depuis le passage ; effacée depuis, l’accord est déjà donné.
     if a deployment canevif; then k get deployment canevif -o json | fermer_sessions
-    fi || arreter 'les sessions n’ont pas pu être fermées dans la base de l’organisation.'
+    fi || arreter 'the sessions could not be closed in the database of the organization.'
   elif [ $jour = oui ]; then
     # D’une base à l’autre sans fichier : une archive coupée arrête tout avant l’échange des noms.
     sql canevif-postgres canevif -c 'DELETE FROM sessions'
@@ -547,17 +551,17 @@ revenir() {
       | k exec -i monapp-postgres-0 -c postgres -- pg_restore --username=canevif_proprietaire --dbname=canevif_neuve --no-owner --exit-on-error --single-transaction
     sql monapp-postgres canevif_neuve -c ANALYZE
     compter="SELECT string_agg(format('%s %s', c.relname, (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I.%I', n.nspname, c.relname), false, true, '')))[1]), ',' ORDER BY c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND n.nspname = 'public'"
-    [ "$(sql canevif-postgres canevif -c "$compter")" = "$(sql monapp-postgres canevif_neuve -c "$compter")" ] || arreter 'la base rendue diffère : rien n’a été échangé.'
+    [ "$(sql canevif-postgres canevif -c "$compter")" = "$(sql monapp-postgres canevif_neuve -c "$compter")" ] || arreter 'the restored database differs: nothing was swapped.'
     sql monapp-postgres postgres -c 'BEGIN' -c "ALTER DATABASE canevif RENAME TO $cote" -c 'ALTER DATABASE canevif_neuve RENAME TO canevif' -c 'REVOKE ALL ON DATABASE canevif FROM PUBLIC' -c 'GRANT CONNECT ON DATABASE canevif TO canevif' \
       -c "DO \$\$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'canevif_sauvegarde') THEN GRANT CONNECT ON DATABASE canevif TO canevif_sauvegarde; END IF; END \$\$" -c 'COMMIT'
-    dire "Données d’aujourd’hui rendues à l’ancienne base ; celles du passage restent à côté, sous $cote."
+    dire "Current data given back to the former database; the data of the move stays next to it, under $cote."
   fi
   # Plus de marche arrière dès ici, même si la réponse du cluster se perd.
   trap - EXIT
   if [ $jour = oui ]; then etape=rendu; else etape=reprise; fi
-  noter etape "$etape" || arreter 'le cluster ne répond plus : relancer « revenir », il continuera d’ici.'
-  reprendre revenu || arreter 'l’ancienne version n’a pas pu reprendre. Regarder les pods « monapp », puis relancer « revenir » : il continuera d’ici.'
-  dire "Ancienne version en service. Coupure mesurée : $(($(date +%s) - debut)) s. Les nouveaux volumes sont gardés ; avant un nouveau passage, les regarder puis les effacer soi-même."
+  noter etape "$etape" || arreter 'the cluster no longer answers: run "rollback" again, it will go on from here.'
+  reprendre revenu || arreter 'the former version could not take over again. Look at the "monapp" pods, then run "rollback" again: it will go on from here.'
+  dire "Former version running. Measured interruption: $(($(date +%s) - debut)) s. The new volumes are kept; before a new move, look at them, then erase them yourself."
 }
 
 # L’ancienne installation arrêtée, objet par objet : ses étiquettes et ses noms à elle. Le reste, même nommé pareil, n’est pas touché.
@@ -578,13 +582,13 @@ a_effacer() {
 # Pourquoi l’ancienne installation sert peut-être encore.
 doute() {
   local pods
-  case $(etat etape) in passe | efface) ;; *) echo 'un passage ou un retour n’est pas terminé'; return ;; esac
-  ! a deployment monapp || [ "$(taille_de deployment monapp)" = 0 ] || { echo 'l’ancienne application n’est pas à zéro pod'; return; }
-  ! a statefulset monapp-postgres || [ "$(taille_de statefulset monapp-postgres)" = 0 ] || { echo 'l’ancienne base n’est pas arrêtée, sans doute par un retour coupé'; return; }
-  pods=$(k get pods -l "$anciens" --field-selector=status.phase!=Succeeded,status.phase!=Failed -o name) || { echo 'le cluster ne répond pas'; return; }
-  [ -z "$pods" ] || { echo 'des pods de l’ancienne version tournent encore'; return; }
-  k get deployment canevif -o json | jq -e '.spec.replicas as $n | $n > 0 and .status.readyReplicas == $n' > /dev/null || { echo 'la nouvelle application ne répond pas entièrement'; return; }
-  k get deployment,statefulset,cronjob,job,pod -o json | jq -e '[.items[] | select((.metadata.labels["app.kubernetes.io/name"] // "") | test("^monapp(-|$)") | not) | .. | objects | .persistentVolumeClaim?.claimName? | strings | select(test("^monapp-(data|postgres|postgres-sauvegarde)$"))] | length == 0' > /dev/null || echo 'un autre programme se sert d’un ancien volume, ou le cluster ne répond pas'
+  case $(etat etape) in passe | efface) ;; *) echo 'a move or a rollback is not finished'; return ;; esac
+  ! a deployment monapp || [ "$(taille_de deployment monapp)" = 0 ] || { echo 'the former application does not have zero pods'; return; }
+  ! a statefulset monapp-postgres || [ "$(taille_de statefulset monapp-postgres)" = 0 ] || { echo 'the former database is not stopped, probably because of an interrupted rollback'; return; }
+  pods=$(k get pods -l "$anciens" --field-selector=status.phase!=Succeeded,status.phase!=Failed -o name) || { echo 'the cluster does not answer'; return; }
+  [ -z "$pods" ] || { echo 'pods of the former version are still running'; return; }
+  k get deployment canevif -o json | jq -e '.spec.replicas as $n | $n > 0 and .status.readyReplicas == $n' > /dev/null || { echo 'the new application does not fully answer'; return; }
+  k get deployment,statefulset,cronjob,job,pod -o json | jq -e '[.items[] | select((.metadata.labels["app.kubernetes.io/name"] // "") | test("^monapp(-|$)") | not) | .. | objects | .persistentVolumeClaim?.claimName? | strings | select(test("^monapp-(data|postgres|postgres-sauvegarde)$"))] | length == 0' > /dev/null || echo 'another program uses a former volume, or the cluster does not answer'
 }
 
 # Relancé après une coupure, ce qui avait été accepté et qui reste : les réglages ne se retrouvent plus une fois leurs programmes partis.
@@ -616,61 +620,61 @@ effacer() {
   local base liste combien='' encore droit arret copiee nom
   viser
   espace=${ESPACE:-$("${KUBECTL:-kubectl}" ${CONTEXTE:+--context "$CONTEXTE"} config view --minify -o jsonpath='{..namespace}')}
-  [ -n "$espace" ] || arreter 'donner l’espace de noms : ESPACE=…'
-  a configmap canevif-passage || arreter "aucun passage fait par ce script dans « $espace » : rien n’a été effacé. Sous Windows : canevif-kubernetes.ps1 -EffacerAncienNom."
-  a deployment canevif || arreter 'la nouvelle application n’existe pas : rien n’a été effacé.'
+  [ -n "$espace" ] || arreter 'give the namespace: ESPACE=...'
+  a configmap canevif-passage || arreter "no move made by this script in '$espace': nothing was erased. On Windows: canevif-kubernetes.ps1 -EraseOldName."
+  a deployment canevif || arreter 'the new application does not exist: nothing was erased.'
   # Une fois passé, il ne reste d’une copie ou d’un contrôle raté que son Job : il cite l’ancien volume et passerait pour un autre programme.
-  case $(etat etape) in passe | efface) k delete job -l app.kubernetes.io/name=canevif-copie --cascade=foreground > /dev/null || arreter 'le reste d’un contrôle n’a pas pu être retiré : rien n’a été effacé.' ;; esac
-  encore=$(doute); [ -z "$encore" ] || arreter "$encore : rien n’a été effacé."
+  case $(etat etape) in passe | efface) k delete job -l app.kubernetes.io/name=canevif-copie --cascade=foreground > /dev/null || arreter 'what a check left could not be removed: nothing was erased.' ;; esac
+  encore=$(doute); [ -z "$encore" ] || arreter "$encore: nothing was erased."
   for droit in deployments statefulsets cronjobs jobs networkpolicies poddisruptionbudgets persistentvolumeclaims configmaps secrets; do
-    k auth can-i delete "$droit" > /dev/null 2>&1 || arreter "droit manquant dans « $espace » : delete $droit. Rien n’a été effacé."
+    k auth can-i delete "$droit" > /dev/null 2>&1 || arreter "permission missing in '$espace': delete $droit. Nothing was erased."
   done
   base=$(etat base)
   if [ "$base" = oui ]; then
-    [ "$(k get statefulset canevif-postgres -o jsonpath='{.spec.template.spec.volumes[*].persistentVolumeClaim.claimName}')" = canevif-postgres ] || arreter 'la base en service n’est pas dans le volume canevif-postgres : rien n’a été effacé.'
+    [ "$(k get statefulset canevif-postgres -o jsonpath='{.spec.template.spec.volumes[*].persistentVolumeClaim.claimName}')" = canevif-postgres ] || arreter 'the running database is not in the canevif-postgres volume: nothing was erased.'
     # Posée une fois la copie comparée.
-    k exec canevif-postgres-0 -c postgres -- bash -c '[ -s /var/lib/pgsql/data/.copie-canevif ] && [ ! -e /var/lib/pgsql/data/.copie-en-cours ]' || arreter 'la base en service ne vient pas d’une copie terminée, ou ne répond pas : rien n’a été effacé.'
+    k exec canevif-postgres-0 -c postgres -- bash -c '[ -s /var/lib/pgsql/data/.copie-canevif ] && [ ! -e /var/lib/pgsql/data/.copie-en-cours ]' || arreter 'the running database does not come from a finished copy, or does not answer: nothing was erased.'
     if a persistentvolumeclaim monapp-postgres; then
       # L’ancienne base, arrêtée avant la copie, ne doit pas avoir servi de son côté depuis.
-      arret=$(arret_de_lancienne) && copiee=$(k exec canevif-postgres-0 -c postgres -- bash -c 'date -u -d "$(cat /var/lib/pgsql/data/.copie-canevif)" +%s') && [[ $arret =~ ^[0-9]+$ && $copiee =~ ^[0-9]+$ ]] || arreter 'l’ancienne base n’a pas pu être contrôlée : rien n’a été effacé.'
-      dire "Ancienne base arrêtée le $(date -u -d "@$arret" '+%d/%m/%Y à %H:%M UTC'), copiée le $(date -u -d "@$copiee" '+%d/%m/%Y à %H:%M UTC')."
-      [ "$arret" -le "$copiee" ] || [ "${ANCIENNE_VUE:-}" = 1 ] || arreter 'l’ancienne base a tourné après la copie : ce qui y a été écrit n’est peut-être que là. Rien n’a été effacé. Si c’était un retour abandonné, sans rien à garder, relancer avec ANCIENNE_VUE=1.'
+      arret=$(arret_de_lancienne) && copiee=$(k exec canevif-postgres-0 -c postgres -- bash -c 'date -u -d "$(cat /var/lib/pgsql/data/.copie-canevif)" +%s') && [[ $arret =~ ^[0-9]+$ && $copiee =~ ^[0-9]+$ ]] || arreter 'the former database could not be checked: nothing was erased.'
+      dire "Former database stopped on $(date -u -d "@$arret" '+%Y-%m-%d %H:%M UTC'), copied on $(date -u -d "@$copiee" '+%Y-%m-%d %H:%M UTC')."
+      [ "$arret" -le "$copiee" ] || [ "${ANCIENNE_VUE:-}" = 1 ] || arreter 'the former database ran after the copy: what was written in it may be only there. Nothing was erased. If that was an abandoned rollback with nothing to keep, run again with ANCIENNE_VUE=1.'
     fi
-    combien=$(sql canevif-postgres canevif -c "$compte_du_jour") && [[ $combien =~ ^[1-9][0-9]*\ compte ]] || arreter 'la base en service ne répond pas, ou n’a aucun compte : rien n’a été effacé.'
+    combien=$(sql canevif-postgres canevif -c "$compte_du_jour") && [[ $combien =~ ^[1-9][0-9]*\ account ]] || arreter 'the running database does not answer, or has no account: nothing was erased.'
   fi
   if a persistentvolumeclaim monapp-data; then
-    k exec deployment/canevif -c canevif -- node -e 'const { statSync, existsSync } = require("node:fs"); if (!statSync("/var/lib/canevif/.copie-canevif").size || existsSync("/var/lib/canevif/.copie-en-cours")) process.exit(1)' > /dev/null 2>&1 || arreter 'canevif-data ne vient pas d’une copie terminée, ou l’application ne répond pas : rien n’a été effacé.'
+    k exec deployment/canevif -c canevif -- node -e 'const { statSync, existsSync } = require("node:fs"); if (!statSync("/var/lib/canevif/.copie-canevif").size || existsSync("/var/lib/canevif/.copie-en-cours")) process.exit(1)' > /dev/null 2>&1 || arreter 'canevif-data does not come from a finished copy, or the application does not answer: nothing was erased.'
   fi
-  liste=$(tout_a_effacer) || arreter 'le cluster ne répond pas : rien n’a été effacé.'
+  liste=$(tout_a_effacer) || arreter 'the cluster does not answer: nothing was erased.'
   if a cronjob canevif-postgres-sauvegarde; then
     k delete job avant-effacement --ignore-not-found > /dev/null
     k create job avant-effacement --from=cronjob/canevif-postgres-sauvegarde > /dev/null
-    fini avant-effacement 7200 300 || arreter 'la sauvegarde a échoué : rien n’a été effacé.'
+    fini avant-effacement 7200 300 || arreter 'the backup failed: nothing was erased.'
     k delete job avant-effacement > /dev/null
-    dire 'Sauvegarde relue.'
-  else dire 'ATTENTION : aucune sauvegarde faite ici, cette installation n’en a pas. Vérifier la vôtre avant de répondre.'; fi
-  dire "En service dans « $espace »${combien:+ : $combien}. À effacer pour toujours :"
+    dire 'Backup checked.'
+  else dire 'WARNING: no backup was made here, this installation has none. Check yours before answering.'; fi
+  dire "In use in '$espace'${combien:+: $combien}. To be erased for good:"
   sed 's/^/  /' <<< "$liste"
   accord_effacer
-  encore=$(doute); [ -z "$encore" ] && [ "$(tout_a_effacer)" = "$liste" ] || arreter "l’installation a changé pendant la question${encore:+ : $encore}. Rien n’a été effacé."
+  encore=$(doute); [ -z "$encore" ] && [ "$(tout_a_effacer)" = "$liste" ] || arreter "the installation changed during the question${encore:+: $encore}. Nothing was erased."
   # Noté d’abord : coupé ensuite, « revenir » refuse et « effacer » termine. Ce qui se sert des volumes part avant eux.
   noter a_effacer "$liste"
   noter etape efface
   # shellcheck disable=SC2086
-  [ -z "$liste" ] || k delete $liste --ignore-not-found --timeout=300s > /dev/null || arreter 'tout n’a pas pu être effacé. La nouvelle version n’est pas touchée : relancer « effacer ».'
+  [ -z "$liste" ] || k delete $liste --ignore-not-found --timeout=300s > /dev/null || arreter 'not everything could be erased. The new version is not touched: run "erase" again.'
   for nom in data postgres postgres-sauvegarde; do
-    ! a persistentvolumeclaim "monapp-$nom" || arreter "le volume monapp-$nom est encore là, sans les étiquettes de Canevif ou retenu : le regarder, l’effacer soi-même, puis relancer « effacer »."
+    ! a persistentvolumeclaim "monapp-$nom" || arreter "the volume monapp-$nom is still there, without the Canevif labels or held: look at it, erase it yourself, then run 'erase' again."
   done
   k delete networkpolicy canevif-copie canevif-sessions --ignore-not-found > /dev/null
   k delete secret canevif-passage-objets --ignore-not-found > /dev/null
   k delete configmap canevif-passage > /dev/null
-  dire 'Effacé. Canevif n’a pas été arrêté. Selon la classe de stockage, le cluster peut garder le disque d’un volume effacé : « kubectl get pv » le montre.'
+  dire 'Erased. Canevif was not stopped. Depending on the storage class, the cluster may keep the disk of an erased volume: "kubectl get pv" shows it.'
 }
 
-case ${1:-} in
+case $(action_de "${1:-}") in
   docker) shift; passage_docker "$@" ;;
-  verifier | passer) surcouche=${2:?Donner le dossier de la surcouche} base=; "$1" ;;
+  verifier | passer) surcouche=${2:?Give the overlay folder} base=; "$(action_de "$1")" ;;
   revenir) revenir "${2:-}" ;;
   effacer) effacer ;;
-  *) sed -n '2,9p' "$0"; exit 2 ;;
+  *) sed -n '2,10p' "$0"; exit 2 ;;
 esac

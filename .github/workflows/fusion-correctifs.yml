@@ -1,4 +1,4 @@
-name: Fusion automatique des correctifs
+name: Automatic merge of fixes
 # Fusionne les correctifs x.y.Z de Dependabot quand toute la CI est verte sur leur commit exact. Règles : docs/operations/mises-a-jour.md.
 # Éteint tant que la branche de référence n’exige pas « CI Success ». GitHub ne lance ce flux que depuis cette branche.
 # Ce flux peut écrire : il ne récupère que le code de la branche de référence, jamais celui d’une PR, et ne lit rien de l’événement
@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   choisir:
-    name: Choisir, sans pouvoir écrire
+    name: Choose, without write access
     # Lancé à la main depuis une autre branche, il ne jouerait pas le code relu.
     if: github.ref_name == github.event.repository.default_branch || github.event_name == 'schedule'
     runs-on: ubuntu-24.04
@@ -46,7 +46,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
   fusionner:
-    name: Revérifier, fusionner, relancer la CI
+    name: Check again, merge, run the CI again
     needs: choisir
     if: needs.choisir.outputs.numero != ''
     runs-on: ubuntu-24.04

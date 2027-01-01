@@ -38,7 +38,7 @@ export function tokenize(sql) {
   while (pattern.lastIndex < sql.length) {
     const start = pattern.lastIndex;
     const match = pattern.exec(sql);
-    if (!match) throw new UntranslatableSql(`Caractère inattendu : ${sql.slice(start, start + 30)}`);
+    if (!match) throw new UntranslatableSql(`Unexpected character: ${sql.slice(start, start + 30)}`);
     // Le rang du groupe trouvé donne le genre.
     let rank = 1;
     while (match[rank] === undefined) rank++;
@@ -181,10 +181,10 @@ class Translator {
   is(...expected) { return expected.every((text, offset) => this.peek(offset)?.kind !== 'string' && this.peek(offset)?.low === text); }
   isAny(list) { return list.some(text => this.is(text)); }
   take(...expected) { if (!this.is(...expected)) return false; this.at += expected.length; return true; }
-  need(...expected) { if (!this.take(...expected)) this.fail(`« ${expected.join(' ')} » attendu`); }
+  need(...expected) { if (!this.take(...expected)) this.fail(`"${expected.join(' ')}" expected`); }
   fail(reason) {
     const start = this.peek()?.start ?? this.source.length;
-    throw new UntranslatableSql(`${reason}, à « ${this.source.slice(start, start + 60)} »`);
+    throw new UntranslatableSql(`${reason}, at "${this.source.slice(start, start + 60)}"`);
   }
   identifier() {
     const token = this.tokens[this.at++];
@@ -216,9 +216,9 @@ class Translator {
     const { sql, kind: from, text = `cv_text(${sql})` } = this.value(expression);
     if (sql === 'NULL' || kind === from || kind === undefined || from === 'any') return sql;
     if (expression.bound && ['text', 'rawjson', 'json'].includes(kind)) return `((${sql})::text || '.0')`;
-    if (from === 'json') return kind === 'num' ? `cv_number(${text})` : kind === 'fts' ? `cv_fts_tokens(${text})` : kind === 'blob' ? this.fail('valeur JSON dans un BLOB') : text;
+    if (from === 'json') return kind === 'num' ? `cv_number(${text})` : kind === 'fts' ? `cv_fts_tokens(${text})` : kind === 'blob' ? this.fail('JSON value in a BLOB') : text;
     if (kind === 'json') {
-      if (from === 'blob') this.fail('BLOB mêlé à une valeur JSON');
+      if (from === 'blob') this.fail('BLOB mixed with a JSON value');
       return from === 'num' ? `(${sql})::text` : from === 'text' ? `cv_json_quote(${this.typed(expression)})` : sql;
     }
     if (kind === 'num') return from === 'text' || from === 'rawjson' ? `cv_number(${sql})` : sql;
@@ -289,14 +289,14 @@ class Translator {
   pair(left, operator, right) {
     const equality = !['<', '<=', '>', '>='].includes(operator);
     if (left.items && right.items) {
-      if (left.items.length !== right.items.length) this.fail('lignes de longueurs différentes');
+      if (left.items.length !== right.items.length) this.fail('rows of different lengths');
       const kinds = left.items.map((item, index) => this.compared([item, right.items[index]], equality));
       const side = row => `(${row.items.map((item, index) => this.comparable(item, kinds[index])).join(', ')})`;
       return { sql: `(${side(left)} ${operator} ${side(right)})`, kind: 'bool' };
     }
     const nocase = left.nocase || right.nocase;
     const kind = this.compared([left, right], equality);
-    if (!equality && kind === 'json') this.fail('ordre entre deux valeurs JSON : préciser avec CAST');
+    if (!equality && kind === 'json') this.fail('order between two JSON values: make it explicit with CAST');
     let sides = left.items || right.items ? [left.sql, right.sql] : [this.comparable(left, kind), this.comparable(right, kind)];
     if (nocase) sides = sides.map(side => `lower(${side})`);
     // Les index rangent le texte d’une valeur JSON. La même égalité, écrite ainsi en plus, leur permet de chercher ; la première garde "12" distinct de 12.
@@ -341,7 +341,7 @@ class Translator {
       }
       if (this.take('glob')) { left = { sql: `(${not}cv_glob(${this.as(this.additive(), 'text')}, ${this.as(left, 'text')}))`, kind: 'bool' }; continue; }
       if (this.take('match')) {
-        if (left.kind !== 'fts') this.fail('MATCH hors d’une table plein texte');
+        if (left.kind !== 'fts') this.fail('MATCH outside a full-text table');
         left = { sql: `cv_fts_match(${left.sql}, ${this.as(this.additive(), 'text')})`, kind: 'bool' };
         continue;
       }
@@ -374,7 +374,7 @@ class Translator {
     while (this.peek()?.kind === 'op' && operators.includes(this.peek().text)) {
       const operator = this.tokens[this.at++].text;
       const right = next();
-      if (operator === '/' && (left.summed || right.summed)) this.fail('division d’une somme : préciser avec CAST');
+      if (operator === '/' && (left.summed || right.summed)) this.fail('division of a sum: make it explicit with CAST');
       if (operator === '->' || operator === '->>') { left = this.member(left, operator, right); continue; }
       if (operator === '/') for (const side of [left, right]) if (side.bound) Object.assign(side, { sql: `${side.sql}::double precision`, real: true, bound: false });
       left = operator === '||' ? { sql: `(${this.as(left, 'text')} || ${this.as(right, 'text')})`, kind: 'text' }
@@ -384,7 +384,7 @@ class Translator {
   }
   /** « -> » rend le JSON tel quel, null compris ; « ->> » rend la valeur, comme json_extract. */
   member(left, operator, right) {
-    if (!/^'\$/u.test(right.sql)) this.fail('chemin JSON attendu après « -> »');
+    if (!/^'\$/u.test(right.sql)) this.fail('JSON path expected after "->"');
     const place = `${this.as(left, 'text')}, ${right.sql}`;
     return operator === '->' ? { sql: `cv_json_member(${place})`, kind: 'rawjson' } : this.extracted(place);
   }
@@ -460,7 +460,7 @@ class Translator {
       if (!entry && this.selected?.has(label)) return { ...this.selected.get(label), sql: name(last) };
     }
     const known = entry && has(entry);
-    if (label === 'rowid' && !known) this.fail('rowid : pas d’équivalent');
+    if (label === 'rowid' && !known) this.fail('rowid: no equivalent');
     const prefix = /^(?:new|old)$/iu.test(table ?? '') ? table.toUpperCase() : table ? name(entry?.renamed ? entry.alias : table) : entry?.qualified && name(entry.alias);
     return { sql: prefix ? `${prefix}.${name(last)}` : name(last), kind: known?.kind ?? 'any', nocase: known?.nocase, notNull: known?.notNull && !entry.nullable, column: true };
   }
@@ -502,7 +502,7 @@ class Translator {
     this.need('(');
     if (called === 'raise') {
       const action = this.identifier().toLowerCase();
-      if (action !== 'abort') this.fail('seul RAISE(ABORT) est traduit');
+      if (action !== 'abort') this.fail('only RAISE(ABORT) is translated');
       this.need(',');
       const message = this.expression();
       this.need(')');
@@ -522,7 +522,7 @@ class Translator {
   }
   applied(called, items, { distinct, star, order }) {
     const sorted = order && ` ORDER BY ${order}`;
-    if (star) { if (called !== 'count') this.fail('étoile inattendue'); return { sql: 'count(*)', kind: 'num' }; }
+    if (star) { if (called !== 'count') this.fail('unexpected star'); return { sql: 'count(*)', kind: 'num' }; }
     if (['coalesce', 'ifnull'].includes(called)) { const { kind, items: values } = this.merged(items); return { sql: `COALESCE(${values.join(', ')})`, kind }; }
     if (called === 'nullif') { const { kind, items: values } = this.merged(items); return { sql: `NULLIF(${values.join(', ')})`, kind }; }
     if (called === 'iif') { const { kind, items: values } = this.merged(items.slice(1)); return { sql: `(CASE WHEN ${this.truth(items[0])} THEN ${values[0]} ELSE ${values[1] ?? 'NULL'} END)`, kind }; }
@@ -530,7 +530,7 @@ class Translator {
       const kind = this.common(items);
       if (items.length === 1 && kind === 'json') return { sql: `cv_json_${called}(${items[0].sql})`, kind };
       if (items.length === 1) return { sql: `${called}(${distinct}${this.value(items[0]).sql})`, kind: kind === 'bool' ? 'num' : kind };
-      if (kind === 'json') this.fail('ordre entre valeurs JSON : préciser avec CAST');
+      if (kind === 'json') this.fail('order between JSON values: make it explicit with CAST');
       const values = items.map(item => this.as(item, kind)); // SQLite rend NULL dès qu’un argument l’est.
       return { sql: `(CASE WHEN ${values.map(item => `${item} IS NULL`).join(' OR ')} THEN NULL ELSE ${called === 'max' ? 'GREATEST' : 'LEAST'}(${values.join(', ')}) END)`, kind };
     }
@@ -551,7 +551,7 @@ class Translator {
     if (called === 'jsonb_group_object') return { sql: `cv_json_group_object(${this.as(items[0], 'text')}, ${this.element(items[1])})`, kind: 'rawjson' };
     if (called === 'unixepoch') {
       const precise = items.length && items.at(-1).sql === "'subsec'";
-      if (items.length - Number(precise) > 1) this.fail('modificateur de date inconnu');
+      if (items.length - Number(precise) > 1) this.fail('unknown date option');
       return { sql: items.length > Number(precise) ? `cv_unixepoch(${this.as(items[0], 'text')}, ${precise})` : `cv_now(${precise})`, kind: 'num', real: precise };
     }
     if (called === 'json_valid') items = items.slice(0, 1); // Le second argument ne choisit que la forme : binaire ou texte.
@@ -576,7 +576,7 @@ class Translator {
     return this.parenthesized(() => {
       const partition = this.take('partition', 'by') ? `PARTITION BY ${this.list(() => this.value(this.expression()).sql).join(', ')} ` : '';
       const order = this.take('order', 'by') ? `ORDER BY ${this.orderTerms()}` : '';
-      if (!this.is(')')) this.fail('cadre de fenêtre non traduit');
+      if (!this.is(')')) this.fail('window frame not translated');
       return `${partition}${order}`;
     }).replace(/^|$/gu, (_, offset) => offset ? ')' : '(');
   }
@@ -678,7 +678,7 @@ class Translator {
     const columns = this.list(() => {
       const every = entry => entry.columns.map(item => ({ ...item, notNull: item.notNull && !entry.nullable }));
       if (this.take('*')) {
-        if (sources.some(entry => entry.merged)) this.fail('étoile après USING : nommer les colonnes');
+        if (sources.some(entry => entry.merged)) this.fail('star after USING: name the columns');
         star = true; output.push(...sources.flatMap(every)); return sources.map(entry => this.everyColumn(entry)).join(', ');
       }
       if (this.peek(1)?.text === '.' && this.peek(2)?.text === '*') {
@@ -761,7 +761,7 @@ class Translator {
     }
     const table = this.table();
     if (this.is('(')) {
-      const called = tableFunctions[table.toLowerCase()] ?? this.fail('fonction de table inconnue');
+      const called = tableFunctions[table.toLowerCase()] ?? this.fail('unknown table function');
       const items = this.parenthesized(() => this.list(() => this.as(this.expression(), 'text')));
       const alias = this.alias() ?? table;
       add(alias, eachColumns);
@@ -833,11 +833,11 @@ class Translator {
   insert() {
     const replace = this.take('replace') || this.take('or', 'replace');
     const ignore = this.take('or', 'ignore');
-    if (this.is('or')) this.fail('variante d’INSERT non traduite');
+    if (this.is('or')) this.fail('INSERT variant not translated');
     this.need('into');
     const table = this.table();
     const known = this.schema.tables.get(table.toLowerCase());
-    if (replace && !known?.fts) this.fail('REPLACE : écrire ON CONFLICT');
+    if (replace && !known?.fts) this.fail('REPLACE: write ON CONFLICT');
     const alias = this.take('as') ? this.identifier() : undefined;
     const columns = this.is('(') ? this.names() : known?.map(column => column.name);
     if (known?.fts && columns.length === 1 && columns[0] === table) {
@@ -855,7 +855,7 @@ class Translator {
       const where = this.take('where') ? ` WHERE ${this.condition()}` : '';
       this.need('do');
       if (this.take('nothing')) { sql += ` ON CONFLICT${target}${where} DO NOTHING`; continue; }
-      if (!target) this.fail('ON CONFLICT DO UPDATE sans colonne');
+      if (!target) this.fail('ON CONFLICT DO UPDATE without a column');
       this.need('update', 'set');
       // Dans DO UPDATE, PostgreSQL juge ambigu un nom sans table : il désigne la ligne en place.
       this.scope.set('excluded', { alias: 'excluded', columns: known ?? [] });
@@ -885,7 +885,7 @@ class Translator {
     }).join(', ');
   }
   update() {
-    if (this.is('or')) this.fail('variante d’UPDATE non traduite');
+    if (this.is('or')) this.fail('UPDATE variant not translated');
     const table = this.table();
     const alias = this.alias();
     if (this.take('indexed', 'by')) this.identifier();
@@ -930,7 +930,7 @@ class Translator {
     this.need('create');
     if (this.take('virtual', 'table')) return this.fullText();
     const temporary = this.take('temp') || this.take('temporary');
-    if (temporary && !(this.temporary && this.is('trigger'))) this.fail('objet temporaire');
+    if (temporary && !(this.temporary && this.is('trigger'))) this.fail('temporary object');
     const unique = this.take('unique') ? 'UNIQUE ' : '';
     const type = this.identifier().toLowerCase();
     const exists = this.take('if', 'not', 'exists');
@@ -949,7 +949,7 @@ class Translator {
     }
     if (type === 'view') { this.need('as'); const body = this.query(); this.schema.add(target, this.queryColumns.map(({ name: label, kind, notNull }) => ({ name: label, kind, notNull }))); return `CREATE ${exists ? 'OR REPLACE ' : ''}VIEW ${name(target)} AS ${body}`; }
     if (type === 'trigger') return this.createTrigger(target, exists, temporary);
-    return this.fail('objet inconnu');
+    return this.fail('unknown object');
   }
   /** Le texte s’enregistre déjà découpé en mots, comme fts5 ; la base ne rend jamais ce texte, seulement le rang de la ligne. */
   fullText() {
@@ -957,7 +957,7 @@ class Translator {
     const table = this.table();
     this.need('using', 'fts5', '(', 'body');
     const options = this.source.slice(this.peek().start);
-    if (!/tokenize='unicode61 remove_diacritics 2'/u.test(options) || !/content=''/u.test(options)) this.fail('réglage plein texte inconnu');
+    if (!/tokenize='unicode61 remove_diacritics 2'/u.test(options) || !/content=''/u.test(options)) this.fail('unknown full-text setting');
     while (this.peek() && !this.is(';')) this.at++;
     this.schema.add(table, [{ name: 'rowid', kind: 'num', integer: true, notNull: true }, { name: 'body', kind: 'fts' }], true);
     return `CREATE TABLE ${exists}${name(table)} (rowid bigint PRIMARY KEY, body text)`;
@@ -982,7 +982,7 @@ class Translator {
     this.need('(');
     const parts = this.list(() => this.isAny(['primary', 'unique', 'check', 'foreign', 'constraint']) ? this.tableConstraint(table) : this.columnDefinition(columns, table)).filter(Boolean);
     this.need(')');
-    while (this.peek() && !this.is(';')) if (!this.take('strict') && !this.take('without', 'rowid') && !this.take(',')) this.fail('option de table inconnue');
+    while (this.peek() && !this.is(';')) if (!this.take('strict') && !this.take('without', 'rowid') && !this.take(',')) this.fail('unknown table option');
     this.schema.add(table, columns);
     const counted = columns.find(column => column.counted);
     return `CREATE TABLE ${exists ? 'IF NOT EXISTS ' : ''}${name(table)} (${parts.join(', ')})${counted ? `;
@@ -1008,7 +1008,7 @@ CREATE OR REPLACE TRIGGER cv_counted AFTER INSERT ON ${name(table)} FOR EACH ROW
       if (this.take('default')) { sql += ` DEFAULT ${this.value(this.is('(') ? this.primary() : this.unary()).sql}`; continue; }
       if (this.take('check')) { sql += ` CHECK (${this.parenthesized(() => this.condition())})`; continue; }
       if (this.is('references')) { this.references(table, [label]); continue; }
-      if (column.nocase && / (?:PRIMARY KEY|UNIQUE)/u.test(sql)) this.fail('unicité sans casse : à écrire en index');
+      if (column.nocase && / (?:PRIMARY KEY|UNIQUE)/u.test(sql)) this.fail('case-insensitive uniqueness: write it as an index');
       return sql;
     }
   }
@@ -1035,7 +1035,7 @@ CREATE OR REPLACE TRIGGER cv_counted AFTER INSERT ON ${name(table)} FOR EACH ROW
     this.links.push({ table, target, sql });
   }
   createTrigger(trigger, exists, temporary) {
-    const moment = this.take('before') ? 'BEFORE' : this.take('after') ? 'AFTER' : this.fail('BEFORE ou AFTER attendu');
+    const moment = this.take('before') ? 'BEFORE' : this.take('after') ? 'AFTER' : this.fail('BEFORE or AFTER expected');
     const event = this.identifier().toUpperCase();
     const columns = event === 'UPDATE' && this.take('of') ? ` OF ${this.list(() => name(this.identifier())).join(', ')}` : '';
     this.need('on');
@@ -1049,7 +1049,7 @@ CREATE OR REPLACE TRIGGER cv_counted AFTER INSERT ON ${name(table)} FOR EACH ROW
     this.need('begin');
     const body = [];
     while (!this.take('end')) {
-      if (this.take('select', 'raise', '(', 'ignore', ')', ';')) { if (moment !== 'BEFORE') this.fail('RAISE(IGNORE) après coup'); body.push('RETURN NULL;'); continue; }
+      if (this.take('select', 'raise', '(', 'ignore', ')', ';')) { if (moment !== 'BEFORE') this.fail('RAISE(IGNORE) after the fact'); body.push('RETURN NULL;'); continue; }
       const reads = this.isAny(['select', 'values']);
       const sql = this.statement();
       body.push(reads ? `PERFORM * FROM (${sql}) AS controle;` : `${sql};`);

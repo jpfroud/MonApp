@@ -100,10 +100,10 @@ export function createBoardTableFields(db) {
     },
     active: prepareActiveTableFields(db),
     write(boardId, objectId, generation, text, layout, rows) {
-      if (!db.isTransaction) throw new Error('Les types et les cellules doivent être enregistrés dans la même transaction.');
+      if (!db.isTransaction) throw new Error('Types and cells must be saved in the same transaction.');
       const fields = normalizeTableFieldLayout(layout);
       validateTableFieldCells(text, fields);
-      if (rows != null && !fields) throw new Error('Un profil de colonnes est nécessaire aux dépendances de lignes.');
+      if (rows != null && !fields) throw new Error('Row dependencies need a column profile.');
       const rowLayout = rows == null ? undefined : normalizeTableRowLayout(rows, text);
       if (fields === null) clear.run(boardId, objectId, generation);
       else {

@@ -20,7 +20,7 @@ function publicOrigin(value) {
   let url;
   try { url = new URL(value); } catch {}
   if (url?.protocol !== 'https:' || (value !== url.origin && value !== `${url.origin}/`)) {
-    throw new Error('CANEVIF_PUBLIC_ORIGIN doit être une adresse comme https://tableau.exemple.fr, en minuscules, sans chemin, sans port 443 écrit, sans accent ni « ? ».');
+    throw new Error('CANEVIF_PUBLIC_ORIGIN must be an address like https://board.example.com, in lowercase, without a path, without port 443 written, without accents or "?".');
   }
   return url;
 }
@@ -41,7 +41,7 @@ function ipAddress(value) {
 function trustedProxyAddresses(value) {
   if (value === undefined || value === '') return new Set();
   const addresses = value.split(',').map(raw => ipAddress(raw.trim()));
-  if (addresses.includes(null)) throw new Error('CANEVIF_TRUSTED_PROXY_IPS demande des adresses IP exactes, séparées par des virgules : une plage comme 10.0.0.0/8 n’est pas acceptée.');
+  if (addresses.includes(null)) throw new Error('CANEVIF_TRUSTED_PROXY_IPS needs exact IP addresses, separated by commas: a range like 10.0.0.0/8 is not accepted.');
   return new Set(addresses);
 }
 

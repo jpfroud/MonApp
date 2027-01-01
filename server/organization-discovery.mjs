@@ -156,7 +156,7 @@ export function createOrganizationDiscovery(db) {
       return ruleLevelReferences.iterate(organizationId);
     },
     save(organizationId, input) {
-      if (!db.isTransaction) throw new Error('Une modification de la détection exige une transaction SQLite.');
+      if (!db.isTransaction) throw new Error('Changing the detection requires a SQLite transaction.');
       const { expectedVersion, rules, catalogVersion } = exactFields(input, ['expectedVersion', 'rules'], ['catalogVersion']);
       if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 0) throw invalid('La version des règles de détection est invalide.');
       const current = readRow(organizationId);

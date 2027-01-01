@@ -91,7 +91,7 @@ const unauthorized = () => new RequestError(401, 'unauthorized', 'Connectez-vous
 
 /** Le travail d’un poste : tout sur le même instantané. */
 export function readFor(store, _line, name, sessionHash, input) {
-  if (!Object.hasOwn(reads, name)) throw new Error(`Lecture inconnue d’un poste : ${name}`);
+  if (!Object.hasOwn(reads, name)) throw new Error(`Read unknown to a desk: ${name}`);
   return store.readTogether({ kind: name }, { sessionHash, input }, () => {
     if (store.sessionInfo(sessionHash)?.user.id !== input.userId) throw unauthorized();
     return reads[name].play(store, input);

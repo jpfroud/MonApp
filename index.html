@@ -1,21 +1,22 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#f3f6fa" />
-    <meta name="description" content="Canevif, le tableau blanc collaboratif pour vos ateliers et vos projets." />
+    <meta name="description" content="Canevif, the collaborative whiteboard for your workshops and projects. Le tableau blanc collaboratif pour vos ateliers et vos projets." />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/canevif-192.png" />
     <link rel="apple-touch-icon" href="/icons/canevif-maskable-512.png" />
     <script async src="/reprise.js"></script>
-    <title>Canevif — Tableau blanc collaboratif</title>
+    <title>Canevif — Collaborative whiteboard</title>
   </head>
   <body>
     <!-- Remplacé dès que le programme démarre. S’il n’a pas pu venir, la page ne reste pas blanche. -->
     <div id="root">
       <style>@keyframes tarde { to { visibility: visible; } } .tarde { margin: 40vh 24px 0; text-align: center; font: 16px/1.6 system-ui, sans-serif; color: #33404b; visibility: hidden; animation: tarde 0s 10s forwards; }</style>
-      <p class="tarde">Canevif tarde à s’ouvrir. Patientez : la page s’ouvrira seule dès que possible. Sinon, rechargez-la.<br /><span lang="en">Canevif is slow to open. Hold on: the page will open by itself as soon as it can. If not, reload it.</span></p>
+      <p class="tarde">Canevif is slow to open. Hold on: the page will open by itself as soon as it can. If not, reload it.<br /><span lang="fr">Canevif tarde à s’ouvrir. Patientez : la page s’ouvrira seule dès que possible. Sinon, rechargez-la.</span></p>
+      <noscript><p>Canevif needs JavaScript. Turn it on in your browser, then reload the page.<br /><span lang="fr">Canevif a besoin de JavaScript. Activez-le dans votre navigateur, puis rechargez la page.</span></p></noscript>
     </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

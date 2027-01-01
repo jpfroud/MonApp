@@ -36,9 +36,9 @@ export const scimDirectorySchema = `
 `;
 
 
-const missingUser = () => new ScimError(404, undefined, 'Utilisateur d’annuaire introuvable.');
-const missingOrganization = () => new ScimError(404, undefined, 'Organisation d’annuaire introuvable.');
-const duplicateIdentity = () => new ScimError(409, 'uniqueness', 'Un identifiant de cet utilisateur est déjà utilisé.');
+const missingUser = () => new ScimError(404, undefined, 'Directory user not found.');
+const missingOrganization = () => new ScimError(404, undefined, 'Directory organization not found.');
+const duplicateIdentity = () => new ScimError(409, 'uniqueness', 'An identifier of this user is already in use.');
 const subject = /^[\x20-\x7e]{1,255}$/;
 
 const summary = ({ user_id, email, name, external_id, active, created_at, last_modified }) => ({
@@ -137,10 +137,10 @@ export function createScimDirectory(db, { transaction, enrollOrganizationMember,
         // Un compte géré est toujours membre : un invité se convertit d’abord, par une décision de l’espace.
         const guests = new Set(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = 'organization_guests'").get()
           ? db.prepare('SELECT user_id FROM organization_guests WHERE organization_id = ?').all(directory.organizationId).map(row => row.user_id) : []);
-        if (accountIds?.some(id => guests.has(id))) throw new Error('Un compte désigné est invité dans l’espace. Convertissez-le d’abord en membre. Rien n’a été rattaché.');
+        if (accountIds?.some(id => guests.has(id))) throw new Error('A named account is a guest in the workspace. First turn it into a member. Nothing was attached.');
         const chosen = accountIds ? rows.filter(({ id }) => accountIds.includes(id)) : rows.filter(row => !row.localPassword && !row.ownsOrganization && !guests.has(row.id));
         if (accountIds && chosen.length !== new Set(accountIds).size) {
-          throw new Error('Un compte désigné n’a pas d’identité SSO chez cet émetteur, ou il est déjà géré. Rien n’a été rattaché.');
+          throw new Error('A named account has no SSO identity with this issuer, or is already managed. Nothing was attached.');
         }
         const time = new Date().toISOString();
         for (const { id, subject } of chosen) {
@@ -165,7 +165,7 @@ export function createScimDirectory(db, { transaction, enrollOrganizationMember,
     },
     create(directory, { userName, displayName, externalId, active }) {
       if (directory.oidcIssuer !== null && (typeof externalId !== 'string' || !subject.test(externalId))) {
-        throw new ScimError(400, 'invalidValue', 'Un identifiant externe OIDC valide est requis.');
+        throw new ScimError(400, 'invalidValue', 'A valid external OIDC identifier is required.');
       }
       return transaction(() => {
         ensure(directory);

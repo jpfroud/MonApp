@@ -41,15 +41,15 @@ test('une phrase survit au passage par le réseau, et une page d’avant n’y l
   assert.equal(serverText({ message: sent.message }), sent.message);
 });
 
-test('les mots écrits sur un tableau suivent la page qui les demande, et le français sinon', async () => {
+test('les mots écrits sur un tableau suivent la page qui les demande, et l’anglais sinon', async () => {
   const written = language => withPageLanguage(language, async () => { await null; return [pageLanguage(), boardWord('groupTitle', { number: 2 }), boardNumber(1234.5)]; });
   assert.deepEqual(await Promise.all(['en', 'fr'].map(written)), [['en', 'Group 2', '1,234.5'], ['fr', 'Groupe 2', '1\u202f234,5']]);
-  for (const language of [undefined, '', 'xx', 'EN', 'constructor', '__proto__', '../en']) assert.equal((await written(language))[1], 'Groupe 2', String(language));
-  assert.equal(boardWord('step'), 'Étape');
+  for (const language of [undefined, '', 'xx', 'EN', 'constructor', '__proto__', '../en']) assert.equal((await written(language))[1], 'Group 2', String(language));
+  assert.equal(boardWord('step'), 'Step');
 });
 
-test('la page n’annonce sa langue que si ce n’est pas le français', () => {
-  assert.deepEqual(languageHeader(), {});
+test('la page annonce toujours sa langue', () => {
+  assert.deepEqual(languageHeader(), { 'X-Canevif-Language': 'fr' });
   english({ 'Invité {code}': 'Guest {code}' });
   assert.deepEqual(languageHeader(), { 'X-Canevif-Language': 'en' });
   assert.deepEqual(['Invité 0123456789abcdef', 'Invité Paul'].map(pseudonymText), ['Guest 0123456789abcdef', 'Invité Paul']);
@@ -101,5 +101,5 @@ test('un regroupement par mots-clés, joué dans un autre fil, garde la langue d
   const titles = language => withPageLanguage(language, () => executor.plan(notes, { requestId: `langue-${language}` }))
     .then(plan => plan.groups.map(({ frame }) => frame.text));
   const [english, french, unknown] = await Promise.all(['en', 'fr', '__proto__'].map(titles));
-  assert.deepEqual([english, french, unknown], [['No shared keyword'], ['Aucun mot-clé commun'], ['Aucun mot-clé commun']]);
+  assert.deepEqual([english, french, unknown], [['No shared keyword'], ['Aucun mot-clé commun'], ['No shared keyword']]);
 });

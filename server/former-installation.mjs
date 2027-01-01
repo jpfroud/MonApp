@@ -12,6 +12,6 @@ export async function refuseFormerInstallation(project = process.env.CANEVIF_PRO
       if (error.code === 'EAI_AGAIN' && await resolve('kubernetes.default.svc').then(() => true, () => false)) return false;
       throw error;
     });
-    if (known) throw new Error(`Une installation à l’ancien nom (Service ${name}) est encore dans ce projet : lancer scripts/passage-ancien-nom.sh, qui reprend ses données.`);
+    if (known) throw new Error(`An installation with the former name (Service ${name}) is still in this project: run scripts/passage-ancien-nom.sh, which takes over its data.`);
   }
 }

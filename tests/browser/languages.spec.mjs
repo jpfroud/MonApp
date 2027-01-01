@@ -6,9 +6,9 @@ import { createBoardByApi, facilitateByApi, grantByApi, registerByApi } from './
 for (const width of [1440, 390]) test.describe(`${width} px`, () => {
   test.use({ viewport: { width, height: width === 390 ? 844 : 900 } });
 
-  test('an English browser opens every page in English, any other one keeps French', async ({ browser }) => {
+  test('a French browser opens every page in French, any other one in English', async ({ browser }) => {
     for (const [locale, language, heading, label] of [['en-US', 'en', 'Create an account', 'Language'], ['en-IE', 'en', 'Create an account', 'Language'],
-      ['fr-CA', 'fr', 'Créer un compte', 'Langue (Language)'], ['de-DE', 'fr', 'Créer un compte', 'Langue (Language)']]) {
+      ['fr-CA', 'fr', 'Créer un compte', 'Langue (Language)'], ['de-DE', 'en', 'Create an account', 'Language'], ['ja-JP', 'en', 'Create an account', 'Language']]) {
       const context = await browser.newContext({ locale });
       const page = await context.newPage();
       await page.goto('/');

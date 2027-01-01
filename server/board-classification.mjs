@@ -226,7 +226,7 @@ export function createBoardClassification(db, { archiveNow = Date.now, discovery
   const clearFloor = db.prepare('DELETE FROM board_automatic_classifications WHERE board_id = ? AND organization_id = ?');
 
   function requireTransaction() {
-    if (!db.isTransaction) throw new Error('Une modification de classification exige une transaction SQLite.');
+    if (!db.isTransaction) throw new Error('Changing a classification requires a SQLite transaction.');
   }
 
   function catalogRow(organizationId) {

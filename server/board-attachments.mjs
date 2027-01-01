@@ -66,7 +66,7 @@ const shareFull = () => conflict('attachment_share_full', phrase('Cet espace ou 
 export function attachmentStorage(env = process.env) {
   const given = env.CANEVIF_FILES_MAX_MIB || String(attachmentLimits.serviceBytes / mebibyte);
   if (!/^\d{2,7}$/u.test(given) || Number(given) < 64 || Number(given) > 1024 * 1024) {
-    throw new Error('CANEVIF_FILES_MAX_MIB attend un nombre de Mio de 64 à 1048576 ; 512 sans réglage.');
+    throw new Error('CANEVIF_FILES_MAX_MIB must be a number of MiB from 64 to 1048576; 512 when not set.');
   }
   const bytes = Number(given) * mebibyte;
   return { bytes, share: bytes / 4, reserve: bytes / 4 };

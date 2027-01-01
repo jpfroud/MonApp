@@ -81,6 +81,7 @@ jobs:
           path: |
             dist/
             server/
+            src/i18n/en/*.json
             package.json
             pnpm-lock.yaml
             pnpm-workspace.yaml

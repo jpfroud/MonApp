@@ -41,18 +41,18 @@ const catalogPageLimit = 100;
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/iu;
 const invalidValue = message => new ScimError(400, 'invalidValue', message);
-const missing = () => new ScimError(404, undefined, 'Groupe d’annuaire introuvable.');
-const invalidMember = () => invalidValue('Un membre du groupe ne correspond pas à un utilisateur de cet annuaire.');
-const duplicate = () => new ScimError(409, 'uniqueness', 'Ce nom ou identifiant externe de groupe est déjà utilisé dans l’annuaire.');
-const groupLimitExceeded = () => new ScimError(409, undefined, `L’annuaire a atteint la limite de ${groupLimit} groupes.`);
-const memberLimitExceeded = () => invalidValue(`Un groupe peut contenir au plus ${memberLimit} membres.`);
+const missing = () => new ScimError(404, undefined, 'Directory group not found.');
+const invalidMember = () => invalidValue('A member of the group does not match a user of this directory.');
+const duplicate = () => new ScimError(409, 'uniqueness', 'This group name or external identifier is already in use in the directory.');
+const groupLimitExceeded = () => new ScimError(409, undefined, `The directory has reached the limit of ${groupLimit} groups.`);
+const memberLimitExceeded = () => invalidValue(`A group can have at most ${memberLimit} members.`);
 
 function groupName(value) {
   if (typeof value !== 'string' || !value.isWellFormed() || /[\p{Cc}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(value)) {
-    throw invalidValue('Le nom du groupe est invalide.');
+    throw invalidValue('The group name is invalid.');
   }
   const name = value.trim().normalize('NFC');
-  if (!name || name.length > 100) throw invalidValue('Le nom du groupe doit contenir entre 1 et 100 caractères.');
+  if (!name || name.length > 100) throw invalidValue('The group name must have between 1 and 100 characters.');
   return name;
 }
 
@@ -60,7 +60,7 @@ const nameKey = value => value.toLowerCase().normalize('NFC');
 
 function groupExternalId(value) {
   if (value === null) return null;
-  if (typeof value !== 'string' || !/^[\x21-\x7e]{1,255}$/u.test(value)) throw invalidValue('L’identifiant externe du groupe est invalide.');
+  if (typeof value !== 'string' || !/^[\x21-\x7e]{1,255}$/u.test(value)) throw invalidValue('The external identifier of the group is invalid.');
   return value;
 }
 
@@ -215,7 +215,7 @@ export function createScimGroups(db, {
               members = memberIds(operation.members);
               requireMembers(scope.id, members);
               break;
-            default: throw invalidValue('La modification de groupe est invalide.');
+            default: throw invalidValue('The group change is invalid.');
           }
         }
         const before = new Set(previous.members);

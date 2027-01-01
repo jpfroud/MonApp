@@ -1,6 +1,6 @@
 const cachePrefix = 'canevif-static-';
 const cacheName = `${cachePrefix}v2`;
-const offlinePage = '/offline.html'; // Gardée à l’installation : la changer demande de changer aussi ce fichier. Révision 2.
+const offlinePage = '/offline.html'; // Gardée à l’installation : la changer demande de changer aussi ce fichier. Révision 3.
 const maxAssets = 96;
 const assetPath = /^\/assets\/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8}\.(js|css)$/u;
 

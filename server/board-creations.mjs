@@ -70,7 +70,7 @@ export function createBoardCreations({ desks, lead, told = error => error }) {
         line.jobs.splice(rank, 1);
         reject(error);
       };
-      const gone = () => leave(new DOMException('La demande est terminée.', 'AbortError'));
+      const gone = () => leave(new DOMException('The request is over.', 'AbortError'));
       const job = () => askedBy(writer, () => {
         response?.off('close', gone);
         try {

@@ -151,7 +151,7 @@ const moving = () => Object.assign(new RequestError(503, 'board_moving', 'Une er
  */
 export function createPodRelay({ pods, address, port, keys, clientAddress, serve, upgrade, place = podBoard, rooms, limits: given, report = (what, error) => console.error(`Canevif pod relay ${what}:`, error.code ?? error.name) }) {
   const limits = { ...relayLimits, ...given };
-  if (!keys?.length || keys.some(key => !(key?.length >= 32))) throw Object.assign(new Error('Le relais entre pods exige une clé commune d’au moins 32 octets.'), { code: 'pods_refused' });
+  if (!keys?.length || keys.some(key => !(key?.length >= 32))) throw Object.assign(new Error('The relay between pods requires a shared key of at least 32 bytes.'), { code: 'pods_refused' });
   const named = new Map(keys.map(key => [createHash('sha256').update('canevif:relais:v1\0').update(key).digest('hex').slice(0, 16), key]));
   const [[first, calling]] = named;
   const pskCallback = () => ({ psk: calling, identity: `${first}.${pods.name}` });
@@ -358,11 +358,11 @@ export function createPodRelay({ pods, address, port, keys, clientAddress, serve
         else if (answers[index] === undefined) silent.push(name);
         else if (!strangers.has(id)) strangers.set(id, performance.now());
         // Un pod mort garde son adresse quelques secondes, et une autre machine a pu la reprendre : on n’en est sûr qu’après la fin de son bail.
-        else if (performance.now() - strangers.get(id) > limits.stranger) throw Object.assign(new Error(`CANEVIF_KEYS : ce pod n’a pas la même clé que ${name}. Donner le même Secret à tous les pods, ou suivre le changement de clé : docs/operations/postgresql.md.`), { code: 'shared_keys_differ' });
+        else if (performance.now() - strangers.get(id) > limits.stranger) throw Object.assign(new Error(`CANEVIF_KEYS: this pod does not have the same key as ${name}. Give the same Secret to every pod, or follow the key change: docs/operations/postgresql.md.`), { code: 'shared_keys_differ' });
       }
       if (listed.every((_, index) => answers[index])) return;
     }
-    throw Object.assign(new Error(`CANEVIF_KEYS : impossible de vérifier que les autres pods ont la même clé${silent.length ? ` ; sans réponse sur le port interne : ${silent.join(', ')}` : ''}.`), { code: 'shared_keys_unchecked' });
+    throw Object.assign(new Error(`CANEVIF_KEYS: cannot check that the other pods have the same key${silent.length ? `; no answer on the internal port: ${silent.join(', ')}` : ''}.`), { code: 'shared_keys_unchecked' });
   }
 
   /** Un pod muet garde ses tableaux tant que son bail court. Un seul encore à lui suffit : les autres le sont aussi. */

@@ -40,16 +40,16 @@ export function scimOptions(env, secureCookies, oidcConfig) {
   if ([directoryId, organization, hash, expiration, binding, enroll].every(value => value === undefined)) return null;
   const id = uuid(directoryId);
   const organizationId = uuid(organization);
-  if (!id || !organizationId) throw new Error('CANEVIF_SCIM_DIRECTORY_ID et CANEVIF_SCIM_ORGANIZATION_ID doivent être deux UUID.');
+  if (!id || !organizationId) throw new Error('CANEVIF_SCIM_DIRECTORY_ID and CANEVIF_SCIM_ORGANIZATION_ID must be two UUIDs.');
   const origin = publicOrigin(originValue);
-  if (!secureCookies || !origin) throw new Error('L’annuaire SCIM demande CANEVIF_PUBLIC_ORIGIN en https:// et CANEVIF_SECURE_COOKIES=1.');
-  if (typeof hash !== 'string' || !tokenHashPattern.test(hash)) throw new Error('CANEVIF_SCIM_TOKEN_SHA256 doit être l’empreinte SHA-256 du jeton : 64 caractères de 0 à 9 et de a à f.');
+  if (!secureCookies || !origin) throw new Error('The SCIM directory needs CANEVIF_PUBLIC_ORIGIN in https:// and CANEVIF_SECURE_COOKIES=1.');
+  if (typeof hash !== 'string' || !tokenHashPattern.test(hash)) throw new Error('CANEVIF_SCIM_TOKEN_SHA256 must be the SHA-256 checksum of the token: 64 characters from 0 to 9 and a to f.');
   const expiresAt = utcExpiry(expiration);
-  if (expiresAt === null) throw new Error('CANEVIF_SCIM_TOKEN_EXPIRES_AT doit être une date UTC comme 2027-06-30T00:00:00Z.');
+  if (expiresAt === null) throw new Error('CANEVIF_SCIM_TOKEN_EXPIRES_AT must be a UTC date like 2027-06-30T00:00:00Z.');
   if (binding !== undefined && (binding !== '1' || typeof oidcConfig?.issuer !== 'string' || !oidcConfig.issuer)) {
-    throw new Error('CANEVIF_SCIM_BIND_OIDC_SUBJECT n’accepte que 1, et demande la connexion d’entreprise.');
+    throw new Error('CANEVIF_SCIM_BIND_OIDC_SUBJECT only accepts 1, and needs single sign-on.');
   }
-  if (enroll !== undefined && enroll !== '0' && enroll !== '1') throw new Error('CANEVIF_SCIM_ENROLL_MEMBERS doit être 0 ou 1.');
+  if (enroll !== undefined && enroll !== '0' && enroll !== '1') throw new Error('CANEVIF_SCIM_ENROLL_MEMBERS must be 0 or 1.');
   return { id, organizationId, origin, tokenHash: Buffer.from(hash, 'hex'), expiresAt, oidcIssuer: binding === '1' ? oidcConfig.issuer : null,
     enrollMembers: enroll !== '0' };
 }
@@ -75,7 +75,7 @@ function sendError(response, status, detail, scimType, headers) {
 }
 
 function unauthorized(response) {
-  return sendError(response, 401, 'Le jeton SCIM est absent ou invalide.', undefined, challenge);
+  return sendError(response, 401, 'The SCIM token is missing or invalid.', undefined, challenge);
 }
 
 function missing(response) {
@@ -83,7 +83,7 @@ function missing(response) {
 }
 
 function methodNotAllowed(response, allow) {
-  return sendError(response, 405, 'Méthode SCIM indisponible pour cette ressource.', undefined, { Allow: allow });
+  return sendError(response, 405, 'SCIM method not available for this resource.', undefined, { Allow: allow });
 }
 
 function listResponse(resources, totalResults = resources.length, startIndex = 1) {
@@ -94,13 +94,13 @@ async function readBody(request, limit = bodyLimit) {
   const media = request.headersDistinct['content-type'];
   const encoding = request.headersDistinct['content-encoding'];
   if (media?.length !== 1 || !inputMedia.test(media[0].trim()) || (encoding && (encoding.length !== 1 || encoding[0].toLowerCase() !== 'identity'))) {
-    throw new ScimError(415, undefined, 'Envoyez le corps SCIM au format JSON UTF-8.');
+    throw new ScimError(415, undefined, 'Send the SCIM body as UTF-8 JSON.');
   }
   const declared = request.headersDistinct['content-length'];
   if (declared && (declared.length !== 1 || !/^\d+$/u.test(declared[0]))) {
-    throw new ScimError(400, 'invalidSyntax', 'La taille du corps SCIM est invalide.');
+    throw new ScimError(400, 'invalidSyntax', 'The size of the SCIM body is invalid.');
   }
-  const oversized = () => new ScimError(413, undefined, 'Le corps SCIM dépasse la taille autorisée.');
+  const oversized = () => new ScimError(413, undefined, 'The SCIM body is larger than allowed.');
   if (declared && Number(declared[0]) > limit) throw oversized();
   const chunks = [];
   let length = 0;
@@ -110,7 +110,7 @@ async function readBody(request, limit = bodyLimit) {
     chunks.push(chunk);
   }
   try { return JSON.parse(decoder.decode(Buffer.concat(chunks, length))); }
-  catch { throw new ScimError(400, 'invalidSyntax', 'Le corps SCIM doit être du JSON UTF-8 valide.'); }
+  catch { throw new ScimError(400, 'invalidSyntax', 'The SCIM body must be valid UTF-8 JSON.'); }
 }
 
 function attribute(name, type, options = {}) {
@@ -128,17 +128,17 @@ function discovery(baseUrl, withGroups) {
     changePassword: { supported: false },
     sort: { supported: false },
     etag: { supported: false },
-    authenticationSchemes: [{ type: 'oauthbearertoken', name: 'Bearer', description: 'Jeton dédié au provisionnement SCIM.',
+    authenticationSchemes: [{ type: 'oauthbearertoken', name: 'Bearer', description: 'Token dedicated to SCIM provisioning.',
       specUri: 'https://www.rfc-editor.org/rfc/rfc6750', primary: true }],
     meta: { resourceType: 'ServiceProviderConfig', location: `${baseUrl}/ServiceProviderConfig` },
   };
   const userType = {
     schemas: [scimSchemas.resourceType], id: 'User', name: 'User', endpoint: '/Users', schema: scimSchemas.user,
-    description: 'Comptes provisionnés dans l’organisation configurée.', schemaExtensions: [],
+    description: 'Accounts provisioned in the configured organization.', schemaExtensions: [],
     meta: { resourceType: 'ResourceType', location: `${baseUrl}/ResourceTypes/User` },
   };
   const userSchema = {
-    schemas: [scimSchemas.schema], id: scimSchemas.user, name: 'User', description: 'Attributs pris en charge pour les comptes gérés.',
+    schemas: [scimSchemas.schema], id: scimSchemas.user, name: 'User', description: 'Attributes supported for managed accounts.',
     attributes: [
       attribute('userName', 'string', { required: true, mutability: 'immutable', uniqueness: 'server' }),
       attribute('externalId', 'string', { caseExact: true, mutability: 'immutable', uniqueness: 'server' }),
@@ -162,11 +162,11 @@ function discovery(baseUrl, withGroups) {
     const groupSchemaPath = `/Schemas/${scimGroupSchema}`;
     const groupType = {
       schemas: [scimSchemas.resourceType], id: 'Group', name: 'Group', endpoint: '/Groups', schema: scimGroupSchema,
-      description: 'Groupes d’utilisateurs gérés dans l’annuaire de l’organisation.', schemaExtensions: [],
+      description: 'Groups of users managed in the organization directory.', schemaExtensions: [],
       meta: { resourceType: 'ResourceType', location: `${baseUrl}/ResourceTypes/Group` },
     };
     const groupSchema = {
-      schemas: [scimSchemas.schema], id: scimGroupSchema, name: 'Group', description: 'Groupes de comptes directement provisionnés.',
+      schemas: [scimSchemas.schema], id: scimGroupSchema, name: 'Group', description: 'Groups of directly provisioned accounts.',
       attributes: [
         attribute('displayName', 'string', { required: true, uniqueness: 'server' }),
         attribute('externalId', 'string', { caseExact: true, uniqueness: 'server' }),
@@ -192,7 +192,7 @@ function discoveryPath(path) {
 }
 
 function requireUnprojected(url) {
-  if (url.searchParams.size) throw new ScimError(400, 'invalidValue', 'Cette ressource SCIM n’accepte pas de paramètres de requête.');
+  if (url.searchParams.size) throw new ScimError(400, 'invalidValue', 'This SCIM resource does not accept query parameters.');
 }
 
 function groupPrecondition(request, response) {
@@ -202,7 +202,7 @@ function groupPrecondition(request, response) {
   const noneFailed = none?.some(value => value.trim() === '*');
   if (!matchFailed && !noneFailed) return false;
   if (!matchFailed && request.method === 'GET') response.writeHead(304, { 'Cache-Control': 'no-store' }).end();
-  else sendError(response, 412, 'La condition HTTP sur cette ressource SCIM a échoué.');
+  else sendError(response, 412, 'The HTTP condition on this SCIM resource failed.');
   return true;
 }
 
@@ -215,7 +215,7 @@ export function createScimHandler(options, { directory, groups, allowsOrigin, en
   function tellExpiry() {
     if (!options || Date.now() < options.expiresAt || Date.now() - told < 86_400_000) return;
     told = Date.now();
-    console.error(`Canevif SCIM : le jeton de l’annuaire a expiré le ${new Date(options.expiresAt).toISOString()}. Les arrivées, les départs et les groupes ne sont plus reçus. Donner un jeton neuf : CANEVIF_SCIM_TOKEN_SHA256 et CANEVIF_SCIM_TOKEN_EXPIRES_AT, puis redémarrer.`); // hors traduction : journal, lu par l’exploitation
+    console.error(`Canevif SCIM: the directory token expired on ${new Date(options.expiresAt).toISOString()}. Arrivals, departures and groups are no longer received. Give a new token: CANEVIF_SCIM_TOKEN_SHA256 and CANEVIF_SCIM_TOKEN_EXPIRES_AT, then restart.`); // hors traduction : journal, lu par l’exploitation
   }
   tellExpiry();
 
@@ -302,12 +302,12 @@ export function createScimHandler(options, { directory, groups, allowsOrigin, en
       const resource = resources.get(discoveryPath(path));
       if (!resource) return missing(response);
       if (method !== 'GET') return methodNotAllowed(response, 'GET');
-      if (url.searchParams.has('filter')) return sendError(response, 403, 'Le filtrage est indisponible sur cette ressource de découverte.');
+      if (url.searchParams.has('filter')) return sendError(response, 403, 'Filtering is not available on this discovery resource.');
       return send(response, 200, resource);
     } catch (error) {
       if (response.destroyed || response.headersSent) return;
       if (error instanceof ScimError) return sendError(response, error.status, error.message, error.scimType);
-      return sendError(response, 500, 'Le service SCIM n’a pas pu traiter la demande.');
+      return sendError(response, 500, 'The SCIM service could not process the request.');
     }
   };
 }

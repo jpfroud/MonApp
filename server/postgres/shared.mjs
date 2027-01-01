@@ -13,7 +13,7 @@ import { clientOf } from './session.mjs';
 /** Une ligne occupée ou une base muette fait refuser la demande, jamais attendre toute une page. `silence` : sans aucune réponse, la connexion se ferme. */
 const silence = 6000;
 const limits = { statement_timeout: '5s', lock_timeout: '3s', idle_in_transaction_session_timeout: '10s' };
-const lost = error => Object.assign(new Error(`Liaison avec PostgreSQL perdue : ${error.code ?? error.message}`, { cause: error }), { code: databaseLinkLost });
+const lost = error => Object.assign(new Error(`Connection to PostgreSQL lost: ${error.code ?? error.message}`, { cause: error }), { code: databaseLinkLost });
 
 /**
  * $2 : part voulue ; $3 : le moins utile ; $4 : plafond ; $5 : fenêtre en millisecondes. L’heure est celle de la base, la même pour tous les pods.
@@ -51,7 +51,7 @@ export class SharedState {
     return this.#pool;
   }
   async #query(name, text, values) {
-    if (this.#closed) throw lost(new Error('service arrêté'));
+    if (this.#closed) throw lost(new Error('service stopped'));
     let client;
     try { client = await this.#open().connect(); } catch (error) { throw lost(error); }
     const dropped = () => {}; // Une coupure pendant la demande la fait échouer ; l’événement n’a rien à ajouter.

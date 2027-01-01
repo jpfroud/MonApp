@@ -544,7 +544,7 @@ const visitorObjectFormats = `LEFT JOIN board_rich_text rich
   ON rich.board_id = object.board_id AND rich.object_id = object.id AND rich.created_revision = object.created_revision`;
 
 const damagedApplicationAdministration = 'The sqlite-application-administration-v1 contract is damaged. Repair it with: node server/postgres/manage.mjs repair (docs/operations/administration-generale.md)';
-function incompatibleSchema(message = 'Le schéma de la base ne correspond à aucun assemblage connu de cette version.') {
+function incompatibleSchema(message = 'The database schema matches no known combination of this version.') {
   return Object.assign(new Error(message), {
     code: 'schema_incompatible',
   });
@@ -678,7 +678,7 @@ function expectedSchemas(audienceQuizRankingEnabled, includeOrganizationSso) {
 
 function requireReactionCompensation(db) {
   if (!stickyReactionCompensationConsistent(db)) {
-    throw Object.assign(new Error('Un reçu compensatoire de réactions est incohérent.'), { code: 'sqlite_integrity_failed' });
+    throw Object.assign(new Error('A compensating receipt of reactions is inconsistent.'), { code: 'sqlite_integrity_failed' });
   }
 }
 
@@ -686,7 +686,7 @@ function requireReactionIncarnations(db) {
   // Foreign keys establish the object identity; its active generation and type
   // are separate invariants of reaction history.
   if (!stickyReactionIncarnationsCurrent(db)) {
-    throw Object.assign(new Error('Une réaction appartient à une incarnation de note inactive.'), { code: 'sqlite_integrity_failed' });
+    throw Object.assign(new Error('A reaction belongs to an inactive incarnation of a note.'), { code: 'sqlite_integrity_failed' });
   }
 }
 
@@ -5936,7 +5936,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       try { organizations.enrollDirectoryMember(organizationId, userId); }
       catch (error) {
         if (error instanceof RequestError && error.code === 'organization_not_found') {
-          throw new ScimError(404, undefined, 'Organisation d’annuaire introuvable.');
+          throw new ScimError(404, undefined, 'Directory organization not found.');
         }
         if (error instanceof RequestError && error.code === 'organization_limit') return;
         throw error;

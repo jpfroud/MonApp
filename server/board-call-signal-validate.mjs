@@ -3,11 +3,11 @@ import { get as httpsGet } from 'node:https';
 
 const messages = new Map([
   [200, 'success'],
-  [400, 'La demande d’appel est invalide.'],
-  [401, 'L’accès à l’appel est refusé.'],
-  [403, 'L’accès à l’appel est refusé.'],
-  [429, 'Réessayez dans un instant.'],
-  [503, 'Le relais d’appel est indisponible.'],
+  [400, 'The call request is invalid.'],
+  [401, 'Access to the call is refused.'],
+  [403, 'Access to the call is refused.'],
+  [429, 'Try again in a moment.'],
+  [503, 'The call relay is unavailable.'],
 ]);
 
 function relayStatus(destination, signal) {

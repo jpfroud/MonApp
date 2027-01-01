@@ -8,7 +8,7 @@ const maximumUnnamed = 2;
 const deadlineMs = 5_000;
 const unavailable = () => new RequestError(503, 'board_batch_import_unavailable', 'La préparation de l’import est indisponible. Réessayez.');
 const busy = () => new RequestError(503, 'board_batch_import_busy', 'Des imports sont déjà en préparation. Réessayez dans un instant.');
-const abortReason = signal => signal.reason instanceof Error ? signal.reason : new DOMException('Import annulé.', 'AbortError');
+const abortReason = signal => signal.reason instanceof Error ? signal.reason : new DOMException('Import cancelled.', 'AbortError');
 
 export function createBoardBatchImportExecutor() {
   const queue = [];

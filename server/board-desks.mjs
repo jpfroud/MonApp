@@ -34,14 +34,14 @@ const mostDesks = 8;
 /** Une lecture qui attend depuis ce temps, en millisecondes, prend son tour comme les autres. */
 const overtaken = 500;
 /** Un tour ne fait partir aucun travail. */
-const arrived = new Error('À son tour');
+const arrived = new Error('Its turn has come');
 const isReading = ({ kind }) => kind === 'short' || kind === 'long';
 
 /** CANEVIF_BOARD_DESKS : nombre de postes ; 0 joue tout dans le fil principal. */
 export function deskCount(env) {
   const asked = env.CANEVIF_BOARD_DESKS;
   if (asked === undefined || asked === '') return Math.max(2, Math.min(4, availableParallelism() - 1));
-  if (!/^[0-8]$/u.test(asked)) throw new Error(`CANEVIF_BOARD_DESKS attend un nombre de 0 à ${mostDesks}.`);
+  if (!/^[0-8]$/u.test(asked)) throw new Error(`CANEVIF_BOARD_DESKS must be a number from 0 to ${mostDesks}.`);
   return Number(asked);
 }
 /** Ce qu’un poste reçoit pour ouvrir le même stockage ; undefined s’il ne peut pas : un essai qui prête ses propres fonctions. */
@@ -130,7 +130,7 @@ export function createBoardDesks({ store, dbPath, options, count, publishComment
     const opened = new Promise(resolve => { desk.opened = value => { port.unref(); worker.unref(); resolve(value); }; });
     port.on('message', message => { handle(desk, message); pump(); });
     worker.on('error', error => gone(desk, error.message));
-    worker.on('exit', () => gone(desk, 'fil terminé'));
+    worker.on('exit', () => gone(desk, 'thread ended'));
     return opened;
   }
 
@@ -228,9 +228,9 @@ export function createBoardDesks({ store, dbPath, options, count, publishComment
       if (!awaited.length && !writing.some(({ jobs }) => jobs.some(({ kind }) => kind === 'write'))) break;
       // Le délai se compte par travail : une longue file ne fait pas tomber des postes qui avancent.
       const time = performance.now();
-      if (time >= limit) throw lostWith('trop de travail en cours avant cette écriture');
+      if (time >= limit) throw lostWith('too much work in progress before this write');
       const late = awaited.filter(({ since }) => time - since >= patience);
-      for (const desk of late) { void desk.worker.terminate(); gone(desk, 'aucune réponse dans le délai'); }
+      for (const desk of late) { void desk.worker.terminate(); gone(desk, 'no answer in time'); }
       if (!late.length) Atomics.wait(bell, 0, seen, Math.min(limit - time, awaited.length ? patience - (time - Math.min(...awaited.map(({ since }) => since))) + 1 : 1000));
     }
   }

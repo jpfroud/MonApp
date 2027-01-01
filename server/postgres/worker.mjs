@@ -20,7 +20,7 @@ const lost = reason => failure(linkLost, reason);
 async function connect(connection) {
   const client = clientOf(connection.location, connection.pods ? podLimits : limits);
   client.on('error', error => fallen(connection, client, error));
-  client.on('end', () => fallen(connection, client, lost('connexion fermée')));
+  client.on('end', () => fallen(connection, client, lost('connection closed')));
   await client.connect();
   if (connection.settings) await client.query(connection.settings);
   return client;
@@ -34,7 +34,7 @@ async function claim(client, epoch, limit) {
     const { rows: [{ holder, since, epoch: current }] } = await client.query('SELECT holder, since, epoch FROM cv_service');
     // Numéro inchangé : le verrou est encore tenu par notre propre session d’avant la coupure.
     if (performance.now() >= limit || epoch !== undefined && current !== epoch) {
-      throw failure('postgres_in_use', `Un autre Canevif sert déjà cette base${holder ? ` (${holder}, depuis ${since.toISOString()})` : ''}. Celui-ci refuse de servir : un seul pod écrit à la fois.`);
+      throw failure('postgres_in_use', `Another Canevif already uses this database${holder ? ` (${holder}, since ${since.toISOString()})` : ''}. This one refuses to serve: only one pod writes at a time.`);
     }
     await pause(250);
   }
@@ -44,7 +44,7 @@ async function outlast(client, limit) {
   for (;;) {
     const { rows: [{ alone }] } = await client.query('SELECT pg_try_advisory_lock(3) AND pg_advisory_unlock(3) AS alone');
     if (alone) return;
-    if (performance.now() >= limit) throw failure('postgres_in_use', 'Un autre Canevif écrit encore dans cette base. Celui-ci refuse de servir.');
+    if (performance.now() >= limit) throw failure('postgres_in_use', 'Another Canevif is still writing to this database. This one refuses to serve.');
     await pause(250);
   }
 }
@@ -60,12 +60,12 @@ async function join(connection, client) {
   for (;;) {
     const { rows: [{ held }] } = await client.query('SELECT pg_try_advisory_lock_shared(2) AS held');
     if (held) break;
-    if (performance.now() >= limit) throw failure('postgres_in_use', 'Un Canevif seul, ou une maintenance, tient cette base : ce pod refuse de servir.');
+    if (performance.now() >= limit) throw failure('postgres_in_use', 'A single Canevif, or a maintenance, holds this database: this pod refuses to serve.');
     await pause(250);
   }
   for (;;) {
     const { rows: [{ holder, epoch }] } = await client.query('SELECT holder, epoch FROM cv_service');
-    if (connection.epoch !== undefined && (epoch !== connection.epoch || holder !== together)) throw failure('postgres_in_use', 'Un autre Canevif a servi cette base pendant la coupure : ce pod s’arrête.');
+    if (connection.epoch !== undefined && (epoch !== connection.epoch || holder !== together)) throw failure('postgres_in_use', 'Another Canevif used this database during the interruption: this pod stops.');
     if (holder === together) { connection.epoch = epoch; return; }
     const { rows: [{ alone }] } = await client.query('SELECT pg_try_advisory_lock(3) AS alone');
     if (alone) {
@@ -73,7 +73,7 @@ async function join(connection, client) {
       await client.query('SELECT pg_advisory_unlock(3)');
       continue;
     }
-    if (performance.now() >= limit) throw failure('postgres_in_use', 'Un autre Canevif écrit encore dans cette base. Ce pod refuse de servir.');
+    if (performance.now() >= limit) throw failure('postgres_in_use', 'Another Canevif is still writing to this database. This pod refuses to serve.');
     await pause(250);
   }
 }
@@ -81,7 +81,7 @@ async function assist(connection, client) {
   const { rows: [{ held }] } = await client.query('SELECT pg_try_advisory_lock_shared(3) AS held');
   // Lu une fois le verrou tenu : un processus suivant fait avancer le numéro avant d’attendre ce verrou.
   const { rows: [{ epoch }] } = await client.query('SELECT epoch FROM cv_service');
-  if (!held || epoch !== connection.epoch) throw failure('postgres_in_use', 'Un autre Canevif sert désormais cette base : celui-ci s’arrête.');
+  if (!held || epoch !== connection.epoch) throw failure('postgres_in_use', 'Another Canevif now uses this database: this one stops.');
 }
 
 /** Le numéro de service avance à chaque prise : le retrouver inchangé prouve que personne n’a servi entre-temps. */
@@ -97,7 +97,7 @@ async function serve(connection, client) {
     return outlast(client, limit);
   }
   const { rows: [{ epoch }] } = await client.query('SELECT epoch FROM cv_service');
-  if (epoch !== connection.epoch) throw failure('postgres_in_use', 'Un autre Canevif a servi cette base pendant la coupure : celui-ci s’arrête.');
+  if (epoch !== connection.epoch) throw failure('postgres_in_use', 'Another Canevif used this database during the interruption: this one stops.');
 }
 
 function fallen(connection, client, error) {
@@ -105,7 +105,7 @@ function fallen(connection, client, error) {
   connection.client = undefined;
   connection.link++;
   connection.named = new Set();
-  for (const reject of connection.waiting) reject(lost(error.code ?? 'connexion coupée')); // Le fil appelant dort : il lui faut une réponse.
+  for (const reject of connection.waiting) reject(lost(error.code ?? 'connection lost')); // Le fil appelant dort : il lui faut une réponse.
   client.end().catch(() => {});
   if (connection.serves && !connection.closing) void recover(connection);
 }
@@ -155,7 +155,7 @@ function send(connection, work) {
 const operations = {
   async open({ id, location, pods }) {
     const connection = { location, pods, serves: false, named: new Set(), waiting: new Set(), link: 1 };
-    const client = await connect(connection).catch(error => { throw failure('postgres_unreachable', `PostgreSQL refuse la connexion ou ne répond pas : ${error.code ?? ''} ${error.message}`); });
+    const client = await connect(connection).catch(error => { throw failure('postgres_unreachable', `PostgreSQL refuses the connection or does not answer: ${error.code ?? ''} ${error.message}`); });
     connection.client = client;
     connections.set(id, connection);
   },

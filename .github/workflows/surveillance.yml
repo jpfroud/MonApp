@@ -1,4 +1,4 @@
-name: Surveillance quotidienne
+name: Daily watch
 # Cherche chaque jour, même sans commit, les failles nouvelles et les retards. Un seul ticket : ouvert, mis à jour, puis fermé quand tout est réglé.
 # Règles et lecture du ticket : docs/operations/mises-a-jour.md. GitHub ne lance ce flux que depuis la branche de référence.
 # Sur une PR qui le modifie, il se joue sans ticket. Une alerte ne rend pas la passe rouge ; un contrôle non joué, si.
@@ -45,7 +45,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
   apercu:
-    name: Aperçu, sans ticket
+    name: Preview, without an issue
     needs: controler
     if: ${{ !cancelled() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
@@ -66,7 +66,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
   ticket:
-    name: Tenir le ticket
+    name: Keep the issue up to date
     needs: controler
     # Lancé à la main depuis une autre branche, il ne touche pas au ticket.
     if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch)) }}

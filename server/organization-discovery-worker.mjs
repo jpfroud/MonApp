@@ -33,7 +33,7 @@ if (parentPort && workerData?.operation === scanWorker) runScan(workerData);
 
 export function createOrganizationDiscoveryExecutor(databasePath) {
   if (typeof databasePath !== 'string' || !databasePath || databasePath === ':memory:') {
-    throw new TypeError('L’analyse parallèle exige une base persistante.');
+    throw new TypeError('Parallel analysis requires a persistent database.');
   }
   const workers = new Set();
   let closing;

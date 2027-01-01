@@ -47,18 +47,18 @@ export const missingFromProcessor = cpuinfo => {
 export async function inVolumes(root, { cpuinfo = readFileSync('/proc/cpuinfo', 'utf8'), now = Date.now() } = {}) {
   // Avant que la nouvelle base ouvre les données. Compose a déjà arrêté l’ancienne version : la relancer suffit. Sur un cluster, ce pod peut être sur une autre machine : là, c’est PostgreSQL qui le dit.
   const missing = missingFromProcessor(cpuinfo);
-  if (missing.length) throw new Error(`Le processeur, ou la machine virtuelle, ne convient pas à cette version de PostgreSQL : il manque ${missing.join(', ')}. Les données n’ont pas changé : reprendre la version précédente de Canevif.`);
+  if (missing.length) throw new Error(`The processor, or the virtual machine, does not suit this version of PostgreSQL: it lacks ${missing.join(', ')}. The data did not change: go back to the previous version of Canevif.`);
   const at = (...names) => join(root, ...names);
   chmodSync(at('sauvegardes'), 0o2770); // Le compte de PostgreSQL y écrit par son groupe ; le volume naît réservé à root.
   // Un retour à l’ancienne version, ou un passage interrompu, laisse ici des volumes à ne plus servir.
-  if (['.retour', '.copie-en-cours'].some(mark => existsSync(at('service', mark)))) throw new Error('Ces volumes viennent d’un passage défait ou interrompu : les effacer soi-même, puis lancer scripts/passage-ancien-nom.sh docker passer.');
+  if (['.retour', '.copie-en-cours'].some(mark => existsSync(at('service', mark)))) throw new Error('These volumes come from a move that was undone or interrupted: erase them yourself, then run scripts/passage-ancien-nom.sh docker move.');
   const whole = path => existsSync(path) && statSync(path).size > 0;
   // Une installation coupée au milieu a laissé des fichiers en lecture seule, et ce root n’a aucun privilège : remplacer, jamais rouvrir.
   const put = (path, content) => { const draft = `${path}.neuf`; rmSync(draft, { force: true }); writeFileSync(draft, content, { mode: 0o600 }); chmodSync(draft, 0o440); renameSync(draft, path); };
-  const together = 'Les trois volumes de clés vont ensemble : docs/operations/postgresql.md, « Refaire les mots de passe et le certificat ». Les données n’ont pas changé.';
+  const together = 'The three key volumes go together: docs/operations/postgresql.md. The data did not change.';
   if (whole(at('service', 'ca.crt'))) {
     for (const [name, path] of [['postgres-cles', at('base', 'accounts', 'owner-password')], ['schema-cles', at('schema', 'owner-password')]]) {
-      if (!whole(path)) throw new Error(`Le volume ${name} est vide ou nouveau, alors que Canevif a encore ses clés. ${together}`);
+      if (!whole(path)) throw new Error(`The volume ${name} is empty or new, while Canevif still has its keys. ${together}`);
     }
     // Fabriqué un jour où l’horloge avançait, ou il y a dix ans : personne n’accepterait ce certificat. Les mots de passe restent.
     const kept = new X509Certificate(readFileSync(at('base', 'tls', 'tls.crt')));
@@ -69,11 +69,11 @@ export async function inVolumes(root, { cpuinfo = readFileSync('/proc/cpuinfo', 
     put(at('schema', 'ca.crt'), ca);
     put(at('service', 'ca.crt'), ca);
     put(at('base', 'tls', 'tls.crt'), cert); // En dernier : coupé avant, l’ancien, toujours refusé, fait tout recommencer.
-    console.log(`Le certificat de la base valait du ${ends.map(end => end.toISOString().slice(0, 10)).join(' au ')} : il est refait. Si PostgreSQL tournait déjà, le redémarrer, puis Canevif.`); // hors traduction : journal, lu par l’exploitation
+    console.log(`The certificate of the database was valid from ${ends.map(end => end.toISOString().slice(0, 10)).join(' to ')}: it was made again. If PostgreSQL was already running, restart it, then Canevif.`); // hors traduction : journal, lu par l’exploitation
     return;
   }
   // La base a déjà ses clés, pas Canevif : ses petits volumes portent encore l’ancien nom. En fabriquer d’autres le couperait de sa base.
-  if (existsSync(at('schema', 'ca.crt'))) throw new Error(`Une installation à l’ancien nom est là : lancer scripts/passage-ancien-nom.sh docker passer. Sinon, le volume canevif-cles a été effacé. ${together}`);
+  if (existsSync(at('schema', 'ca.crt'))) throw new Error(`An installation with the former name is here: run scripts/passage-ancien-nom.sh docker move. Otherwise, the volume canevif-cles was erased. ${together}`);
   const [owner, service, { ca, cert, key }] = [password(), password(), await databaseCertificate('postgres', now)];
   for (const name of ['tls', 'accounts']) { mkdirSync(at('base', name), { recursive: true }); chmodSync(at('base', name), 0o750); }
   put(at('base', 'tls', 'tls.key'), key);
@@ -90,13 +90,13 @@ export async function inVolumes(root, { cpuinfo = readFileSync('/proc/cpuinfo', 
 /** Chaque Secret se crée d’un seul geste, ou reste celui qui existait : le compte du Job peut en créer un, jamais en lire un. */
 export async function inCluster(env, { account = '/var/run/secrets/kubernetes.io/serviceaccount', api = 'https://kubernetes.default.svc', say = console.log, patience = 2000 } = {}) {
   const space = env.CANEVIF_PROJET;
-  if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/u.test(space ?? '')) throw new Error('CANEVIF_PROJET doit nommer l’espace de ce Job.');
+  if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/u.test(space ?? '')) throw new Error('CANEVIF_PROJET must name the namespace of this Job.');
   const authority = readFileSync(join(account, 'ca.crt'));
   const send = body => new Promise((resolve, reject) => {
     const asked = request(`${api}/api/v1/namespaces/${space}/secrets`, { method: 'POST', ca: authority, timeout: 20_000,
       headers: { Authorization: `Bearer ${readFileSync(join(account, 'token'), 'utf8').trim()}`, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } },
     answer => { answer.resume(); answer.once('end', () => resolve(answer.statusCode)); answer.once('error', reject); });
-    asked.once('timeout', () => asked.destroy(new Error('sans réponse')));
+    asked.once('timeout', () => asked.destroy(new Error('no answer')));
     asked.once('error', reject);
     asked.end(body);
   });
@@ -104,11 +104,11 @@ export async function inCluster(env, { account = '/var/run/secrets/kubernetes.io
     const body = JSON.stringify({ apiVersion: 'v1', kind: 'Secret', type, metadata: { name, labels: { 'app.kubernetes.io/name': 'canevif-cles' } },
       data: Object.fromEntries(Object.entries(values).map(([key, value]) => [key, Buffer.from(value).toString('base64')])) });
     for (let turn = 1; ; turn++) {
-      const status = await send(body).catch(error => error.code ?? 'sans réponse');
-      if (status === 201) return say(`Secret ${name} créé.`); // hors traduction : journal du Job, lu par l’exploitation
-      if (status === 409) return say(`Secret ${name} déjà là : gardé.`); // hors traduction : journal du Job, lu par l’exploitation
+      const status = await send(body).catch(error => error.code ?? 'no answer');
+      if (status === 201) return say(`Secret ${name} created.`); // hors traduction : journal du Job, lu par l’exploitation
+      if (status === 409) return say(`Secret ${name} already there: kept.`); // hors traduction : journal du Job, lu par l’exploitation
       // Le réseau d’un pod neuf met parfois quelques secondes à s’ouvrir.
-      if (turn === 6 || (typeof status === 'number' && status < 500 && status !== 429)) throw new Error(`Secret ${name} refusé par le cluster : ${status}.`);
+      if (turn === 6 || (typeof status === 'number' && status < 500 && status !== 429)) throw new Error(`Secret ${name} refused by the cluster: ${status}.`);
       await pause(patience * turn);
     }
   };

@@ -20,7 +20,7 @@ export const openShared = address => new SharedState(address);
 
 /** L’adresse de la base du service. Sans elle, rien ne démarre : aucune base ne se crée d’elle-même. */
 export function configuredDatabase(env = process.env) {
-  if (!env.CANEVIF_DB) throw new Error('CANEVIF_DB doit donner l’adresse de la base PostgreSQL : postgres://compte@hôte:5432/base?… Voir docs/operations/postgresql.md.');
+  if (!env.CANEVIF_DB) throw new Error('CANEVIF_DB must give the address of the PostgreSQL database: postgres://account@host:5432/database?... See docs/operations/postgresql.md.');
   return env.CANEVIF_DB;
 }
 

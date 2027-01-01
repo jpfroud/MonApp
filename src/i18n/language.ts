@@ -34,15 +34,36 @@ export async function startLanguage() {
     chosen: readCookie(cookies, chosenCookie), fallback: readCookie(cookies, fallbackCookie),
     preferred: navigator.languages, offered: offeredLanguages,
   });
+  document.documentElement.lang = wanted.code;
   if (wanted.code === french.code) return;
+  const load = () => Promise.all(Object.entries(files).filter(([path]) => folder(path) === wanted.code).map(([, read]) => read()));
   try {
-    const catalogues = await Promise.all(Object.entries(files).filter(([path]) => folder(path) === wanted.code).map(([, load]) => load()));
+    // Un fichier perdu en route se redemande une fois.
+    const catalogues = await load().catch(async () => { await new Promise(resume => { setTimeout(resume, 1000); }); return load(); });
     current = wanted;
     installTexts({ language: wanted.code, locale: regionalLocale(wanted, navigator.languages), catalogues });
     // Les modules partagés avec le serveur disent leurs refus par `say` et `spokenError`.
     speakWith(message => typeof message === 'string' ? sentence(message) : serverText({ phrase: message }) ?? String(message));
-    document.documentElement.lang = wanted.code;
-  } catch { /* Sans ses textes, la page entière reste en français plutôt qu’à moitié traduite. */ }
+  } catch {
+    // Sans ses textes, la page entière reste en français plutôt qu’à moitié traduite. Elle le dit, en anglais : rien d’autre n’a pu venir.
+    document.documentElement.lang = french.code;
+    document.body.append(missingNotice());
+  }
+}
+
+/** Écrit à la main : ni catalogue, ni composant n’est encore là. */
+function missingNotice() {
+  const notice = Object.assign(document.createElement('div'), { lang: 'en' });
+  notice.setAttribute('role', 'status');
+  notice.style.cssText = 'position:fixed;inset:auto 12px 12px;z-index:2147483647;width:fit-content;max-width:min(520px,100vw - 24px);box-sizing:border-box;padding:10px 14px;border-radius:9px;background:#152437;color:#fff;font:14px/1.5 system-ui,sans-serif';
+  const act = (text: string, work: () => void) => {
+    const button = Object.assign(document.createElement('button'), { type: 'button', textContent: text, onclick: work });
+    button.style.cssText = 'margin:0 8px 0 0;min-height:32px;padding:0 10px;border:0;border-radius:7px;background:#fff;color:#152437;font:inherit';
+    return button;
+  };
+  // hors traduction : c’est la traduction qui manque.
+  notice.append('Canevif could not load its English texts, so this page is in French. ', act('Reload', () => window.location.reload()), act('Close', () => notice.remove()));
+  return notice;
 }
 
 /** À attendre avant de charger un module qui lit `words(list)`. En français, rien ne se charge. */

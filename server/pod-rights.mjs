@@ -166,7 +166,7 @@ export function createPodRights({ pods, store, desks, live, visitorLive, endSess
       settle(token);
       if (!pending.has(token) || time - entry.since < wait) continue;
       pending.delete(token);
-      entry.reject(unconfirmed('Un pod n’a pas confirmé ce retrait.'));
+      entry.reject(unconfirmed('A pod did not confirm this removal.'));
     }
     clearTimeout(sweeper);
     if (pending.size) sweeper = setTimeout(() => unasked(sweep), recheck).unref();
@@ -174,7 +174,7 @@ export function createPodRights({ pods, store, desks, live, visitorLive, endSess
   function taken(token) {
     changed(true);
     if (closed) { // Plus rien ne relit ni n’attend ici.
-      const refusal = Promise.reject(unconfirmed('Ce pod s’arrête.'));
+      const refusal = Promise.reject(unconfirmed('This pod is stopping.'));
       refusal.catch(() => {});
       return holds(refusal);
     }
@@ -257,7 +257,7 @@ export function createPodRights({ pods, store, desks, live, visitorLive, endSess
     live.cutUnsent();
   }, watch).unref();
 
-  const withdrawnError = () => Object.assign(new Error('Droit retiré pendant la demande.'), { code: 'rights_withdrawn' });
+  const withdrawnError = () => Object.assign(new Error('Access removed during the request.'), { code: 'rights_withdrawn' });
   /** Ce qu’une réponse attend ou doit relire avant de partir. */
   async function sendable(request, reader, response) {
     if (request.removals) { // Un retrait peut encore s’ajouter pendant l’attente.
@@ -311,7 +311,7 @@ export function createPodRights({ pods, store, desks, live, visitorLive, endSess
       for (const stop of left) stop();
       clearInterval(watcher);
       clearTimeout(sweeper);
-      for (const { reject } of pending.values()) reject(unconfirmed('Ce pod s’arrête.'));
+      for (const { reject } of pending.values()) reject(unconfirmed('This pod is stopping.'));
       pending.clear();
     },
   };

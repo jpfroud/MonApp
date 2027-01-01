@@ -3033,7 +3033,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (opened.snapshot.members) opened.snapshot.members = store.members(boardId, user.id, role);
     return true;
   }
-  const movedBoard = () => Object.assign(new Error('Tableau tenu par un autre pod'), { code: 'board_elsewhere' });
+  const movedBoard = () => Object.assign(new Error('Board held by another pod'), { code: 'board_elsewhere' });
   /** Les ouvertures en cours tiennent déjà leur place : en lancer cent à la fois n’en fait pas lire plus. */
   const connectionsOf = accountId => (connectedUsers.get(accountId)?.size ?? 0) + (opening.get(accountId) ?? 0);
   function refuseUpgrade(socket, error) {

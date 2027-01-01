@@ -194,12 +194,12 @@ export function createNoteLastEditor(db, activeName, keySalt = randomBytes(32)) 
 
   return {
     remember(boardId, id, generation, revision, changed) {
-      if (!db.isTransaction) throw new Error('Une preuve d’édition de note exige une transaction SQLite.');
+      if (!db.isTransaction) throw new Error('Proof of a note edit requires a SQLite transaction.');
       // The scene writer records the observation before inserting the corresponding journal entry.
       save.run(boardId, id, generation, revision, changed ? revision : null);
     },
     rememberNative(boardId, id, generation, revision, changed) {
-      if (!db.isTransaction) throw new Error('Une preuve d’édition exige une transaction SQLite.');
+      if (!db.isTransaction) throw new Error('Proof of an edit requires a SQLite transaction.');
       // The involution -generation-1 tags native evidence without changing the historical schema.
       // It always differs from the original generation, even for imported objects with negative generations.
       // Old readers join the original generation; old conversions reset tagged evidence.
@@ -209,13 +209,13 @@ export function createNoteLastEditor(db, activeName, keySalt = randomBytes(32)) 
     },
     /** Les autres types, où la preuve vaut pour un contenu précis. */
     rememberObject(boardId, object, generation, revision, changed) {
-      if (!db.isTransaction) throw new Error('Une preuve d’édition exige une transaction SQLite.');
+      if (!db.isTransaction) throw new Error('Proof of an edit requires a SQLite transaction.');
       save.run(boardId, object.id, contentTag(object, generation), revision, changed ? revision : null);
     },
     hasBadges: boardId => Boolean(hasBadge.get(boardId)),
     hasObjectBadge: (boardId, objectId, generation) => Boolean(hasObjectBadge.get(boardId, objectId, generation)),
     setBadge(boardId, id, generation, show) {
-      if (!db.isTransaction) throw new Error('Un réglage de post-it exige une transaction SQLite.');
+      if (!db.isTransaction) throw new Error('A sticky note setting requires a SQLite transaction.');
       return (show ? setBadge : clearBadge).run(boardId, id, generation).changes > 0;
     },
     /** `native` : `true` pour les textes et les formes en plus des post-it, `'all'` pour tous les types. */

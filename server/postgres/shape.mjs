@@ -20,7 +20,7 @@ const index = /^CREATE (?:UNIQUE )?INDEX (\w+)/gmu;
 
 /** Les règles d’une table, comptées dans son texte sans ses chaînes ; PostgreSQL range à part chaque CHECK, clé et unicité. */
 const rules = { c: /\bCHECK \(/gu, u: /\bUNIQUE\b/gu, p: /\bPRIMARY KEY\b/gu };
-const ruleNames = { c: 'contrôle', u: 'unicité', p: 'clé primaire' };
+const ruleNames = { c: 'check', u: 'unique constraint', p: 'primary key' };
 /** « nom type NOT NULL », entre deux virgules : aucune autre parenthèse ne précède l’obligation. */
 const obligatory = /(?:^|, )(\w+) [\w ]*?(?:DEFAULT [^(),]*(?:\([^()]*\))?[^(),]*?)?\bNOT NULL\b/gu;
 
@@ -79,33 +79,33 @@ export function requireWhole(names, found, { complete = true } = {}) {
   const of = wanted => found.filter(([kind]) => kind === wanted);
   const wrong = [];
   const present = new Map(of('trigger').map(([, name, text, sound]) => [name, { ...described(text), sound }]));
-  for (const [name, { called, form }] of triggers) if (!present.get(name)?.sound || present.get(name).called !== called || present.get(name).form !== form) wrong.push(`déclencheur ${name}`);
+  for (const [name, { called, form }] of triggers) if (!present.get(name)?.sound || present.get(name).called !== called || present.get(name).form !== form) wrong.push(`trigger ${name}`);
   for (const [name, bodies] of routines) {
     const real = of('routine').filter(([, item]) => item === name).map(([, , body]) => body);
     if (bodies.some(body => !real.includes(body))) wrong.push(`fonction ${name}`);
   }
-  for (const [table, count] of links) if (of('link').filter(([, item, , sound]) => item === table && sound).length < count) wrong.push(`clé étrangère de ${table}`);
-  for (const [kind, table, name, sound] of found) if (kind === 'internal' || kind === 'link' && !sound) wrong.push(`contrainte ${name} de ${table}`);
+  for (const [table, count] of links) if (of('link').filter(([, item, , sound]) => item === table && sound).length < count) wrong.push(`foreign key of ${table}`);
+  for (const [kind, table, name, sound] of found) if (kind === 'internal' || kind === 'link' && !sound) wrong.push(`constraint ${name} of ${table}`);
   // Une contrainte d’une étape plus récente ne regarde pas cette version, validée ou non.
   const late = new Map(of('late').map(([, table, name, sound]) => [name, { table, sound }]));
   for (const [name, table] of named) if (late.get(name)?.table !== table || complete && !late.get(name).sound) wrong.push(`contrainte ${name}`);
   const real = new Map(of('count').map(([, name, count]) => [name, Number(count)]));
-  for (const [name, count] of counts) if ((real.get(name) ?? 0) < count) wrong.push(`${ruleNames[name[0]]} de ${name.slice(2)}`);
+  for (const [name, count] of counts) if ((real.get(name) ?? 0) < count) wrong.push(`${ruleNames[name[0]]} of ${name.slice(2)}`);
   const required = new Set(of('column').map(([, name]) => name));
-  for (const name of columns) if (!required.has(name)) wrong.push(`colonne obligatoire ${name}`);
+  for (const name of columns) if (!required.has(name)) wrong.push(`required column ${name}`);
   const there = new Set(of('present').map(([, name]) => name));
-  for (const name of added) if (!there.has(name)) wrong.push(`colonne ${name}`);
+  for (const name of added) if (!there.has(name)) wrong.push(`column ${name}`);
   for (const contract of contracts) {
     if (names.includes(contract)) continue;
     const own = expected([contract]);
     if ([...own.triggers].some(([name, { called }]) => !triggers.has(name) && present.get(name)?.called === called)
-      || [...own.counts.keys()].some(name => !counts.has(name) && real.has(name))) wrong.push(`étiquette de ${contract}`);
+      || [...own.counts.keys()].some(name => !counts.has(name) && real.has(name))) wrong.push(`label of ${contract}`);
   }
   const valid = new Set(of('index').filter(([, , , sound]) => sound).map(([, name]) => name));
   const later = new Set(complete ? [] : leftBy(names.map(name => step(name).sql)).indexes.map(({ name }) => name));
   for (const name of indexes) if (!valid.has(name) && !later.has(name)) wrong.push(`index ${name}`);
   if (wrong.length) {
-    throw Object.assign(new Error(`La base PostgreSQL a perdu des protections de son schéma : ${wrong.slice(0, 5).join(', ')}${wrong.length > 5 ? ` et ${wrong.length - 5} autres` : ''}. Canevif ne la sert pas ainsi. Voir docs/operations/postgresql.md.`),
+    throw Object.assign(new Error(`The PostgreSQL database has lost protections of its schema: ${wrong.slice(0, 5).join(', ')}${wrong.length > 5 ? ` and ${wrong.length - 5} more` : ''}. Canevif does not serve it this way. See docs/operations/postgresql.md.`),
       { code: 'postgres_schema_incomplete' });
   }
 }

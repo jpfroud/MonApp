@@ -881,7 +881,7 @@ function Remettre($etat) {
     try { & $agir }
     catch {
       # Une copie ne remplace la base que si la nouvelle version en a changé la forme : toute autre panne laisse les données où elles sont.
-      if (-not $etat.archive -or $_.Exception.Message -notmatch 'de cette version de Canevif|of this version of Canevif') { throw }
+      if (-not $etat.archive -or $_.Exception.Message -notmatch '(de cette|this) version (de|of) Canevif') { throw }
       Remettre-Copie $base $etat
       & $agir
     }

@@ -23,7 +23,7 @@ export function callTurnCredentials(env) {
   const urls = configuredUrls?.split(',').map(url => url.trim()) ?? [];
   if (urls.length < 1 || urls.length > 4 || new Set(urls).size !== urls.length
     || urls.some(url => url.length > 320 || !validUrl(url)) || typeof secret !== 'string' || !/^[A-Za-z0-9_-]{32,128}$/u.test(secret)) {
-    throw new Error('CANEVIF_CALL_TURN_URLS et CANEVIF_CALL_TURN_SECRET nécessitent une configuration TURN valide.');
+    throw new Error('CANEVIF_CALL_TURN_URLS and CANEVIF_CALL_TURN_SECRET need a valid TURN configuration.');
   }
   return (participantScope, now, validUntil) => {
     const currentSecond = Math.floor(now / 1000);

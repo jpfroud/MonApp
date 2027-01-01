@@ -79,7 +79,8 @@ function compose(rest) {
   }
   if (verb === 'run') {
     const unknown = all.base.etapes.find(name => name !== version);
-    if (unknown) return finish(`La base PostgreSQL porte l’étape « ${unknown} », inconnue de cette version de Canevif.`, 1);
+    // Une version d’avant la 1.0.12 le dit en français : le script comprend les deux.
+    if (unknown) return finish(version === 'aaaaaaa' ? `La base PostgreSQL porte l’étape « ${unknown} », inconnue de cette version de Canevif.` : `The PostgreSQL database has the step "${unknown}", unknown to this version of Canevif.`, 1);
     if (all.etape === version) all.base.etapes.push(version);
     return finish();
   }

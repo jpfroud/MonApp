@@ -12,7 +12,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 
-const refused = message => Object.assign(new Error(`CANEVIF_KEYS : ${message}`), { code: 'shared_keys_invalid' });
+const refused = message => Object.assign(new Error(`CANEVIF_KEYS: ${message}`), { code: 'shared_keys_invalid' });
 
 export const newProcessSecret = () => ({ current: randomBytes(32), accepted: [] });
 
@@ -20,11 +20,11 @@ function read(folder, name) {
   let text;
   try { text = readFileSync(join(folder, name), 'utf8'); } catch (error) {
     if (error.code === 'ENOENT') return undefined;
-    throw refused(`la clé « ${name} » est illisible (${error.code}).`);
+    throw refused(`the key "${name}" cannot be read (${error.code}).`);
   }
   text = text.replace(/\r?\n$/u, '');
   // Jamais la valeur dans le message. Une clé réelle porte au moins huit chiffres différents et ne se répète pas : un gabarit rempli de zéros n’en est pas une.
-  if (!/^[0-9a-f]{64}$/iu.test(text) || new Set(text.toLowerCase()).size < 8 || /^(.+)\1+$/iu.test(text)) throw refused(`la clé « ${name} » doit tenir en 64 caractères hexadécimaux tirés au sort : openssl rand -hex 32.`);
+  if (!/^[0-9a-f]{64}$/iu.test(text) || new Set(text.toLowerCase()).size < 8 || /^(.+)\1+$/iu.test(text)) throw refused(`the key "${name}" must be 64 random hexadecimal characters: openssl rand -hex 32.`);
   return Buffer.from(text, 'hex');
 }
 
@@ -32,20 +32,20 @@ function read(folder, name) {
 export function processSecret(env = process.env, { required = false } = {}) {
   const given = env.CANEVIF_KEYS;
   if (given === undefined) {
-    if (required) throw refused('plusieurs pods partagent des clés, à monter depuis un Secret. Voir docs/operations/postgresql.md.');
+    if (required) throw refused('several pods share keys, to be mounted from a Secret. See docs/operations/postgresql.md.');
     return newProcessSecret();
   }
-  if (!isAbsolute(given)) throw refused('chemin absolu d’un dossier attendu.');
+  if (!isAbsolute(given)) throw refused('the absolute path of a folder is expected.');
   let folder;
   // Kubernetes remplace un Secret d’un seul coup, par un lien : toutes les clés se lisent dans la même version.
-  try { folder = dirname(realpathSync(join(given, 'current'))); } catch { throw refused('la clé « current » manque. Voir docs/operations/postgresql.md.'); }
+  try { folder = dirname(realpathSync(join(given, 'current'))); } catch { throw refused('the key "current" is missing. See docs/operations/postgresql.md.'); }
   const current = read(folder, 'current');
-  if (!current) throw refused('la clé « current » manque. Voir docs/operations/postgresql.md.');
+  if (!current) throw refused('the key "current" is missing. See docs/operations/postgresql.md.');
   const accepted = read(folder, 'accepted');
-  if (accepted?.equals(current)) throw refused('« accepted » répète « current » : la retirer, ou y mettre l’autre clé de la rotation.');
+  if (accepted?.equals(current)) throw refused('"accepted" repeats "current": remove it, or put the other key of the rotation in it.');
   let formerLinkKey;
-  try { formerLinkKey = readFileSync(join(folder, 'visitor-link-key')); } catch (error) { if (error.code !== 'ENOENT') throw refused(`la clé « visitor-link-key » est illisible (${error.code}).`); }
-  if (formerLinkKey && formerLinkKey.length !== 32) throw refused('« visitor-link-key » reprend tel quel l’ancien fichier de 32 octets.');
+  try { formerLinkKey = readFileSync(join(folder, 'visitor-link-key')); } catch (error) { if (error.code !== 'ENOENT') throw refused(`the key "visitor-link-key" cannot be read (${error.code}).`); }
+  if (formerLinkKey && formerLinkKey.length !== 32) throw refused('"visitor-link-key" takes the former 32-byte file as it is.');
   return { current, accepted: accepted ? [accepted] : [], shared: true, ...(formerLinkKey && { formerLinkKey }) };
 }
 
