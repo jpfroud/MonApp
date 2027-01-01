@@ -107,4 +107,4 @@ Each import gives a report with the place of each loss. A board of more than 6 M
 
 ### Check after the first real trial
 
-Open the board next to the original and check: the position and tilt of the objects, the ends of the arrows, the size of the texts, the tags, the cropping of the images, and above all **that no hidden element appears**. The list of points that Mural’s documentation leaves open is in the [batch sheet](../../specs/018-experience-mural/lots/45-migration-mural.md) (in French), under “À confirmer au premier essai réel”. At the slightest doubt, undo the import and keep the folder until the problem is fixed.
+Open the board next to the original and check: the position and tilt of the objects, the ends of the arrows, the size of the texts, the tags, the cropping of the images, and above all **that no hidden element appears**. The list of points that Mural’s documentation leaves open is in the [batch sheet](../../specs/018-experience-mural/lots/45-migration-mural.md) (in French), in the section on what to confirm at the first real trial. At the slightest doubt, undo the import and keep the folder until the problem is fixed.
