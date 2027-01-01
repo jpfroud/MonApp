@@ -14,7 +14,7 @@ test('the log names what the operator can fix, and never the sentence of the dat
   assert.equal(errorName(new TypeError('personne@example.test')), 'TypeError');
 });
 
-test('disk full, puis base qui ne redémarre plus : la cause reste dite, et s’oublie dix minutes après la dernière panne', () => {
+test('disque plein, puis base qui ne redémarre plus : la cause reste dite, et s’oublie dix minutes après la dernière panne', () => {
   const full = translated({ code: '53100', message: 'x' }), lost = Object.assign(new Error('liaison'), { code: 'database_link_lost', postgres: 'liaison perdue' }), minute = 60_000;
   assert.equal(placeLost(lost, 0), false, 'une liaison perdue seule n’en dit rien');
   assert.equal(placeLost(new TypeError('x'), 0), false);

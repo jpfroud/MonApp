@@ -1,5 +1,13 @@
 # Plan actif et passage de relais
 
+## 1 January 2027 · 1.0.12 is ready to publish
+
+**State.** 1.0.12 is frozen on `224fe07a`. Full CI of this commit is green, its image is built by GitHub and checked, `publiee` names it. Batches [149](../../specs/018-experience-mural/lots/149-english-programs.md) and [150](../../specs/018-experience-mural/lots/150-english-documentation.md): English wherever only one language is possible. Merging and pressing the button are not done here.
+
+**Two freezes were dropped.** `35c25466` did not wait for batch 150. `97880d44` was red: six test files wrote their data without giving a language, and now received English.
+
+**Not replayed**: load with 120 people, random gestures, pages and servers of two versions, a real Docker Desktop with this version, a security review by a person, English read by a native speaker.
+
 ## 31 décembre 2026 · La 1.0.11 est en ligne
 
 **Où on en est.** La [1.0.11](https://github.com/jpfroud/canevif/releases/tag/v1.0.11) est publiée depuis le 31 décembre, 22 h 30 UTC, sur le commit `38c98cec` ; `main` est à `e2bb8a6d`. Elle réunit les lots [146](../../specs/018-experience-mural/lots/146-bibliotheque-de-modeles.md), [147](../../specs/018-experience-mural/lots/147-venir-de-mural-seul.md) et [148](../../specs/018-experience-mural/lots/148-lettres-et-essais.md). La [1.0.10](https://github.com/jpfroud/canevif/releases/tag/v1.0.10) l’a précédée le même jour ([lot 145](../../specs/018-experience-mural/lots/145-version-1-0-10.md)). Aucune version suivante n’est commencée, et aucun lot n’est ouvert.

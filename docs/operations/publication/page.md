@@ -65,15 +65,16 @@ The guide gives the known defects and the installation size that was measured.
 
 ## Checks
 
-- **Automatic user journeys** in the browser: 3,955 passed with Chromium, 3,912 with Firefox, 3,916 with WebKit. [Full run of the commit](https://github.com/jpfroud/canevif/actions/runs/53018559787), green. Two jobs failed once in it, then passed without any change: the details are at the end of the guide.
-- **Server tests**, on a real PostgreSQL: 4,588 passed in the same run. Five expected differences: they ask for what PostgreSQL does not have.
+- **Automatic user journeys** in the browser: 3,957 passed with Chromium, 3,914 with Firefox, 3,918 with WebKit. [Full run of the commit](https://github.com/jpfroud/canevif/actions/runs/53144290017), green, without any job replayed.
+- **Server tests**, on a real PostgreSQL: 4,579 passed in the same run. Five expected differences: they ask for what PostgreSQL does not have.
 - **Installation on a real Windows**, PowerShell 5.1 and 7, with another program holding the files: it always completes.
-- **Update from 1.0.10 and 1.0.9**, with their real ZIPs, then rollback, then a new update: successful with Docker, with the line to paste and with `-MettreAJour`, then with Kubernetes on one and several pods.
+- **Update from 1.0.11 and 1.0.10**, with their real ZIPs, then rollback, then a new update: successful with Docker and with Kubernetes, on one and several pods. From 1.0.11 with `-MettreAJour`, from 1.0.10 with the line to paste.
 - **With several pods, no request refused** during the update and the rollback: 0.2 seconds of waiting at most.
+- **The Docker commands of the Windows guide**, played one after the other from the ZIP of this version: installation, rollback, backup, restore, opening to the network, AI.
 - **Not replayed**: random gestures, the load with 120 people, pages and servers of two versions and the comparison of tables date from [1.0.9](https://github.com/jpfroud/canevif/releases/tag/v1.0.9). The database and the exchanges between pages have not changed since. An old defect, without loss, remains open: in a mind map, undoing a long text then pushing the selection at the same instant can leave nodes apart.
-- **Reviews** by AI agents, batch by batch then as a whole: no blocking point in the last pass; the important points are fixed.
+- **Reviews** by AI agents: no blocking point; the important points are fixed. The last corrections, and the MCP connector’s messages, were not reviewed again. **The English has not been reviewed by a native speaker.**
 - **The updates were played on Linux**, with PowerShell 7 and a throwaway Kubernetes. A local server stands in for GitHub there. On a real Windows, PowerShell 5.1 and 7, the scripts are played with Docker and Kubernetes simulated.
-- **Image**: the only high or critical alert is CVE-2026-146838; no secret; no Node.js vulnerability known to OSV on 31 December 2026.
+- **Image**: the only high or critical alert is CVE-2026-146838; no secret; no Node.js vulnerability known to OSV on 1 January 2027.
 
 ## Files
 
