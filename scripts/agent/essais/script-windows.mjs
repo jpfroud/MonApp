@@ -217,7 +217,7 @@ try {
     for (const [label, env] of [['ne démarre pas', {}], ['change la base puis ne démarre pas', { ETAPE: '2222222' }]]) {
       const bad = existsSync(join(work, '2222222')) ? join(work, '2222222') : another('2222222', true);
       const failed = play(bad, [], env);
-      check(`version suivante qui ${label} : celle en place sert, données comprises`, failed.status === 1 && failed.text.includes(env.ETAPE ? 'canevif_avant_' : 'sert de nouveau') && served() === image(next) && await finds(after) && tidy(), failed.text);
+      check(`version suivante qui ${label} : celle en place sert, données comprises`, failed.status === 1 && failed.text.includes(env.ETAPE ? 'canevif_avant_' : 'running again') && served() === image(next) && await finds(after) && tidy(), failed.text);
       check('  … et se met encore à jour', play(next, []).status === 0 && await finds(after));
     }
     // Une version abîmée a changé la base, puis PowerShell est tué : à la reprise, la copie du premier essai reste la bonne.
@@ -251,7 +251,7 @@ try {
     writeFileSync(file2, `${good}# changé\n`);
     const early = play(next, []);
     writeFileSync(file2, good);
-    check('coupure, puis relance refusée aussitôt : Canevif sert de nouveau', early.status === 1 && early.text.includes('has changed') && await finds(served2) && tidy(), early.text);
+    check('coupure, puis relance refusée aussitôt : Canevif running again', early.status === 1 && early.text.includes('has changed') && await finds(served2) && tidy(), early.text);
     // L'ancienne version en service, une nouvelle change la base de réserve puis échoue.
     const first1 = play(next, ['-Retour', '-AvantPostgreSQL', '-Oui']);
     check('retour avant PostgreSQL, même après plusieurs mises à jour', first1.status === 0 && served() === image(older) && await finds(before), first1.text);
@@ -310,7 +310,7 @@ try {
     const from = stages(), few = added();
     const version = image(current).split(':').at(-1), site = await publishHere({ files, folder: current, version, work });
     const own = process.env.PAR === 'mettre-a-jour' && site.own(older, 'canevif.ps1');
-    const placed = own ? own.placed : site.placed, refusal = own ? own.refusal : 'Somme absente ou fausse', way = own ? '-MettreAJour de la version ancienne' : 'commande du guide';
+    const placed = own ? own.placed : site.placed, refusal = own ? own.refusal : 'Checksum missing or wrong', way = own ? '-MettreAJour de la version ancienne' : 'commande du guide';
     const paste = () => (own ? playHere(older, ...own.args) : playHere(site.home, join(work, 'colle.ps1')));
     writeFileSync(join(work, 'colle.ps1'), site.command);
     site.spoil(true);

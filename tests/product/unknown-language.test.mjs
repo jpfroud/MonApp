@@ -11,6 +11,8 @@ import { account, request, startServer, temporaryDatabase } from './support.mjs'
 test('la langue d’une demande : la page, puis le cookie, le navigateur, l’exploitation, et enfin l’anglais', () => {
   const asked = (headers, fallback) => askedLanguage({ headers }, fallback);
   assert.deepEqual(asked({ 'x-canevif-language': 'fr', 'accept-language': 'en' }), { language: 'fr', page: true });
+  // Une page d’avant la 1.0.12, ou une demande qui omet sa langue : la page garde sa clé.
+  for (const name of ['x-canevif-account', 'x-canevif-visit', 'sec-fetch-site']) assert.deepEqual(asked({ [name]: 'x', 'accept-language': 'de' }), { language: 'en', page: true });
   for (const [headers, fallback, language] of [[{}, undefined, 'en'], [{ 'accept-language': '*' }, undefined, 'en'], [{ 'accept-language': 'de-DE,de;q=0.9' }, undefined, 'en'],
     [{ 'accept-language': 'de-DE,de;q=0.9' }, 'fr', 'fr'], [{ 'accept-language': 'fr-CH, en;q=0.8' }, 'en', 'fr'], [{ 'accept-language': 'en;q=0.3, fr;q=0.7' }, undefined, 'fr'],
     [{ 'accept-language': 'en-US', cookie: 'a=1; canevif_language=fr' }, undefined, 'fr'], [{ cookie: 'canevif_language=xx' }, undefined, 'en'], [{}, 'de', 'en']]) {

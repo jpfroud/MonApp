@@ -145,6 +145,48 @@ test('in one room each person reads Canevif in their own language, and the board
   await context.close();
 });
 
+test('the fallback set by operations wins over English, and the saved choice over both', async ({ browser }) => {
+  const context = await browser.newContext({ locale: 'de-DE' });
+  const page = await context.newPage();
+  const { origin } = new URL(test.info().project.use.baseURL);
+  const opened = async cookies => {
+    await context.clearCookies();
+    await context.addCookies(Object.entries(cookies).map(([name, value]) => ({ name, value, url: origin })));
+    await page.goto('/');
+    await expect(button(page, { fr: 'Créer un compte', en: 'Create an account' }[cookies.canevif_language ?? cookies.canevif_fallback_language ?? 'en'])).toBeVisible();
+  };
+  await opened({});
+  await opened({ canevif_language: 'fr' });
+  await opened({ canevif_language: 'en' });
+  // Le serveur d’essai n’a pas de réglage et retire ce cookie en donnant la page : il se pose juste après, comme le ferait un serveur réglé.
+  await page.addInitScript(() => { document.cookie = 'canevif_fallback_language=fr; Path=/'; });
+  await opened({ canevif_fallback_language: 'fr' });
+  await opened({ canevif_language: 'en', canevif_fallback_language: 'fr' });
+  await context.close();
+});
+
+test('without its English texts, the page asks again, then opens in French and says why in English', async ({ browser }) => {
+  const context = await browser.newContext({ locale: 'en-US', serviceWorkers: 'block' });
+  const page = await context.newPage();
+  let asked = 0, lost = 1;
+  await page.route(url => /^\/assets\/admin-[^/]+\.js$/u.test(url.pathname), route => { asked += 1; return asked <= lost ? route.abort('connectionreset') : route.continue(); });
+  const notice = page.getByRole('status').filter({ hasText: 'could not load its English texts' });
+  await page.goto('/');
+  await expect(button(page, 'Create an account')).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  expect(asked).toBeGreaterThan(1);
+  lost = Infinity;
+  await page.reload();
+  await expect(notice).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
+  await expect(button(page, 'Créer un compte')).toBeVisible();
+  lost = 0;
+  await button(notice, 'Reload').click();
+  await expect(button(page, 'Create an account')).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  await context.close();
+});
+
 test('a refusal of the server reads in the language of the page', async ({ page }) => {
   await english(page);
   await page.goto('/');

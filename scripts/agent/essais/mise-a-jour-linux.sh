@@ -51,5 +51,5 @@ rm un deux; [ "$(settings)" = "$before" ] && [ "$(docker ps -q --filter "volume=
 cp a-moi.yaml gardee; echo "volumes: { postgres-data: { name: $project-autre } }" >> a-moi.yaml
 ! ACCEPTER=1 bash scripts/mettre-a-jour.sh > sortie 2>&1; grep -q 'another volume' sortie; ! docker volume inspect "$project-autre" > /dev/null 2>&1; mv gardee a-moi.yaml
 [ "$(settings)" = "$before" ]
-mv a-moi.yaml ailleurs; ! bash scripts/mettre-a-jour.sh > sortie 2>&1 && grep -q introuvable sortie && [ "$(settings)" = "$before" ]; mv ailleurs a-moi.yaml
+mv a-moi.yaml ailleurs; ! bash scripts/mettre-a-jour.sh > sortie 2>&1; grep -q 'was not found' sortie; [ "$(settings)" = "$before" ]; mv ailleurs a-moi.yaml
 echo 'Réussi : mise à jour, retour et refus, réglages identiques.'

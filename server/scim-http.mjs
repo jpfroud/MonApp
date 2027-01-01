@@ -79,7 +79,7 @@ function unauthorized(response) {
 }
 
 function missing(response) {
-  return sendError(response, 404, 'Ressource SCIM introuvable.');
+  return sendError(response, 404, 'SCIM resource not found.');
 }
 
 function methodNotAllowed(response, allow) {
@@ -222,7 +222,7 @@ export function createScimHandler(options, { directory, groups, allowsOrigin, en
   return async (request, response, url) => {
     if (!options || !url.pathname.startsWith(`${basePath}/`)) return missing(response);
     try {
-      if (!allowsOrigin(request)) return sendError(response, 403, 'Origine de requête refusée.');
+      if (!allowsOrigin(request)) return sendError(response, 403, 'Request origin refused.');
       tellExpiry();
       if (!authorized(request, options)) return unauthorized(response);
       const path = url.pathname.slice(basePath.length);

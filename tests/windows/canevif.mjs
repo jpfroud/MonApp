@@ -452,7 +452,7 @@ test('-Restaurer coupé ou raté pendant l’échange : rien n’est annoncé ni
     change(trouble);
     const stopped = await play('aaaaaaa', ['-Restaurer', folder, '-Oui']);
     assert.notEqual(stopped.code, 0);
-    assert.doesNotMatch(stopped.output, /vos données d'avant|Copie remise/u);
+    assert.doesNotMatch(stopped.output, /your former data|Copy restored/u);
     assert.equal(serves(), '');
     change({ restaurationRatee: false });
     for (const options of [[], ['-Sauvegarder'], ['-Retour']]) assert.match(await fails('aaaaaaa', options), /Restoring a copy was interrupted/u);
@@ -599,10 +599,10 @@ test('-MettreAJour : somme fausse ou absente, redirection étrangère, réseau c
     assert.deepEqual([serves(), beside()], ['1.0.0', []]);
   };
   publication.files[zip] = Buffer.concat([data, Buffer.from('ajout')]);
-  await stops(/sa somme diffère/u);
+  await stops(/its checksum differs/u);
   publication.files[zip] = data;
   publication.files[sums] = sum.replace('1.0.1', '1.0.0');
-  await stops(/n'est pas publiée/u);
+  await stops(/is not published/u);
   delete publication.files[sums];
   await stops(/404/u);
   publication.files[sums] = sum;
@@ -613,13 +613,13 @@ test('-MettreAJour : somme fausse ou absente, redirection étrangère, réseau c
   const { releases } = publication;
   for (const body of ['', null, 'Version.']) {
     publication.releases = releases.map(release => ({ ...release, body }));
-    await stops(/Aucune version contrôlée/u);
+    await stops(/No checked version/u);
   }
   publication.releases = releases;
   // Réseau coupé : plus personne n’écoute à cette adresse.
   const script = join(root, '1.0.0', 'mise-a-jour.ps1'), good = readFileSync(script);
   writeFileSync(script, good.toString().replaceAll(new URL(publication.base).port, '1'));
-  await stops(/Vérifier l'accès à Internet/u);
+  await stops(/Check your Internet access/u);
   writeFileSync(script, good);
 });
 

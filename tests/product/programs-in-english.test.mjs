@@ -8,7 +8,7 @@ import { accented, frenchWords, key, readCatalogues, readTexts } from '../../scr
 const read = path => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8').replace(/\r/gu, '');
 const files = (...patterns) => patterns.flatMap(pattern => globSync(pattern, { cwd: new URL('../../', import.meta.url) })).map(path => path.replaceAll('\\', '/')).sort();
 /** Mots des pannes et des commandes, que les textes de la page n’ont pas tous. */
-const more = /(?<![\p{L}\d_:/.#"'-])(fonction|inconnue?s?|manquante?|base de|comptes?|arr[eê]t[eé]e?|[eé]chec|serveur|dossier|fichier|sauvegarde|lancer|relancer|taper|donner)(?![\p{L}\d_:/=(-])/iu;
+const more = /(?<![\p{L}\d_:/.#"'-])(fonction|inconnue?s?|manquante?|base de|comptes?|arr[eê]t[eé]e?|[eé]chec|serveur|dossier|fichier|sauvegarde|lancer|relancer|taper|donner|montage|introuvable|contrainte|origine)(?![\p{L}\d_:/=(-])/iu;
 const worded = text => frenchWords.test(text) || more.test(text);
 const french = text => accented.test(text.replaceAll('…', '')) || worded(text);
 

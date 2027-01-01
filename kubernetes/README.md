@@ -13,7 +13,7 @@ A common base, and overlays that write only the differences. `kubectl` or `oc` i
 
 ## Docker Desktop, on Windows
 
-In Docker Desktop: Settings, Kubernetes, “Enable Kubernetes”. Then paste the [installation line](../README.md#try-it) and choose Kubernetes. The commands on this page are then run from the `Canevif\canevif-1.0.0` folder of your account:
+In Docker Desktop: Settings, Kubernetes, “Enable Kubernetes”. Then paste the [installation line](../README.md#try-it) and choose Kubernetes. The commands on this page are then run from the `Canevif\canevif-1.0.12` folder of your account:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1

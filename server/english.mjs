@@ -10,9 +10,10 @@ let texts;
 function catalogue() {
   if (texts) return texts;
   texts = new Map();
-  for (const name of readdirSync(folder)) if (name.endsWith('.json') && name !== 'language.json') {
+  // Sans catalogue, un refus part en français : il ne doit jamais manquer.
+  try { for (const name of readdirSync(folder)) if (name.endsWith('.json') && name !== 'language.json') {
     for (const [key, text] of Object.entries(JSON.parse(readFileSync(new URL(name, folder), 'utf8')))) texts.set(key, text);
-  }
+  } } catch (error) { console.error('Canevif English texts:', error.code ?? error.name); }
   return texts;
 }
 const sentence = text => {

@@ -88,7 +88,7 @@ export function requireWhole(names, found, { complete = true } = {}) {
   for (const [kind, table, name, sound] of found) if (kind === 'internal' || kind === 'link' && !sound) wrong.push(`constraint ${name} of ${table}`);
   // Une contrainte d’une étape plus récente ne regarde pas cette version, validée ou non.
   const late = new Map(of('late').map(([, table, name, sound]) => [name, { table, sound }]));
-  for (const [name, table] of named) if (late.get(name)?.table !== table || complete && !late.get(name).sound) wrong.push(`contrainte ${name}`);
+  for (const [name, table] of named) if (late.get(name)?.table !== table || complete && !late.get(name).sound) wrong.push(`constraint ${name}`);
   const real = new Map(of('count').map(([, name, count]) => [name, Number(count)]));
   for (const [name, count] of counts) if ((real.get(name) ?? 0) < count) wrong.push(`${ruleNames[name[0]]} of ${name.slice(2)}`);
   const required = new Set(of('column').map(([, name]) => name));

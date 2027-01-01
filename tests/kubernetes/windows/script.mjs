@@ -415,7 +415,7 @@ test('une version qui a servi un instant puis est tombée : ce qui y a été éc
   // Un refus n’enferme pas : -Retour repose la question, et l’ancienne version sert dès l’accord.
   assert.equal((await play('bbbbbbb', '-Retour')).code, 1);
   assert.equal(place().donnees, 'canevif');
-  typed = 'OUI\n';
+  typed = 'YES\n';
   const mute = await play('bbbbbbb', '-Retour');
   typed = '\n\n';
   assert.equal(mute.code, 0, mute.output);
@@ -446,7 +446,7 @@ test('base neuve perdue : même après une mise à jour relancée ou une désins
   const posed = cluster().pose, ecrits = { [old]: 40, 'canevif-postgres': 45 };
   const states = () => writeFileSync(join(profile, 'Canevif-Kubernetes', uid, 'etat.json'), JSON.stringify({ actuelle: b, avant: a, servi: 'oui' }));
   const back = async () => {
-    typed = 'OUI\n';
+    typed = 'YES\n';
     const answer = await play('bbbbbbb', '-Retour');
     typed = '\n\n';
     assert.equal(answer.code, 0, answer.output);
@@ -477,7 +477,7 @@ test('base neuve perdue : même après une mise à jour relancée ou une désins
   const cut = async () => {
     states();
     change({ couper: a, baseMuette: 'canevif-postgres-0', arretSale: false, pose: null, espaces: { canevif: { ...stopped, ecrits, bases: ['canevif-postgres'] } } });
-    typed = 'OUI\n';
+    typed = 'YES\n';
     await play('bbbbbbb', '-Retour');
     typed = '\n\n';
     assert.deepEqual([cluster().pose.version, place().donnees, place().essai], [a, 'canevif', formerName]);
@@ -522,7 +522,7 @@ test('base neuve perdue : même après une mise à jour relancée ou une désins
   for (const [broken, bases] of [[{ baseMuette: 'canevif-postgres-0', arretSale: false, retraitRate: true }, ['canevif-postgres']], [{ baseMuette: 'canevif-postgres-0', arretSale: false }, ['canevif-postgres']], [{ baseMuette: '', arretSale: 'abîmée' }, []]]) {
     states();
     change({ ...broken, refuse: a, pose: null, espaces: { canevif: { ...stopped, ecrits, bases } } });
-    typed = 'OUI\n';
+    typed = 'YES\n';
     const neither = await play('bbbbbbb', '-Retour');
     typed = '\n\n';
     assert.equal(neither.code, 1, neither.output);
@@ -554,7 +554,7 @@ test('base neuve perdue : même après une mise à jour relancée ou une désins
   // Le volume d’avant porte la marque d’une copie coupée : pas même la question.
   states();
   change({ incomplet: old, espaces: { canevif: { ...stopped, ecrits, bases: ['canevif-postgres'] } } });
-  typed = 'OUI\n';
+  typed = 'YES\n';
   const partial = await play('bbbbbbb', '-Retour');
   typed = '\n\n';
   assert.equal(partial.code, 1, partial.output);

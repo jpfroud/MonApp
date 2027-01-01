@@ -12,15 +12,16 @@ export const fallbackLanguageCookie = (language, secure) =>
 
 const offered = ['fr', 'en'];
 /**
- * Langue d’une demande. `page` : la page l’a dite elle-même et traduit ce qu’elle reçoit. Sinon, le même choix que fait la page
+ * Langue d’une demande. `page` : elle vient d’une page, qui traduit elle-même ce qu’elle reçoit, même si elle a omis sa langue,
+ * comme le fait en français une page d’avant la 1.0.12. Sans l’en-tête, la langue est celle que la page choisirait
  * (src/i18n/choose.ts) : le cookie de la personne, puis son navigateur, puis l’exploitation, puis l’anglais.
  */
 export function askedLanguage({ headers }, fallback) {
-  const page = headers['x-canevif-language'];
-  if (page) return { language: page, page: true };
+  if (headers['x-canevif-language']) return { language: headers['x-canevif-language'], page: true };
+  const page = ['x-canevif-account', 'x-canevif-visit', 'sec-fetch-site'].some(name => headers[name] !== undefined);
   const chosen = /(?:^|; )canevif_language=(\w+)/u.exec(headers.cookie ?? '')?.[1];
   const wanted = (headers['accept-language'] ?? '').split(',')
     .map(part => ({ code: part.trim().split(/[-;]/u)[0].toLowerCase(), weight: Number(/;\s*q=([\d.]+)/u.exec(part)?.[1] ?? 1) }))
     .sort((first, second) => second.weight - first.weight).find(({ code }) => offered.includes(code))?.code;
-  return { language: [chosen, wanted, fallback].find(code => offered.includes(code)) ?? 'en', page: false };
+  return { language: [chosen, wanted, fallback].find(code => offered.includes(code)) ?? 'en', page };
 }

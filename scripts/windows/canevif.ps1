@@ -317,7 +317,7 @@ function Reglages-En-Place([string]$source) {
   }
   $perdus = @($fiche.Config.Env | Where-Object { -not (Nom-Du-Reglage $_.Split('=')[0]) -and $deLImage -notcontains $_ } | ForEach-Object { $_.Split('=')[0] })
   $perdus += @($fiche.NetworkSettings.Networks.PSObject.Properties | Where-Object { @('bridge', $ancienReseau) -notcontains $_.Name } | ForEach-Object { "network $($_.Name)" })
-  if ($fiche.HostConfig.PSObject.Properties['Mounts'] -and $fiche.HostConfig.Mounts) { $perdus += @($fiche.HostConfig.Mounts | ForEach-Object { "montage $($_.Target)" }) }
+  if ($fiche.HostConfig.PSObject.Properties['Mounts'] -and $fiche.HostConfig.Mounts) { $perdus += @($fiche.HostConfig.Mounts | ForEach-Object { "mount $($_.Target)" }) }
   if ($fiche.HostConfig.Binds) { foreach ($montage in @($fiche.HostConfig.Binds)) {
     if ($montage -notmatch '^(.+):(/[^:]*?)(:[a-zA-Z,]+)?$' -or $Matches[2] -eq $ancienDossier) { continue }
     # Un nom sans barre est un volume Docker, pas un fichier de ce PC.
@@ -586,7 +586,7 @@ function Installer {
   # Un réglage seul, donné après un retour depuis le dossier de la version quittée : ce script ne sait poser que la sienne.
   $reglage = $demande -or $script:portDonne -or $script:inscriptionDonnee -or $IaAdresse -or $SansIa
   if ($reglage -and $etat.actuelle -and $etat.actuelle -ne 'ancien' -and "$($etat.avant)".StartsWith("$version-") -and -not $etat.actuelle.StartsWith("$version-")) {
-    Dire "READ THIS: version $($etat.actuelle -replace '-\d{8}-\d{6}-\d+$', '') has been running since a rollback. Changing this setting from here also brings back version $version. To keep the other one, run the same command from its own folder."
+    Dire "READ THIS: version $($etat.actuelle -replace '-\d{8}-\d{6}-\d+$', '') has been running since a rollback. Changing this setting from here also brings back version $version. To keep the other one, run the same command from its own folder; before 1.0.12, scripts only know the French option names."
     Demander-Accord "Type YES to install version $version with this setting"
   }
   # L'installation est connue, sa base ne l'est plus : volumes effacés, ou autre Docker. Ne rien présenter comme « vos données ».
