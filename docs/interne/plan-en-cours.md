@@ -35,7 +35,7 @@ La branche de travail reste `codex/canevif-suite-v3`. Après la 1.0.11, elle ne 
 - **`visitor-presence:211`**, Firefox, une fois en CI : après une coupure, un visiteur reste guidé alors que l’animateur libère les vues. Cause non établie, code identique à la 1.0.9.
 - **`stalled-server:126`**, WebKit : l’essai garde le serveur figé trop longtemps sur une machine lente. Borner la durée, pas seulement le rythme.
 - **`private-workshop:790`**, WebKit, figé une fois : cause non établie. L’essai nomme maintenant l’étape où il s’arrête.
-- **WebKit en CI** : jusqu’à 49 minutes sur 60 permises par partie. À découper avant d’ajouter des essais.
+- **WebKit en CI** : une partie a dépassé les 60 minutes permises ; parts refaites le 1er janvier 2027, 36 minutes d’essais au plus. Les relever de nouveau quand des essais s’ajoutent.
 - **Kubernetes à un pod** : 71 et 47 secondes sans réponse vers une version suivante inventée, contre 40 au gel de la 1.0.10. À remesurer.
 - **`pod-trials`** : essai corrigé dans la 1.0.11 pour une commande perdue avec sa liaison. Sa limite de 10 secondes a aussi été dépassée une fois, machine chargée.
 

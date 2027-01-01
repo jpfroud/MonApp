@@ -176,7 +176,7 @@ jobs:
   e2e:
     needs: [build]
     runs-on: ubuntu-24.04
-    # Un travail coupé perd ses derniers essais : la plus longue partie dure 36 minutes environ sous WebKit, moins sous les deux autres.
+    # Un travail coupé perd ses derniers essais : la plus longue partie dure 37 minutes environ sous WebKit, moins sous les deux autres.
     timeout-minutes: ${{ matrix.browser == 'webkit' && 60 || 45 }}
     strategy:
       fail-fast: false
@@ -189,10 +189,10 @@ jobs:
       CANEVIF_ALL_BROWSERS: '1'
       CANEVIF_BROWSER: ${{ matrix.browser }}
       CANEVIF_BROWSER_SHARD: ${{ matrix.shard }}/9
-      # Des parties de même durée sous WebKit, le plus lent, au lieu du même nombre d’essais : relevé le 30 décembre 2026, quand une partie sur huit a dépassé 60 minutes sur une machine lente ; neuf en demandent 36 environ.
+      # Des parties de même durée sous WebKit, le plus lent, au lieu du même nombre d’essais : relevé le 1er janvier 2027, quand la partie des 118 modèles a dépassé 60 minutes sur une machine lente ; les neuf en demandent maintenant 36 au plus. Les durées se lisent dans l’ordre des journaux, qui n’est pas celui des noms de fichiers.
       # Quels que soient les poids, chaque essai est joué une fois. Playwright ne documente pas cette variable :
       # si une version l’abandonne, les parties redeviennent égales. À relever de nouveau quand une partie s’allonge.
-      PWTEST_SHARD_WEIGHTS: '452:496:469:374:501:479:376:382:367'
+      PWTEST_SHARD_WEIGHTS: '498:626:514:540:482:342:358:389:211'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
