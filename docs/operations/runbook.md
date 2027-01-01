@@ -126,7 +126,7 @@ The error log quotes no text, no address and no secret: a line gives the place a
 
 | Line | Meaning | Action |
 |---|---|---|
-| `Canevif cannot start: …` | A setting or the database prevents the startup | Fix what the sentence says, then start again |
+| `Canevif does not start: …` | A setting or the database prevents the startup | Fix what the sentence says, then start again |
 | `… is not understood and has no effect` | A switch is set to something other than `0` or `1` | Write `1` or `0`, then start again |
 | `database_link_lost` | PostgreSQL no longer answers. `/api/ready` answers 503, the pages show “Offline” | Restart PostgreSQL. Canevif reconnects by itself and picks up what the pages were keeping |
 | `PostgreSQL 53100 (disk full)` | The database volume is full. Reading continues, writes wait in the open pages | **Do not restart PostgreSQL**: without space, it would not start again, and reading would stop too. Enlarge the volume, or free space elsewhere on this disk: old images (`docker image ls canevif`), archives already taken out of the backup volume, old `canevif_avant_…` databases (`dropdb`, as long as PostgreSQL answers). Do not delete any file in the PostgreSQL folder. Once the space is back, everything resumes with no loss. People read “The server is out of space” |

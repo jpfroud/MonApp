@@ -30,5 +30,6 @@ In the [decision log](../../../docs/interne/decisions.md), A-150.1 to A-150.5.
 
 - **Not reviewed by a native English speaker.** The changelog before 1.0.7, the measured capacity, the reading API and the move from Mural were only compared mechanically and by their translator.
 - The PowerShell blocks of the guide were not replayed here: that needs the ZIP of 1.0.12.
+- The message table of batch 149, `langues-messages.md`, is kept: the changelog sends readers there.
 - Comments in the code, the Kubernetes files and the workflows, and the tool files in `.claude/`, `.agents/` and `.specify/`, remain in French.
 - Some French originals looked outdated and were translated as they are, for example mentions of SQLite in `sso-installation.md` and `runbook.md`.

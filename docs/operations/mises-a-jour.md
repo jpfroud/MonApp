@@ -47,7 +47,7 @@ Dependabot does not propose what should not be taken now. Each refusal has its r
 | Minor versions of `lucide-react` | 31 March 2027 | Almost one a week, which redraws icons without fixing anything |
 | Major version of Node in the images | 31 October 2027 | Decided together with `engines` in `package.json` |
 
-The list of reserved packages is in `scripts/ci/correctifs.mjs`. To find out why a PR is waiting: **Actions**, **Automatic merge of patches**, latest run. **To stop everything**: in the same place, **…** menu, **Disable workflow**.
+The list of reserved packages is in `scripts/ci/correctifs.mjs`. To find out why a PR is waiting: **Actions**, **Automatic merge of fixes**, latest run. **To stop everything**: in the same place, **…** menu, **Disable workflow**.
 
 ## The monitoring issue
 
@@ -55,7 +55,7 @@ A single issue, kept by `github-actions`. It opens at the first alert, is update
 
 - Only **high and critical** vulnerabilities are in it. The others are counted in the run.
 - “Internal check”: a possible defect in Canevif’s code, or a possible secret. The issue is public and says no more about it. A session finds the details with `scripts/ci/semgrep.sh` and `scripts/agent/secrets.sh --tout`; a real secret is revoked first.
-- “Already studied”: vulnerabilities in the database’s system, read one by one by an agent, with no path found through Canevif ([batch 87](../../specs/018-experience-mural/lots/87-postgresql-16-16.md), list in `scripts/ci/failles-etudiees.json`). **This is not an approval**: without one, they keep the issue open. Another version of the package, or a published fix, puts them back among the ordinary alerts.
+- “already studied by an agent”: vulnerabilities in the database’s system, read one by one by an agent, with no path found through Canevif ([batch 87](../../specs/018-experience-mural/lots/87-postgresql-16-16.md), list in `scripts/ci/failles-etudiees.json`). **This is not an approval**: without one, they keep the issue open. Another version of the package, or a published fix, puts them back among the ordinary alerts.
 - **Check not run**: nothing proves that all is well. Rerun the workflow, then look for the cause.
 - An accepted vulnerability disappears from the issue until the date of its approval, for the exact version and image. Today: EXC-06 for versions 1.0.x, EXC-07 for 17 vulnerabilities in the PostgreSQL image shipped with them, EXC-08 and EXC-09 for two more in `vim`, EXC-10 for one more in `sqlite`; EXC-11, for the same one in Node, sets no alert aside, and EXC-02 for the earlier trial versions. The rebuilt image is covered when `package.json` has a 1.0.x version; the relay never is ([register](../security/controls.md#exceptions)).
 

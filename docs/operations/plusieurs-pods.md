@@ -95,7 +95,7 @@ No schema step and no stop: the schema allows 64. **Never tried with real pods b
 
 **Go back to a version without `CANEVIF_PODS_MAX`** (one that does not know the `0005-places` schema step): first bring `maxReplicas` back to 10 and wait for the extra pods to leave. That version can only enter the first sixteen slots.
 
-Beyond the limit, a pod refuses to start and says so: “16 pods are already serving this database”. The others continue.
+Beyond the limit, a pod refuses to start and says so: “16 pods already use this database”. The others continue.
 
 ### Recorded durations
 

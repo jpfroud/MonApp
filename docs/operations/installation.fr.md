@@ -212,7 +212,7 @@ Pour une IA **ailleurs**, mettre son adresse, par exemple `https://llm.exemple.f
 powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -AiAddress $adresse -AiModel $modele -AiKey cle-ia.txt
 ```
 
-**4. Vérifier.** La réponse finit par « L’IA est prête. » ou dit ce qui manque. Aucun contenu de tableau n’est envoyé.
+**4. Vérifier.** La réponse finit par « AI is ready. » (l’IA est prête) ou dit ce qui manque. Aucun contenu de tableau n’est envoyé.
 
 ```powershell
 docker exec canevif-app-canevif-1 node server/ai/check.mjs
@@ -326,7 +326,7 @@ Les mots de passe de la base se tirent au sort dans le cluster, à la première 
 
 **À plusieurs pods, une mise à jour ne suit pas ce bloc** : le schéma passe avant les pods. Suivre [Mettre à jour à plusieurs pods](plusieurs-pods.md#update).
 
-**Pour une mise à jour, sauvegarder d’abord**, et continuer seulement si « Sauvegarde vérifiée » s’affiche :
+**Pour une mise à jour, sauvegarder d’abord**, et continuer seulement si « Backup checked » (sauvegarde vérifiée) s’affiche :
 
 ```bash
 copie=sauvegarde-$(date -u +%Y%m%d-%H%M%S)

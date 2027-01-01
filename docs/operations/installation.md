@@ -212,7 +212,7 @@ For an AI **elsewhere**, put its address, for example `https://llm.exemple.fr/v1
 powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -AiAddress $adresse -AiModel $modele -AiKey cle-ia.txt
 ```
 
-**4. Check.** The answer ends with “The AI is ready.” or says what is missing. No board content is sent.
+**4. Check.** The answer ends with “AI is ready.” or says what is missing. No board content is sent.
 
 ```powershell
 docker exec canevif-app-canevif-1 node server/ai/check.mjs
@@ -326,7 +326,7 @@ The database passwords are generated at random in the cluster, at the first inst
 
 **On several pods, an update does not follow this block**: the schema goes before the pods. Follow [Update on several pods](plusieurs-pods.md#update).
 
-**For an update, back up first**, and continue only if “Backup verified” appears:
+**For an update, back up first**, and continue only if “Backup checked” appears:
 
 ```bash
 copie=sauvegarde-$(date -u +%Y%m%d-%H%M%S)

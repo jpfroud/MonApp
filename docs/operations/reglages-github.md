@@ -34,7 +34,7 @@ Do not press **Set up** next to **CodeQL analysis**: it is already provided by a
 
 ## 5. Check
 
-In **Actions**, open [Daily monitoring](https://github.com/jpfroud/canevif/actions/workflows/surveillance.yml), then **Run workflow**. After about ten minutes, an issue says what is left to settle. It will have lines from the first day: that is normal.
+In **Actions**, open [Daily watch](https://github.com/jpfroud/canevif/actions/workflows/surveillance.yml), then **Run workflow**. After about ten minutes, an issue says what is left to settle. It will have lines from the first day: that is normal.
 
 ## What changes afterwards
 

@@ -250,7 +250,7 @@ oc get cronjob/canevif-postgres-sauvegarde -o jsonpath='{.status.lastSuccessfulT
 copie=sauvegarde-$(date -u +%Y%m%d-%H%M%S)   # a new name: “wait” would accept the copy from another time
 oc create job --from=cronjob/canevif-postgres-sauvegarde "$copie" \
   && oc wait --for=condition=complete "job/$copie" --timeout=10m \
-  && oc logs "job/$copie"   # “Backup verified: canevif-….dump”
+  && oc logs "job/$copie"   # “Backup checked: canevif-….dump”
 ```
 
 Restoring is done in a new database, with the old one remaining alongside. The links, invitations, tokens and sessions in the backup are closed, as with Compose: warn people first.
@@ -338,8 +338,8 @@ If something is missing, keep the version in place, or put the database on anoth
 
 | Message | Cause and action |
 |---|---|
-| “Another Canevif is already serving this database” | A second service waits 32 s, then refuses. After the abrupt loss of a node, the old session gives up its place in about 25 s |
-| “served this database during the interruption: this one is stopping” | The service has lost its place; it stops in order to start afresh |
+| “Another Canevif already uses this database” | A second service waits 32 s, then refuses. After the abrupt loss of a node, the old session gives up its place in about 25 s |
+| “used this database during the interruption: this one stops” | The service has lost its place; it stops in order to start afresh |
 | `database_link_lost`, response 503 | Connection lost. The service reconnects on its own. A write cut off during its confirmation is never replayed. On a board or when creating a board, the page requests it again with the same identifier, without a duplicate; elsewhere, check before trying again |
 | “has lost protections of its schema” | A trigger, a function, a key, a check, a required column, an index or the tag of a contract is missing or remains disabled, after maintenance or a partial restore. If the names start with `application_`, run the [repair](administration-generale.md#operations-commands), which also closes the accesses kept by a suspended account. Otherwise, restore a complete backup |
 | “permission denied” after a restore | Run `manage.mjs migrate` again, or restart the Canevif pod |
