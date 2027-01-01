@@ -2,6 +2,18 @@
 
 Le français s’écrit dans le code. Chaque autre langue est un dossier de `src/i18n/`. [Raisons du choix](../adr/0008-langues-de-l-interface.md).
 
+## Une seule langue possible
+
+Un texte qui ne peut exister que dans une langue s’écrit **en anglais** : demande du propriétaire, 1er janvier 2027. Cela vaut pour les scripts livrés, les journaux du serveur, les erreurs de démarrage et de réglages, les commandes d’administration, une réponse dont la langue de la personne est inconnue, et le repli de l’interface.
+
+- Dès que la langue se connaît, le texte la suit : l’interface reste en plusieurs langues, et le français reste la langue source des catalogues.
+- Ce qui s’affiche avant la langue, comme une page d’erreur, se dit dans les deux, sinon en anglais.
+- Court et clair, sans accent ni guillemet français dans un script PowerShell.
+- Les noms ne se traduisent pas : options, fichiers, volumes, variables, ressources. Une option française garde son nom et reçoit un alias anglais ; une réponse attendue au clavier accepte aussi l’ancienne.
+- Avant de changer une sortie, chercher qui la lit, versions précédentes comprises.
+
+`tests/product/programs-in-english.test.mjs` refuse du français dans ces sorties. [Ancien et nouveau texte de chaque message](langues-messages.md).
+
 ## Écrire un texte
 
 ```tsx

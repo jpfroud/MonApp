@@ -1,7 +1,7 @@
-# Canevif @NUMERO@. Installe Canevif sur ce PC, ou met a jour celui qui y est. A coller dans PowerShell :
+# Canevif @NUMERO@. Installs Canevif on this PC, or updates the one already there. Paste in PowerShell:
 #   irm https://github.com/jpfroud/canevif/releases/latest/download/installer.ps1 | iex
-# Ce fichier telecharge le ZIP de cette version, verifie sa somme publiee, le decompresse dans le dossier Canevif de votre compte,
-# puis lance mise-a-jour.ps1, qui reconnait ce qui est deja installe. Sans accents : Windows PowerShell 5.1 les lirait mal ici.
+# This file downloads the ZIP of this version, checks its published checksum, unpacks it in the Canevif folder of your account,
+# then runs mise-a-jour.ps1, which recognizes what is already installed. ASCII only: Windows PowerShell 5.1 would misread accents here.
 & {
   $ErrorActionPreference = 'Stop'
   $numero = '@NUMERO@'
@@ -51,7 +51,7 @@
     $montre = [Diagnostics.Stopwatch]::StartNew()
     for ($essais = 1; ; $essais++) {
       try { return (& $geste) } catch { if (-not (& $refuse $_) -or $montre.Elapsed.TotalSeconds -ge 20) { throw } }
-      if ($essais -eq 1) { Write-Host 'Windows refuse encore l acces a un fichier a peine ecrit, le plus souvent tenu par l antivirus. Nouvel essai, pendant 20 secondes au plus...' }
+      if ($essais -eq 1) { Write-Host 'Windows still refuses access to a file that was just written, most often because the antivirus holds it. Trying again, for 20 seconds at most...' }
       Start-Sleep -Milliseconds 500
     }
   }
@@ -66,7 +66,7 @@
     try {
       foreach ($piece in $archive.Entries) {
         $cible = [IO.Path]::GetFullPath((Join-Path $vers $piece.FullName))
-        if (-not $cible.StartsWith($racine, [StringComparison]::Ordinal)) { throw 'Le ZIP nomme un fichier hors de son dossier.' }
+        if (-not $cible.StartsWith($racine, [StringComparison]::Ordinal)) { throw 'The ZIP names a file outside its own folder.' }
         if ($piece.FullName.EndsWith('/')) { [IO.Directory]::CreateDirectory($cible) | Out-Null; continue }
         [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($cible)) | Out-Null
         $entree = $piece.Open()
@@ -75,9 +75,9 @@
     } finally { $archive.Dispose() }
   }
   $lignes = @(curl.exe @curl -sS "$source/SHA256SUMS.txt")
-  if ($LASTEXITCODE) { throw 'Telechargement rate : rien n a ete lance. Verifier l acces a Internet, et le proxy s il y en a un.' }
+  if ($LASTEXITCODE) { throw 'Download failed: nothing was started. Check your Internet access, and your proxy if you have one.' }
   $attendue = "$(@($lignes | Where-Object { $_ -cmatch "^[0-9a-f]{64}  $([regex]::Escape($nom))$" }) | Select-Object -First 1)"
-  if (-not $attendue) { throw 'Somme absente ou fausse : rien n a ete lance.' }
+  if (-not $attendue) { throw 'Checksum missing or wrong: nothing was started.' }
   $attendue = $attendue.Substring(0, 64)
   # Ce qu une fois precedente n a pas pu effacer. Un dossier qu une autre fenetre remplit encore reste.
   foreach ($reste in @(Get-ChildItem -LiteralPath (Split-Path -Parent $base) -ErrorAction SilentlyContinue | Where-Object { $_.PSIsContainer -and $_.Name -cmatch '^canevif-\d+\.\d+\.\d+(-\d+)?\.neuf-\d+$' })) {
@@ -94,23 +94,23 @@
     $essai = "$dossier.neuf-$PID"
     $zip = [IO.Path]::GetTempFileName()
     try {
-      Write-Host "Telechargement de Canevif $numero, quelques centaines de Mo..."
+      Write-Host "Downloading Canevif $numero, a few hundred MB..."
       curl.exe @curl -o $zip "$source/$nom"
-      if ($LASTEXITCODE) { throw 'Telechargement rate : rien n a ete lance. Verifier l acces a Internet, le proxy, et la place sur le disque : 1 Go libre suffit.' }
-      if ((& $insister { & $sommeDe $zip }) -cne $attendue) { throw 'Somme absente ou fausse : rien n a ete lance.' }
+      if ($LASTEXITCODE) { throw 'Download failed: nothing was started. Check your Internet access, your proxy, and the disk space: 1 GB free is enough.' }
+      if ((& $insister { & $sommeDe $zip }) -cne $attendue) { throw 'Checksum missing or wrong: nothing was started.' }
       Add-Type -AssemblyName System.IO.Compression.FileSystem
       try {
         # Sous un nom provisoire : une decompression coupee ne laisse pas un dossier incomplet sous le nom de la version.
         # Un reste de cette meme fenetre, encore tenu : ne rien y meler.
         if (-not (Test-Path -LiteralPath $essai)) {
           & $decompresser $essai
-          if (-not (& $insister { & $entier $essai })) { throw 'Un fichier decompresse differe de sa somme.' }
+          if (-not (& $insister { & $entier $essai })) { throw 'An unpacked file does not match its checksum.' }
           [IO.File]::WriteAllText((Join-Path $essai '.zip-verifie'), $attendue)
           try { & $insister { [IO.Directory]::Move($essai, $dossier) }; $pret = $true } catch { if (-not (& $refuse $_) -and -not (Test-Path -LiteralPath $dossier)) { throw } }
         }
         if (-not $pret) {
           # Le refus dure, ou une autre fenetre a pris ce nom : decompresser droit dans le dossier final, sans rien a renommer. Sa marque vient en dernier : coupe, il ne ressert pas.
-          Write-Host 'Decompression directement dans le dossier final...'
+          Write-Host 'Unpacking straight into the final folder...'
           Remove-Item -LiteralPath $essai -Recurse -Force -ErrorAction SilentlyContinue
           for (; Test-Path -LiteralPath $dossier; $rang++) { $dossier = "$base-$rang" }
           [IO.Directory]::CreateDirectory($dossier) | Out-Null
@@ -120,9 +120,9 @@
           try {
             # Une autre fenetre a pu poser son dossier entier juste avant : il est a elle.
             $mien = @(Get-ChildItem -LiteralPath $dossier -Force).Count -eq 1
-            if (-not $mien) { throw 'Une autre fenetre vient de creer ce dossier.' }
+            if (-not $mien) { throw 'Another window has just created this folder.' }
             & $decompresser $dossier
-            if (-not (& $insister { & $entier $dossier })) { throw 'Un fichier decompresse differe de sa somme.' }
+            if (-not (& $insister { & $entier $dossier })) { throw 'An unpacked file does not match its checksum.' }
             [IO.File]::WriteAllText((Join-Path $dossier '.zip-verifie'), $attendue)
             $pret = $true
           } finally {
@@ -131,11 +131,11 @@
           }
         }
       } catch {
-        if (& $refuse $_) { throw "Windows refuse l acces au dossier Canevif de votre compte, ou a un fichier tenu par un autre programme, souvent l antivirus. Rien n a ete lance. Attendre quelques minutes, puis coller de nouveau la meme ligne ; si cela dure, redemarrer le PC avant. $($_.Exception.Message)" }
+        if (& $refuse $_) { throw "Windows refuses access to the Canevif folder of your account, or to a file held by another program, often the antivirus. Nothing was started. Wait a few minutes, then paste the same line again; if it keeps failing, restart the PC first. $($_.Exception.Message)" }
         $cause = $_.Exception
         while ($cause.InnerException) { $cause = $cause.InnerException }
-        $conseil = if (@(-2147024784, -2147024857) -contains $cause.HResult) { 'Verifier la place sur le disque : 1 Go libre suffit.' } else { 'Coller de nouveau la meme ligne.' }
-        throw "Decompression ratee : rien n a ete lance. $conseil $($cause.Message)"
+        $conseil = if (@(-2147024784, -2147024857) -contains $cause.HResult) { 'Check the disk space: 1 GB free is enough.' } else { 'Paste the same line again.' }
+        throw "Unpacking failed: nothing was started. $conseil $($cause.Message)"
       }
     } finally {
       Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
@@ -145,5 +145,5 @@
   $programme = (Get-Process -Id $PID).Path
   if ("$programme" -notmatch '(^|[\\/])(powershell|pwsh)(\.exe)?$') { $programme = 'powershell' }
   & $programme -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dossier 'mise-a-jour.ps1')
-  if ($LASTEXITCODE) { throw 'Canevif n a pas ete installe : lire le message ci-dessus.' }
+  if ($LASTEXITCODE) { throw 'Canevif was not installed: read the message above.' }
 }
