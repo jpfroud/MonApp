@@ -1,18 +1,20 @@
 # Plan actif et passage de relais
 
-## 1 January 2027 · 1.0.12 is ready to publish
+## 1 January 2027 · 1.0.12 is online
 
-**State.** 1.0.12 is frozen on `224fe07a`. Full CI of this commit is green, its image is built by GitHub and checked, `publiee` names it. Batches [149](../../specs/018-experience-mural/lots/149-english-programs.md) and [150](../../specs/018-experience-mural/lots/150-english-documentation.md): English wherever only one language is possible. Merging and pressing the button are not done here.
+**State.** [1.0.12](https://github.com/jpfroud/canevif/releases/tag/v1.0.12) is published from the frozen commit `224fe07a`; `main` is at `e76ed319`. Batches [149](../../specs/018-experience-mural/lots/149-english-programs.md) and [150](../../specs/018-experience-mural/lots/150-english-documentation.md): English wherever only one language is possible.
 
-**Two freezes were dropped.** `35c25466` did not wait for batch 150. `97880d44` was red: six test files wrote their data without giving a language, and now received English.
+**Its tag is on the merge `e76ed319`, not on the frozen commit.** This is the [planned fallback](../operations/publier-une-version.md#good-to-know): `product.yml` changed after the freeze, and GitHub refuses a tag on a commit whose workflows differ from those of `main`. The product is the same in both, and the release page links to the exact code. To get the tag on the frozen commit, do not touch `.github/workflows` between the freeze and the publication.
 
-**Not replayed**: load with 120 people, random gestures, pages and servers of two versions, a real Docker Desktop with this version, a security review by a person, English read by a native speaker.
+**Waiting on the branch for the next useful version, without a pull request**: T172, T173, T174 and the real size of the Windows download ([detail](../../specs/018-experience-mural/lots/149-english-programs.md#fixed-after-1012)). No version number is chosen; the changelog is to be completed then.
+
+**Not replayed for 1.0.12**: load with 120 people, random gestures, pages and servers of two versions, updates from 1.0.9 and earlier, a real Docker Desktop, a security review by a person, English read by a native speaker.
 
 ## 31 décembre 2026 · La 1.0.11 est en ligne
 
-**Où on en est.** La [1.0.11](https://github.com/jpfroud/canevif/releases/tag/v1.0.11) est publiée depuis le 31 décembre, 22 h 30 UTC, sur le commit `38c98cec` ; `main` est à `e2bb8a6d`. Elle réunit les lots [146](../../specs/018-experience-mural/lots/146-bibliotheque-de-modeles.md), [147](../../specs/018-experience-mural/lots/147-venir-de-mural-seul.md) et [148](../../specs/018-experience-mural/lots/148-lettres-et-essais.md). La [1.0.10](https://github.com/jpfroud/canevif/releases/tag/v1.0.10) l’a précédée le même jour ([lot 145](../../specs/018-experience-mural/lots/145-version-1-0-10.md)). Aucune version suivante n’est commencée, et aucun lot n’est ouvert.
+**Où on en est.** La [1.0.11](https://github.com/jpfroud/canevif/releases/tag/v1.0.11) est publiée depuis le 31 décembre, 22 h 30 UTC, sur le commit `38c98cec` ; `main` est à `e2bb8a6d`. Elle réunit les lots [146](../../specs/018-experience-mural/lots/146-bibliotheque-de-modeles.md), [147](../../specs/018-experience-mural/lots/147-venir-de-mural-seul.md) et [148](../../specs/018-experience-mural/lots/148-lettres-et-essais.md). La [1.0.10](https://github.com/jpfroud/canevif/releases/tag/v1.0.10) l’a précédée le même jour ([lot 145](../../specs/018-experience-mural/lots/145-version-1-0-10.md)).
 
-La branche de travail reste `codex/canevif-suite-v3`. Après la 1.0.11, elle ne porte que ce plan et un essai corrigé, `typed-on-removed`.
+La branche de travail reste `codex/canevif-suite-v3`.
 
 ## Ce qui attend une personne
 
@@ -32,7 +34,6 @@ La branche de travail reste `codex/canevif-suite-v3`. Après la 1.0.11, elle ne 
 
 - Les défauts et limites sont dans le [guide d’installation](../operations/installation.md#known-defects), et les restes du dernier lot dans sa [fiche](../../specs/018-experience-mural/lots/148-lettres-et-essais.md#reste).
 - Dans une carte mentale, annuler un long texte puis pousser la sélection au même instant peut laisser des nœuds écartés. Sans perte ; pas corrigé. Trouvé par `scripts/agent/hasard.mjs`, graine 21033, 30 objets, plusieurs navigateurs à la fois.
-- **Boutons qui bougent sous le pointeur** : cause établie de trois essais instables, dont `visitor-presence:211`. Essais corrigés, produit à reprendre : T172, T173, T174.
 - **`stalled-server:126`**, WebKit : l’essai garde le serveur figé trop longtemps sur une machine lente. Borner la durée, pas seulement le rythme.
 - **`private-workshop:790`**, WebKit, figé une fois : cause non établie. L’essai nomme maintenant l’étape où il s’arrête.
 - **WebKit en CI** : une partie a dépassé les 60 minutes permises ; parts refaites le 1er janvier 2027, 36 minutes d’essais au plus. Les relever de nouveau quand des essais s’ajoutent.

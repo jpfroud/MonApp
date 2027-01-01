@@ -40,6 +40,16 @@ A person sees this only if the whole drag over the board lasts less than one scr
 
 In the same run, one of the nine WebKit parts was stopped at its 60-minute limit, with no failed test: it carried all the tests of the 118 templates added in 1.0.11. The parts are now cut from the durations measured in two full runs: 36 minutes of tests at most, instead of 59. Same 3,960 tests, each played once; same limit.
 
+## Fixed after 1.0.12
+
+On the branch, for the next useful version. Each test fails without its fix in all three browsers, and passes with it.
+
+- **T172**: the selected object’s bar hides at the first movement of the drag, before the preview, for every panel and for visitors. A drag that goes straight to the bar places its object there.
+- **T173**: the PDF window keeps the page’s place from the start, so “Extract pages” and “Download” stay still when the first page arrives, and from one page to the next. Same for a sound. A wide page leaves blank space around it. An opening error is shown in that place.
+- **T174**: the bar of the person guiding has a fixed width, up to the width of a small screen. Its sentence takes two lines at most; the full names are still read by a screen reader, and shown when hovering the faces.
+- **Windows scripts**: they announce the real size of the download, about 84 MB as Windows counts it, instead of “a few hundred MB”. This number is written by hand in `installer.ps1` and `mise-a-jour.ps1`; the last three versions weigh 84 MB.
+- **A test that was unstable in WebKit**: `board-files`, “cut then pasted back”. It selected everything before the tile was on screen. Reproduced in three series of 60; 180 successes out of 180 once it waits for the tile.
+
 ## Decisions made autonomously
 
 In the [decision log](../../../docs/interne/decisions.md), A-149.1 to A-149.7.

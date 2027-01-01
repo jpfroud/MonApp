@@ -252,6 +252,8 @@ test('coupée puis recollée avant que la liste des fichiers soit relue, une tui
   const tileFiles = async () => (await tilesOf(page, id)).map(({ attachmentId }) => attachmentId);
   await expect.poll(async () => (await tileFiles()).length).toBe(1);
   const [file] = await tileFiles();
+  // Le serveur connaît la tuile avant l’écran : « Tout sélectionner » ne prend que ce qui est affiché.
+  await undoReady(page);
   const clip = await canvasOf(page).evaluateHandle(() => new DataTransfer());
   const clipboard = type => canvasOf(page).evaluate((surface, { type, data }) => {
     const event = new ClipboardEvent(type, { bubbles: true, cancelable: true });
