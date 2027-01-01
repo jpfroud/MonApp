@@ -49,7 +49,7 @@ Configure your MCP client to run `node` with the path of the `scripts/canevif-mc
 
 | Variable | Value |
 | --- | --- |
-| `NODE_EXTRA_CA_CERTS` | With the certificate made by Canevif, which Node does not know: the path of this certificate, exported from the browser. Without it, “The Canevif read failed or timed out.” |
+| `NODE_EXTRA_CA_CERTS` | With the certificate made by Canevif, which Node does not know: the path of this certificate, exported from the browser. Without it, « La lecture Canevif a échoué ou a expiré. » (“The Canevif read failed or timed out.”) |
 | `CANEVIF_MCP_ORIGIN` | The Canevif HTTPS origin without a path. For a local instance, use the HTTP loopback address `127.0.0.1` or `[::1]` with its port. |
 | `CANEVIF_MCP_BOARD_ID` | The identifier of the board authorized when the token was created. |
 | `CANEVIF_MCP_READ_TOKEN` | The read token injected from your secret manager. |
