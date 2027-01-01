@@ -22,6 +22,12 @@
 
 Two pairs of server tests have the same file name in two folders: `pod-relay` and `pod-rights`. When both fell in the same part of the CI, the second result replaced the first, so a failure could go unseen. This is older than this batch. In the full run of the frozen commit, one of the two `pod-relay` results was hidden this way. Played one by one, the four files pass: 17, 15, 20 and 27 tests. Each result now has its own name.
 
+## A dragged tool that places nothing
+
+`drag-from-toolbar.spec.mjs:74` failed once in WebKit, in the last run before delivery: a tool dragged from the toolbar showed no preview. This is T113, closed too early in batch 98 on a probable cause. Reproduced once in 360 tries, with every event recorded: the drag was never cancelled. **The cause: its last point was on the bar of the selected object.** That bar hides only once the preview is displayed. The test crosses the board in a few milliseconds, so it could arrive before that, and nothing can be placed on a bar. Going straight to the bar gives no preview in all three browsers; crossing the board first gives one.
+
+A person sees this only if the whole drag over the board lasts less than one screen refresh; otherwise the bar is already hidden. The product is therefore unchanged in this version, and the fix is T172. The test now aims above the bar, with the same checks.
+
 ## Decisions made autonomously
 
 In the [decision log](../../../docs/interne/decisions.md), A-149.1 to A-149.7.

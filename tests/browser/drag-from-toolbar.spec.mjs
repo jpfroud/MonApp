@@ -83,8 +83,9 @@ test('le dernier objet choisi avec un outil est celui que l’on glisse ensuite'
   await expect(editor(page)).toBeFocused();
   await page.keyboard.press('Escape');
   const round = await added(1);
-  await pull(page, 'Post-it (N)', at(-250, -150));
-  await drop(page, at(-250, -150), [round.w, round.h]);
+  // Au-dessus de la barre de l’objet sélectionné : elle ne s’efface qu’une fois l’aperçu affiché, et un geste plus court qu’une image la toucherait (T172).
+  await pull(page, 'Post-it (N)', at(-250, -190));
+  await drop(page, at(-250, -190), [round.w, round.h]);
   expect(await added(2)).toMatchObject({ type: 'sticky', shape: 'ellipse', color: round.color });
   await page.keyboard.press('Escape');
 
