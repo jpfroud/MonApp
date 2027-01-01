@@ -63,7 +63,7 @@ The old names still work. Messages quote the new ones.
 | Le ZIP nomme un fichier hors de son dossier. | The ZIP names a file outside its own folder. |
 | Telechargement rate : rien n a ete lance. Verifier l acces a Internet, et le proxy s il y en a un. | Download failed: nothing was started. Check your Internet access, and your proxy if you have one. |
 | Somme absente ou fausse : rien n a ete lance. | Checksum missing or wrong: nothing was started. |
-| Telechargement de Canevif $numero, quelques centaines de Mo... | Downloading Canevif $numero, a few hundred MB... |
+| Telechargement de Canevif $numero, quelques centaines de Mo... | Downloading Canevif $numero, about 84 MB... |
 | Telechargement rate : rien n a ete lance. Verifier l acces a Internet, le proxy, et la place sur le disque : 1 Go libre suffit. | Download failed: nothing was started. Check your Internet access, your proxy, and the disk space: 1 GB free is enough. |
 | Un fichier decompresse differe de sa somme. | An unpacked file does not match its checksum. |
 | Decompression directement dans le dossier final... | Unpacking straight into the final folder... |
@@ -89,7 +89,7 @@ The old names still work. Messages quote the new ones.
 | Le dossier $dossier vient d'être créé par une autre fenêtre. Rien n'a été installé. La laisser finir, puis relancer la même commande. | Another window has just created the folder $dossier. Nothing was installed. Let it finish, then run the same command again. |
 | Le dossier $dossier ne correspond pas au ZIP. Rien n'a été installé. Recommencer. | The folder $dossier does not match the ZIP. Nothing was installed. Try again. |
 | La somme de $nom n'est pas publiée. Rien n'a été installé. | The checksum of $nom is not published. Nothing was installed. |
-| Téléchargement de Canevif $nouvelle, quelques centaines de Mo… | Downloading Canevif $nouvelle, a few hundred MB... |
+| Téléchargement de Canevif $nouvelle, quelques centaines de Mo… | Downloading Canevif $nouvelle, about 84 MB... |
 | Le ZIP reçu n'est pas celui qui a été publié : sa somme diffère. Il est effacé, rien n'a été installé. Recommencer ; si cela se reproduit, ne pas l'installer. | The ZIP received is not the one that was published: its checksum differs. It was erased, and nothing was installed. Try again; if this happens again, do not install it. |
 | Décompression… | Unpacking... |
 | Décompression directement dans le dossier final… | Unpacking straight into the final folder... |

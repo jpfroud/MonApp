@@ -15,6 +15,8 @@ type Drag<T> = PlacementPointer & { id: number; moved: boolean; choice: T; keyed
 /** Actions propres au bouton : `click` remplace la pose au clic, `hold` répond à un appui long sans bouger. */
 type ButtonActions = { click: (event: MouseEvent<HTMLButtonElement>) => void; hold?: (button: HTMLButtonElement) => void };
 const holdDelay = 500;
+/** Dès le premier mouvement, avant même l’aperçu : la barre de l’objet sélectionné s’efface et n’arrête pas un geste très court. */
+const showPlacing = (placing: boolean) => { document.documentElement.toggleAttribute('data-placing', placing); };
 
 export function usePlacementDrag<T>(place: PlaceChoice<T>, options: {
   epoch?: symbol; suspended?: boolean; allowed?: (choice: T) => boolean;
@@ -27,6 +29,7 @@ export function usePlacementDrag<T>(place: PlaceChoice<T>, options: {
   const cancel = useCallback(() => {
     if (!drag.current) return false;
     drag.current = null;
+    showPlacing(false);
     suppressClick.current = true;
     setPreview(undefined);
     return true;
@@ -52,6 +55,7 @@ export function usePlacementDrag<T>(place: PlaceChoice<T>, options: {
       window.removeEventListener('keydown', keyPressed, true);
       window.removeEventListener('blur', cancel);
       window.removeEventListener('wheel', viewMoved, true);
+      if (drag.current) showPlacing(false);
     };
   }, [cancel, options.epoch]);
 
@@ -65,8 +69,10 @@ export function usePlacementDrag<T>(place: PlaceChoice<T>, options: {
     active.moved ||= Math.hypot(event.clientX - active.clientX, event.clientY - active.clientY) >= 5;
     if (release) drag.current = null;
     if (!active.moved) return;
+    showPlacing(true);
     // Un bouton qui a sa propre action la garde quand le pointeur a tremblé ou y est revenu.
     if (release && ownClick && event.currentTarget.contains(document.elementFromPoint(event.clientX, event.clientY))) {
+      showPlacing(false);
       suppressClick.current = false;
       setPreview(undefined);
       return;
@@ -74,6 +80,7 @@ export function usePlacementDrag<T>(place: PlaceChoice<T>, options: {
     // A captured button can still receive a click after a drag, even when released off the canvas.
     suppressClick.current = true;
     const box = place(active.choice, event, release);
+    if (release) showPlacing(false);
     setPreview(box && { ...box, choice: active.choice });
   }
 

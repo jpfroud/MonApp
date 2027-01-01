@@ -177,7 +177,7 @@ function Recuperer-Version([string]$nouvelle) {
   $recu = ''
   try {
     if (-not (Test-Path -LiteralPath $zip -PathType Leaf) -or (Insister { Somme-De $zip }) -ne $attendue) {
-      Dire "Downloading Canevif $nouvelle, a few hundred MB..."
+      Dire "Downloading Canevif $nouvelle, about 84 MB..."
       $recu = Join-Path $lieu "$nom.$([Guid]::NewGuid().ToString('N')).partiel"
       $zip = $recu
       Telecharger "$source/$nom" $zip

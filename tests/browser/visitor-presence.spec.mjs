@@ -229,12 +229,24 @@ test('gathering everyone brings the guests, holds their view, then gives it back
     await expect(status(late, 'Lou Atelier guide votre vue')).toBeVisible();
     await expect(face(owner, 'Lou Atelier (visiteur)')).toBeVisible();
     await expect.poll(() => status(owner, 'suivent votre vue').innerText()).toMatch(/^(Ana|Lou Atelier) \(visiteur\) et (Ana|Lou Atelier) \(visiteur\) suivent votre vue$/u);
+    // Les boutons de l’animatrice gardent leur place quand quelqu’un part ou revient, sur un petit écran aussi.
+    const places = () => Promise.all(['Les libérer', 'Arrêter le suivi'].map(name => button(owner, name).boundingBox()));
+    const wide = owner.viewportSize();
+    const before = await places();
     // La liaison revenue, qui était guidé l’est de nouveau.
-    await interrupt({ board, guest, socket }, () => expect(guest.locator('.follow-frame')).toHaveCount(0));
+    await interrupt({ board, guest, socket }, async () => {
+      await expect(guest.locator('.follow-frame')).toHaveCount(0);
+      await expect(status(owner, 'suit votre vue')).toBeVisible();
+      expect(await places()).toEqual(before);
+      await owner.setViewportSize({ width: 390, height: 844 });
+    });
     await expect(status(guest, 'Lou Atelier guide votre vue')).toBeVisible();
-
-    // Le retour d’Ana élargit le bandeau de l’animatrice, et décale le bouton (T174).
     await expect(status(owner, 'suivent votre vue')).toBeVisible();
+    const small = await places();
+    await late.close();
+    await expect(status(owner, 'suit votre vue')).toBeVisible();
+    expect(await places()).toEqual(small);
+    await owner.setViewportSize(wide);
     await button(owner, 'Les libérer').click();
     await expect(status(guest, 'Vous suivez Lou Atelier')).toBeVisible();
     await pan(guest, mine, -300);

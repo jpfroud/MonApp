@@ -83,9 +83,8 @@ test('le dernier objet choisi avec un outil est celui que l’on glisse ensuite'
   await expect(editor(page)).toBeFocused();
   await page.keyboard.press('Escape');
   const round = await added(1);
-  // Au-dessus de la barre de l’objet sélectionné : elle ne s’efface qu’une fois l’aperçu affiché, et un geste plus court qu’une image la toucherait (T172).
-  await pull(page, 'Post-it (N)', at(-250, -190));
-  await drop(page, at(-250, -190), [round.w, round.h]);
+  await pull(page, 'Post-it (N)', at(-250, -150));
+  await drop(page, at(-250, -150), [round.w, round.h]);
   expect(await added(2)).toMatchObject({ type: 'sticky', shape: 'ellipse', color: round.color });
   await page.keyboard.press('Escape');
 
@@ -107,6 +106,40 @@ test('le dernier objet choisi avec un outil est celui que l’on glisse ensuite'
   await drop(page, at(-250, 170), [area.w, area.h]);
   await expect(editor(page)).toHaveValue('Zone');
   expect(await added(6)).toMatchObject({ type: 'frame', w: area.w, h: area.h });
+});
+
+test('un geste qui va droit sur la barre de l’objet sélectionné y pose l’objet', async ({ page }) => {
+  const { objects, at } = await open(page);
+  await button(toolbar(page), 'Post-it (N)').click();
+  await button(panel(page, 'Créer un post-it'), 'Post-it Bleu').click();
+  await expect(editor(page)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await objects()).length).toBe(1);
+  const bar = page.locator('.canevif-canvas__selection-toolbar[data-positioned]');
+  await expect(bar).toBeVisible();
+  const box = await bar.boundingBox();
+  const target = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+  const source = await button(toolbar(page), 'Texte (T)').boundingBox();
+  // Un seul mouvement, sans passer par le tableau : rien n’a encore pu effacer la barre.
+  const jump = async () => {
+    await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(target.x, target.y);
+    await expect(preview(page)).toBeVisible();
+    await expect(bar).toBeHidden();
+  };
+  await jump();
+  await page.keyboard.press('Escape');
+  await expect(preview(page)).toHaveCount(0);
+  await expect(bar).toBeVisible();
+  await page.mouse.up();
+  await jump();
+  await page.mouse.up();
+  await expect.poll(async () => (await objects()).length).toBe(2);
+  const placed = middle((await objects()).at(-1));
+  const origin = at(0, 0);
+  expect(Math.abs(origin.x + placed.x - target.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(origin.y + placed.y - target.y)).toBeLessThanOrEqual(1);
 });
 
 test('Échap, la barre elle-même ou la perte de la fenêtre n’ajoutent rien, et la barre reste utilisable', async ({ page }) => {

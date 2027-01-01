@@ -118,11 +118,14 @@ export default function FileViewer({ tile, read, extract, close, restoreFocus }:
   return <Dialog title={kind === 'pdf' ? t('Document PDF') : kind === 'audio' ? t('Son') : t('Fichier')} icon="document" wide={kind === 'pdf'} restoreFocus={restoreFocus} onClose={close}>
     <div className="file-viewer">
       <p className="file-viewer__name"><strong><bdi>{name}</bdi></strong><span>{label}{file && ` · ${byteSize(file.byteLength)}`}</span></p>
-      {busy && !page && <p role="status">{t('Ouverture du fichier…')}</p>}
-      {page && <PdfPagePreview preview={page} busy={busy} disabled={busy} turnPage={direction => void turn(direction)}/>}
-      {sound && <audio src={sound} controls aria-label={name} onError={() => setError(t('Ce navigateur ne peut pas lire ce son.'))}/>}
+      {loads && <div className={`file-viewer__content file-viewer__content--${kind}`}>
+        {busy && !page && !sound && <p role="status">{t('Ouverture du fichier…')}</p>}
+        {page && <PdfPagePreview preview={page} busy={busy} disabled={busy} turnPage={direction => void turn(direction)}/>}
+        {sound && <audio src={sound} controls aria-label={name} onError={() => setError(t('Ce navigateur ne peut pas lire ce son.'))}/>}
+        {error && !page && !sound && <p className="form-error" role="alert">{error}</p>}
+      </div>}
       {blocked && <p role="status">{blockedFileMessage}</p>}
-      {error && <p className="form-error" role="alert">{error}</p>}
+      {error && (!loads || page || sound) && <p className="form-error" role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       {!blocked && <div className="dialog-actions">
         {extract && kind === 'pdf' && <button type="button" className="button button-secondary" onClick={extract}>{t('Extraire les pages')}</button>}

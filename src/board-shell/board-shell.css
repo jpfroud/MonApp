@@ -260,7 +260,8 @@
 .canvas-empty h2 { color: #34495a; font-size: 22px; letter-spacing: -.03em; }
 .canvas-empty p { font-size: 14px; text-wrap: balance; }
 .canvas-area[data-dark='true'] .canvas-empty, .canvas-area[data-dark='true'] .canvas-empty h2 { color: #e2e9f2; }
-/* Pendant un glisser, rien ne cache l’endroit où l’objet va se poser. */
+/* Pendant un glisser, rien ne cache l’endroit où l’objet va se poser. « data-placing » vaut dès le premier mouvement, avant l’aperçu. */
+:root[data-placing] .canevif-canvas__selection-toolbar,
 .canvas-area:has(> .placement-preview, .canevif-canvas .placement-preview) :is(.canvas-empty, .canevif-canvas__selection-toolbar),
 .canvas-area:has(.canevif-canvas [data-testid='canvas-text-editor']) .canvas-empty { visibility: hidden; }
 

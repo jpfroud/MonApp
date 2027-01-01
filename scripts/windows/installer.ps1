@@ -94,7 +94,7 @@
     $essai = "$dossier.neuf-$PID"
     $zip = [IO.Path]::GetTempFileName()
     try {
-      Write-Host "Downloading Canevif $numero, a few hundred MB..."
+      Write-Host "Downloading Canevif $numero, about 84 MB..."
       curl.exe @curl -o $zip "$source/$nom"
       if ($LASTEXITCODE) { throw 'Download failed: nothing was started. Check your Internet access, your proxy, and the disk space: 1 GB free is enough.' }
       if ((& $insister { & $sommeDe $zip }) -cne $attendue) { throw 'Checksum missing or wrong: nothing was started.' }

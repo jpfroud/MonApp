@@ -37,11 +37,17 @@
 .follow-banner__people { display: flex; flex: none; padding: 0; border: 0; border-radius: 16px; background: transparent; }
 .follow-banner__people > * + * { margin-inline-start: -6px; }
 .follow-banner__people > * { box-shadow: 0 0 0 2px #fff; }
+/* Largeur et hauteur fixes : les boutons restent sous le pointeur quand quelqu’un arrive ou part. */
+.follow-banner--guide { box-sizing: border-box; width: 680px; }
+.follow-banner--guide > span { display: -webkit-box; flex: 1; overflow: hidden; line-height: 15px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .follow-frame { position: absolute; z-index: 2; inset: 0; border: 4px solid var(--follow-color, var(--selection)); pointer-events: none; }
 
 @media (prefers-reduced-motion: reduce) { .person__chevron { transition: none; } }
 @media (max-width: 720px) {
   .follow-banner:not([data-held]) { flex-wrap: wrap; justify-content: center; row-gap: 6px; }
+  /* Les visages et la phrase tiennent toujours la première ligne entière, les boutons la seconde. */
+  .follow-banner--guide .follow-banner__people { min-width: 72px; }
+  .follow-banner--guide > span { flex: 1 1 calc(100% - 82px); }
   .person__row { min-height: 56px; }
   .person__card .button { min-height: 44px; }
 }

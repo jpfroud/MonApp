@@ -137,8 +137,6 @@ test('les pages d’un PDF se posent à droite de sa tuile, s’annulent et se r
   await page.mouse.click(x, y);
   await page.keyboard.press('Enter');
   const viewer = page.getByRole('dialog', { name: 'Document PDF', exact: true });
-  // La première page pousse les boutons vers le bas en arrivant (T173).
-  await expect(viewer.getByText('Page 1 sur 5')).toBeVisible();
   await button(viewer, 'Extraire les pages').click();
   const range = page.getByLabel('Pages à placer', { exact: true });
   await expect(range).toHaveValue('1-5');
@@ -155,6 +153,43 @@ test('les pages d’un PDF se posent à droite de sa tuile, s’annulent et se r
   await page.getByRole('button', { name: /^Rétablir/u }).click();
   await expect.poll(async () => (await sceneOf(page, id)).objects.length).toBe(7);
 });
+
+for (const [device, viewport] of [['un grand écran'], ['un téléphone', { width: 390, height: 844 }]]) {
+  test(`les boutons d’un document gardent leur place quand son contenu arrive, sur ${device}`, async ({ page }) => {
+    const id = await boardWith(page, 'Lou Place');
+    await send(page, 'drop', [['Dossier.pdf', pdf(5)], ['Annonce.wav', wav()]]);
+    await expect.poll(async () => (await tilesOf(page, id)).length).toBe(2);
+    const tiles = await tilesOf(page, id);
+    if (viewport) await page.setViewportSize(viewport);
+    for (const [name, title, arrived] of [
+      ['Dossier.pdf', 'Document PDF', viewer => viewer.getByText('Page 1 sur 5')],
+      ['Annonce.wav', 'Son', viewer => viewer.locator('audio')],
+    ]) {
+      // Le fichier n’arrive qu’une fois la place des boutons relevée.
+      const held = Promise.withResolvers();
+      await page.route(/\/attachments\/[^/?]+/u, async route => { await held.promise; await route.continue(); });
+      await openAtStartView(page, id, { x: 0, y: 0, zoom: 1 });
+      const tile = tiles.find(({ text }) => text === name);
+      if (viewport) await openAtStartView(page, id, { x: tile.x + tile.w / 2, y: tile.y + tile.h / 2, zoom: 1 });
+      const area = await canvasOf(page).boundingBox();
+      const spot = viewport ? { x: area.x + area.width / 2, y: area.y + area.height / 2 } : await centerOf(page, tile);
+      await page.mouse.dblclick(spot.x, spot.y);
+      const viewer = page.getByRole('dialog', { name: title, exact: true });
+      await expect(viewer.getByText('Ouverture du fichier…')).toBeVisible();
+      const places = () => Promise.all([...title === 'Son' ? [] : [button(viewer, 'Extraire les pages')], button(viewer, 'Télécharger')].map(found => found.boundingBox()));
+      const before = await places();
+      held.resolve();
+      await expect(arrived(viewer)).toBeVisible();
+      expect(await places()).toEqual(before);
+      if (title === 'Document PDF') {
+        await button(viewer, 'Page suivante').click();
+        await expect(viewer.getByText('Page 2 sur 5')).toBeVisible();
+        expect(await places()).toEqual(before);
+      }
+      await page.unrouteAll({ behavior: 'wait' });
+    }
+  });
+}
 
 test('chaque refus se lit sur place, avec le nom et la raison, sans rien écrire', async ({ page }) => {
   const id = await boardWith(page, 'Lou Refus');
