@@ -58,7 +58,7 @@ Database of 45,000 accounts, traffic limits active. “Others”: p95 wait, then
 | Group of 2,000 people, one request at a time | 18/s | 57 ms · 62 ms |
 | 500 SSO sign-ins with the home page, twenty at a time | 114/s | 62 ms · 85 ms |
 
-The 500 sign-ins expected in five minutes therefore fit easily. The test provider signs in the server’s process: a real provider takes that load off it, but adds its own delay.
+The 500 sign-ins expected in five minutes therefore fit easily. The test provider signs its tokens inside the server’s own process: a real provider takes that load off the server, but adds its own delay.
 
 **Traffic limit.** One network address can start 510 SSO sign-ins in five minutes (60 previously). The local password keeps its limits: 500 attempts per network address and 12 per account. Linking a local account to SSO stays at 60. Behind the OpenShift router, without `CANEVIF_TRUSTED_PROXY_IPS`, the whole organization counts as a single address: set this parameter. At most 1,024 sign-ins can wait for the provider at the same time, for the whole installation: a single address cannot fill these slots, two hostile addresses can do so in two windows.
 
@@ -132,4 +132,4 @@ The schema allows 64. **Canevif stops at 16**, updates included, as long as oper
 | 32 | 512 | about 150 |
 | 64 | 1,024: a connection pooler becomes necessary | about 290 |
 
-When idle, a pod makes 4.5 to 5.5 small requests per second, measured at 4 then at 20 pods: one more pod does not make the others work. **Connections are the limit**, then PostgreSQL itself, the only one that writes. [Raise the limit](plusieurs-pods.md#serve-more-than-11-pods).
+When idle, a pod makes 4.5 to 5.5 small requests per second, measured at 4 then at 20 pods: one more pod does not give the others any extra work. **Connections are the limit**, then PostgreSQL itself, the only one that writes. [Raise the limit](plusieurs-pods.md#serve-more-than-11-pods).

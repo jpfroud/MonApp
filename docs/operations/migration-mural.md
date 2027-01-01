@@ -27,7 +27,7 @@ Only one real PDF export has been converted and compared with the original. The 
 
 ### Before anything else: Mural’s terms
 
-The organization reads its terms and its contract with Mural before running the tool, then decides. To check at least:
+The organization reads Mural’s terms and its contract with Mural before running the tool, then decides. To check at least:
 
 - using the API to copy its own boards is permitted, including to import them into another tool; read section 2.5 in particular;
 - creating an application in Mural and the Enterprise key are permitted by the organization’s administrator;
@@ -98,7 +98,7 @@ Without a folder: [the PDF](#for-yourself-in-one-minute).
 |---|---|---|
 | Sticky notes, texts and their formatting | Font, sticky note borders | Freehand drawings: Mural does not provide them |
 | Common shapes | Rare shapes, replaced by a similar shape | Grids: their content is not documented |
-| Connections and their label | Elbows; multiple labels merged | Elements hidden in Mural, and what depends on them |
+| Connectors and their label | Elbows; multiple labels merged | Elements hidden in Mural, and what depends on them |
 | Areas and their content | Automatic arrangement of areas | Content of attached files: a frame bears their name |
 | Images, 300 at most per board | Images reduced in size | Drawing of icons: a frame bears their name |
 | Tags, links, locks | Comments and voting results, as sticky notes to the right of the board | Who voted, who created what and when, the history |
@@ -107,4 +107,4 @@ Each import gives a report with the place of each loss. A board of more than 6 M
 
 ### Check after the first real trial
 
-Open the board next to the original and check: the position and tilt of the objects, the ends of the arrows, the size of the texts, the tags, the cropping of the images, and above all **that no hidden element appears**. The list of points that Mural’s documentation leaves open is in the [batch sheet](../../specs/018-experience-mural/lots/45-migration-mural.md), “To confirm at the first real trial”. At the slightest doubt, undo the import and keep the folder until the fix.
+Open the board next to the original and check: the position and tilt of the objects, the ends of the arrows, the size of the texts, the tags, the cropping of the images, and above all **that no hidden element appears**. The list of points that Mural’s documentation leaves open is in the [batch sheet](../../specs/018-experience-mural/lots/45-migration-mural.md) (in French), under “À confirmer au premier essai réel”. At the slightest doubt, undo the import and keep the folder until the problem is fixed.

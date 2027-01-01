@@ -1,6 +1,6 @@
 # API for reading a board
 
-On the board, type `Ctrl+/` (`⌘/` on Mac) and open **API read tokens**; this command is also in **Board settings**, under **Access and collaboration**. Choose a name and a duration of 1 h or 24 h. Copy the secret when it is created and keep it in your script’s secret manager. The board’s list then shows the name and the expiration date. From this same list, the owner can confirm a revocation.
+On the board, press `Ctrl+/` (`⌘/` on Mac) and open **API read tokens**; this command is also in **Board settings**, under **Access and collaboration**. Choose a name and a duration of 1 h or 24 h. Copy the secret when it is created and keep it in your script’s secret manager. The board’s list then shows the name and the expiration date. From this same list, the owner can confirm a revocation.
 
 Use the `Authorization: Bearer <token>` header. A shared installation uses the configured HTTPS origin. With Docker, the API requires HTTPS and a public address: start with `compose.https.yaml`. Without them, tokens are grayed out and the API answers 404. Run without a container, for a trial, Canevif also opens it on `http://127.0.0.1:4173`.
 
@@ -41,7 +41,7 @@ Use an active owner session, its single `X-Canevif-Account` header equal to the 
 
 Send `nextAfter` back in `after` with the same `through` until `nextAfter` is null. Keep the last UUID with the data you have confirmed and deduplicate by organization and UUID. An identical request gives the same events as long as its markers are still retained. When the final page has been processed, open another window with the last confirmed UUID.
 
-An unavailable marker produces `409 audit_checkpoint_changed`. Keep the stopping point and report a possible gap before explicitly opening a window on the current log. For each organization, the log keeps the last 10,000 actions of each kind: administration, sharing, classification, contents. This tracked read starts where all four are complete: a first read can therefore omit older administration actions, still present on screen and in the CSV export. Since 1.0.7, `classification.lifted` accompanies `board.restriction.lifted` and, where applicable, `board.moved_out`: `restrictions` (`copy`, `ai`, `visitors`), or `automatic` when the scan had set a level that this reader cannot know; on a departure, `at` and `actorId`. The audit list filters are used on the historical route and on its CSV export. The contract covers a named read by the owner. Collection by a service and the SIEM destination belong to a later batch.
+An unavailable marker produces `409 audit_checkpoint_changed`. Keep the stopping point and report a possible gap before explicitly opening a window on the current log. For each organization, the log keeps the last 10,000 actions of each kind: administration, sharing, classification, contents. This tracked read starts where all four are complete: a first read can therefore omit older administration actions, still present on screen and in the CSV export. Since 1.0.7, `classification.lifted` accompanies `board.restriction.lifted` and, where applicable, `board.moved_out`: `restrictions` (`copy`, `ai`, `visitors`), or `automatic` when the scan had set a level that this reader cannot know; on a departure, `at` and `actorId`. The audit list filters work on the original audit route and on its CSV export. The contract covers a named read by the owner. Collection by a service and the SIEM destination belong to a later batch.
 
 ## Read a board from a local MCP client
 
@@ -67,7 +67,7 @@ Send `POST /api/v1/boards/{id}/sticky-notes` with `Authorization: Bearer <token>
 
 The first `201` response contains `objectId` and `revision`. Reuse the same key and the same values after a lost response. A replay returns the original receipt with `200`. A different request under the same key returns `409`. The receipt confirms the initial write even if a member has changed or removed the sticky note since.
 
-Each board can have four active tokens. A token can create 200 sticky notes in total and make twelve attempts per minute. After `429`, respect `Retry-After`. An active private collection suspends new creations. A transfer of ownership, archiving or placement in an organization revokes the tokens. Reading uses its own token.
+Each board can have four active tokens. A token can create 200 sticky notes in total and make twelve attempts per minute. After `429`, respect `Retry-After`. While private mode is on, new creations are suspended. A transfer of ownership, archiving or placement in an organization revokes the tokens. Reading uses its own token.
 
 ### Update and remove the sticky notes of the same token
 
