@@ -82,7 +82,7 @@ export function requireWhole(names, found, { complete = true } = {}) {
   for (const [name, { called, form }] of triggers) if (!present.get(name)?.sound || present.get(name).called !== called || present.get(name).form !== form) wrong.push(`trigger ${name}`);
   for (const [name, bodies] of routines) {
     const real = of('routine').filter(([, item]) => item === name).map(([, , body]) => body);
-    if (bodies.some(body => !real.includes(body))) wrong.push(`fonction ${name}`);
+    if (bodies.some(body => !real.includes(body))) wrong.push(`function ${name}`);
   }
   for (const [table, count] of links) if (of('link').filter(([, item, , sound]) => item === table && sound).length < count) wrong.push(`foreign key of ${table}`);
   for (const [kind, table, name, sound] of found) if (kind === 'internal' || kind === 'link' && !sound) wrong.push(`constraint ${name} of ${table}`);

@@ -922,3 +922,17 @@ Owner’s request, 1 January 2027: « à chaque fois qu'un texte ne peut être q
 | A-150.3 | `docs/interne/` and `specs/`, about 600,000 words of working notes, stay in French, with an English README each. Every new document is written in English | Translating everything |
 | A-150.4 | File names do not change, even when French: published links and programs lead to them. Titles and their anchors are in English | Renaming the files |
 | A-150.5 | In the English guides, the example folder is `kubernetes/our-site`, as in the former English README; the French guide keeps `kubernetes/chez-nous`. The name is free: nothing in Canevif depends on it | One French name in both |
+
+### [Batch 149 · English by default, programs](../../specs/018-experience-mural/lots/149-english-programs.md)
+
+Same request, same day, for what the programs say. Choices made autonomously by agents. **To be reviewed by the owner.**
+
+| ID | Choice made | Set aside |
+|---|---|---|
+| A-149.1 | Scripts, logs, startup errors and administration commands speak English only. French option names stay, each with an English alias; typed answers accept both languages | Two languages side by side, which doubles each message; following the Windows language, which Linux scripts and Kubernetes cannot do |
+| A-149.2 | A browser that asks for neither French nor English gets English. The saved choice, the browser’s own languages, then `CANEVIF_DEFAULT_LANGUAGE` still come first. To go back: `CANEVIF_DEFAULT_LANGUAGE=fr` | Keeping French as the last fallback |
+| A-149.3 | The page now always names its language in `X-Canevif-Language`. Without it, the server follows the same order as the page; only then does it translate its refusals into English itself, from the page’s catalogues, now in the image | Translating every answer on the server: pages already open use the French sentence as a key |
+| A-149.4 | `kubernetes/base/postgres/comptes.sh` keeps its two French messages for now: changing one character restarts the database of every installation with several pods in the middle of an update. The check demands English as soon as the PostgreSQL image changes, which restarts it anyway | Accepting a cut for two messages seen only when a password is wrong |
+| A-149.5 | If the English texts cannot be loaded, the page asks once more, then opens in French and says so in English, with a button to reload | Refusing to open, or a page translated in part |
+| A-149.6 | Workflow names are in English. `CI Success` and `Canevif product checks`, which rules refer to, did not change | Renaming everything |
+| A-149.7 | Left in French: instructions given to AI models, labels of the trials, and the logs of our own CI tools (`scripts/ci/surveillance.mjs`, `scripts/ci/fusion.mjs`) | Translating them too, with no effect for people who use Canevif |

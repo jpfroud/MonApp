@@ -82,7 +82,7 @@ async function fixture(t) {
 
 test('relay readiness retries a delayed recovery projection and reads one complete snapshot', async t => {
   const run = (await fixture(t))('delayed');
-  assert.equal(run.status, 'Relais média joignable.');
+  assert.equal(run.status, 'Media relay reachable.');
   assert.equal(run.projections, 2);
   assert.deepEqual(run.reads, ['b', 'b']);
   assert.deepEqual(run.probes, ['b']);
@@ -90,7 +90,7 @@ test('relay readiness retries a delayed recovery projection and reads one comple
 
 test('relay readiness rechecks the supervisor before recognizing a successful probe', async t => {
   const run = (await fixture(t))('replaced');
-  assert.equal(run.status, 'Relais média joignable.');
+  assert.equal(run.status, 'Media relay reachable.');
   assert.equal(run.lookups, 4);
   assert.deepEqual(run.reads, ['a', 'a', 'b', 'b']);
   assert.deepEqual(run.probes, ['a', 'b']);
@@ -98,7 +98,7 @@ test('relay readiness rechecks the supervisor before recognizing a successful pr
 
 test('relay readiness ignores projection pointers outside the credential directory', async t => {
   const run = (await fixture(t))('outside');
-  assert.equal(run.status, 'Relais média joignable.');
+  assert.equal(run.status, 'Media relay reachable.');
   assert.equal(run.projections, 2);
   assert.deepEqual(run.reads, ['b', 'b']);
   assert.deepEqual(run.probes, ['b']);
@@ -106,7 +106,7 @@ test('relay readiness ignores projection pointers outside the credential directo
 
 test('relay readiness rejects a confirmation beyond the elapsed startup budget', async t => {
   const run = (await fixture(t))('late');
-  assert.equal(run.status, 'Relais média indisponible au démarrage.');
+  assert.equal(run.status, 'Media relay unavailable at startup.');
   assert.equal(run.lookups, 2);
   assert.deepEqual(run.probes, ['b']);
 });

@@ -58,7 +58,7 @@ test('le système de la base : la même construction est écartée, un correctif
   for (const status of [undefined, { valid: false, built: day }, { valid: true, built: '2026-12-01' }, { valid: true }]) assert.throws(() => grypeFlaws({ ...scan(match('1', [])), descriptor: { db: { status } } }, day), /base de Grype/u);
   const { points, body } = report(withAlerts('postgresql', [{ id: 'CVE-2026-1', composant: 'zstd', gravite: 'HIGH', etudiee: true }]), context);
   assert.equal(points.length, 1, 'le ticket reste ouvert');
-  assert.match(body, /1 déjà étudiées[^]+Aucun accord ne les couvre ici/u);
+  assert.match(body, /1 already studied[^]+No exception covers them here/u);
 });
 
 test('l’accord EXC-07 couvre 17 failles d’une seule image, pour la 1.0 et jusqu’à sa date, rien d’autre', () => {
@@ -125,7 +125,7 @@ test('un relevé absent, illisible ou de la veille compte comme un contrôle non
 
 test('le ticket public ne dit rien d’un défaut de Canevif, et neutralise les textes', () => {
   const { body } = report(withAlerts('statique', [{ id: 'server/secret.mjs:12', composant: 'injection', gravite: 'HIGH' }]), context);
-  assert.match(body, /contrôle interne demande une lecture/u);
+  assert.match(body, /internal check needs to be read/u);
   assert.doesNotMatch(body, /secret|injection|défaut|semgrep|scripts\//iu);
   assert.equal(body.replace(/points:\S+/u, ''), report(withAlerts('secrets', [{}, {}]), context).body.replace(/points:\S+/u, ''), 'ni la nature, ni le nombre');
   const trapped = report(withAlerts('dependances', [{ id: 'CVE-1', composant: '@jpfroud](https://x.invalid) | <img src=x> \n# Titre', version: '1`', gravite: 'HIGH', corrige: null }]), context).body;
@@ -240,7 +240,7 @@ test('ce que Dependabot n’a plus à proposer porte une date, rappelée par le 
   assert.deepEqual(reviews(sample, '2027-01-30'), []);
   const [due] = reviews(sample, '2027-01-31');
   assert.deepEqual(due, { composant: 'exemple', propose: '2027-01-31', ouvre: true, ecarte: true });
-  assert.match(report(clean().map(item => (item.name === 'outils' ? { ...item, reading: { ...item.reading, entretien: [due] } } : item)), context).body, /exemple : mises à jour écartées dans dependabot\.yml, à réexaminer depuis le 2027-01-31/u);
+  assert.match(report(clean().map(item => (item.name === 'outils' ? { ...item, reading: { ...item.reading, entretien: [due] } } : item)), context).body, /exemple: updates ignored in dependabot\.yml, to be reviewed since 2027-01-31/u);
   assert.throws(() => reviews(`${sample}      - dependency-name: autre\n`, day), /autre : écarté dans dependabot\.yml sans date/u, 'chaque paquet a sa date');
   for (const odd of ['- dependency-name: autre # note', '  dependency-name: autre']) assert.throws(() => reviews(`${sample}      ${odd}\n`, day), /ligne illisible/u);
 });

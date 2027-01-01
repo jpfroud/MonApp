@@ -41,7 +41,7 @@ async function fixture(t) {
   }
 
   async function activity(user, body, { activityId, pin = user?.id } = {}) {
-    const headers = new Headers();
+    const headers = new Headers({ 'X-Canevif-Language': 'fr' });
     if (user) headers.set('Cookie', user.cookie);
     if (pin) headers.set('X-Canevif-Account', pin);
     if (body) headers.set('Content-Type', 'application/json');

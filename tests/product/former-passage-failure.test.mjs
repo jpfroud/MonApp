@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const script = readFileSync(new URL('../../scripts/passage-ancien-nom.sh', import.meta.url), 'utf8');
-const functions = script.slice(0, script.lastIndexOf('\ncase ${1:-} in'));
+const functions = script.slice(0, script.lastIndexOf('\ncase $(action_de'));
 
 /** Le vrai « passer », « revenir » et leurs secours ; le cluster est imité par quelques fonctions. */
 function pass({ after, dump = 'true' }) {
@@ -30,25 +30,25 @@ test('nobody wrote: the former version serves again on its own volumes', () => {
   const { status, said } = pass({ after: 40 });
   assert.equal(status, 1, said);
   assert.match(said, /note etape=abandonne/u, said);
-  assert.doesNotMatch(said, /rendues à l’ancienne base/u);
+  assert.doesNotMatch(said, /given back to the former database/u);
 });
 
 test('something was written: it goes back with the former version, and the script says so', () => {
   const { status, said } = pass({ after: 45 });
   assert.equal(status, 1, said);
-  for (const line of [/sa base a changé depuis la copie/u, /rendues à l’ancienne base/u, /note etape=rendu\n[^]*note etape=revenu/u]) assert.match(said, line, said);
+  for (const line of [/its database changed since the copy/u, /given back to the former database/u, /note etape=rendu\n[^]*note etape=revenu/u]) assert.match(said, line, said);
 });
 
 test('a silent new database: nothing goes back without a choice', () => {
   const { status, said } = pass({ after: '' });
   assert.equal(status, 1, said);
-  assert.match(said, /sa base non plus : quelqu’un a pu y écrire/u, said);
+  assert.match(said, /nor does its database: someone may have written in it/u, said);
   assert.doesNotMatch(said, /note etape=(?:abandonne|revenu|ouverture$)/u);
 });
 
 test('the return itself fails: the version that did not answer stays stopped, and the script says nothing serves', () => {
   const { status, said } = pass({ after: 45, dump: 'return 1' });
   assert.notEqual(status, 0, said);
-  assert.match(said, /rien ne sert : relancer « revenir »/u, said);
+  assert.match(said, /nothing is running: run "rollback" again/u, said);
   assert.doesNotMatch(said, /la nouvelle version reprend|scale deployment\/canevif --replicas=[1-9]|note etape=(?:rendu|revenu)/u, said);
 });

@@ -1,14 +1,14 @@
-# Messages des programmes : ancien texte, nouveau texte
+# What programs say: old text, new text
 
-Depuis la 1.0.12, un programme qui ne peut parler qu’une langue parle anglais ([règle](langues.md#one-language-only-programs)). Cette page dit ce qu’est devenu chaque message, pour corriger un guide ou retrouver une ancienne capture.
+Since 1.0.12, a program that can speak only one language speaks English ([rule](langues.md#one-language-only-programs)). This page gives what became of each message, to fix a guide or make sense of an old screenshot. The left column quotes the former French text.
 
-Ce que les programmes demandent au clavier accepte les deux langues : `YES` ou `OUI`, `ERASE` ou `EFFACER`, `OLD` ou `ANCIENNE`, `NEW` ou `NOUVELLE`. Rien d’autre ne change de nom : fichiers, dossiers de copie, volumes, ressources Kubernetes et variables gardent le leur.
+What programs ask on the keyboard accepts both languages: `YES` or `OUI`, `ERASE` or `EFFACER`, `OLD` or `ANCIENNE`, `NEW` or `NOUVELLE`. Nothing else changes its name: files, copy folders, volumes, Kubernetes resources and variables keep theirs.
 
 ## Options
 
-Les anciens noms marchent toujours. Les messages citent les nouveaux.
+The old names still work. Messages quote the new ones.
 
-| Script | Ancien nom | Nouveau nom |
+| Program | Old name | New name |
 |---|---|---|
 | `canevif.ps1` | `-MettreAJour` | `-Update` |
 | `canevif.ps1` | `-Retour` | `-Rollback` |
@@ -46,18 +46,18 @@ Les anciens noms marchent toujours. Les messages citent les nouveaux.
 | `scripts/passage-ancien-nom.sh` | `effacer` | `erase` |
 | `scripts/mettre-a-jour.sh` | `ACCEPTER=1` | `ACCEPT=1` |
 | `server/review-tables.mjs` | `--jusqu-a` | `--until` |
-| Flux GitHub | « Publier une version » | « Publish a version » |
-| Flux GitHub | « Publication d’une version » | « Publication of a version » |
-| Flux GitHub | « Version en ligne, vue de Windows » | « Online version, seen from Windows » |
-| Flux GitHub | « Image d’une version » | « Image of a version » |
-| Flux GitHub | « Surveillance quotidienne » | « Daily watch » |
-| Flux GitHub | « Fusion automatique des correctifs » | « Automatic merge of fixes » |
+| GitHub workflow | « Publier une version » | “Publish a version” |
+| GitHub workflow | « Publication d’une version » | “Publication of a version” |
+| GitHub workflow | « Version en ligne, vue de Windows » | “Online version, seen from Windows” |
+| GitHub workflow | « Image d’une version » | “Image of a version” |
+| GitHub workflow | « Surveillance quotidienne » | “Daily watch” |
+| GitHub workflow | « Fusion automatique des correctifs » | “Automatic merge of fixes” |
 
-`$variable` et `$(…)` remplacent ce que le script écrit à cet endroit.
+`$variable` and `$(...)` stand for what the program writes there.
 
 ## installer.ps1
 
-| Ancien | Nouveau |
+| Before | Now |
 |---|---|
 | Windows refuse encore l acces a un fichier a peine ecrit, le plus souvent tenu par l antivirus. Nouvel essai, pendant 20 secondes au plus... | Windows still refuses access to a file that was just written, most often because the antivirus holds it. Trying again, for 20 seconds at most... |
 | Le ZIP nomme un fichier hors de son dossier. | The ZIP names a file outside its own folder. |
@@ -76,7 +76,7 @@ Les anciens noms marchent toujours. Les messages citent les nouveaux.
 
 ## mise-a-jour.ps1
 
-| Ancien | Nouveau |
+| Before | Now |
 |---|---|
 | Adresse refusée : $adresse. Rien n'a été installé. | Address refused: $adresse. Nothing was installed. |
 | le fichier est arrivé incomplet | the file arrived incomplete |
@@ -116,7 +116,7 @@ Les anciens noms marchent toujours. Les messages citent les nouveaux.
 
 ## canevif.ps1
 
-| Ancien | Nouveau |
+| Before | Now |
 |---|---|
 | ARRÊT : ancien-nom.ps1 manque. Décompresser de nouveau tout le ZIP. | STOPPED: ancien-nom.ps1 is missing. Unpack the whole ZIP again. |
 | ARRÊT : mise-a-jour.ps1 manque. Décompresser de nouveau tout le ZIP. | STOPPED: mise-a-jour.ps1 is missing. Unpack the whole ZIP again. |
@@ -256,7 +256,7 @@ Les anciens noms marchent toujours. Les messages citent les nouveaux.
 
 ## canevif-kubernetes.ps1
 
-| Ancien | Nouveau |
+| Before | Now |
 |---|---|
 | ARRÊT : ancien-nom.ps1 manque. Décompresser de nouveau tout le ZIP. | STOPPED: ancien-nom.ps1 is missing. Unpack the whole ZIP again. |
 | ARRÊT : mise-a-jour.ps1 manque. Décompresser de nouveau tout le ZIP. | STOPPED: mise-a-jour.ps1 is missing. Unpack the whole ZIP again. |
@@ -380,7 +380,7 @@ Les anciens noms marchent toujours. Les messages citent les nouveaux.
 
 ## ancien-nom.ps1
 
-| Ancien | Nouveau |
+| Before | Now |
 |---|---|
 | Canevif sert $servi. | Canevif serves $servi. |
 | À LIRE : ceci sera effacé pour toujours, sans copie : | READ THIS: the following will be erased for good, without a copy: |
@@ -442,7 +442,7 @@ Les anciens noms marchent toujours. Les messages citent les nouveaux.
 
 ## sauvegarder.sh
 
-| Ancien | Nouveau |
+| Before | Now |
 |---|---|
 | CANEVIF_SAUVEGARDES_JOURS doit être un nombre de jours, 1 au moins : aucune archive n’est effacée. | CANEVIF_SAUVEGARDES_JOURS must be a number of days, 1 or more: no archive is erased. |
 | Une sauvegarde porte déjà ce nom : recommencer. | A backup already has this name: try again. |
@@ -450,7 +450,7 @@ Les anciens noms marchent toujours. Les messages citent les nouveaux.
 
 ## restaurer.sh
 
-| Ancien | Nouveau |
+| Before | Now |
 |---|---|
 | Donner le nom d’une sauvegarde : | Give the name of a backup: |
 | Le compte de PostgreSQL ne peut pas lire $name : | The PostgreSQL account cannot read $name: |
@@ -477,7 +477,7 @@ Les anciens noms marchent toujours. Les messages citent les nouveaux.
 
 ## mettre-a-jour.sh
 
-| Ancien | Nouveau |
+| Before | Now |
 |---|---|
 | echo "ARRÊT : $1 | echo "STOPPED: $1 |
 | lancer « bash scripts/mettre-a-jour.sh » depuis le dossier de Canevif. | run "bash scripts/mettre-a-jour.sh" from the Canevif folder. |
@@ -511,7 +511,7 @@ Les anciens noms marchent toujours. Les messages citent les nouveaux.
 
 ## compose.ai.yaml
 
-| Ancien | Nouveau |
+| Before | Now |
 |---|---|
 | Adresse de base du serveur requise, par exemple https://llm.exemple.fr/v1 | Base address of the server required, for example https://llm.example.com/v1 |
 | Nom du modèle requis | Model name required |
@@ -519,7 +519,7 @@ Les anciens noms marchent toujours. Les messages citent les nouveaux.
 
 ## compose.oidc.yaml
 
-| Ancien | Nouveau |
+| Before | Now |
 |---|---|
 | Image Canevif locale requise | Local Canevif image required |
 | Origine HTTPS publique requise | Public HTTPS origin required |
@@ -529,7 +529,7 @@ Les anciens noms marchent toujours. Les messages citent les nouveaux.
 
 ## passage-ancien-nom.sh
 
-| Ancien | Nouveau |
+| Before | Now |
 |---|---|
 | printf 'ARRÊT : %s\n | printf 'STOPPED: %s\n |
 | jq est nécessaire. | jq is required. |
@@ -692,9 +692,9 @@ Les anciens noms marchent toujours. Les messages citent les nouveaux.
 | Effacé. Canevif n’a pas été arrêté. Selon la classe de stockage, le cluster peut garder le disque d’un volume effacé : « kubectl get pv » le montre. | Erased. Canevif was not stopped. Depending on the storage class, the cluster may keep the disk of an erased volume: "kubectl get pv" shows it. |
 | Donner le dossier de la surcouche | Give the overlay folder |
 
-## Serveur et commandes
+## Server and commands
 
-| Ancien | Nouveau |
+| Before | Now |
 |---|---|
 | de projection des identifiants | identifier projection |
 | de contrôle | control |
@@ -1008,7 +1008,7 @@ Les anciens noms marchent toujours. Les messages citent les nouveaux.
 | Seul l’attribut members peut être exclu. | Only the members attribute can be excluded. |
 | CANEVIF_SCIM_DIRECTORY_ID et CANEVIF_SCIM_ORGANIZATION_ID doivent être deux UUID. | CANEVIF_SCIM_DIRECTORY_ID and CANEVIF_SCIM_ORGANIZATION_ID must be two UUIDs. |
 | L’annuaire SCIM demande CANEVIF_PUBLIC_ORIGIN en https:// et CANEVIF_SECURE_COOKIES=1. | The SCIM directory needs CANEVIF_PUBLIC_ORIGIN in https:// and CANEVIF_SECURE_COOKIES=1. |
-| CANEVIF_SCIM_TOKEN_SHA256 doit être l’empreinte SHA-256 du jeton : 64 caractères de 0 à 9 et de a à f. | CANEVIF_SCIM_TOKEN_SHA256 must be the SHA-256 checksum of the token: 64 characters from 0 to 9 and a to f. |
+| CANEVIF_SCIM_TOKEN_SHA256 doit être l’empreinte SHA-256 du jeton : 64 caractères de 0 à 9 et de a à f. | CANEVIF_SCIM_TOKEN_SHA256 must be the SHA-256 hash of the token: 64 characters from 0 to 9 and a to f. |
 | CANEVIF_SCIM_TOKEN_EXPIRES_AT doit être une date UTC comme 2027-06-30T00:00:00Z. | CANEVIF_SCIM_TOKEN_EXPIRES_AT must be a UTC date like 2027-06-30T00:00:00Z. |
 | CANEVIF_SCIM_BIND_OIDC_SUBJECT n’accepte que 1, et demande la connexion d’entreprise. | CANEVIF_SCIM_BIND_OIDC_SUBJECT only accepts 1, and needs single sign-on. |
 | CANEVIF_SCIM_ENROLL_MEMBERS doit être 0 ou 1. | CANEVIF_SCIM_ENROLL_MEMBERS must be 0 or 1. |

@@ -27,16 +27,16 @@ test('a wrong setting is told in one sentence, without a program trace', async t
   await once(taken, 'listening');
   t.after(async () => { taken.close(); await database.close(); });
   const expected = [
-    [{ CANEVIF_DB: undefined }, /CANEVIF_DB doit donner l’adresse/u],
-    [{ CANEVIF_DB: database.path, PORT: 'abc' }, /PORT doit être un nombre entre 0 et 65535/u],
+    [{ CANEVIF_DB: undefined }, /CANEVIF_DB must give the address/u],
+    [{ CANEVIF_DB: database.path, PORT: 'abc' }, /PORT must be a number between 0 and 65535/u],
     [{ CANEVIF_DB: database.path, CANEVIF_PUBLIC_ORIGIN: 'exemple.test' }, /CANEVIF_PUBLIC_ORIGIN/u],
-    [{ CANEVIF_DB: database.path, PORT: String(taken.address().port) }, /un autre programme utilise déjà ce port.*EADDRINUSE/u],
+    [{ CANEVIF_DB: database.path, PORT: String(taken.address().port) }, /another program already uses this port.*EADDRINUSE/u],
   ];
   for (const [settings, message] of expected) {
     const { code, err } = await start(settings);
     assert.equal(code, 1);
     assert.match(err, message);
-    assert.match(err, /^Canevif ne démarre pas : /mu);
+    assert.match(err, /^Canevif does not start: /mu);
     assert.doesNotMatch(err, /^\s+at |Node\.js v/mu);
   }
 });
@@ -48,6 +48,6 @@ test('a switch that is neither 0 nor 1 is announced, and its value is not repeat
   const { code, out, err } = await start({ CANEVIF_DB: database.path, CANEVIF_VISITOR_LINKS: 'valeur-saisie' });
   assert.equal(code, 0);
   assert.match(out, /^Canevif · http:/mu);
-  assert.match(err, /CANEVIF_VISITOR_LINKS n’est pas compris/u);
+  assert.match(err, /CANEVIF_VISITOR_LINKS is not understood/u);
   assert.doesNotMatch(err, /valeur-saisie/u);
 });

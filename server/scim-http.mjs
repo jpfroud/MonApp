@@ -43,7 +43,7 @@ export function scimOptions(env, secureCookies, oidcConfig) {
   if (!id || !organizationId) throw new Error('CANEVIF_SCIM_DIRECTORY_ID and CANEVIF_SCIM_ORGANIZATION_ID must be two UUIDs.');
   const origin = publicOrigin(originValue);
   if (!secureCookies || !origin) throw new Error('The SCIM directory needs CANEVIF_PUBLIC_ORIGIN in https:// and CANEVIF_SECURE_COOKIES=1.');
-  if (typeof hash !== 'string' || !tokenHashPattern.test(hash)) throw new Error('CANEVIF_SCIM_TOKEN_SHA256 must be the SHA-256 checksum of the token: 64 characters from 0 to 9 and a to f.');
+  if (typeof hash !== 'string' || !tokenHashPattern.test(hash)) throw new Error('CANEVIF_SCIM_TOKEN_SHA256 must be the SHA-256 hash of the token: 64 characters from 0 to 9 and a to f.');
   const expiresAt = utcExpiry(expiration);
   if (expiresAt === null) throw new Error('CANEVIF_SCIM_TOKEN_EXPIRES_AT must be a UTC date like 2027-06-30T00:00:00Z.');
   if (binding !== undefined && (binding !== '1' || typeof oidcConfig?.issuer !== 'string' || !oidcConfig.issuer)) {

@@ -115,6 +115,6 @@ A language other than English can arrive piece by piece: a missing sentence is s
 ## Settings
 
 - **Person**: under the sign-in form, or Account settings, Profile. Cookie `canevif_language`, one year, per browser.
-- **Operations**: `CANEVIF_DEFAULT_LANGUAGE`, a language code. It is used when the person has chosen nothing and their browser asks for none of the languages offered. Without it, it is French.
+- **Operations**: `CANEVIF_DEFAULT_LANGUAGE`, a language code. It is used when the person has chosen nothing and their browser asks for none of the languages offered. Without it, it is English.
 
 [French-English glossary](glossaire-anglais.md)

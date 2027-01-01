@@ -12,7 +12,7 @@ By default, the server groups individual WebSocket changes to the text or positi
 
 The members of a board see who reacted to a sticky note. `CANEVIF_STICKY_REACTION_NAMES=0` removes these names at the next start; the reactions and their counts stay.
 
-`CANEVIF_DEFAULT_LANGUAGE` sets the fallback language, for example `en`. It is used when the person has chosen nothing and their browser asks for no language on offer. Without this setting, it is French. A value that is not a language code stops the startup; a language missing from the installation leaves French.
+`CANEVIF_DEFAULT_LANGUAGE` sets the fallback language, for example `en`. It is used when the person has chosen nothing and their browser asks for no language on offer. Without this setting, it is English. A value that is not a language code stops the startup; a language missing from the installation leaves French.
  A language that is still unfinished, if set here, is shown by default, with French in it: to be avoided as long as the list says “in progress”.
 
 ## Install the delivery package

@@ -302,8 +302,8 @@ test('vingt pods entrent ensemble quand la limite le permet ; seize sans réglag
   const states = await Promise.all(pods.map(item => item.run('state')));
   assert.deepEqual(states.map(({ seat }) => seat).toSorted((a, b) => a - b), Array.from({ length: 20 }, (_, index) => index + 1));
   assert.equal(states.filter(({ tends }) => tends).length, 1);
-  await assert.rejects(pod(t, base.address(), 'pod-de-trop', { POD_MOST: '20' }), /20 pods servent déjà cette base.*CANEVIF_PODS_MAX/u);
-  await assert.rejects(pod(t, base.address(), 'pod-sans-reglage'), /16 pods servent déjà cette base/u);
+  await assert.rejects(pod(t, base.address(), 'pod-de-trop', { POD_MOST: '20' }), /20 pods already use this database.*CANEVIF_PODS_MAX/u);
+  await assert.rejects(pod(t, base.address(), 'pod-sans-reglage'), /16 pods already use this database/u);
   // Le dernier écrit et se compte à sa place, au-delà de ce que le schéma admettait avant.
   const last = pods[states.findIndex(({ seat }) => seat === 20)];
   const user = await last.run('user');
@@ -545,8 +545,8 @@ test('un Canevif seul et des pods ne servent jamais ensemble ; la version préc�
   const a = await pod(t, base.address(), 'pod-a');
   // Dans son propre processus : `openPods` attend 15 s sans rendre la main, ce qui figerait les essais voisins.
   await assert.rejects(pod(t, base.address(), 'pod-a'), /pod_name_taken/u);
-  await assert.rejects(base.manage('repair'), /Canevif sert cette base/u);
-  await assert.rejects(base.manage('migrate', '--contract', 'visitor-options'), /ne s’installe que service arrêté/u);
+  await assert.rejects(base.manage('repair'), /Canevif is using this database/u);
+  await assert.rejects(base.manage('migrate', '--contract', 'visitor-options'), /can only be installed while the service is stopped/u);
   const former = join(folder, `avant-${randomUUID()}`);
   await exec('git', ['worktree', 'add', '--detach', former, 'c44e148f'], { cwd: root });
   t.after(async () => { await exec('git', ['worktree', 'remove', '--force', former], { cwd: root }); await rm(former, { recursive: true, force: true }); });
@@ -560,7 +560,7 @@ test('un Canevif seul et des pods ne servent jamais ensemble ; la version préc�
     return { status, said };
   };
   const [now, before] = await Promise.all([play(root), play(former)]);
-  for (const { status, said } of [now, before]) { assert.notEqual(status, 0); assert.match(said, /Un autre Canevif sert déjà cette base/u); }
+  for (const { status, said } of [now, before]) { assert.notEqual(status, 0); assert.match(said, /Another Canevif already uses|Un autre Canevif sert déjà/u); } // L’autre version parle encore français.
   await a.run('close');
   assert.deepEqual(await play(former), { status: 0, said: 'Avant\n' });
   assert.deepEqual(await play(root), { status: 0, said: 'Avant\n' });

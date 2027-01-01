@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createActivityExportBudget, materializeActivity } from '../../server/activity-materialization.mjs';
+import { createActivityExportBudget, materializeActivity as materializeActivitySpoken } from '../../server/activity-materialization.mjs';
 import { parseTableText, tableCellLimit, ordinaryTable } from '../../server/table-text.mjs';
 import { operationInput } from '../../server/validation.mjs';
+import { withPageLanguage } from '../../server/board-words.mjs';
+
+// Comme une page en français.
+const materializeActivity = (...given) => withPageLanguage('fr', () => materializeActivitySpoken(...given));
 
 const requestId = '6ad83d14-4cf3-4794-91bd-2cc933df8720';
 const id = '77b52139-81a1-42fa-af1b-221dfe36dddb';

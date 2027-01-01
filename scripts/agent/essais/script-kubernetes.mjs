@@ -127,7 +127,7 @@ const open = async when => { const seen = []; for (const one of given) seen.push
 
 try {
   const first = await play(older, several ? [] : ['-Port', String(port)]);
-  check('version ancienne installée, base vide', first.status === 0 && first.text.includes('Canevif est prêt') && serves(oldFiles), first.text);
+  check('version ancienne installée, base vide', first.status === 0 && /Canevif (?:est prêt|is ready)/u.test(first.text) && serves(oldFiles), first.text);
   check('compte créé', await enter('/api/auth/register') === 201);
   const kept = [await board('Avant la mise à jour')];
   given.push(await handOut(base, headers, kept[0].id));
@@ -159,11 +159,11 @@ try {
   if (several) {
     const shown = await during(() => play(current, ['-Demonstration'], '\n\n'));
     kept.push(...shown.made);
-    check(`démonstration : pod arrêté net, puis tous remplacés (${shown.said})`, shown.status === 0 && shown.text.includes('Tous les pods sont neufs') && serves(files) && await intact(kept), shown.text);
+    check(`démonstration : pod arrêté net, puis tous remplacés (${shown.said})`, shown.status === 0 && shown.text.includes('Every pod is new') && serves(files) && await intact(kept), shown.text);
   }
   // Comme le dit le guide, depuis le dossier où la commande a décompressé cette version.
   const latest = await play(placed, ['-MettreAJour']);
-  check('-MettreAJour, déjà à jour : rien ne change', latest.status === 0 && latest.text.includes('déjà à jour') && serves(files), latest.text);
+  check('-MettreAJour, déjà à jour : rien ne change', latest.status === 0 && latest.text.includes('already up to date') && serves(files), latest.text);
   site.publishNext();
   // Fabriquer cette version fige ce programme : il voit d’abord les connexions que les pods ont fermées entre-temps, au lieu d’y envoyer sa première demande.
   await delay(2000);

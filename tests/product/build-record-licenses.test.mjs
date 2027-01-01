@@ -20,7 +20,7 @@ async function buildRecord(t, { name = '@bufbuild/protobuf', version = '1.10.1',
   assert.match(relative(tmpdir(), directory), /^canevif-build-record-[a-zA-Z0-9]+$/u);
   t.after(() => rm(directory, { recursive: true, force: true }));
   const files = [
-    'dist/index.html', 'server/index.mjs', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
+    'dist/index.html', 'server/index.mjs', 'src/i18n/en/server.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
     'LICENSE', 'THIRD-PARTY-NOTICES.txt', 'scripts/container-healthcheck.mjs', 'scripts/container-storage.mjs', 'scripts/prepare-organization-sso.mjs',
   ];
   for (const file of files) {

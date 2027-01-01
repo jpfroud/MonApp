@@ -151,7 +151,7 @@ test('protects labels used by recoverable boards until the shared cutoff and enf
   for (const action of [() => f.service.save('org-a', 0, catalog), () => f.service.publish('org-a', 0),
     () => f.service.discard('org-a', 0), () => f.service.initialize('archived', 'org-a'),
     () => f.service.assign('archived', 'org-a', { expectedVersion: 0, catalogVersion: 0, labelId: null })]) {
-    assert.throws(action, /transaction SQLite/u);
+    assert.throws(action, /SQLite transaction/u);
   }
   f.save(0);
   f.publish(1);
@@ -235,7 +235,7 @@ test('automatic promotion retains the replication restriction of the manual floo
   const initial = f.init('new');
   const payload = { catalogVersion: 1, classificationVersion: initial.version, suggestedId: secret.id };
   const auto = (boardId, input) => f.transaction(() => f.service.applyAutomatic(boardId, 'org-a', input));
-  assert.throws(() => f.service.applyAutomatic('new', 'org-a', payload), /transaction SQLite/u);
+  assert.throws(() => f.service.applyAutomatic('new', 'org-a', payload), /SQLite transaction/u);
 
   const promoted = auto('new', payload);
   const higherWithFloor = { ...secret, restrictReplication: true };

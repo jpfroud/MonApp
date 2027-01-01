@@ -1,0 +1,22 @@
+# Batch 149 — English by default: programs
+
+**Goal.** Owner’s request, 1 January 2027: « à chaque fois qu'un texte ne peut être que dans une langue, il faut qu'elle soit en anglais par défaut pour que le plus de monde comprenne » (“whenever a text can only be in one language, it must be in English by default so that as many people as possible understand”). The app stays in several languages. [Batch 150](150-english-documentation.md) does the documentation.
+
+## Result
+
+| Point | Result |
+|---|---|
+| Windows, Linux and Kubernetes scripts | English only, ASCII in PowerShell. Each French option has an English alias; `OUI`, `EFFACER`, `ANCIENNE`, `NOUVELLE` still work. No file, volume, resource or variable changes its name. [Every message, before and after](../../../docs/engineering/langues-messages.md) |
+| Between versions | The scripts still read what an earlier version says in French: a database too recent for it, accesses closed by a restore |
+| Server | Logs, startup and settings errors, administration commands, SCIM answers in English. An API answer to a program that gives no language, and a board created that way, are in English |
+| Interface | Neither French nor English in the browser: English. Waiting page, offline page, title, manifest: English, with French beside it where there is room |
+| Repository | Image description, workflow names, daily watch issue, publication tools |
+| Check | `tests/product/programs-in-english.test.mjs` refuses French in scripts, logs and errors |
+
+## A test that failed in Firefox
+
+`loose-ends.spec.mjs:111` failed once on `main`: “Invalid image request” while decoding a thumbnail. The suspected cause, an image replaced during its decoding, is wrong: Firefox decodes it anyway, 25 times out of 25, even removed from the page. **The cause: Firefox refuses to decode an image with `loading="lazy"` that has not started to load**, 25 times out of 25. Coming back to the home page places a new thumbnail, and the test could ask for it too early. The test now waits for the image to be loaded, then decodes it, and still fails on a damaged image. `board-thumbnails.spec.mjs` had the same weakness.
+
+## Decisions made autonomously
+
+In the [decision log](../../../docs/interne/decisions.md), A-149.1 to A-149.7.

@@ -351,7 +351,7 @@ class Translator {
   membership(left, not) {
     if (!this.take('(')) {
       const table = this.table();
-      const [column] = this.known(table) ?? this.fail('table inconnue');
+      const [column] = this.known(table) ?? this.fail('unknown table');
       const side = this.value(left);
       return { sql: `(${side.sql} ${not}IN (SELECT ${this.comparable({ sql: name(column.name), kind: column.kind }, side.kind)} FROM ${name(table)}))`, kind: 'bool' };
     }
@@ -398,7 +398,7 @@ class Translator {
       const collation = this.identifier().toLowerCase();
       if (collation === 'nocase') expression = { ...expression, nocase: true };
       else if (collation === 'binary') expression = { ...expression, nocase: false };
-      else this.fail('classement inconnu');
+      else this.fail('unknown collation');
     }
     return expression;
   }
@@ -496,7 +496,7 @@ class Translator {
     if (type === 'integer') return { sql: `cv_integer(${expression.kind === 'json' ? this.as(expression, 'text') : this.value(expression).sql})`, kind: 'num' };
     if (type === 'real') return { sql: `cv_real(${expression.kind === 'json' ? this.as(expression, 'text') : this.value(expression).sql})`, kind: 'num', real: true };
     if (type === 'blob') return { sql: expression.kind === 'blob' ? expression.sql : `convert_to(${this.as(expression, 'text')}, 'UTF8')`, kind: 'blob' };
-    return this.fail('conversion inconnue');
+    return this.fail('unknown conversion');
   }
   call(called) {
     this.need('(');
@@ -555,7 +555,7 @@ class Translator {
       return { sql: items.length > Number(precise) ? `cv_unixepoch(${this.as(items[0], 'text')}, ${precise})` : `cv_now(${precise})`, kind: 'num', real: precise };
     }
     if (called === 'json_valid') items = items.slice(0, 1); // Le second argument ne choisit que la forme : binaire ou texte.
-    const [target, kind] = functions[called] ?? this.fail(`fonction ${called} inconnue`);
+    const [target, kind] = functions[called] ?? this.fail(`unknown function ${called}`);
     const wanted = numberArguments.has(called) ? 'num' : textArguments.has(called) ? 'text' : undefined;
     const values = items.map((item, index) => this.as(item, index && called === 'substr' ? 'num' : wanted));
     if (called === 'json_extract' && items.length > 2) return { sql: `cv_json_extract_all(${values.join(', ')})`, kind: 'rawjson' };
@@ -685,7 +685,7 @@ class Translator {
         const table = this.identifier();
         this.at += 2;
         star = true;
-        const entry = this.scope.get(table.toLowerCase()) ?? this.fail('table inconnue');
+        const entry = this.scope.get(table.toLowerCase()) ?? this.fail('unknown table');
         output.push(...every(entry));
         return this.everyColumn(entry, entry.renamed ? entry.alias : table);
       }
@@ -841,7 +841,7 @@ class Translator {
     const alias = this.take('as') ? this.identifier() : undefined;
     const columns = this.is('(') ? this.names() : known?.map(column => column.name);
     if (known?.fts && columns.length === 1 && columns[0] === table) {
-      if (!this.take('values', '(') || this.identifier() !== 'delete-all' || !this.take(')')) this.fail('commande plein texte inconnue');
+      if (!this.take('values', '(') || this.identifier() !== 'delete-all' || !this.take(')')) this.fail('unknown full-text command');
       return `DELETE FROM ${name(table)}`;
     }
     const targets = columns?.map(column => this.schema.column(table, column) ?? 'any');
@@ -992,7 +992,7 @@ CREATE OR REPLACE TRIGGER cv_counted AFTER INSERT ON ${name(table)} FOR EACH ROW
     const column = columns.find(item => item.name === this.peek().text);
     const label = this.identifier();
     const type = this.identifier().toLowerCase();
-    let sql = `${name(label)} ${(columnTypes[type] ?? this.fail('type inconnu'))[0]}`;
+    let sql = `${name(label)} ${(columnTypes[type] ?? this.fail('unknown type'))[0]}`;
     for (;;) {
       if (this.take('constraint')) { sql += ` CONSTRAINT ${name(this.identifier())}`; continue; }
       if (this.take('not', 'null')) { column.notNull = true; sql += ' NOT NULL'; continue; }
@@ -1004,7 +1004,7 @@ CREATE OR REPLACE TRIGGER cv_counted AFTER INSERT ON ${name(table)} FOR EACH ROW
         continue;
       }
       if (this.take('unique')) { sql += ' UNIQUE'; continue; }
-      if (this.take('collate')) { if (this.identifier().toLowerCase() !== 'nocase') this.fail('classement inconnu'); column.nocase = true; continue; }
+      if (this.take('collate')) { if (this.identifier().toLowerCase() !== 'nocase') this.fail('unknown collation'); column.nocase = true; continue; }
       if (this.take('default')) { sql += ` DEFAULT ${this.value(this.is('(') ? this.primary() : this.unary()).sql}`; continue; }
       if (this.take('check')) { sql += ` CHECK (${this.parenthesized(() => this.condition())})`; continue; }
       if (this.is('references')) { this.references(table, [label]); continue; }
@@ -1041,7 +1041,7 @@ CREATE OR REPLACE TRIGGER cv_counted AFTER INSERT ON ${name(table)} FOR EACH ROW
     this.need('on');
     const table = this.table();
     this.take('for', 'each', 'row');
-    const known = this.schema.tables.get(table.toLowerCase()) ?? this.fail('table inconnue');
+    const known = this.schema.tables.get(table.toLowerCase()) ?? this.fail('unknown table');
     this.rows = new Map(['new', 'old'].map(row => [row, { alias: row, columns: known }]));
     this.scope = new Map(this.rows);
     const conditions = [...temporary ? [this.temporary(trigger)] : [], ];

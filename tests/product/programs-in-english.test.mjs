@@ -7,7 +7,10 @@ import { accented, frenchWords, key, readCatalogues, readTexts } from '../../scr
 
 const read = path => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8').replace(/\r/gu, '');
 const files = (...patterns) => patterns.flatMap(pattern => globSync(pattern, { cwd: new URL('../../', import.meta.url) })).map(path => path.replaceAll('\\', '/')).sort();
-const french = text => accented.test(text.replaceAll('…', '')) || frenchWords.test(text);
+/** Mots des pannes et des commandes, que les textes de la page n’ont pas tous. */
+const more = /(?<![\p{L}\d_:/.#"'-])(fonction|inconnue?s?|manquante?|base de|comptes?|arr[eê]t[eé]e?|[eé]chec|serveur|dossier|fichier|sauvegarde|lancer|relancer|taper|donner)(?![\p{L}\d_:/=(-])/iu;
+const worded = text => frenchWords.test(text) || more.test(text);
+const french = text => accented.test(text.replaceAll('…', '')) || worded(text);
 
 /** Ce qu’un script écrit : ses chaînes, sans ses commentaires. Chaque ligne à part ; un accent compte partout, un mot français entre guillemets seulement. */
 export function scriptFaults(path, source) {
@@ -16,7 +19,7 @@ export function scriptFaults(path, source) {
   // Une variable ou une commande porte son propre nom, souvent français : seul le texte autour se lit.
   const prose = line => { let left = line, before; do { before = left; left = left.replace(/\$\([^()]*\)/gu, ' '); } while (left !== before); return left.replace(/\$\{?[\w:]+\}?/gu, ' '); };
   return [...help, ...bare.split('\n').filter(line => !/^\s*#/u.test(line)).map(line => line.replace(/(^|[\s;)}])#\s.*$/u, '$1')).filter(line => accented.test(line)
-    || [...prose(line).matchAll(/'((?:[^']|'')*)'|"((?:[^"\\`]|[\\`].)*)"/gu)].some(([, one, two]) => /\s/u.test((one ?? two).trim()) && frenchWords.test(one ?? two)))].map(line => `${path} : ${line.trim().slice(0, 200)}`);
+    || [...prose(line).matchAll(/'((?:[^']|'')*)'|"((?:[^"\\`]|[\\`].)*)"/gu)].some(([, one, two]) => /\s/u.test((one ?? two).trim()) && worded(one ?? two)))].map(line => `${path} : ${line.trim().slice(0, 200)}`);
 }
 
 /** Ni un message, ni une panne : des identifiants, des lettres, et des noms que la page traduit en les affichant. */
@@ -49,7 +52,7 @@ export function serverFaults(path, source) {
   const faults = new Map();
   const judge = (node, allowed) => {
     const text = words(node);
-    if (text === undefined || /^\s*(SELECT|INSERT|UPDATE|DELETE|WITH|CREATE|ALTER|DROP|item\.)\b/u.test(text) || !(accented.test(text.replaceAll('…', '')) || /\s/u.test(text) && frenchWords.test(text))) return;
+    if (text === undefined || /^\s*(SELECT|INSERT|UPDATE|DELETE|WITH|CREATE|ALTER|DROP|item\.)\b/u.test(text) || !(accented.test(text.replaceAll('…', '')) || /\s/u.test(text) && worded(text))) return;
     if (!allowed(text) && !excused.has(line(node.start))) faults.set(node.start, `${path}:${line(node.start)} ${text.trim().slice(0, 160)}`);
   };
   for (const node of nodes(program)) {

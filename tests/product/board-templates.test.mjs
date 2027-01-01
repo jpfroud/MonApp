@@ -392,17 +392,17 @@ test('un modèle livré arrive dans la langue de qui le pose, et le tableau cré
   assert.equal((await named()).name, 'Bilan d’équipe');
   assert.equal((await named(english)).name, 'Team retrospective');
   assert.equal('translations' in await named(english), false);
-  // Une langue inconnue, ou un nom hérité, donne le français.
+  // Une langue inconnue, ou un nom hérité, donne l’anglais.
   const texts = ({ objects }) => objects.map(({ text }) => text).filter(Boolean);
   for (const language of ['', 'xx', 'EN', 'constructor', '__proto__', '../en']) {
     const unknown = { 'X-Canevif-Language': language };
-    assert.equal((await named(unknown)).name, 'Bilan d’équipe', language);
-    assert.ok(texts((await f.ok(f.owner, path, 'GET', undefined, unknown)).scene).includes('Ce que nous avons appris'), language);
+    assert.equal((await named(unknown)).name, 'Team retrospective', language);
+    assert.ok(texts((await f.ok(f.owner, path, 'GET', undefined, unknown)).scene).includes('What we learned'), language);
   }
   const { board: plain } = await f.ok(f.owner, `${path}/boards`, 'POST', { name: 'Bilan' }, { 'X-Canevif-Language': '__proto__' });
-  const french = await f.open(f.owner, plain.id);
-  await french.live.close();
-  assert.ok(JSON.stringify(french.snapshot).includes('Ce que nous avons appris'));
+  const unspoken = await f.open(f.owner, plain.id);
+  await unspoken.live.close();
+  assert.ok(JSON.stringify(unspoken.snapshot).includes('What we learned'));
   assert.ok(texts((await f.ok(f.owner, path, 'GET', undefined, english)).scene).includes('What we learned'));
   assert.ok(texts((await f.ok(f.owner, path)).scene).includes('Ce que nous avons appris'));
   const { board } = await f.ok(f.owner, `${path}/boards`, 'POST', { name: 'Retro' }, english);

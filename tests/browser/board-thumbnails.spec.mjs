@@ -24,6 +24,8 @@ const places = { zone: [150, 1000], note: [1400, 1000], image: [3500, 350], lien
 
 /** Ce que la miniature montre à chaque endroit du tableau : la couleur posée la plus proche de celle du pixel. */
 const seen = target => target.locator('img').evaluate(async (picture, { palette, places, content }) => {
+  // Firefox refuse de décoder une image paresseuse qui n’a pas commencé à se charger.
+  if (!picture.complete) await new Promise((resolve, reject) => { picture.onload = resolve; picture.onerror = reject; });
   await picture.decode();
   const canvas = document.createElement('canvas');
   const { naturalWidth: width, naturalHeight: height } = picture;

@@ -1324,12 +1324,12 @@ test('relay settings require explicit valid URLs and a shared secret', () => {
   const valid = { CANEVIF_CALL_TURN_URLS: 'turn:[::1]:3478?transport=udp,turns:relay.example.test:5349?transport=tcp',
     CANEVIF_CALL_TURN_SECRET: 'synthetic-turn-shared-secret-for-this-test' };
   assert.equal(callTurnCredentials({}), undefined);
-  assert.throws(() => callTurnCredentials({ CANEVIF_CALL_TURN_URLS: valid.CANEVIF_CALL_TURN_URLS }), /configuration TURN/u);
+  assert.throws(() => callTurnCredentials({ CANEVIF_CALL_TURN_URLS: valid.CANEVIF_CALL_TURN_URLS }), /TURN configuration/u);
   for (const url of ['turn:someone@localhost', 'https://relay.example.test', 'turn:localhost:65536',
     'turns:localhost?transport=udp', 'turn:[aaaa]::', 'turn:localhost?anonymous=1', 'turn:localhost,turn:localhost']) {
-    assert.throws(() => callTurnCredentials({ ...valid, CANEVIF_CALL_TURN_URLS: url }), /configuration TURN/u);
+    assert.throws(() => callTurnCredentials({ ...valid, CANEVIF_CALL_TURN_URLS: url }), /TURN configuration/u);
   }
-  assert.throws(() => callTurnCredentials({ ...valid, CANEVIF_CALL_TURN_SECRET: 'weak' }), /configuration TURN/u);
+  assert.throws(() => callTurnCredentials({ ...valid, CANEVIF_CALL_TURN_SECRET: 'weak' }), /TURN configuration/u);
   const credentials = callTurnCredentials(valid);
   assert.equal(credentials('account', 60_000, 60_998), undefined);
   assert.deepEqual(credentials('account', 60_000, Infinity).parameters.urls, valid.CANEVIF_CALL_TURN_URLS.split(','));

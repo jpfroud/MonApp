@@ -79,7 +79,7 @@ for (const [version, publishedCommit] of published) test(`les règles des membre
   await stop(old);
 
   // Remontée : rien à poser, et les réglages valent encore.
-  assert.match((await base.manage('migrate')).stdout, /déjà à jour/u);
+  assert.match((await base.manage('migrate')).stdout, /already up to date/u);
   const again = await serve(t, base.address(), 'pod-neuf');
   const refused = async (server, status) => {
     assert.equal((await call(server, member, `${path}/spaces`, 'POST', { name: 'Encore' })).status, status);

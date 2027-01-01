@@ -80,7 +80,7 @@ test('OIDC rejects missing, ambiguous or invalid mounted secrets before opening 
   const file = join(dirname(path), 'private-test-file');
   const mounted = { CANEVIF_OIDC_CLIENT_SECRET: undefined, CANEVIF_OIDC_CLIENT_SECRET_FILE: file };
   const refused = error => {
-    assert.match(error.message, /^(?:OIDC |CANEVIF_OIDC_CLIENT_SECRET_FILE : |Connexion d’entreprise : )/u);
+    assert.match(error.message, /^(?:OIDC |CANEVIF_OIDC_CLIENT_SECRET_FILE: |Single sign-on: )/u);
     assert.equal(error.stack.includes('private-test-file'), false);
     assert.equal(error.stack.includes(secret), false);
     assert.equal(error.cause, undefined);
@@ -157,7 +157,7 @@ test('explicit organization SSO startup requires an active provisioned registry,
     const logged = lines.mock.calls.map(({ arguments: [line] }) => line);
     lines.mock.restore();
     assert.equal(logged.length, reason ? 1 : 0, logged.join('\n'));
-    if (reason) assert.ok(logged[0].includes(`organization_sso_${reason} · espace ${organization.id} fermé`), logged[0]);
+    if (reason) assert.ok(logged[0].includes(`organization_sso_${reason} · workspace ${organization.id} closed`), logged[0]);
   }
   await startsClosed('owner_unlinked');
   change(path, db => db.prepare('UPDATE organization_sso_policies SET enforced = 0').run());

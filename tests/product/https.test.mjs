@@ -48,7 +48,7 @@ test('le HTTPS reste éteint sans réglage et refuse un réglage incomplet', () 
   assert.deepEqual(httpsConfig(settings(), path), { name: 'localhost', ownFile: `${path}.https.pem` });
   assert.equal(httpsConfig(settings({ CANEVIF_PUBLIC_ORIGIN: 'https://[::1]:8443' }), path).name, '::1');
   for (const extra of [{ CANEVIF_HTTPS: 'oui' }, { CANEVIF_PUBLIC_ORIGIN: '' }, { CANEVIF_SECURE_COOKIES: '0' }, { CANEVIF_HTTPS_CERT_FILE: '/c' }, { CANEVIF_HTTPS_KEY_FILE: '/k' }]) {
-    assert.throws(() => httpsConfig(settings(extra), path), /^Error: CANEVIF_HTTPS : /u);
+    assert.throws(() => httpsConfig(settings(extra), path), /^Error: CANEVIF_HTTPS: /u);
   }
 });
 
@@ -103,7 +103,7 @@ test('un fichier abîmé, ouvert à d’autres comptes ou trop proche de sa fin 
   if (posix) {
     const link = join(await folder(t), 'lien.pem');
     await symlink(ownFile, link);
-    await assert.rejects(prepareHttps({ name: 'localhost', ownFile: link }), /illisible \(ELOOP\)/u);
+    await assert.rejects(prepareHttps({ name: 'localhost', ownFile: link }), /cannot be read \(ELOOP\)/u);
   }
 });
 
@@ -150,9 +150,9 @@ test('un certificat fourni est repris, relu quand il change, et refusé s’il n
   // Entre l’écriture des deux fichiers, ils ne vont pas ensemble : l’ancien certificat continue.
   await give('localhost');
   const other = await readFile(certFile, 'utf8');
-  await assert.rejects(prepared.check(server), /n’est pas fait pour canevif\.example\.test/u);
+  await assert.rejects(prepared.check(server), /was not made for canevif\.example\.test/u);
   await writeFile(keyFile, first.key);
-  await assert.rejects(prepared.check(server), error => /ne va pas avec sa clé/u.test(error.message) && !error.message.includes(other.slice(30, 60)));
+  await assert.rejects(prepared.check(server), error => /does not match its key/u.test(error.message) && !error.message.includes(other.slice(30, 60)));
   assert.equal((await presented(port)).certificate.fingerprint256, before.certificate.fingerprint256);
   const next = await give('canevif.example.test');
   await prepared.check(server);
@@ -160,7 +160,7 @@ test('un certificat fourni est repris, relu quand il change, et refusé s’il n
   // La fin proche se dit aussi en marche, sans que les fichiers aient changé.
   let now = Date.now();
   const running = await prepareHttps(config, { now: () => now });
-  const warned = () => errors.mock.calls.filter(({ arguments: [line] }) => line.includes('se termine le')).length;
+  const warned = () => errors.mock.calls.filter(({ arguments: [line] }) => line.includes('expires on')).length;
   assert.equal(warned(), 0);
   now += 380 * day;
   await running.check(server);
@@ -168,7 +168,7 @@ test('un certificat fourni est repris, relu quand il change, et refusé s’il n
   // Un remplacement raté ne fait pas taire cet avis.
   const rightKey = await readFile(keyFile, 'utf8');
   await writeFile(keyFile, first.key);
-  await assert.rejects(running.check(server), /ne va pas avec sa clé/u);
+  await assert.rejects(running.check(server), /does not match its key/u);
   assert.equal(warned(), 2);
   await writeFile(keyFile, rightKey);
   // Un fichier illisible un instant, puis revenu tel quel, est relu.
@@ -188,7 +188,7 @@ test('un certificat fourni est repris, relu quand il change, et refusé s’il n
     assert.equal((await presented(port)).certificate.fingerprint256, new X509Certificate(renewed.cert).fingerprint256);
   }
   await rm(keyFile);
-  await assert.rejects(prepareHttps(config), /ne peut pas servir \(ENOENT\)/u);
+  await assert.rejects(prepareHttps(config), /cannot be used \(ENOENT\)/u);
 });
 
 test('le serveur complet : pages, WebSocket, contrôle de santé, protocoles et connexions muettes', { timeout: 60_000 }, async t => {

@@ -678,7 +678,7 @@ test('guest connectors publish one native object and preserve v9 history through
     currentObject: beforeConversion.objects.find(object => object.id === from.objectId), currentFormat: null, target: 'text',
   } });
   assert.equal(attemptedConversion.data.code, 'object_conversion_note_dependencies');
-  assert.match(attemptedConversion.data.message, /connecteur/u);
+  assert.match(attemptedConversion.data.message, /connector/u);
   assert.deepEqual((await f.memberCall('')).data.objects, beforeConversion.objects);
 
   await legacy.next(message => message.type === 'board-changed' && message.revision === createdAt);

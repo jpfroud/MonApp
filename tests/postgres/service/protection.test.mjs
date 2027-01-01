@@ -102,7 +102,7 @@ test('une sauvegarde pg_dump prise pendant le service se restaure ailleurs, à l
 
   const other = await serviceBase(t, { migrated: false });
   await run('pg_restore', ['--no-owner', '--no-privileges', '--exit-on-error', '--single-transaction', '-h', folder, '-U', 'service_proprietaire', '-d', other.name, archive]);
-  assert.match((await other.manage('migrate')).stdout, /Schéma déjà à jour[^]*visitor-options/u, 'les droits du compte de l’application sont redonnés');
+  assert.match((await other.manage('migrate')).stdout, /Schema already up to date[^]*visitor-options/u, 'les droits du compte de l’application sont redonnés');
 
   const print = async name => {
     const tables = await query(name, "SELECT relname AS name FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace ORDER BY relname");

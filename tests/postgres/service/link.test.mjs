@@ -32,9 +32,9 @@ test('un second processus refuse de servir et le dit, puis sert quand le premier
   t.after(() => second.kill('SIGKILL'));
   const [status] = await once(second, 'exit');
   assert.notEqual(status, 0);
-  assert.match(second.said, /Un autre Canevif sert déjà cette base/u);
-  await assert.rejects(base.manage('repair'), /Canevif sert cette base/u, 'une maintenance attend aussi l’arrêt du service');
-  await assert.rejects(base.manage('migrate', '--contract', 'visitor-options'), /ne s’installe que service arrêté/u);
+  assert.match(second.said, /Another Canevif already uses this database/u);
+  await assert.rejects(base.manage('repair'), /Canevif is using this database/u, 'une maintenance attend aussi l’arrêt du service');
+  await assert.rejects(base.manage('migrate', '--contract', 'visitor-options'), /can only be installed while the service is stopped/u);
   apply(sticky());
   store.close();
   const third = createStore(base.address());
@@ -150,7 +150,7 @@ test('un processus coupé pendant qu’un autre a servi s’arrête au lieu de r
   await link.restore();
   const [status] = await stopped;
   assert.equal(status, 1);
-  assert.match(first.said, /Un autre Canevif a servi cette base pendant la coupure/u);
+  assert.match(first.said, /Another Canevif used this database during the interruption/u);
 });
 
 test('coupé d’un seul côté, le service attend que sa propre session rende le verrou, au lieu d’accuser un autre Canevif', { timeout: 60_000 }, async t => {
@@ -193,16 +193,16 @@ test('PostgreSQL arrêté en pleine écriture : une liaison perdue, dite une foi
 test('une protection du schéma coupée ou effacée : ni service, ni migration réussie', { timeout: 60_000 }, async t => {
   const base = await serviceBase(t);
   for (const [damage, repair, message] of [
-    ['ALTER TABLE boards DISABLE TRIGGER board_version_mark_dirty', 'ALTER TABLE boards ENABLE TRIGGER board_version_mark_dirty', /déclencheur board_version_mark_dirty ON boards/u],
+    ['ALTER TABLE boards DISABLE TRIGGER board_version_mark_dirty', 'ALTER TABLE boards ENABLE TRIGGER board_version_mark_dirty', /trigger board_version_mark_dirty ON boards/u],
     ['ALTER TABLE board_objects DISABLE TRIGGER ALL', 'ALTER TABLE board_objects ENABLE TRIGGER ALL', /board_objects/u],
-    ['ALTER FUNCTION board_version_mark_dirty_fn() RENAME TO ailleurs', 'ALTER FUNCTION ailleurs() RENAME TO board_version_mark_dirty_fn', /fonction board_version_mark_dirty_fn|déclencheur board_version_mark_dirty/u],
-    ['ALTER TABLE users ALTER COLUMN name DROP NOT NULL', 'ALTER TABLE users ALTER COLUMN name SET NOT NULL', /colonne obligatoire users\.name/u],
-    ['ALTER TABLE users DROP CONSTRAINT users_email_key', 'ALTER TABLE users ADD UNIQUE (email)', /unicité de users/u],
-    ['ALTER TABLE board_members DROP CONSTRAINT board_members_role_check', "ALTER TABLE board_members ADD CHECK (role IN ('owner', 'editor', 'commenter', 'viewer'))", /contrôle de board_members/u],
+    ['ALTER FUNCTION board_version_mark_dirty_fn() RENAME TO ailleurs', 'ALTER FUNCTION ailleurs() RENAME TO board_version_mark_dirty_fn', /function board_version_mark_dirty_fn|trigger board_version_mark_dirty/u],
+    ['ALTER TABLE users ALTER COLUMN name DROP NOT NULL', 'ALTER TABLE users ALTER COLUMN name SET NOT NULL', /required column users\.name/u],
+    ['ALTER TABLE users DROP CONSTRAINT users_email_key', 'ALTER TABLE users ADD UNIQUE (email)', /unique constraint of users/u],
+    ['ALTER TABLE board_members DROP CONSTRAINT board_members_role_check', "ALTER TABLE board_members ADD CHECK (role IN ('owner', 'editor', 'commenter', 'viewer'))", /check of board_members/u],
   ]) {
     await query(base.name, damage);
     assert.throws(() => createStore(base.address()), error => error.code === 'postgres_schema_incomplete' && message.test(error.message), damage);
-    await assert.rejects(base.manage('migrate'), /a perdu des protections/u);
+    await assert.rejects(base.manage('migrate'), /has lost protections/u);
     await query(base.name, repair);
   }
   createStore(base.address()).close();
@@ -213,7 +213,7 @@ test('une protection du schéma coupée ou effacée : ni service, ni migration r
 test('un contrat installé mais plus étiqueté : le service refuse, ses règles passeraient pour absentes', { timeout: 60_000 }, async t => {
   const base = await serviceBase(t, { contracts: ['organization-sso'] });
   await query(base.name, "DELETE FROM cv_schema WHERE name = 'organization-sso'");
-  assert.throws(() => createStore(base.address()), error => error.code === 'postgres_schema_incomplete' && /étiquette de organization-sso/u.test(error.message));
+  assert.throws(() => createStore(base.address()), error => error.code === 'postgres_schema_incomplete' && /label of organization-sso/u.test(error.message));
 });
 
 test('le schéma change pendant une coupure : le service s’arrête au lieu de garder l’ancien en tête', { timeout: 90_000 }, async t => {

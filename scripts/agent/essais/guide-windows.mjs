@@ -72,7 +72,7 @@ try {
   check('ancienne version : tableau', before?.includes('Gardé'), before);
 
   const said = await play('installer', install, 'OUI\n\n');
-  check('nouvelle version : prête en HTTPS, base vide annoncée, personne n’est désigné sans réponse', await ready(secure) && said.includes('base VIDE') && said.includes('Personne n\'a été désigné'), said);
+  check('nouvelle version : prête en HTTPS, base vide annoncée, personne n’est désigné sans réponse', await ready(secure) && said.includes('EMPTY database') && said.includes('No one was named'), said);
   check('aucun compte d’avant', (await call(secure, 'POST', '/api/auth/login', { body: account })).status === 401);
   const now = await enter(secure, '/api/auth/register', { ...account, name: 'Camille Martin' });
   const { board: fresh } = (await call(secure, 'POST', '/api/boards/import', { headers: now, body: { name: 'PC', objects: [sticky('Écrit ici', 0, 0)] } })).body;
@@ -96,7 +96,7 @@ try {
   for (const [name, given] of [['sur ce PC', address], ['par une adresse du réseau', address.replace('host.docker.internal', docker('network', 'inspect', 'bridge', '--format', '{{(index .IPAM.Config 0).Gateway}}'))]]) {
     await play(`IA ${name} : démarrer`, inside(given + assistant));
     const answered = await play(`IA ${name} : vérifier`, verify);
-    check(`IA ${name} : « L’IA est prête. »`, answered.includes('L’IA est prête.'), answered);
+    check(`IA ${name} : « AI is ready. »`, answered.includes('AI is ready.'), answered);
   }
   check('IA : clé transmise telle quelle', llm.calls.length > 0 && llm.calls.every(({ headers: sent }) => sent.authorization === 'Bearer cle-essai-123'));
   check('données toujours identiques', await read(secure, fresh) === today);

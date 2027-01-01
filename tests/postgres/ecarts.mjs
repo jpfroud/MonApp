@@ -16,7 +16,7 @@ const reasons = [ // Motif, trace attendue dans l’erreur, essais.
       'when SQLite has already undone everything itself, the first error stays',
     ],
   }],
-  ['INSERT OR REPLACE d’une ancienne version, sans équivalent exact ; le produit écrit ON CONFLICT', /REPLACE : écrire ON CONFLICT/u, {
+  ['INSERT OR REPLACE d’une ancienne version, sans équivalent exact ; le produit écrit ON CONFLICT', /REPLACE: write ON CONFLICT/u, {
     'presentation-outline-instructions': [
       'the frame guard also refuses the INSERT OR REPLACE of an older SQLite release',
     ],

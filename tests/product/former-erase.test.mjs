@@ -8,7 +8,7 @@ import test from 'node:test';
 import { sealedName as old } from '../../server/former-name.mjs';
 
 const script = readFileSync(new URL('../../scripts/passage-ancien-nom.sh', import.meta.url), 'utf8');
-const functions = script.slice(0, script.lastIndexOf('\ncase ${1:-} in'));
+const functions = script.slice(0, script.lastIndexOf('\ncase $(action_de'));
 const item = (name, label, spec = {}) => ({ metadata: { name, labels: { 'app.kubernetes.io/name': label } }, spec, status: { readyReplicas: spec.replicas ?? 0 } });
 const pod = more => ({ template: { spec: more } });
 const cards = ['canevif-aaaaaaaaaa', `${old}-postgres-bbbbbbbbbb`], keys = 'canevif-cles-script';
@@ -27,7 +27,7 @@ function erase({ answer = 'EFFACER\n', step = 'passe', oldSize = 0, users = 3, s
   const cluster = `
 declare -A NOTE=([etape]=${step} [base]=oui)
 espace= ESPACE=essai fichier=${folder}/objets.json journal=${folder}/journal
-viser() { :; } ; fini() { return ${backup}; } ; sql() { echo '${users} compte(s), 5 tableau(x)'; }
+viser() { :; } ; fini() { return ${backup}; } ; sql() { echo '${users} account(s), 5 board(s)'; }
 noter() { NOTE[$1]=$2; echo "note $1=$2" >> "$journal"; } ; etat() { echo "\${NOTE[$1]:-}"; }
 a() { case "$*" in 'configmap canevif-passage' | 'cronjob canevif-postgres-sauvegarde') return 0 ;; esac; jq -e --arg g "$1" --arg n "$2" '.[$g] | any(.metadata.name == $n)' "$fichier" > /dev/null; }
 taille_de() { jq -r --arg g "$1" --arg n "$2" '.[$g][] | select(.metadata.name == $n) | .spec.replicas' "$fichier"; }
@@ -76,7 +76,7 @@ test('the former program of the keys stays while a Job still reads it', () => {
 test('a volume that stays is named, and the installation is not declared erased', () => {
   const { status, said, orders } = erase({ stuck: 'oui' });
   assert.equal(status, 1, said);
-  assert.match(said, /est encore là/u);
+  assert.match(said, /is still there/u);
   assert.doesNotMatch(orders, /delete configmap canevif-passage/u);
 });
 
@@ -91,18 +91,18 @@ test('what a failed check left behind does not pass for another program', () => 
 test('a former database that ran after the copy goes only once someone looked at it', () => assert.match(erase({ stopped: 300, env: 'ANCIENNE_VUE=1' }).orders, /etape=efface/u));
 
 for (const [label, given, reason] of [
-  ['no answer', { answer: '' }, /rien n’a été effacé/u],
-  ['another word', { answer: 'effacer\n' }, /rien n’a été effacé/u],
-  ['an unfinished passage or return', { step: 'ouverture' }, /n’est pas terminé/u],
-  ['a passage undone', { step: 'revenu' }, /n’est pas terminé/u],
-  ['the former database still up', { oldSize: 1 }, /ancienne base n’est pas arrêtée/u],
-  ['an empty database', { users: 0 }, /n’a aucun compte/u],
-  ['an incomplete copy', { copied: 1 }, /copie terminée/u],
-  ['a failed backup', { backup: 1 }, /sauvegarde a échoué/u],
-  ['someone else reading a former volume', { pods: [item('lecteur', 'lecteur', { volumes: [{ persistentVolumeClaim: { claimName: `${old}-postgres` } }] })] }, /autre programme/u],
-  ['a former database that ran after the copy', { stopped: 300 }, /a tourné après la copie/u],
-  ['a former database that cannot be read', { stopped: '' }, /n’a pas pu être contrôlée/u],
-  ['a cluster that stops answering', { after: 'a_effacer() { return 1; }' }, /ne répond pas/u],
+  ['no answer', { answer: '' }, /nothing was erased/u],
+  ['another word', { answer: 'effacer\n' }, /nothing was erased/u],
+  ['an unfinished passage or return', { step: 'ouverture' }, /is not finished/u],
+  ['a passage undone', { step: 'revenu' }, /is not finished/u],
+  ['the former database still up', { oldSize: 1 }, /former database is not stopped/u],
+  ['an empty database', { users: 0 }, /has no account/u],
+  ['an incomplete copy', { copied: 1 }, /finished copy/u],
+  ['a failed backup', { backup: 1 }, /backup failed/u],
+  ['someone else reading a former volume', { pods: [item('lecteur', 'lecteur', { volumes: [{ persistentVolumeClaim: { claimName: `${old}-postgres` } }] })] }, /another program/u],
+  ['a former database that ran after the copy', { stopped: 300 }, /ran after the copy/u],
+  ['a former database that cannot be read', { stopped: '' }, /could not be checked/u],
+  ['a cluster that stops answering', { after: 'a_effacer() { return 1; }' }, /does not answer/u],
 ]) test(`${label}: nothing is erased`, () => {
   const { status, said, orders } = erase(given);
   assert.equal(status, 1, said);
@@ -123,5 +123,5 @@ test('two keys that are both empty or unreadable are not the same key', t => {
   };
   assert.equal(answer('a', 'a').status, 0);
   assert.match(answer('a', 'b').stderr, /different/u);
-  assert.match(answer('', '').stderr, /vide/u);
+  assert.match(answer('', '').stderr, /empty/u);
 });

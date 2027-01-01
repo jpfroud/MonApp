@@ -14,7 +14,7 @@ const opened = { CANEVIF_PUBLIC_ORIGIN: headers.Origin, CANEVIF_SECURE_COOKIES: 
 export function call(server, path, { method = 'GET', cookie, body, headers: more } = {}) {
   const data = body === undefined ? undefined : JSON.stringify(body);
   return new Promise((resolve, reject) => {
-    const asked = http.request(server.url + path, { method, agent: false, headers: { ...headers, ...cookie && { Cookie: cookie },
+    const asked = http.request(server.url + path, { method, agent: false, headers: { ...headers, 'X-Canevif-Language': 'fr', ...cookie && { Cookie: cookie },
       ...data !== undefined && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) }, ...more } }, async response => {
       try {
         const chunks = [];

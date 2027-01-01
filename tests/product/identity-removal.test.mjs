@@ -104,7 +104,7 @@ test('un espace à connexion obligatoire demande une preuve fraîche, et son pro
   db.prepare("UPDATE organization_members SET role = 'member' WHERE organization_id = ? AND role = 'owner'").run(organization);
   role.run('owner', organization, user.id);
   await assert.rejects(auth.removeIdentity(own.request, { password }, () => true), { status: 409, code: 'identity_removal_unavailable' });
-  assert.throws(() => manageIdentity(database.path, email, { remove: true }), /se fermerait à tous/u);
+  assert.throws(() => manageIdentity(database.path, email, { remove: true }), /would close to everyone/u);
   await assert.rejects(issuePassword(database.path, email), /--keep-identity/u);
   assert.equal((await issuePassword(database.path, email, { keepIdentity: true })).keptIdentities, 1);
   role.run('member', organization, user.id);
@@ -122,7 +122,7 @@ test('le mot de passe provisoire de l’exploitation retire l’identité associ
 test('une adresse non prouvée se libère : sa propriétaire entre par l’organisation, l’autre compte garde son contenu', async t => {
   const { store, auth, own, user, email, password, database } = await stored(t);
   assert.equal(store.unprovenAddresses.count(), 0, 'un compte associé ne figure pas dans la liste');
-  assert.throws(() => manageAddresses(database.path, { email, release: true }), /commande identity/u);
+  assert.throws(() => manageAddresses(database.path, { email, release: true }), /identity command/u);
   await auth.removeIdentity(own.request, { password });
   assert.deepEqual(manageAddresses(database.path).accounts.map(({ id }) => id), [user.id]);
   const claims = { issuer, subject: randomUUID(), verifiedAt: Date.now(), email, emailVerified: true, name: 'Vraie personne' };

@@ -49,7 +49,7 @@ test('l’inscription fermée refuse tout nouveau compte sans rien dire de l’a
 
   // Sur une installation déjà fermée, l’exploitant crée ce compte depuis le serveur.
   const { stdout } = await run(process.execPath, [command, 'password', '--db', database.path, '--email', 'secours-2@example.test', '--create', 'Secours 2']);
-  const [, password] = /une seule fois : (\S+)/u.exec(stdout);
+  const [, password] = /only once: (\S+)/u.exec(stdout);
   assert.equal((await request(app.url, '/api/auth/login', { method: 'POST', body: { email: 'secours-2@example.test', password } })).status, 200);
 });
 
@@ -72,12 +72,12 @@ test('un mot de passe provisoire remplace l’ancien, ferme les sessions et le d
   assert.equal(login.status, 200);
   assert.equal((await request(app.url, `/api/boards/${board.id}`, { cookie: login.cookie })).status, 200);
 
-  await assert.rejects(issuePassword(database.path, 'absente@example.test'), /Aucun compte/u);
-  await assert.rejects(issuePassword(database.path, person.email, { create: 'Doublon' }), /déjà cette adresse/u);
+  await assert.rejects(issuePassword(database.path, 'absente@example.test'), /No account/u);
+  await assert.rejects(issuePassword(database.path, person.email, { create: 'Doublon' }), /already uses this address/u);
   const db = new DatabaseSync(database.path);
   db.prepare("UPDATE users SET password_hash = '!' || password_hash WHERE id = ?").run(other.id);
   db.close();
-  await assert.rejects(issuePassword(database.path, other.email), /se connecte par l’organisation/u);
+  await assert.rejects(issuePassword(database.path, other.email), /signs in through the organization/u);
   await assert.rejects(run(process.execPath, [command, 'password']), ({ code, stderr }) => code === 2 && stderr.includes('Usage'));
 });
 
@@ -112,9 +112,9 @@ test('un compte SSO né avant l’import est rattaché par son identité, puis l
   const stranger = randomUUID();
   db.prepare('INSERT INTO users (id, name, email, password_hash) VALUES (?, ?, ?, ?)').run(stranger, 'Sans SSO', 'avant-import@example.test', '!x:y');
   for (const id of [stranger, fixtureId('compte', 3)]) {
-    assert.throws(() => attachDirectoryAccounts(database.path, directory, { apply: true, accountIds: [early.id, id] }), /Rien n’a été rattaché/u);
+    assert.throws(() => attachDirectoryAccounts(database.path, directory, { apply: true, accountIds: [early.id, id] }), /Nothing was attached/u);
   }
-  assert.throws(() => attachDirectoryAccounts(database.path, { ...directory, organizationId: fixtureId('espace', 1) }, { apply: true }), /identifiant/u);
+  assert.throws(() => attachDirectoryAccounts(database.path, { ...directory, organizationId: fixtureId('espace', 1) }, { apply: true }), /identifier/u);
   assert.equal(db.prepare('SELECT count(*) AS n FROM scim_directory_users WHERE user_id IN (?, ?)').get(early.id, rescue.id).n, 0);
 
   // Un propriétaire d’espace ne part pas avec les autres : suspendu, il laisserait l’espace sans personne pour l’administrer.

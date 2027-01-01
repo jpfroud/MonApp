@@ -92,15 +92,15 @@ test('compose : refuse sans rien écrire un passage défait, une base aux clés 
   for (const mark of ['.retour', '.copie-en-cours']) {
     const root = volumes(t);
     writeFileSync(join(root, 'service', mark), '');
-    await assert.rejects(inVolumes(root, modern), /passage défait/u);
+    await assert.rejects(inVolumes(root, modern), /move that was undone/u);
     assert.deepEqual(Object.keys(files(root)), [`service/${mark}`]);
   }
   const former = volumes(t);
   writeFileSync(join(former, 'schema/ca.crt'), 'autorité');
-  await assert.rejects(inVolumes(former, modern), /ancien nom/u);
+  await assert.rejects(inVolumes(former, modern), /former name/u);
   assert.deepEqual(Object.keys(files(former)), ['schema/ca.crt']);
   const old = volumes(t);
-  await assert.rejects(inVolumes(old, { cpuinfo: 'flags\t\t: fpu sse4_2 avx avx512f\n' }), /avx2.*version précédente/u);
+  await assert.rejects(inVolumes(old, { cpuinfo: 'flags\t\t: fpu sse4_2 avx avx512f\n' }), /avx2.*previous version/u);
   assert.deepEqual(files(old), {});
   assert.deepEqual(missingFromProcessor(modern.cpuinfo), []);
   assert.equal(missingFromProcessor('').length, 7);
@@ -140,6 +140,6 @@ test('Kubernetes : crée chaque Secret, garde ceux qui existent, insiste sur une
   await play({ CANEVIF_CERTIFICAT: 'cluster' });
   assert.deepEqual([...kept.keys()], ['canevif-base', 'canevif-cles'], 'sur OpenShift, le certificat vient du cluster');
   trouble = [403];
-  await assert.rejects(play({}), /canevif-base refusé par le cluster : 403/u);
+  await assert.rejects(play({}), /canevif-base refused by the cluster: 403/u);
   await assert.rejects(play({ CANEVIF_PROJET: '../autre' }), /CANEVIF_PROJET/u);
 });

@@ -34,7 +34,7 @@ test('closed activity history is paged and readable without exposing other ballo
     const headers = { Cookie: actor.cookie, ...(pin && { 'X-Canevif-Account': pin }) };
     if (body) headers['Content-Type'] = 'application/json';
     const response = await fetch(`${app.url}${path}`, {
-      method: body ? 'POST' : 'GET', headers, body: body && JSON.stringify(body), signal: AbortSignal.timeout(5_000),
+      method: body ? 'POST' : 'GET', headers: { 'X-Canevif-Language': 'fr', ...headers }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(5_000),
     });
     assert.equal(response.headers.get('Cache-Control'), 'no-store');
     return { status: response.status, data: await response.json() };

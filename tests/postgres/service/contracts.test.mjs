@@ -41,7 +41,7 @@ test('la réparation remet les protections de l’administration générale et f
   const board = store.createBoard(user.id, 'Intégré');
   store.close();
   const session = () => sql('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)', [randomUUID(), user.id, Date.now() + 3_600_000]);
-  assert.match((await base.manage('repair')).stdout, /^Rien à réparer/u);
+  assert.match((await base.manage('repair')).stdout, /^Nothing to repair/u);
 
   await sql(`DROP TRIGGER application_suspended_account_session ON sessions; ALTER TABLE application_account_suspensions DISABLE TRIGGER application_suspended_account_grants;
     CREATE OR REPLACE FUNCTION application_visitor_link_ceiling_fn() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END'`);
@@ -53,13 +53,13 @@ test('la réparation remet les protections de l’administration générale et f
   await sql('INSERT INTO application_account_suspensions (user_id, suspended_at) VALUES ($1, $2)', [user.id, now]);
   await session();
 
-  assert.match((await base.manage('repair')).stdout, /remises en place/u);
+  assert.match((await base.manage('repair')).stdout, /put back/u);
   createStore(base.address()).close();
   assert.deepEqual(await sql('SELECT digest, reason FROM board_live_embeds'), [{ digest: null, reason: 'owner_suspended' }]);
   assert.deepEqual(await sql('SELECT user_id, suspended_at::float8 AS at FROM application_account_suspensions'), [{ user_id: user.id, at: now }]);
   assert.deepEqual(await sql('SELECT 1 FROM sessions'), []);
   await assert.rejects(session(), new RegExp(`${sealedName}_account_suspended`, 'u'));
-  assert.match((await base.manage('repair')).stdout, /^Rien à réparer/u);
+  assert.match((await base.manage('repair')).stdout, /^Nothing to repair/u);
   assert.equal((await sql("SELECT 1 FROM application_audit WHERE type = 'application.contract.repaired'")).length, 1);
 
   // Remis à la main : le schéma est entier, le tableau intégré ne doit pas rester public.
@@ -68,14 +68,14 @@ test('la réparation remet les protections de l’administration générale et f
   await sql('INSERT INTO application_account_suspensions (user_id, suspended_at) VALUES ($1, $2)', [user.id, now]);
   await sql('ALTER TABLE application_account_suspensions ENABLE TRIGGER application_suspended_account_grants');
   createStore(base.address()).close();
-  assert.equal((await base.manage('repair')).stdout, 'Accès de comptes suspendus fermés : 1.\n');
+  assert.equal((await base.manage('repair')).stdout, 'Access of suspended accounts closed: 1.\n');
   assert.deepEqual(await sql('SELECT digest, reason FROM board_live_embeds'), [{ digest: null, reason: 'owner_suspended' }]);
 
   // Même nom, même fonction, autre portée : une protection vidée se voit et se remet.
   for (const changed of ['BEFORE INSERT ON sessions FOR EACH ROW WHEN (false)', 'BEFORE UPDATE ON sessions FOR EACH ROW', 'AFTER INSERT ON sessions FOR EACH ROW']) {
     await sql(`DROP TRIGGER application_suspended_account_session ON sessions; CREATE TRIGGER application_suspended_account_session ${changed} EXECUTE FUNCTION application_suspended_account_session_fn()`);
     assert.throws(() => createStore(base.address()), { code: 'postgres_schema_incomplete' }, changed);
-    assert.match((await base.manage('repair')).stdout, /remises en place/u);
+    assert.match((await base.manage('repair')).stdout, /put back/u);
     await assert.rejects(session(), new RegExp(`${sealedName}_account_suspended`, 'u'));
   }
 
@@ -86,7 +86,7 @@ test('la réparation remet les protections de l’administration générale et f
   await sql('ALTER TABLE boards ALTER COLUMN name SET NOT NULL; DROP TABLE application_audit');
   await assert.rejects(base.manage('repair'), { stderr: /application_audit/u });
   const bare = await serviceBase(t);
-  await assert.rejects(bare.manage('repair'), { stderr: /pas installée/u });
+  await assert.rejects(bare.manage('repair'), { stderr: /not installed/u });
   await query(bare.name, "ALTER TABLE boards ALTER COLUMN name DROP NOT NULL");
   await assert.rejects(bare.manage('repair'), { stderr: /boards\.name/u });
 });
@@ -102,7 +102,7 @@ test('le contrat des réactions ne se pose pas sur une réaction restée après 
   await query(base.name, 'INSERT INTO board_sticky_reactions (board_id, object_id, created_revision, user_id, kind) VALUES ($1, $2, 1, $3, $4)', [board.id, note, user.id, 'love']);
   // Les protections de la base l’empêchent ; une base abîmée à la main peut le contenir.
   await query(base.name, 'SET session_replication_role = replica; UPDATE board_objects SET created_revision = 2');
-  await assert.rejects(base.manage('migrate', '--contract', 'sticky-reaction-counters'), { stderr: /note qui n’existe plus/u });
+  await assert.rejects(base.manage('migrate', '--contract', 'sticky-reaction-counters'), { stderr: /note that no longer exists/u });
   assert.deepEqual(await query(base.name, "SELECT 1 FROM cv_schema WHERE name = 'sticky-reaction-counters'"), []);
   await query(base.name, 'SET session_replication_role = replica; UPDATE board_objects SET created_revision = 1');
   await base.manage('migrate', '--contract', 'sticky-reaction-counters');

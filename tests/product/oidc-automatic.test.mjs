@@ -93,7 +93,7 @@ test('automatic login is opt-in and requires the complete secure OIDC configurat
   for (const value of ['', 'true', ' 1', '2']) {
     assert.throws(() => oidcOptions({ CANEVIF_OIDC_AUTO_LOGIN: value }, true), /AUTO_LOGIN/);
   }
-  assert.throws(() => oidcOptions({ CANEVIF_OIDC_AUTO_LOGIN: '1' }, true), /Connexion d’entreprise : il faut ensemble/u);
+  assert.throws(() => oidcOptions({ CANEVIF_OIDC_AUTO_LOGIN: '1' }, true), /Single sign-on: these are all needed together/u);
 });
 
 test('one live flow, one account, no password, and the same subject survives changed claims', async t => {

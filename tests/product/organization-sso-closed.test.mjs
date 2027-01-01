@@ -106,7 +106,7 @@ test('an unlinked or missing owner closes the space too; an unreadable identity 
   assert.throws(() => f.store.organizations.listSpaces(f.closed.id, f.member.id, f.verified(f.member)), denied);
   for (const reason of ['owner_suspended', 'owner_unlinked', 'owner_missing']) {
     const line = closedOrganizationReport({ organizationId: f.closed.id, reason });
-    assert.match(line, new RegExp(`organization_sso_${reason} · espace ${f.closed.id} fermé`, 'u'));
+    assert.match(line, new RegExp(`organization_sso_${reason} · workspace ${f.closed.id} closed`, 'u'));
     assert.doesNotMatch(line, /undefined|\n|Atelier|Nour/u);
   }
   f.db.exec('PRAGMA foreign_keys = OFF; DROP TABLE oidc_identities;');

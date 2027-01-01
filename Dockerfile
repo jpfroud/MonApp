@@ -27,7 +27,7 @@ FROM runtime-dependencies AS runtime-artifact
 COPY --from=build /opt/canevif/dist ./dist
 COPY server ./server
 # L’anglais des refus, pour un programme qui appelle l’API et pour les commandes : server/english.mjs.
-COPY src/i18n/en/*.json ./src/i18n/en/
+COPY src/i18n/en ./src/i18n/en
 COPY scripts/prepare-organization-sso.mjs scripts/container-healthcheck.mjs scripts/container-storage.mjs ./scripts/
 COPY LICENSE ./
 COPY scripts/build-record.mjs /tmp/canevif-build-record.mjs

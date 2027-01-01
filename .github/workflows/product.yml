@@ -81,7 +81,7 @@ jobs:
           path: |
             dist/
             server/
-            src/i18n/en/*.json
+            src/i18n/en/
             package.json
             pnpm-lock.yaml
             pnpm-workspace.yaml
@@ -107,7 +107,7 @@ jobs:
       - name: Vérifier le contenu de livraison
         run: |
           manifest=.local/build-record/sha256.txt
-          for file in dist/index.html server/index.mjs server/postgres/manage.mjs package.json pnpm-lock.yaml pnpm-workspace.yaml .local/build-record/sbom.json .local/build-record/build.json; do
+          for file in dist/index.html server/index.mjs server/postgres/manage.mjs src/i18n/en/server.json package.json pnpm-lock.yaml pnpm-workspace.yaml .local/build-record/sbom.json .local/build-record/build.json; do
             test -f "$file"
             awk -v path="$file" 'substr($0, 67) == path { count++ } END { exit count != 1 }' "$manifest"
           done

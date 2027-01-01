@@ -579,6 +579,6 @@ test('un refus traverse les fils avec son code, ses champs et sa phrase à tradu
 test('le nombre de postes se règle, et un fichier SQLite n’en a pas', () => {
   assert.equal(deskCount({ CANEVIF_BOARD_DESKS: '0' }), 0);
   assert.ok(deskCount({}) >= 2);
-  assert.throws(() => deskCount({ CANEVIF_BOARD_DESKS: '99' }), /0 à 8/u);
+  assert.throws(() => deskCount({ CANEVIF_BOARD_DESKS: '99' }), /0 to 8/u);
   assert.equal(deskOptions([{ clock() {} }]), undefined, 'un essai qui prête ses fonctions reste sur place');
 });

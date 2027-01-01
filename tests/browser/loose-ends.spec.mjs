@@ -113,12 +113,11 @@ test('la miniature de l’accueil suit une étape masquée', async ({ page }) =>
   const { id } = await openBoard(page, [zone, make('sticky', 'Quarante-deux', -200, -100, 160, 160, { frameParentId: zone.id })]);
   const plan = await planBoard(page, id, [zone]);
   const thumbnail = page.locator('.board-thumbnail').first();
-  const picture = () => thumbnail.locator('img').evaluate(async image => {
-    // La miniature neuve peut prendre la place de l’ancienne pendant le décodage, que Firefox refuse alors : celle-là se décode à son tour.
-    for (let source; source !== image.src;) {
-      source = image.src;
-      try { await image.decode(); } catch (error) { if (source === image.src) throw error; }
-    }
+  const picture = () => page.evaluate(async () => {
+    // Firefox refuse de décoder une image paresseuse qui n’a pas commencé à se charger, comme celle qui vient de remplacer l’ancienne.
+    let image;
+    while (!(image = document.querySelector('.board-thumbnail img'))?.complete) await new Promise(requestAnimationFrame);
+    await image.decode();
     const canvas = Object.assign(document.createElement('canvas'), { width: 120, height: 75 });
     canvas.getContext('2d').drawImage(image, 0, 0, 120, 75);
     return canvas.toDataURL();

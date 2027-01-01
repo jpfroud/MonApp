@@ -172,7 +172,7 @@ describe('relais entre pods', { concurrency: 4 }, () => {
     const pod = (name, current, accepted) => serve(t, base.address(), name, { CANEVIF_KEYS: keyFolder(current, accepted) });
     let latest = await pod('pod-a', old);
     const differs = async starting => assert.rejects(starting, error => {
-      assert.match(error.message, /CANEVIF_KEYS : ce pod n’a pas la même clé que pod-[a-z0-9]+\./u);
+      assert.match(error.message, /CANEVIF_KEYS: this pod does not have the same key as pod-[a-z0-9]+\./u);
       for (const secret of [old, next, other]) assert.ok(!error.message.includes(secret.slice(0, 12)));
       return true;
     });

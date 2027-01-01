@@ -96,7 +96,7 @@ async function servedApart() {
   };
   await put('servie', ['bash', '-c', 'touch -r /v/userdata/global/pg_control /v/userdata/date-essai && touch /v/userdata/global/pg_control']);
   const refused = await play(current, ['-EffacerAncienNom'], 'EFFACER\n');
-  check('ancienne base qui a servi après la copie : refusé, et la suite est dite', refused.status === 1 && refused.text.includes('a changé après le passage') && refused.text.includes(middle ? 'Les laisser : ils ne gênent pas' : '-Retour jusqu\'au bout'), refused.text);
+  check('ancienne base qui a servi après la copie : refusé, et la suite est dite', refused.status === 1 && refused.text.includes('changed after the move') && refused.text.includes(middle ? 'Leave them: they do not get in the way' : '-Rollback to the end'), refused.text);
   only('après ce refus : tout est là', planned);
   // Déjà passée par une version au nouveau nom, l’installation ne revient plus à l’ancienne : le refus reste, et rien ne part. L’essai remet la date.
   if (middle) return await put('remise', ['bash', '-c', 'touch -r /v/userdata/date-essai /v/userdata/global/pg_control && rm /v/userdata/date-essai']);
@@ -128,17 +128,17 @@ patches:
   kept.push(await board('Depuis le passage'));
   await done('retour', ['revenir'], 'OUI\n');
   await whole('retour');
-  await refused('ancienne version en service', /rien n’a été effacé/u, 'EFFACER\n');
+  await refused('ancienne version en service', /nothing was erased/iu, 'EFFACER\n');
   // Comme le script le demande, avant un nouveau passage : la personne efface elle-même les nouveaux volumes.
   kube('-n', space, 'delete', 'pvc', ...volumes.map(name => name.replace(sealedName, 'canevif')));
   await done('second passage', ['passer', overlay]);
   await whole('second passage');
-  for (const answer of ['', 'effacer\n', 'OUI\n']) await refused(`sans l’accord exact (« ${answer.trim()} »)`, /Taper EFFACER|rien n’a été effacé/u, answer);
+  for (const answer of ['', 'effacer\n', 'OUI\n']) await refused(`sans l’accord exact (« ${answer.trim()} »)`, /Type ERASE|nothing was erased/iu, answer);
   kube('-n', space, 'scale', `statefulset/${sealedName}-postgres`, '--replicas=1');
-  await refused('ancienne base relancée', /ancienne base n’est pas arrêtée/u, 'EFFACER\n');
+  await refused('ancienne base relancée', /former database is not stopped/u, 'EFFACER\n');
   kube('-n', space, 'scale', `statefulset/${sealedName}-postgres`, '--replicas=0');
   for (let i = 0; i < 90 && quiet('-n', space, 'get', 'pod', `${sealedName}-postgres-0`, '--ignore-not-found', '-o', 'name'); i += 1) await delay(1000);
-  await refused('ancienne base qui a servi après la copie', /a tourné après la copie[^]*ANCIENNE_VUE=1/u, 'EFFACER\n');
+  await refused('ancienne base qui a servi après la copie', /ran after the copy[^]*ANCIENNE_VUE=1/u, 'EFFACER\n');
   note('réponse', await done('effacement accepté', ['effacer'], 'EFFACER\n', { ANCIENNE_VUE: '1' }));
   for (let i = 0; i < 60 && left().length; i += 1) await delay(1000);
   only('après l’effacement : plus aucun objet à l’ancien nom', []);
@@ -171,7 +171,7 @@ try {
   if (!several) await servedApart();
   for (const answer of ['', 'effacer\n', 'OUI\n']) {
     const refused = await play(current, ['-EffacerAncienNom'], answer);
-    check(`effacement sans l’accord exact (« ${answer.trim()} ») : refusé`, refused.status === 1 && refused.text.includes('Rien n\'a été effacé') && refused.text.includes(`volume ${sealedName}-postgres`), refused.text);
+    check(`effacement sans l’accord exact (« ${answer.trim()} ») : refusé`, refused.status === 1 && refused.text.includes('Nothing was erased') && refused.text.includes(`volume ${sealedName}-postgres`), refused.text);
   }
   only('après un refus : tout est là', planned);
   let missed = 0, over = false;
@@ -194,13 +194,13 @@ try {
     await updated('puis de nouveau la nouvelle', current, ['-Retour']);
   } else {
     const back = await play(current, ['-Retour']);
-    check('le retour à la dixième se refuse, et rien ne change', back.status === 1 && back.text.includes('Aucune version d\'avant'), back.text);
+    check('le retour à la dixième se refuse, et rien ne change', back.status === 1 && back.text.includes('No previous version'), back.text);
   }
   await updated('relancé après l’effacement', current);
   only('toujours aucun objet à l’ancien nom', []);
   await whole('relancé');
   const nothing = await play(current, ['-EffacerAncienNom']);
-  check('rien à effacer : dit, sans question', nothing.status === 0 && nothing.text.includes('rien à effacer'), nothing.text);
+  check('rien à effacer : dit, sans question', nothing.status === 0 && nothing.text.includes('nothing to erase'), nothing.text);
   }
 } finally {
   clearInterval(opening);

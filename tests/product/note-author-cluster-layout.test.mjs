@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { planNoteAuthorClusters } from '../../server/note-author-cluster-layout.mjs';
+import { planNoteAuthorClusters as planNoteAuthorClustersSpoken } from '../../server/note-author-cluster-layout.mjs';
+import { withPageLanguage } from '../../server/board-words.mjs';
+
+// Comme une page en français.
+const planNoteAuthorClusters = (...given) => withPageLanguage('fr', () => planNoteAuthorClustersSpoken(...given));
 
 const requestId = 'author-cluster-recipe';
 const sticky = (id, fields = {}) => ({ id, type: 'sticky', x: 10, y: 12, w: 110, h: 80, ...fields });

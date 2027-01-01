@@ -362,9 +362,9 @@ test('invalid callbacks share one public result and prevent replay, expiry and r
 test('OIDC is opt-in, HTTPS-only and refuses unsupported or redirected provider metadata', { timeout: 15_000 }, async (t) => {
   assert.equal(oidcOptions({}, false), null);
   assert.throws(() => oidcOptions(environment, false), /CANEVIF_SECURE_COOKIES/);
-  assert.throws(() => oidcOptions({ ...environment, CANEVIF_OIDC_ISSUER: issuer.replace('https', 'http') }, true), /https:\/\/ complètes/);
-  assert.throws(() => oidcOptions({ ...environment, CANEVIF_PUBLIC_ORIGIN: origin + '/any-path' }, true), /CANEVIF_PUBLIC_ORIGIN n’a pas de chemin/);
-  assert.throws(() => oidcOptions({ ...environment, CANEVIF_OIDC_ISSUER: issuer + '/.well-known/openid-configuration' }, true), /CANEVIF_OIDC_ISSUER est l’identifiant/);
+  assert.throws(() => oidcOptions({ ...environment, CANEVIF_OIDC_ISSUER: issuer.replace('https', 'http') }, true), /complete https:\/\//);
+  assert.throws(() => oidcOptions({ ...environment, CANEVIF_PUBLIC_ORIGIN: origin + '/any-path' }, true), /CANEVIF_PUBLIC_ORIGIN has no path/);
+  assert.throws(() => oidcOptions({ ...environment, CANEVIF_OIDC_ISSUER: issuer + '/.well-known/openid-configuration' }, true), /CANEVIF_OIDC_ISSUER is the identifier/);
   const currentMode = process.env.NODE_ENV;
   process.env.NODE_ENV = 'production';
   try {

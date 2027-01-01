@@ -49,9 +49,9 @@ test('un programme qui appelle l’API sans dire sa langue lit de l’anglais, e
 
 test('les catalogues anglais partent avec le serveur', () => {
   const read = path => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
-  assert.match(read('Dockerfile'), /^COPY src\/i18n\/en\/\*\.json \.\/src\/i18n\/en\/$/mu);
+  assert.match(read('Dockerfile'), /^COPY src\/i18n\/en \.\/src\/i18n\/en$/mu);
   assert.ok(readdirSync(new URL('../../src/i18n/en/', import.meta.url)).includes('server.json'));
-  assert.match(read('.github/workflows/product.yml'), /^ +src\/i18n\/en\/\*\.json\r?$/mu);
+  assert.match(read('.github/workflows/product.yml'), /^ +src\/i18n\/en\/\r?$/mu);
 });
 
 test('ce qui s’affiche avant la langue est en anglais, ou dans les deux langues', () => {
