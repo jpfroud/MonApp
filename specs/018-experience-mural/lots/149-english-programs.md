@@ -18,6 +18,10 @@
 
 `loose-ends.spec.mjs:111` failed once on `main`: “Invalid image request” while decoding a thumbnail. The suspected cause, an image replaced during its decoding, is wrong: Firefox decodes it anyway, 25 times out of 25, even removed from the page. **The cause: Firefox refuses to decode an image with `loading="lazy"` that has not started to load**, 25 times out of 25. Coming back to the home page places a new thumbnail, and the test could ask for it too early. The test now waits for the image to be loaded, then decodes it, and still fails on a damaged image. `board-thumbnails.spec.mjs` had the same weakness.
 
+## A result that could hide another
+
+Two pairs of server tests have the same file name in two folders: `pod-relay` and `pod-rights`. When both fell in the same part of the CI, the second result replaced the first, so a failure could go unseen. This is older than this batch. In the full run of the frozen commit, one of the two `pod-relay` results was hidden this way. Played one by one, the four files pass: 17, 15, 20 and 27 tests. Each result now has its own name.
+
 ## Decisions made autonomously
 
 In the [decision log](../../../docs/interne/decisions.md), A-149.1 to A-149.7.
