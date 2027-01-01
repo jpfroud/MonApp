@@ -173,7 +173,7 @@ The backup is made while the service runs. Also copy `visitor-link-key`, from th
 
 ### On Windows, installed by `canevif.ps1`
 
-`-Sauvegarder` copies the database and the key, `-Restaurer` puts them back: [guide](installation.md#windows-with-docker). The `docker compose` commands below do not apply to this installation: run from the ZIP folder, they would target another project, without saying so.
+`-Backup` copies the database and the key, `-Restore` puts them back: [guide](installation.md#windows-with-docker). The `docker compose` commands below do not apply to this installation: run from the ZIP folder, they would target another project, without saying so.
 
 ### With Compose
 

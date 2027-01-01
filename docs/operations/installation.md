@@ -2,6 +2,8 @@
 
 [Français](installation.fr.md)
 
+Since 1.0.12, the scripts write in English. Their former French answers and options (`OUI`, `-MettreAJour`, `-Retour`…) still work.
+
 Version @NUMERO@, commit `@COMMIT@`.
 
 - [With one command, on Windows](#with-one-command-on-windows): install, or update
@@ -25,16 +27,16 @@ irm https://github.com/jpfroud/canevif/releases/latest/download/installer.ps1 | 
 
 It downloads the latest version into the `Canevif` folder of your Windows account, compares the ZIP’s checksum with the published one, and stops if they differ. **It worked** when “is ready” appears, followed by the address. If a step fails, the previous version serves again, and the script says why. If it cannot bring everything back, it says so and waits for your approval: [what to answer](#if-the-kubernetes-script-asks-a-question).
 
-**“Windows is still refusing access to a file”**: nothing to do. Another program, most often the antivirus, is examining what has just been written. The script waits 20 seconds at most; for the version’s files, it then finishes another way. If it stops anyway: wait a few minutes, then run the same command again. Leave the antivirus on. **If `-MettreAJour` stops this way from 1.0.9 or earlier** (“Access to the path… is denied”, or « L’accès au chemin… est refusé »), use the line to paste: it carries the fix.
+**“Windows still refuses access to a file”**: nothing to do. Another program, most often the antivirus, is examining what has just been written. The script waits 20 seconds at most; for the version’s files, it then finishes another way. If it stops anyway: wait a few minutes, then run the same command again. Leave the antivirus on. **If `-MettreAJour` stops this way from 1.0.9 or earlier** (“Access to the path… is denied”, or « L’accès au chemin… est refusé »), use the line to paste: it carries the fix.
 
 **The next times**, the same line, or, from the `Canevif\canevif-@NUMERO@` folder:
 
 | Installed with | Download the latest version and install it |
 |---|---|
-| Docker | `powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -MettreAJour` |
-| Kubernetes, on one or several pods | `powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -MettreAJour` |
+| Docker | `powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Update` |
+| Kubernetes, on one or several pods | `powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Update` |
 
-`-MettreAJour` takes only numbered, published and checked versions, never an older one. If already up to date, it says so and changes nothing. **The one from a version before 1.0.0 does not see 1.0.0**: use the line to paste. That line always downloads the whole package; `-MettreAJour`, only if there is something new.
+`-Update` takes only numbered, published and checked versions, never an older one. If already up to date, it says so and changes nothing. **The one from a version before 1.0.0 does not see 1.0.0**: use the line to paste. That line always downloads the whole package; `-Update`, only if there is something new.
 
 **The processor** must be recent: Intel Core since 2013, AMD since 2015 ([x86-64-v3](postgresql.md#required-processor)). The script checks it before stopping the version in place.
 
@@ -60,13 +62,13 @@ Then run **the same option as at installation**. A different option creates one 
 
 | Your address | Update |
 |---|---|
-| Kubernetes on several pods, `https://localhost:8445` | `powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -PlusieursPods` |
+| Kubernetes on several pods, `https://localhost:8445` | `powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -MultiplePods` |
 | Kubernetes on a single pod, often `https://localhost:8444` | `powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1` |
 | Docker, `https://localhost:8443` | `powershell -ExecutionPolicy Bypass -File .\canevif.ps1` |
 
 - **Do not give `-Port` again**: the script reuses your installation’s port.
 - **A page left open** asks to be reloaded, then to sign in again. A member gets back the text they had not sent.
-- **Roll back**: the same command with `-Retour`, **from this folder**. The script of an older version does not know this one.
+- **Roll back**: the same command with `-Rollback`, **from this folder**. The script of an older version does not know this one.
 - **Keep this folder.** The previous version’s folder can go once the update has succeeded, **unless it contains `cle-ia.txt`**: Canevif still reads the AI key there, and does not restart without it.
 - **Space**: from `4b48470` or `aa058e7`, the old volumes stay next to the new ones. Do not erase anything as long as a rollback is being considered. [Erase them later](passage-ancien-nom.md#erase-what-remains-of-the-old-name), with a command made for that.
 
@@ -76,15 +78,15 @@ Then run **the same option as at installation**. A different option creates one 
 |---|---|---|---|
 | For | Trying Canevif. **Start here** | Trying the Kubernetes installation | A shared service |
 | Command | `canevif.ps1` | `canevif-kubernetes.ps1` | `oc apply -k` |
-| Address | `https://localhost:8443` | `https://localhost:8444` recommended; `8445` with `-PlusieursPods` | Yours |
-| Data | `canevif-app_…` volumes | `canevif` namespace of the cluster, or `canevif-pods` with `-PlusieursPods` | The project’s volumes |
-| Rollback to the previous version | `canevif.ps1 -Retour` | `canevif-kubernetes.ps1 -Retour`, with `-PlusieursPods` if you had used it | [Put the previous image back](#roll-back-to-the-previous-version) |
+| Address | `https://localhost:8443` | `https://localhost:8444` recommended; `8445` with `-MultiplePods` | Yours |
+| Data | `canevif-app_…` volumes | `canevif` namespace of the cluster, or `canevif-pods` with `-MultiplePods` | The project’s volumes |
+| Rollback to the previous version | `canevif.ps1 -Rollback` | `canevif-kubernetes.ps1 -Rollback`, with `-MultiplePods` if you had used it | [Put the previous image back](#roll-back-to-the-previous-version) |
 
 **Rules for the agent doing the installation:**
 
-1. Do not delete any volume, namespace or project, even if it looks empty or old. Do not run `-EffacerAncienNom` without the person’s approval: typing the requested word is up to them.
+1. Do not delete any volume, namespace or project, even if it looks empty or old. Do not run `-EraseOldName` without the person’s approval: typing the requested word is up to them.
 2. **First ask how the version in place was installed**, and reuse the same command with the same options. `kubectl get namespaces` shows `canevif` or `canevif-pods`; `docker volume ls`, the `canevif-app_…` volumes.
-3. If the script asks to type `OUI`, it starts from an empty database. Before typing it, tell the person that the earlier accounts and boards will not be in the new version, and wait for their approval.
+3. If the script asks to type `YES`, it starts from an empty database. Before typing it, tell the person that the earlier accounts and boards will not be in the new version, and wait for their approval.
 4. Do not put a password or a key in a command, a message or a project file. The scripts generate their own at random.
 5. If a command fails, read its message and stop. The script has already put the previous installation back, or said how to resume it.
 6. The installation has succeeded when the script shows “is ready”, followed by the address, or when `/api/ready` answers on OpenShift.
@@ -123,14 +125,14 @@ Set-Location $HOME\Canevif\canevif-@NUMERO@
 powershell -ExecutionPolicy Bypass -File .\canevif.ps1
 ```
 
-**From `17b1daa`, `4b48470` or `aa058e7`, your data is kept** and no `OUI` is expected; if nobody administers Canevif yet, the script may ask who will. From `52b40a9` or an older version, the script reminds you that the database starts empty and waits for you to type `OUI`; any other answer changes nothing. **If a step fails, it puts the previous installation back.** After the PC has shut off unexpectedly, run the same command again.
+**From `17b1daa`, `4b48470` or `aa058e7`, your data is kept** and no `YES` is expected; if nobody administers Canevif yet, the script may ask who will. From `52b40a9` or an older version, the script reminds you that the database starts empty and waits for you to type `YES`; any other answer changes nothing. **If a step fails, it puts the previous installation back.** After the PC has shut off unexpectedly, run the same command again.
 
 - **The browser warns that the certificate is unknown**: it was made on this PC. Choose **Advanced**, then continue.
-- **Who administers?** The script asks at the end. Open Canevif, create your account, then type its address. This person sees the name and address of all accounts, but no board. To do it later: the same command, followed by `-Administrer`.
+- **Who administers?** The script asks at the end. Open Canevif, create your account, then type its address. This person sees the name and address of all accounts, but no board. To do it later: the same command, followed by `-Admin`.
 - **Your settings carry over from one version to the next**: address, opening to the network, sign-up, AI.
 - **At the first start, Canevif opens only on this PC**, even if the old version was open to the network. The script says how to open it, once the person who administers has been named.
 - **Every update keeps your PostgreSQL data.** A copy is written each time to `%LOCALAPPDATA%\Canevif\copies`; the script gives the path. It contains everything, including accounts and the visitor link key: delete old copies.
-- **After a rollback**, a setting changed from this folder also puts this version back: the script says so and waits for `OUI`.
+- **After a rollback**, a setting changed from this folder also puts this version back: the script says so and waits for `YES`.
 - **Keep this folder**: it is used to change a setting, close the network again, back up and roll back.
 
 **Never delete the Docker volumes** `canevif-donnees`, your earlier data, and `canevif-app_…`, today’s data. For those with the old name, [the dedicated command](passage-ancien-nom.md#erase-what-remains-of-the-old-name) checks before erasing.
@@ -138,19 +140,19 @@ powershell -ExecutionPolicy Bypass -File .\canevif.ps1
 **Roll back to the previous version.** The same command then brings you back to this one. First read [what the rollback changes](#roll-back-to-the-previous-version).
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Retour
+powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Rollback
 ```
 
 **Copy your data on this PC**, without stopping Canevif:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Sauvegarder
+powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Backup
 ```
 
-**Put one of these copies back.** Give its folder, which the script displayed. It shows what will change and waits for `OUI`; today’s database is copied first.
+**Put one of these copies back.** Give its folder, which the script displayed. It shows what will change and waits for `YES`; today’s database is copied first.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Restaurer "$env:LOCALAPPDATA\Canevif\copies\canevif-sauvegarde-YYYYMMDD-HHMMSS"
+powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Restore "$env:LOCALAPPDATA\Canevif\copies\canevif-sauvegarde-YYYYMMDD-HHMMSS"
 ```
 
 ### Invite from another PC on the same network
@@ -158,16 +160,16 @@ powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Restaurer "$env:LOCALAPP
 By default, only this PC opens Canevif. This command opens it to the network, under the PC’s name:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Reseau $env:COMPUTERNAME
+powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Network $env:COMPUTERNAME
 ```
 
-A name with “_” or an accent is refused: give the PC’s IPv4 address. The address becomes `https://nom-du-pc:8443`, on this PC too; links already given out must be sent again. If Windows asks for a permission for Docker, accept only **private networks**. If the other PC cannot find this name, run the command again with the PC’s address, for example `-Reseau 192.168.1.20`; `ipconfig` gives it.
+A name with “_” or an accent is refused: give the PC’s IPv4 address. The address becomes `https://nom-du-pc:8443`, on this PC too; links already given out must be sent again. If Windows asks for a permission for Docker, accept only **private networks**. If the other PC cannot find this name, run the command again with the PC’s address, for example `-Network 192.168.1.20`; `ipconfig` gives it.
 
 First name the person who administers: once Canevif is open, someone else could create an account with their address, which Canevif does not verify.
 
 **What this exposes:**
 
-- **The whole network reaches the sign-in page, and anyone can create an account there.** Once the accounts you need are created, close sign-up with the command below; `-Inscription ouverte` reopens it. Visitors still enter through their link.
+- **The whole network reaches the sign-in page, and anyone can create an account there.** Once the accounts you need are created, close sign-up with the command below; `-Registration open` reopens it. Visitors still enter through their link.
 - **Everyone will see the certificate warning.** Traffic is encrypted, but nothing proves to the other PC that it is talking to the right one. Do not do this on a public network.
 - **Someone on the network can slow Canevif down**, even without an account. Close it again after the workshop.
 - **Canevif stays open on every network this PC connects to**, VPN included, even after a restart or an update. Close it before taking a laptop away.
@@ -176,13 +178,13 @@ First name the person who administers: once Canevif is open, someone else could 
 The database itself is never open to the network.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Inscription fermee
+powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Registration closed
 ```
 
 Close Canevif to other PCs again:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Reseau localhost
+powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Network localhost
 ```
 
 ### With an OpenAI-compatible AI
@@ -207,7 +209,7 @@ For an AI **elsewhere**, put its address, for example `https://llm.exemple.fr/v1
 **3. Restart Canevif with the AI.** The data stays in place.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -IaAdresse $adresse -IaModele $modele -IaCle cle-ia.txt
+powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -AiAddress $adresse -AiModel $modele -AiKey cle-ia.txt
 ```
 
 **4. Check.** The answer ends with “The AI is ready.” or says what is missing. No board content is sent.
@@ -216,7 +218,7 @@ powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -IaAdresse $adresse -IaMo
 docker exec canevif-app-canevif-1 node server/ai/check.mjs
 ```
 
-If the connection is refused although the model runs on this PC, it may be listening only to itself: with Ollama, set the Windows variable `OLLAMA_HOST` to `0.0.0.0`, then restart Ollama. **Leave `cle-ia.txt` where it is**: Canevif reads it again for each request, and does not restart without it. To remove the AI, add `-SansIa` to the installation command. [All the settings](ia-installation.md).
+If the connection is refused although the model runs on this PC, it may be listening only to itself: with Ollama, set the Windows variable `OLLAMA_HOST` to `0.0.0.0`, then restart Ollama. **Leave `cle-ia.txt` where it is**: Canevif reads it again for each request, and does not restart without it. To remove the AI, add `-NoAi` to the installation command. [All the settings](ia-installation.md).
 
 ## Windows, with Kubernetes
 
@@ -239,11 +241,11 @@ powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Port 8444
 Create your account, then give yourself the general administration:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Administrateur moi@exemple.fr
+powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Admin moi@exemple.fr
 ```
 
-- `-Retour` goes back to the previous version, with today’s data.
-- `-Desinstaller` removes Canevif and keeps its data; running again without an option picks it up.
+- `-Rollback` goes back to the previous version, with today’s data.
+- `-Uninstall` removes Canevif and keeps its data; running again without an option picks it up.
 - **“Reset Kubernetes Cluster”, in Docker Desktop, can erase this data.** No command of the script does so.
 - The script warns if other PCs on the network can open Canevif. In that case, close the port in the Windows firewall.
 
@@ -252,13 +254,13 @@ powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Administrateu
 This is a third installation, separate from the other two, empty the first time. Once installed, it is updated by the same command, with its data. Canevif does not answer for a few seconds if PostgreSQL changes; otherwise, it does not stop. Allow 6 GB of memory for Docker Desktop.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -PlusieursPods
+powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -MultiplePods
 ```
 
 Canevif opens at <https://localhost:8445>. Create an account and a board, open it in two windows, then:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -PlusieursPods -Demonstration
+powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -MultiplePods -Demo
 ```
 
 The demonstration abruptly stops the pod that holds your board, then replaces all the pods, as an update does. Keep writing in the meantime: the page reconnects on its own, most often in less than ten seconds. At the end, everything that was written is there, only once. [Step by step](../../kubernetes/README.md#several-pods-on-docker-desktop).
@@ -349,13 +351,13 @@ Back up, restore, change a password, install the general administration: [Canevi
 
 **To `17b1daa`, today’s data is kept**, after the same interruption as on the way in. **To `4b48470` or `aa058e7`** too, and everyone signs in again. Prefer `4b48470`: `aa058e7` shows as raw text the tables, charts and documents modified since.
 
-- **On Windows**: your installation’s command, followed by `-Retour`, **from this folder**: the script of an older version does not know this one. The script first copies the database. Running it again brings you back to this version.
-- **On Windows with Docker**, if a setting has changed since the update, the script stops, names it and asks you to add `-Rouvrir`.
+- **On Windows**: your installation’s command, followed by `-Rollback`, **from this folder**: the script of an older version does not know this one. The script first copies the database. Running it again brings you back to this version.
+- **On Windows with Docker**, if a setting has changed since the update, the script stops, names it and asks you to add `-Reopen`.
 - **On OpenShift**: to `17b1daa`, apply its folder again; to an earlier version, [roll back with the migration script](passage-ancien-nom.md#roll-back).
 
 **To `52b40a9` or an older version, no data passes**, in either direction. The old version reopens your data as you had left it; what you did here stays in PostgreSQL and waits for your return.
 
-- **On Windows with Docker**: `canevif.ps1 -Retour` if you come directly from that version; otherwise, add `-AvantPostgreSQL`. The script asks you to type `OUI`. `-Rouvrir` applies here too.
+- **On Windows with Docker**: `canevif.ps1 -Rollback` if you come directly from that version; otherwise, add `-BeforePostgreSQL`. The script asks you to type `YES`. `-Reopen` applies here too.
 - **On OpenShift**: reopen the old address. The old project has not been touched.
 - A visitor link or an invitation then works only in the version where it was created. Tell everyone which one to use.
 
@@ -363,8 +365,8 @@ Back up, restore, change a password, install the general administration: [Canevi
 
 Rare: the database itself has to have gone down, or PowerShell has to have been closed at the wrong moment. **Nothing is ever erased, and not answering loses nothing.**
 
-- **“Type OUI to roll back this way”**: the new version’s database no longer answers. With `OUI`, the old version reopens the data from before the update: what was written since is missing from it, and an access removed since (member, link, token, password) works there again. Without `OUI`, Canevif stays stopped. Running again with `-Retour` asks the question again, or takes everything over if the database answers again.
-- **“Type ANCIENNE or NOUVELLE”**: such a rollback was cut off while the old version was starting. Two sets of data exist, and the script says what each contains. When in doubt, do not answer, and open Canevif to look.
+- **“Type YES to go back this way”**: the new version’s database no longer answers. With `YES`, the old version reopens the data from before the update: what was written since is missing from it, and an access removed since (member, link, token, password) works there again. Without `YES`, Canevif stays stopped. Running again with `-Rollback` asks the question again, or takes everything over if the database answers again.
+- **“Type OLD or NEW”**: such a rollback was cut off while the old version was starting. Two sets of data exist, and the script says what each contains. When in doubt, do not answer, and open Canevif to look.
 
 ## The AI, if it is connected
 
@@ -406,9 +408,9 @@ There is no need to report them.
 
 - **Page left open during a name change**, from `4b48470` or `aa058e7`: it asks to be reloaded, then to sign in again. Do not close it before that: text not yet sent is found again after signing in, in the same browser.
 - **After a rollback to these versions**, text not yet sent is not found by the previous version. Send it before rolling back.
-- **Kubernetes, installation left stopped**: `-MettreAJour` answers that Canevif is not installed. First run the command again with `-Retour`, or without an option. Do not install a third version at that point: `-Retour` could no longer go back to the first.
+- **Kubernetes, installation left stopped**: `-Update` answers that Canevif is not installed. First run the command again with `-Rollback`, or without an option. Do not install a third version at that point: `-Rollback` could no longer go back to the first.
 - **Security, minor**: if the database starts answering again just after a failed backup, the rollback may happen without a fresh backup. Nothing is erased.
-- **Erasing the old volumes, Windows**: if a rollback to `4b48470` was cut off before moving to 1.0.0, `-EffacerAncienNom` refuses, so as not to lose anything. Leave these volumes: they do not get in Canevif’s way.
+- **Erasing the old volumes, Windows**: if a rollback to `4b48470` was cut off before moving to 1.0.0, `-EraseOldName` refuses, so as not to lose anything. Leave these volumes: they do not get in Canevif’s way.
 - **Classified board**: its owner can change its classification, then move it to another of their workspaces. *In the meantime*: to keep a board in the workspace, set its retention.
 
 **Content is lost**

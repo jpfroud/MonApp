@@ -48,7 +48,7 @@ Plan for two people, or two browsers with two accounts, and a private window for
 42. **Interrupted workshop.** With two PCs, **Present**, then **Ask others to follow**. Cut the network of the person presenting for ten seconds: the other keeps the presentation, and the first takes back control on their return.
 43. **Renewed identity**, if company sign-in is connected. During a presentation, prove your identity again in another tab: the presentation continues.
 44. **A pod that goes down**, with Kubernetes: [the demonstration](../operations/installation.md#see-canevif-continue-when-a-pod-goes-down).
-45. **Roll back, then go forward again**, after an update. Run `-Retour`, then `-Retour` again: your boards are there each time, including those written between the two.
+45. **Roll back, then go forward again**, after an update. Run `-Rollback`, then `-Rollback` again: your boards are there each time, including those written between the two.
 46. **A complete voting session.** **Facilitate › Voting session › Start a voting session**, adjust the settings, **Start the voting session**. The invitation opens for everyone. Vote, **End**, close the results page: the votes stay. Reload the page: they are still there. Start a second voting session, then switch from one to the other in the strip at the top.
 47. **Vote while the other person is writing.** End a voting session while the other person is typing: their text continues, and **See the results** waits for them in the strip.
 48. **Paste under the mouse.** Copy three sticky notes, place the mouse elsewhere, `Ctrl+V`: they are placed there. Copy three lines from a document: **Paste options** offers sticky notes first.

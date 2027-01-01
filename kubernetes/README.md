@@ -22,11 +22,11 @@ powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1
 | To | Add |
 |---|---|
 | Use another port, if 8443 is taken by the `canevif.ps1` installation | `-Port 8444` |
-| Entrust general administration to an account already created | `-Administrateur moi@exemple.fr` |
-| Update | `-MettreAJour`. The database is backed up first |
-| Go back to the previous version, and the other way round | `-Retour`. The data remains today’s data |
-| Back up the database in the cluster | `-Sauvegarder`. An archive is also made every night, or when the PC comes back on if it was off |
-| Remove Canevif while keeping its data | `-Desinstaller`. Running again without an option picks the data up again |
+| Entrust general administration to an account already created | `-Admin moi@exemple.fr` |
+| Update | `-Update`. The database is backed up first |
+| Go back to the previous version, and the other way round | `-Rollback`. The data remains today’s data |
+| Back up the database in the cluster | `-Backup`. An archive is also made every night, or when the PC comes back on if it was off |
+| Remove Canevif while keeping its data | `-Uninstall`. Running again without an option picks the data up again |
 
 The script acts only on the `docker-desktop` context whose address is this PC. It neither reads nor touches the installation made by `canevif.ps1`: each has its own data, and both can run together on two ports.
 
@@ -133,13 +133,13 @@ patches:
 To see Canevif continue when a pod goes down, then when all are replaced. This is **one more installation**, in the `canevif-pods` namespace, with its own database, empty: the other two do not change. Allow 6 GB of memory for Docker Desktop.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -PlusieursPods
+powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -MultiplePods
 ```
 
 Canevif opens at <https://localhost:8445>. Create an account and a board, open it in two windows, then start the demonstration:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -PlusieursPods -Demonstration
+powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -MultiplePods -Demo
 ```
 
 1. It shows the two pods, then waits for **Enter**.
@@ -147,7 +147,7 @@ powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -PlusieursPods
 3. **Enter** again: it replaces all the pods, one by one, like an update. Allow two to three minutes.
 4. Check that everything that was written is there, only once.
 
-A real update: run the script from the next ZIP with `-PlusieursPods`. `-Retour`, `-Desinstaller` and `-Administrateur` also apply, with this option. `-Port` is given only at installation, never with one of these three.
+A real update: run the script from the next ZIP with `-MultiplePods`. `-Rollback`, `-Uninstall` and `-Admin` also apply, with this option. `-Port` is given only at installation, never with one of these three.
 
 - **Two pods, no more**: the autoscaler requires metrics-server, which Docker Desktop does not provide. To see a third pod arrive under load, apply its official manifest and add `--kubelet-insecure-tls` to it, reserved for a PC.
 

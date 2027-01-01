@@ -2,6 +2,8 @@
 
 [English](installation.md)
 
+Depuis la 1.0.12, les scripts écrivent en anglais. Leurs réponses et leurs options françaises d’avant (`OUI`, `-MettreAJour`, `-Retour`…) marchent toujours.
+
 Version @NUMERO@, commit `@COMMIT@`.
 
 - [En une commande, sous Windows](#en-une-commande-sous-windows) : installer, ou mettre à jour
@@ -23,18 +25,18 @@ irm https://github.com/jpfroud/canevif/releases/latest/download/installer.ps1 | 
 - **Canevif n’est pas sur ce PC** : elle demande comment l’installer, avec Docker ou avec Kubernetes, à un ou plusieurs pods.
 - **Il y est déjà** : elle reconnaît l’installation et la met à jour, avec les mêmes réglages et les mêmes données. S’il y en a plusieurs, elle demande laquelle.
 
-Elle télécharge la dernière version dans le dossier `Canevif` de votre compte Windows, compare la somme du ZIP à celle qui est publiée, et s’arrête si elle diffère. **C’est réussi** quand « est prêt » s’affiche, suivi de l’adresse. Si une étape échoue, la version d’avant sert de nouveau, et le script dit pourquoi. S’il ne peut pas tout ramener, il le dit et attend votre accord : [que répondre](#si-le-script-kubernetes-pose-une-question).
+Elle télécharge la dernière version dans le dossier `Canevif` de votre compte Windows, compare la somme du ZIP à celle qui est publiée, et s’arrête si elle diffère. **C’est réussi** quand « is ready » (« est prêt ») s’affiche, suivi de l’adresse. Si une étape échoue, la version d’avant sert de nouveau, et le script dit pourquoi. S’il ne peut pas tout ramener, il le dit et attend votre accord : [que répondre](#si-le-script-kubernetes-pose-une-question).
 
-**« Windows refuse encore l’accès à un fichier »** : rien à faire. Un autre programme, le plus souvent l’antivirus, examine ce qui vient d’être écrit. Le script attend 20 secondes au plus ; pour les fichiers de la version, il finit ensuite autrement. S’il s’arrête quand même : attendre quelques minutes, puis relancer la même commande. Laisser l’antivirus en marche. **Si `-MettreAJour` s’arrête ainsi depuis la 1.0.9 ou avant** (« Access to the path… is denied », ou « L’accès au chemin… est refusé »), prendre la ligne à coller : elle porte la correction.
+**« Windows still refuses access to a file » (Windows refuse encore l’accès à un fichier)** : rien à faire. Un autre programme, le plus souvent l’antivirus, examine ce qui vient d’être écrit. Le script attend 20 secondes au plus ; pour les fichiers de la version, il finit ensuite autrement. S’il s’arrête quand même : attendre quelques minutes, puis relancer la même commande. Laisser l’antivirus en marche. **Si `-MettreAJour` s’arrête ainsi depuis la 1.0.9 ou avant** (« Access to the path… is denied », ou « L’accès au chemin… est refusé »), prendre la ligne à coller : elle porte la correction.
 
 **Les fois suivantes**, la même ligne, ou, depuis le dossier `Canevif\canevif-@NUMERO@` :
 
 | Installé avec | Télécharger la dernière version et l’installer |
 |---|---|
-| Docker | `powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -MettreAJour` |
-| Kubernetes, à un ou plusieurs pods | `powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -MettreAJour` |
+| Docker | `powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Update` |
+| Kubernetes, à un ou plusieurs pods | `powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Update` |
 
-`-MettreAJour` ne prend que les versions numérotées, publiées et contrôlées, jamais une plus ancienne. Déjà à jour, il le dit et ne change rien. **Celui d’une version d’avant la 1.0.0 ne voit pas la 1.0.0** : prendre la ligne à coller. Elle télécharge toujours le paquet entier ; `-MettreAJour`, seulement s’il y a du nouveau.
+`-Update` ne prend que les versions numérotées, publiées et contrôlées, jamais une plus ancienne. Déjà à jour, il le dit et ne change rien. **Celui d’une version d’avant la 1.0.0 ne voit pas la 1.0.0** : prendre la ligne à coller. Elle télécharge toujours le paquet entier ; `-Update`, seulement s’il y a du nouveau.
 
 **Le processeur** doit être récent : Intel Core depuis 2013, AMD depuis 2015 ([x86-64-v3](postgresql.md#required-processor)). Le script le vérifie avant d’arrêter la version en place.
 
@@ -60,13 +62,13 @@ Lancer ensuite **la même option qu’à l’installation**. Une autre option cr
 
 | Votre adresse | Mettre à jour |
 |---|---|
-| Kubernetes à plusieurs pods, `https://localhost:8445` | `powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -PlusieursPods` |
+| Kubernetes à plusieurs pods, `https://localhost:8445` | `powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -MultiplePods` |
 | Kubernetes à un seul pod, souvent `https://localhost:8444` | `powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1` |
 | Docker, `https://localhost:8443` | `powershell -ExecutionPolicy Bypass -File .\canevif.ps1` |
 
 - **Ne pas redonner `-Port`** : le script reprend celui de votre installation.
 - **Une page restée ouverte** demande de se recharger, puis de se reconnecter. Un membre retrouve le texte qu’il n’avait pas envoyé.
-- **Revenir** : la même commande avec `-Retour`, **depuis ce dossier-ci**. Le script d’une version plus ancienne ne connaît pas celle-ci.
+- **Revenir** : la même commande avec `-Rollback`, **depuis ce dossier-ci**. Le script d’une version plus ancienne ne connaît pas celle-ci.
 - **Garder ce dossier.** Celui de la version d’avant peut partir une fois la mise à jour réussie, **sauf s’il contient `cle-ia.txt`** : Canevif lit toujours la clé de l’IA à cet endroit, et ne redémarre pas sans elle.
 - **Place** : depuis `4b48470` ou `aa058e7`, les anciens volumes restent à côté des nouveaux. Ne rien effacer tant qu’un retour est envisagé. [Les effacer plus tard](passage-ancien-nom.md#erase-what-remains-of-the-old-name), par une commande faite pour cela.
 
@@ -76,18 +78,18 @@ Lancer ensuite **la même option qu’à l’installation**. Une autre option cr
 |---|---|---|---|
 | Pour | Essayer Canevif. **Commencer par là** | Essayer l’installation Kubernetes | Un service partagé |
 | Commande | `canevif.ps1` | `canevif-kubernetes.ps1` | `oc apply -k` |
-| Adresse | `https://localhost:8443` | `https://localhost:8444` conseillé ; `8445` avec `-PlusieursPods` | La vôtre |
-| Données | Volumes `canevif-app_…` | Espace `canevif` du cluster, ou `canevif-pods` avec `-PlusieursPods` | Volumes du projet |
-| Retour à la version d’avant | `canevif.ps1 -Retour` | `canevif-kubernetes.ps1 -Retour`, avec `-PlusieursPods` si vous l’aviez mis | [Remettre l’image d’avant](#revenir-à-la-version-davant) |
+| Adresse | `https://localhost:8443` | `https://localhost:8444` conseillé ; `8445` avec `-MultiplePods` | La vôtre |
+| Données | Volumes `canevif-app_…` | Espace `canevif` du cluster, ou `canevif-pods` avec `-MultiplePods` | Volumes du projet |
+| Retour à la version d’avant | `canevif.ps1 -Rollback` | `canevif-kubernetes.ps1 -Rollback`, avec `-MultiplePods` si vous l’aviez mis | [Remettre l’image d’avant](#revenir-à-la-version-davant) |
 
 **Règles pour l’agent qui installe :**
 
-1. Ne supprimer aucun volume, espace ni projet, même s’il paraît vide ou ancien. Ne pas lancer `-EffacerAncienNom` sans l’accord de la personne : c’est à elle de taper le mot demandé.
+1. Ne supprimer aucun volume, espace ni projet, même s’il paraît vide ou ancien. Ne pas lancer `-EraseOldName` sans l’accord de la personne : c’est à elle de taper le mot demandé.
 2. **Demander d’abord comment la version en place a été installée**, et reprendre la même commande avec les mêmes options. `kubectl get namespaces` montre `canevif` ou `canevif-pods` ; `docker volume ls`, les volumes `canevif-app_…`.
-3. Si le script demande de taper `OUI`, il part d’une base vide. Avant de le taper, dire à la personne que les comptes et les tableaux d’avant ne seront pas dans la nouvelle version, et attendre son accord.
+3. Si le script demande de taper `YES`, il part d’une base vide. Avant de le taper, dire à la personne que les comptes et les tableaux d’avant ne seront pas dans la nouvelle version, et attendre son accord.
 4. Ne mettre ni mot de passe ni clé dans une commande, un message ou un fichier du projet. Les scripts tirent les leurs au sort.
 5. Si une commande échoue, lire son message et s’arrêter. Le script a déjà remis l’installation d’avant, ou dit comment la reprendre.
-6. L’installation est réussie quand le script affiche « est prêt », suivi de l’adresse, ou quand `/api/ready` répond sur OpenShift.
+6. L’installation est réussie quand le script affiche « is ready » (« est prêt »), suivi de l’adresse, ou quand `/api/ready` répond sur OpenShift.
 
 ## Linux, avec Docker
 
@@ -123,14 +125,14 @@ Set-Location $HOME\Canevif\canevif-@NUMERO@
 powershell -ExecutionPolicy Bypass -File .\canevif.ps1
 ```
 
-**Depuis `17b1daa`, `4b48470` ou `aa058e7`, vos données sont gardées** et aucun `OUI` n’est attendu ; si personne n’administre encore Canevif, le script peut demander qui le fera. Depuis `52b40a9` ou une version plus ancienne, le script rappelle que la base part vide et attend que vous tapiez `OUI` ; toute autre réponse ne change rien. **Si une étape échoue, il remet l’installation d’avant.** Après une coupure du PC, relancer la même commande.
+**Depuis `17b1daa`, `4b48470` ou `aa058e7`, vos données sont gardées** et aucun `YES` n’est attendu ; si personne n’administre encore Canevif, le script peut demander qui le fera. Depuis `52b40a9` ou une version plus ancienne, le script rappelle que la base part vide et attend que vous tapiez `YES` ; toute autre réponse ne change rien. **Si une étape échoue, il remet l’installation d’avant.** Après une coupure du PC, relancer la même commande.
 
 - **Le navigateur avertit que le certificat est inconnu** : il a été fabriqué sur ce PC. Choisir **Avancé**, puis continuer.
-- **Qui administre ?** Le script le demande à la fin. Ouvrir Canevif, créer votre compte, puis taper son adresse. Cette personne voit le nom et l’adresse de tous les comptes, mais aucun tableau. Pour le faire plus tard : la même commande, suivie de `-Administrer`.
+- **Qui administre ?** Le script le demande à la fin. Ouvrir Canevif, créer votre compte, puis taper son adresse. Cette personne voit le nom et l’adresse de tous les comptes, mais aucun tableau. Pour le faire plus tard : la même commande, suivie de `-Admin`.
 - **Vos réglages passent d’une version à l’autre** : adresse, ouverture au réseau, inscription, IA.
 - **Au premier démarrage, Canevif ne s’ouvre que sur ce PC**, même si l’ancienne version était ouverte au réseau. Le script dit comment l’ouvrir, une fois la personne qui administre désignée.
 - **Chaque mise à jour garde vos données PostgreSQL.** Une copie sort chaque fois dans `%LOCALAPPDATA%\Canevif\copies` ; le script donne le chemin. Elle contient tout, comptes et clé des liens visiteurs compris : supprimer les copies anciennes.
-- **Après un retour**, un réglage changé depuis ce dossier remet aussi cette version : le script le dit et attend `OUI`.
+- **Après un retour**, un réglage changé depuis ce dossier remet aussi cette version : le script le dit et attend `YES`.
 - **Garder ce dossier** : il sert à changer un réglage, à refermer le réseau, à sauvegarder et à revenir.
 
 **Ne jamais supprimer les volumes Docker** `canevif-donnees`, vos données d’avant, et `canevif-app_…`, celles d’aujourd’hui. Pour ceux de l’ancien nom, [la commande prévue](passage-ancien-nom.md#erase-what-remains-of-the-old-name) vérifie avant d’effacer.
@@ -138,19 +140,19 @@ powershell -ExecutionPolicy Bypass -File .\canevif.ps1
 **Revenir à la version d’avant.** La même commande ramène ensuite à celle-ci. Lire d’abord [ce que le retour change](#revenir-à-la-version-davant).
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Retour
+powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Rollback
 ```
 
 **Copier vos données sur ce PC**, sans arrêter Canevif :
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Sauvegarder
+powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Backup
 ```
 
-**Remettre une de ces copies.** Donner son dossier, que le script a affiché. Il montre ce qui va changer et attend `OUI` ; la base d’aujourd’hui est copiée d’abord.
+**Remettre une de ces copies.** Donner son dossier, que le script a affiché. Il montre ce qui va changer et attend `YES` ; la base d’aujourd’hui est copiée d’abord.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Restaurer "$env:LOCALAPPDATA\Canevif\copies\canevif-sauvegarde-AAAAMMJJ-HHMMSS"
+powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Restore "$env:LOCALAPPDATA\Canevif\copies\canevif-sauvegarde-AAAAMMJJ-HHMMSS"
 ```
 
 ### Inviter depuis un autre PC du même réseau
@@ -158,16 +160,16 @@ powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Restaurer "$env:LOCALAPP
 Par défaut, seul ce PC ouvre Canevif. Cette commande l’ouvre au réseau, sous le nom du PC :
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Reseau $env:COMPUTERNAME
+powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Network $env:COMPUTERNAME
 ```
 
-Un nom avec « _ » ou un accent est refusé : donner l’adresse IPv4 du PC. L’adresse devient `https://nom-du-pc:8443`, y compris sur ce PC ; les liens déjà donnés sont à renvoyer. Si Windows demande une autorisation pour Docker, n’accepter que les **réseaux privés**. Si l’autre PC ne trouve pas ce nom, relancer avec l’adresse du PC, par exemple `-Reseau 192.168.1.20` ; `ipconfig` la donne.
+Un nom avec « _ » ou un accent est refusé : donner l’adresse IPv4 du PC. L’adresse devient `https://nom-du-pc:8443`, y compris sur ce PC ; les liens déjà donnés sont à renvoyer. Si Windows demande une autorisation pour Docker, n’accepter que les **réseaux privés**. Si l’autre PC ne trouve pas ce nom, relancer avec l’adresse du PC, par exemple `-Network 192.168.1.20` ; `ipconfig` la donne.
 
 Désigner d’abord la personne qui administre : une fois Canevif ouvert, quelqu’un d’autre pourrait créer un compte à son adresse, que Canevif ne vérifie pas.
 
 **Ce que cela expose :**
 
-- **Tout le réseau atteint la page de connexion, et chacun peut y créer un compte.** Une fois les comptes utiles créés, fermer l’inscription avec la commande ci-dessous ; `-Inscription ouverte` la rouvre. Les visiteurs entrent toujours par leur lien.
+- **Tout le réseau atteint la page de connexion, et chacun peut y créer un compte.** Une fois les comptes utiles créés, fermer l’inscription avec la commande ci-dessous ; `-Registration open` la rouvre. Les visiteurs entrent toujours par leur lien.
 - **Chaque personne verra l’avertissement du certificat.** Les échanges sont chiffrés, mais rien ne prouve à l’autre PC qu’il parle au bon. Ne pas le faire sur un réseau public.
 - **Quelqu’un du réseau peut ralentir Canevif**, même sans compte. Refermer après l’atelier.
 - **Canevif reste ouvert sur chaque réseau où ce PC se branche**, VPN compris, même après un redémarrage ou une mise à jour. Le refermer avant d’emporter un portable.
@@ -176,13 +178,13 @@ Désigner d’abord la personne qui administre : une fois Canevif ouvert, quelqu
 La base, elle, n’est jamais ouverte au réseau.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Inscription fermee
+powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Registration closed
 ```
 
 Refermer Canevif aux autres PC :
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Reseau localhost
+powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Network localhost
 ```
 
 ### Avec une IA compatible OpenAI
@@ -207,7 +209,7 @@ Pour une IA **ailleurs**, mettre son adresse, par exemple `https://llm.exemple.f
 **3. Redémarrer Canevif avec l’IA.** Les données restent en place.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -IaAdresse $adresse -IaModele $modele -IaCle cle-ia.txt
+powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -AiAddress $adresse -AiModel $modele -AiKey cle-ia.txt
 ```
 
 **4. Vérifier.** La réponse finit par « L’IA est prête. » ou dit ce qui manque. Aucun contenu de tableau n’est envoyé.
@@ -216,7 +218,7 @@ powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -IaAdresse $adresse -IaMo
 docker exec canevif-app-canevif-1 node server/ai/check.mjs
 ```
 
-Si la connexion est refusée alors que le modèle tourne sur ce PC, il n’écoute peut-être que lui-même : avec Ollama, régler la variable Windows `OLLAMA_HOST` à `0.0.0.0`, puis relancer Ollama. **Laisser `cle-ia.txt` à sa place** : Canevif le relit à chaque demande, et ne redémarre pas sans lui. Pour retirer l’IA, ajouter `-SansIa` à la commande d’installation. [Tous les réglages](ia-installation.md).
+Si la connexion est refusée alors que le modèle tourne sur ce PC, il n’écoute peut-être que lui-même : avec Ollama, régler la variable Windows `OLLAMA_HOST` à `0.0.0.0`, puis relancer Ollama. **Laisser `cle-ia.txt` à sa place** : Canevif le relit à chaque demande, et ne redémarre pas sans lui. Pour retirer l’IA, ajouter `-NoAi` à la commande d’installation. [Tous les réglages](ia-installation.md).
 
 ## Windows, avec Kubernetes
 
@@ -239,11 +241,11 @@ powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Port 8444
 Créer votre compte, puis se confier l’administration générale :
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Administrateur moi@exemple.fr
+powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Admin moi@exemple.fr
 ```
 
-- `-Retour` ramène à la version précédente, avec les données d’aujourd’hui.
-- `-Desinstaller` retire Canevif et garde ses données ; relancer sans option les reprend.
+- `-Rollback` ramène à la version précédente, avec les données d’aujourd’hui.
+- `-Uninstall` retire Canevif et garde ses données ; relancer sans option les reprend.
 - **« Reset Kubernetes Cluster », dans Docker Desktop, peut effacer ces données.** Aucune commande du script ne le fait.
 - Le script avertit si d’autres PC du réseau peuvent ouvrir Canevif. Dans ce cas, fermer le port dans le pare-feu de Windows.
 
@@ -252,13 +254,13 @@ powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Administrateu
 C’est une troisième installation, à part des deux autres, vide la première fois. Déjà installée, elle se met à jour par la même commande, avec ses données. Canevif ne répond pas pendant quelques secondes si PostgreSQL change ; sinon, il ne s’arrête pas. Prévoir 6 Go de mémoire pour Docker Desktop.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -PlusieursPods
+powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -MultiplePods
 ```
 
 Canevif s’ouvre sur <https://localhost:8445>. Créer un compte et un tableau, l’ouvrir dans deux fenêtres, puis :
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -PlusieursPods -Demonstration
+powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -MultiplePods -Demo
 ```
 
 La démonstration arrête net le pod qui tient votre tableau, puis remplace tous les pods, comme une mise à jour. Continuer d’écrire pendant ce temps : la page se reconnecte seule, le plus souvent en moins de dix secondes. À la fin, tout ce qui a été écrit est là, une seule fois. [Pas à pas](../../kubernetes/README.md#several-pods-on-docker-desktop).
@@ -349,13 +351,13 @@ Sauvegarder, restaurer, changer un mot de passe, installer l’administration g�
 
 **Vers `17b1daa`, vos données d’aujourd’hui sont gardées**, après la même coupure qu’à l’aller. **Vers `4b48470` ou `aa058e7`** aussi, et chacun se reconnecte. Préférer `4b48470` : `aa058e7` affiche en texte brut les tableaux de cellules, graphiques et documents modifiés depuis.
 
-- **Sous Windows** : la commande de votre installation, suivie de `-Retour`, **depuis ce dossier** : le script d’une version plus ancienne ne connaît pas celle-ci. Le script copie d’abord la base. La relancer ramène à cette version.
-- **Sous Windows avec Docker**, si un réglage a changé depuis la mise à jour, le script s’arrête, le nomme et demande d’ajouter `-Rouvrir`.
+- **Sous Windows** : la commande de votre installation, suivie de `-Rollback`, **depuis ce dossier** : le script d’une version plus ancienne ne connaît pas celle-ci. Le script copie d’abord la base. La relancer ramène à cette version.
+- **Sous Windows avec Docker**, si un réglage a changé depuis la mise à jour, le script s’arrête, le nomme et demande d’ajouter `-Reopen`.
 - **Sur OpenShift** : vers `17b1daa`, appliquer de nouveau son dossier ; vers une version d’avant, [revenir par le script de passage](passage-ancien-nom.md#roll-back).
 
 **Vers `52b40a9` ou une version plus ancienne, aucune donnée ne passe**, dans aucun sens. L’ancienne version rouvre vos données telles que vous les aviez quittées ; ce que vous avez fait ici reste dans PostgreSQL et attend votre retour.
 
-- **Sous Windows avec Docker** : `canevif.ps1 -Retour` si vous venez directement de cette version ; sinon, ajouter `-AvantPostgreSQL`. Le script demande de taper `OUI`. `-Rouvrir` vaut ici aussi.
+- **Sous Windows avec Docker** : `canevif.ps1 -Rollback` si vous venez directement de cette version ; sinon, ajouter `-BeforePostgreSQL`. Le script demande de taper `YES`. `-Reopen` vaut ici aussi.
 - **Sur OpenShift** : rouvrir l’ancienne adresse. L’ancien projet n’a pas été touché.
 - Un lien visiteur ou une invitation ne marche alors que dans la version où il a été créé. Dire à chacun laquelle utiliser.
 
@@ -363,8 +365,8 @@ Sauvegarder, restaurer, changer un mot de passe, installer l’administration g�
 
 Rare : il faut que la base elle-même soit tombée, ou que PowerShell ait été fermé au mauvais moment. **Rien n’est jamais effacé, et ne rien répondre ne perd rien.**
 
-- **« Taper OUI pour revenir ainsi »** : la base de la nouvelle version ne répond plus. Avec `OUI`, l’ancienne version rouvre les données d’avant la mise à jour : ce qui a été écrit depuis y manque, et un accès retiré depuis (membre, lien, jeton, mot de passe) y marche de nouveau. Sans `OUI`, Canevif reste arrêté. Relancer avec `-Retour` repose la question, ou reprend tout si la base répond de nouveau.
-- **« Taper ANCIENNE ou NOUVELLE »** : un tel retour a été coupé pendant que l’ancienne version démarrait. Deux jeux de données existent, et le script dit ce que contient chacun. Dans le doute, ne pas répondre et ouvrir Canevif pour regarder.
+- **« Type YES to go back this way » (taper YES pour revenir ainsi)** : la base de la nouvelle version ne répond plus. Avec `YES`, l’ancienne version rouvre les données d’avant la mise à jour : ce qui a été écrit depuis y manque, et un accès retiré depuis (membre, lien, jeton, mot de passe) y marche de nouveau. Sans `YES`, Canevif reste arrêté. Relancer avec `-Rollback` repose la question, ou reprend tout si la base répond de nouveau.
+- **« Type OLD or NEW » (taper OLD ou NEW : l’ancienne version ou la nouvelle)** : un tel retour a été coupé pendant que l’ancienne version démarrait. Deux jeux de données existent, et le script dit ce que contient chacun. Dans le doute, ne pas répondre et ouvrir Canevif pour regarder.
 
 ## L’IA, si elle est branchée
 
@@ -406,9 +408,9 @@ Il n’est pas utile de les signaler.
 
 - **Page restée ouverte pendant un changement de nom**, depuis `4b48470` ou `aa058e7` : elle demande de se recharger, puis de se reconnecter. Ne pas la fermer avant : le texte pas encore envoyé se retrouve après la reconnexion, dans le même navigateur.
 - **Après un retour vers ces versions**, un texte pas encore envoyé n’est pas retrouvé par la version d’avant. L’envoyer avant de revenir.
-- **Kubernetes, installation laissée arrêtée** : `-MettreAJour` répond que Canevif n’est pas installé. Relancer d’abord la commande avec `-Retour`, ou sans option. Ne pas installer une troisième version à ce moment : `-Retour` ne saurait plus revenir à la première.
+- **Kubernetes, installation laissée arrêtée** : `-Update` répond que Canevif n’est pas installé. Relancer d’abord la commande avec `-Rollback`, ou sans option. Ne pas installer une troisième version à ce moment : `-Rollback` ne saurait plus revenir à la première.
 - **Sécurité, mineur** : si la base se remet à répondre juste après une sauvegarde ratée, le retour peut se faire sans sauvegarde neuve. Rien n’est effacé.
-- **Effacer les anciens volumes, Windows** : si un retour vers `4b48470` a été coupé avant de passer à la 1.0.0, `-EffacerAncienNom` refuse, pour ne rien perdre. Laisser ces volumes : ils ne gênent pas Canevif.
+- **Effacer les anciens volumes, Windows** : si un retour vers `4b48470` a été coupé avant de passer à la 1.0.0, `-EraseOldName` refuse, pour ne rien perdre. Laisser ces volumes : ils ne gênent pas Canevif.
 - **Tableau classifié** : son propriétaire peut changer sa classification, puis le déplacer vers un autre de ses espaces. *En attendant* : pour garder un tableau dans l’espace, régler sa conservation.
 
 **Un contenu se perd**

@@ -88,7 +88,7 @@ Roll back to `4b48470`, not to `aa058e7`: the latter would show as raw text the 
 | Kubernetes | The old settings (ConfigMaps `monapp-postgres-…`, `monapp-postgres-sauvegarde-…`, and the `canevif-…` ones of past versions), the `monapp-postgres-tls` certificate | The volumes `monapp-data`, `monapp-postgres` and `monapp-postgres-sauvegarde`. On several pods, the last two |
 | Docker | The old stopped container, `canevif-app-monapp-1` | The volumes `canevif-app_monapp-data` and `canevif-app_monapp-cles` |
 
-`-Retour` still works: it recreates what has gone.
+`-Rollback` still works: it recreates what has gone.
 
 ### Erase the volumes too
 
@@ -98,21 +98,21 @@ With Kubernetes, the old volumes contain all the accounts, all the boards and th
 
 | Installation | Command |
 |---|---|
-| Windows, Kubernetes | `powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -EffacerAncienNom`, with `-PlusieursPods` if you had used it |
-| Windows, Docker | `powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -EffacerAncienNom` |
+| Windows, Kubernetes | `powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -EraseOldName`, with `-MultiplePods` if you had used it |
+| Windows, Docker | `powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -EraseOldName` |
 | OpenShift, Kubernetes | `ESPACE=mon-projet KUBECTL=oc scripts/passage-ancien-nom.sh effacer` |
 | Docker on Linux | `scripts/passage-ancien-nom.sh docker effacer` |
 
 1. The script checks that Canevif is indeed serving, from its own volumes, and that nothing is missing.
 2. It makes a backup of today’s data and reads it back.
 3. It writes the list of what will go, and how many accounts and boards are in use. **Read these numbers**: if they surprise you, do not continue.
-4. It waits for the word `EFFACER`, in capitals. Any other answer erases nothing.
+4. It waits for the word `ERASE`, in capitals. Any other answer erases nothing.
 
 Canevif keeps serving in the meantime. At the slightest doubt, the script refuses and says why: a rollback that was cut off, an empty or incomplete database, a program still using an old volume. Do not erase by hand to get around it.
 
 **If the old version has served on its own side after the migration**, what was written there exists only there: with Kubernetes, the script compares the dates and refuses.
 
-- On Windows: run `-Retour`, look, run `-Retour` again to come back. The old database is then set aside in its volume, and will go with it. If another version has been installed since, `-Retour` no longer leads to the old one: the script says so, and these volumes stay. They do not get in Canevif’s way.
+- On Windows: run `-Rollback`, look, run `-Rollback` again to come back. The old database is then set aside in its volume, and will go with it. If another version has been installed since, `-Rollback` no longer leads to the old one: the script says so, and these volumes stay. They do not get in Canevif’s way.
 - Elsewhere: once sure there is nothing to keep, run again with `ANCIENNE_VUE=1`.
 - If the script cannot compare, it displays the date the old database was last stopped. If that is after the date of your update, do not continue.
 
