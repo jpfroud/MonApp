@@ -910,3 +910,15 @@ Choisi par les agents, en autonomie, le 31 décembre 2026. **À revoir par le pr
 | A-148.1 | La fenêtre d’un texte rendu laisse 1,5 seconde à un champ tout juste ouvert, puis recueille ce qui se tape encore | Attendre sans limite que le champ se ferme |
 
 **Accord écrit du propriétaire**, 31 décembre 2026 : CVE-2026-159452 dans l’image PostgreSQL, [EXC-10](../security/controls.md#exceptions). Puis, à 17 h 48 UTC, la même faille dans la bibliothèque SQLite de Node 24.24.0, image de Canevif : EXC-11.
+
+### [Batch 150 · English by default, documentation](../../specs/018-experience-mural/lots/150-english-documentation.md)
+
+Owner’s request, 1 January 2027: « à chaque fois qu'un texte ne peut être que dans une langue, il faut qu'elle soit en anglais par défaut pour que le plus de monde comprenne » (“whenever a text can only be in one language, it must be in English by default so that as many people as possible understand”), then « Si la documentation dans le repo est en français uniquement, soit on fait une version en anglais, soit on fait en sorte que l'anglais soit le seul par défaut » (“If the documentation in the repo is in French only, either we make an English version, or we make English the only default”). The choices below are the agents’, made autonomously. **To be reviewed by the owner.** To go back: the French texts are in Git, before this batch.
+
+| ID | Choice made | Set aside |
+|---|---|---|
+| A-150.1 | Two languages, English being the default file: README, user guide, installation guide. `GUIDE.md` and the version page are in English and link to the French guide | Both languages for every document, which would double each change |
+| A-150.2 | English only for everything else a visitor, an operator or a contributor reads, including `AGENTS.md`, security and quality. Rules, exceptions EXC-xx, dates and scopes do not change; the owner’s words stay in French, followed by a translation | Keeping the French rules beside the English ones: two versions of a rule end up different |
+| A-150.3 | `docs/interne/` and `specs/`, about 600,000 words of working notes, stay in French, with an English README each. Every new document is written in English | Translating everything |
+| A-150.4 | File names do not change, even when French: published links and programs lead to them. Titles and their anchors are in English | Renaming the files |
+| A-150.5 | In the English guides, the example folder is `kubernetes/our-site`, as in the former English README; the French guide keeps `kubernetes/chez-nous`. The name is free: nothing in Canevif depends on it | One French name in both |

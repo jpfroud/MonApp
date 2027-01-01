@@ -1,5 +1,5 @@
-# Profil actif : Entreprise
+# Active profile: Enterprise
 
-Appliquer intégralement la constitution, le contrat CI/CD, le cycle SDD, la politique sécurité et les checklists Entreprise du dépôt. GStack obligatoire, revue indépendante des changements significatifs et revue sécurité dédiée des changements sensibles, preuves, threat model, ASVS niveau 2 pour web selon risque, contrôles d'architecture, droits, invariants, scans, SBOM, provenance, restauration et préproduction. SLO/RTO/RPO, responsabilité d'exploitation, audit et validation humaine. DAST autorisé et performance selon les objectifs et surface. Pas de développement métier dans Codex sans accord explicite sur la limite d'enforcement GStack ; la CI et le sandbox demeurent des barrières distinctes.
+Apply in full the repository’s Enterprise constitution, CI/CD contract, SDD cycle, security policy and checklists. GStack mandatory, independent review of significant changes and dedicated security review of sensitive changes, evidence, threat model, ASVS level 2 for web according to risk, checks on architecture, permissions and invariants, scans, SBOM, provenance, restore and pre-production. SLO/RTO/RPO, operations responsibility, audit and human validation. Authorized DAST, and performance according to the objectives and surface. No business development in Codex without explicit agreement on the GStack enforcement limit; CI and the sandbox remain separate barriers.
 
-Ne jamais abaisser les exigences de sécurité requises par le risque. Voir profiles.md.
+Never lower the security requirements that the risk demands. See profiles.md.

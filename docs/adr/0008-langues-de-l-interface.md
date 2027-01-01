@@ -1,46 +1,46 @@
-# ADR-0008 — Langues de l’interface : la phrase française sert de clé, sans bibliothèque
+# ADR-0008 — Interface languages: the French sentence is the key, with no library
 
-Statut : accepté pour le socle, à confirmer par le propriétaire du projet
-Date : 2026-12-24 ; auteur : agent de développement ; validateur : à renseigner
+Status: accepted for the foundation, to be confirmed by the project owner
+Date: 2026-12-24; author: development agent; approver: to be filled in
 
-## Contexte et contraintes
+## Context and constraints
 
-Le propriétaire demande plusieurs langues, « au moins l’anglais ». L’interface compte environ 13 500 textes français écrits dans 716 fichiers, page et serveur. Le français reste la langue source et ne change pas d’un mot. Plusieurs sessions modifient les mêmes fichiers en même temps. Le schéma SQLite ne change pas, et une page ouverte pendant une mise à jour parle un moment avec un serveur d’une autre version.
+The owner asks for several languages, « au moins l’anglais » (“at least English”). The interface has about 13,500 French texts written in 716 files, page and server. French remains the source language and does not change by a single word. Several sessions change the same files at the same time. The SQLite schema does not change, and a page open during an update talks for a while to a server of another version.
 
-## Options et compromis
+## Options and trade-offs
 
-Poids mesurés le 24 décembre 2026, minifié puis compressé, sans React :
+Weights measured on 24 December 2026, minified then compressed, without React:
 
-| Option | Minifié | Compressé | Remarque |
+| Option | Minified | Compressed | Remark |
 |---|---|---|---|
-| i18next 27.2.16 et react-i18next 18.0.4 | 69,7 Ko | 23,8 Ko | Clés à inventer, pluriels par suffixe ; trous vérifiés après réglage des types |
-| react-intl 13.0.0 | 51,6 Ko | 15,0 Ko | Phrases ICU, analysées dans la page |
-| @lingui/core 6.13.0 et @lingui/react | 10,9 Ko | 4,5 Ko | Phrase source comme clé, mais une étape de compilation et une macro en plus |
-| **Solution maison** | 2,9 Ko | 1,3 Ko | Phrase source comme clé, trous vérifiés par TypeScript, rien à compiler |
+| i18next 27.2.16 and react-i18next 18.0.4 | 69.7 KB | 23.8 KB | Keys to invent, plurals by suffix; placeholders checked after configuring the types |
+| react-intl 13.0.0 | 51.6 KB | 15.0 KB | ICU sentences, parsed in the page |
+| @lingui/core 6.13.0 and @lingui/react | 10.9 KB | 4.5 KB | Source sentence as the key, but an extra compilation step and macro |
+| **In-house solution** | 2.9 KB | 1.3 KB | Source sentence as the key, placeholders checked by TypeScript, nothing to compile |
 
-- **Pluriels.** Toutes s’appuient sur `Intl.PluralRules`, fourni par le navigateur. La solution maison aussi.
-- **Phrases à trous.** `t('{count} objets', { count })` : un trou oublié ou en trop ne compile pas. `rich` place un lien ou un nom en gras où la langue le veut.
-- **Une seule langue chargée.** En français, aucun catalogue ne part. En anglais, le navigateur charge les seuls fichiers de `src/i18n/en/`.
-- **Troisième langue.** Un dossier de plus dans `src/i18n/`, sans une ligne de code.
+- **Plurals.** They all rely on `Intl.PluralRules`, provided by the browser. So does the in-house solution.
+- **Sentences with placeholders.** `t('{count} objets', { count })`: a missing or extra placeholder does not compile. `rich` places a link or a name in bold where the language wants it.
+- **Only one language loaded.** In French, no catalog is sent. In English, the browser loads only the files in `src/i18n/en/`.
+- **Third language.** One more folder in `src/i18n/`, without a line of code.
 
-## Décision
+## Decision
 
-1. La phrase française reste dans le code et sert de clé : `t`, `tc`, `plural` et `rich`, dans `src/i18n/`. Une clé inventée obligerait à déplacer 13 500 phrases, et chacun devrait ouvrir un second fichier pour relire un écran.
-2. La langue se fixe avant le chargement de l’application. En changer recharge la page : aucun texte déjà écrit ne reste dans l’ancienne langue, et les modules peuvent lire leurs libellés en se chargeant.
-3. Le choix tient dans un cookie du navigateur. Il vaut avant la connexion et sans compte, et le serveur peut le lire. Il ne suit pas la personne sur un autre appareil : une colonne le permettra avec PostgreSQL.
-4. Le serveur envoie toujours `message`, la phrase française remplie, et ajoute `phrase` : le modèle et ses valeurs. Une page ancienne lit `message` ; une page nouvelle devant un serveur ancien traduit `message`. Le `code` d’erreur existant ne suffit pas : un même code porte plusieurs phrases.
-5. Une langue inachevée le dit. Elle ne s’affiche jamais d’après le navigateur ; seule l’exploitation peut l’imposer comme repli. Elle porte « (in progress) » dans la liste et un avis dit ce qui reste en français.
-6. Un contrôle joué par la CI refuse un texte nouveau en dur, une traduction manquante et des trous différents. La liste des fichiers en attente ne peut que rétrécir.
+1. The French sentence stays in the code and serves as the key: `t`, `tc`, `plural` and `rich`, in `src/i18n/`. An invented key would mean moving 13,500 sentences, and everyone would have to open a second file to review a screen.
+2. The language is set before the application loads. Changing it reloads the page: no text already written stays in the old language, and modules can read their labels while loading.
+3. The choice is kept in a browser cookie. It applies before sign-in and without an account, and the server can read it. It does not follow the person to another device: a column will allow that with PostgreSQL.
+4. The server always sends `message`, the French sentence filled in, and adds `phrase`: the template and its values. An old page reads `message`; a new page facing an old server translates `message`. The existing error `code` is not enough: one code carries several sentences.
+5. An unfinished language says so. It is never displayed based on the browser; only operations can impose it as a fallback. It carries “(in progress)” in the list, and a notice says what is still in French.
+6. A check run by CI refuses a new hard-coded text, a missing translation and placeholders that differ. The list of pending files can only shrink.
 
-## Conséquences
+## Consequences
 
-- Corriger une phrase française change sa clé : la traduction se reprend au même moment, et le contrôle le rappelle.
-- Deux sens pour un même mot français demandent `tc('contexte', …)`.
-- Le format des dates suit la région du navigateur quand elle existe pour la langue (`en-US`), sinon `en-GB`.
-- Le contrôle lit le code, pas l’écran : un mot seul en minuscules hors d’une balise peut lui échapper. L’essai navigateur en anglais couvre ce trou pour les parcours traduits.
+- Correcting a French sentence changes its key: the translation is updated at the same time, and the check is a reminder of this.
+- Two meanings for the same French word require `tc('contexte', …)`.
+- The date format follows the browser’s region when it exists for the language (`en-US`), otherwise `en-GB`.
+- The check reads the code, not the screen: a single lowercase word outside a tag can escape it. The browser test in English covers this gap for the translated journeys.
 
-## Retour arrière
+## Rollback
 
-Retirer `src/i18n/en/` rend l’interface entièrement française, sans toucher au code ni aux données. Les catalogues sont de simples paires de phrases : ils se convertissent vers une bibliothèque si le besoin change.
+Removing `src/i18n/en/` makes the interface entirely French again, without touching the code or the data. The catalogs are simple pairs of sentences: they can be converted to a library if the need changes.
 
-[Mode d’emploi](../engineering/langues.md) · [Fiche du lot](../../specs/018-experience-mural/lots/69-langues.md)
+[Instructions](../engineering/langues.md) · [Batch sheet](../../specs/018-experience-mural/lots/69-langues.md)

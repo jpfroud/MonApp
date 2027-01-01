@@ -327,7 +327,7 @@ Restaient, dans l’ordre, **6, 7, 9 et 10**. Leurs tables existent déjà : ne 
 
 ### Démarrage sous connexion obligatoire
 
-Un propriétaire suspendu par l’annuaire, non lié au fournisseur ou absent n’arrête plus l’installation. Son espace reste fermé à tous, même avec une preuve fraîche, et rouvre sans relance quand la cause disparaît. Une ligne par espace dans le journal du serveur ; voir le [guide](../../../docs/operations/runbook.md#un-espace-fermé-au-démarrage). Une configuration ou une base invalide arrête toujours le démarrage. Essais : `organization-sso-closed`, `organization-sso-runtime`, `prepare-organization-sso`. L’ancien essai qui exigeait le refus de démarrer a été réécrit, puisque la règle change.
+Un propriétaire suspendu par l’annuaire, non lié au fournisseur ou absent n’arrête plus l’installation. Son espace reste fermé à tous, même avec une preuve fraîche, et rouvre sans relance quand la cause disparaît. Une ligne par espace dans le journal du serveur ; voir le [guide](../../../docs/operations/runbook.md#a-workspace-closed-at-startup). Une configuration ou une base invalide arrête toujours le démarrage. Essais : `organization-sso-closed`, `organization-sso-runtime`, `prepare-organization-sso`. L’ancien essai qui exigeait le refus de démarrer a été réécrit, puisque la règle change.
 
 Décisions et limites :
 
@@ -447,7 +447,7 @@ Deux barrières indépendantes. Un invité ne devient jamais propriétaire d’u
 
 ### Livré
 
-- **Propriétaire parti pour de bon** : `node server/manage-accounts.mjs owner`, avec ou sans le contrat. [Guide](../../../docs/operations/administration-avancee.md#remplacer-un-propriétaire-parti-pour-de-bon). Essai `organization-ownership-recovery`, espace fermé sous connexion obligatoire compris.
+- **Propriétaire parti pour de bon** : `node server/manage-accounts.mjs owner`, avec ou sans le contrat. [Guide](../../../docs/operations/administration-avancee.md#replace-an-owner-who-has-left-for-good). Essai `organization-ownership-recovery`, espace fermé sous connexion obligatoire compris.
 - **Point 7, invités** : invitation « Membre » ou « Invité », conversion dans les deux sens, filtre, onglet Invitations, journal. `server/organization-guests.mjs` tient la liste de ce qu’un invité peut demander. Essai `organization-guests`, côté serveur et navigateur ; écrans regardés à 1440 et 390 px.
 - **Plafond du journal** : défaut trouvé en relisant la troisième session, corrigé. Un administrateur malveillant pouvait remplir le plafond commun, ce qui bloquait les autres et les départs volontaires. Chacun garde maintenant 50 gestes, et partir n’est plus refusé.
 

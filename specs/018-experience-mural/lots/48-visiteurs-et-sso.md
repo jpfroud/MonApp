@@ -56,7 +56,7 @@
 - **Droit du lien** : passer de « Peut voir » à « Peut modifier », ou l’inverse, garde l’adresse et les visiteurs présents. Le serveur relit le droit à chaque écriture. La page se relie seule ; un texte en cours est rendu au visiteur quand son droit est réduit, et un visiteur qui peut désormais modifier apprend que son nom devient visible. « Aucun accès » ou un nouveau lien rend l’adresse inutilisable.
 - **Entrée** : aucun compte, aucune page d’identité, nom facultatif. « Se connecter » pour une personne de l’organisation.
 
-Exploitation : [les trois gestes et leurs conséquences](../../../docs/operations/administration-avancee.md#ouvrir-les-visiteurs-sous-connexion-obligatoire). Menaces : TM-060 et TM-072.
+Exploitation : [les trois gestes et leurs conséquences](../../../docs/operations/administration-avancee.md#open-visitors-under-required-sign-in). Menaces : TM-060 et TM-072.
 
 **Preuves.** `tests/product/organization-visitor-options.test.mjs` porte un refus par essai, la durée maximale, l’installation en une commande et le retour vers `e45dd7c` et `21e63d8` : le lien s’y ferme en mode classique, et ces images refusent de démarrer en mode roulant. `tests/browser/organization-visitor-sso.spec.mjs` joue le parcours HTTPS avec le faux fournisseur : propriétaire, membre, invité, visiteur en écriture sur téléphone, visiteur en lecture, sous les trois moteurs.
 

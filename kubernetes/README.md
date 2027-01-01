@@ -1,115 +1,115 @@
-# Canevif sur Kubernetes, OpenShift et Docker Desktop
+# Canevif on Kubernetes, OpenShift and Docker Desktop
 
-Une base commune, et des surcouches qui n’écrivent que les différences. `kubectl` ou `oc` suffit : ni Node, ni autre outil.
+A common base, and overlays that write only the differences. `kubectl` or `oc` is enough: neither Node nor any other tool.
 
-| Dossier | Contenu |
+| Folder | Content |
 |---|---|
-| [`base/`](base/kustomization.yaml) | Canevif à un pod, PostgreSQL, sauvegarde de nuit, règles réseau, sondes. Marche seule sur un Kubernetes ordinaire |
-| [`overlays/`](overlays) | `openshift` : Route, identités données par le projet, certificat de la base donné par le cluster. `docker-desktop` : un PC, `https://localhost:8443`. `openshift-plusieurs-pods` et `docker-desktop-plusieurs-pods` : [un choix à préparer](../docs/operations/plusieurs-pods.md) |
-| [`components/`](components) | Les options, à ajouter à une surcouche |
-| [`exemple/`](exemple/kustomization.yaml) | Le seul fichier à copier et à remplir pour une installation |
+| [`base/`](base/kustomization.yaml) | Single-pod Canevif, PostgreSQL, nightly backup, network policies, probes. Works on its own on an ordinary Kubernetes |
+| [`overlays/`](overlays) | `openshift`: Route, identities given by the project, database certificate given by the cluster. `docker-desktop`: one PC, `https://localhost:8443`. `openshift-plusieurs-pods` and `docker-desktop-plusieurs-pods`: [a choice to prepare](../docs/operations/plusieurs-pods.md) |
+| [`components/`](components) | The options, to be added to an overlay |
+| [`exemple/`](exemple/kustomization.yaml) | The only file to copy and fill in for an installation |
 
-**Un seul pod, sauf choix contraire.** Un second Canevif refuse alors la base déjà servie, et une mise à jour coupe le service le temps d’un redémarrage. Avec une surcouche `-plusieurs-pods`, le service continue.
+**A single pod, unless you choose otherwise.** A second Canevif then refuses the database already being served, and an update interrupts the service for the duration of a restart. With a `-plusieurs-pods` overlay, the service continues.
 
-## Docker Desktop, sous Windows
+## Docker Desktop, on Windows
 
-Dans Docker Desktop : Settings, Kubernetes, « Enable Kubernetes ». Puis coller la [ligne d’installation](../README.md#essayer) et choisir Kubernetes. Les commandes de cette page se lancent ensuite depuis le dossier `Canevif\canevif-1.0.0` de votre compte :
+In Docker Desktop: Settings, Kubernetes, “Enable Kubernetes”. Then paste the [installation line](../README.md#try-it) and choose Kubernetes. The commands on this page are then run from the `Canevif\canevif-1.0.0` folder of your account:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1
 ```
 
-| Pour | Ajouter |
+| To | Add |
 |---|---|
-| Un autre port, si 8443 est pris par l’installation de `canevif.ps1` | `-Port 8444` |
-| Confier l’administration générale à un compte déjà créé | `-Administrateur moi@exemple.fr` |
-| Mettre à jour | `-MettreAJour`. La base est d’abord sauvegardée |
-| Revenir à la version d’avant, et inversement | `-Retour`. Les données restent celles d’aujourd’hui |
-| Sauvegarder la base dans le cluster | `-Sauvegarder`. Une archive se fait aussi chaque nuit, ou au retour du PC s’il était éteint |
-| Retirer Canevif en gardant ses données | `-Desinstaller`. Relancer sans option les reprend |
+| Use another port, if 8443 is taken by the `canevif.ps1` installation | `-Port 8444` |
+| Entrust general administration to an account already created | `-Administrateur moi@exemple.fr` |
+| Update | `-MettreAJour`. The database is backed up first |
+| Go back to the previous version, and the other way round | `-Retour`. The data remains today’s data |
+| Back up the database in the cluster | `-Sauvegarder`. An archive is also made every night, or when the PC comes back on if it was off |
+| Remove Canevif while keeping its data | `-Desinstaller`. Running again without an option picks the data up again |
 
-Le script n’agit que sur le contexte `docker-desktop` dont l’adresse est ce PC. Il ne lit ni ne touche l’installation faite par `canevif.ps1` : les deux ont chacune leurs données, et peuvent tourner ensemble sur deux ports.
+The script acts only on the `docker-desktop` context whose address is this PC. It neither reads nor touches the installation made by `canevif.ps1`: each has its own data, and both can run together on two ports.
 
-- **Mémoire** : donner au moins 4 Go à Docker Desktop.
-- **« Reset Kubernetes Cluster »**, ou passer de kubeadm à kind, peut effacer les données. Aucune commande d’ici ne les efface.
-- **kubeadm ou kind** : en kubeadm, le cluster voit les images de Docker. En kind, chaque nœud a les siennes ; si l’image manque, le script l’y copie. En cas de refus, il conseille kubeadm.
-- **Autres postes du réseau** : le script essaie le port sur l’adresse du PC et avertit s’il y répond. Sur un réseau partagé, le fermer alors dans le pare-feu Windows : n’importe qui pourrait s’y créer un compte.
-- **Restaurer une archive** : pas encore de commande Windows. [Sortir l’archive](../docs/operations/plusieurs-pods.md#surveiller) du volume `canevif-postgres-sauvegarde`, puis [la rendre](../docs/operations/postgresql.md#sur-openshift-ou-kubernetes), depuis un terminal Bash (WSL). PowerShell 5.1 abîmerait l’archive.
-- **Port fermé** : si Docker Desktop n’ouvre pas le port, le script donne la commande `kubectl port-forward` à lancer.
+- **Memory**: give Docker Desktop at least 4 GB.
+- **“Reset Kubernetes Cluster”**, or moving from kubeadm to kind, can delete the data. No command here deletes it.
+- **kubeadm or kind**: with kubeadm, the cluster sees Docker’s images. With kind, each node has its own; if the image is missing, the script copies it there. If this is refused, it recommends kubeadm.
+- **Other computers on the network**: the script tries the port on the PC’s address and warns if it answers there. On a shared network, then close it in the Windows firewall: anyone could create an account there.
+- **Restore an archive**: no Windows command yet. [Take the archive out](../docs/operations/plusieurs-pods.md#monitor) of the `canevif-postgres-sauvegarde` volume, then [restore it](../docs/operations/postgresql.md#on-openshift-or-kubernetes), from a Bash terminal (WSL). PowerShell 5.1 would damage the archive.
+- **Port closed**: if Docker Desktop does not open the port, the script gives the `kubectl port-forward` command to run.
 
 ## OpenShift
 
-### Installer
+### Install
 
-Copier `exemple/` à côté, par exemple `kubernetes/chez-nous/`, et remplir l’image avec son empreinte, l’adresse, le projet, puis la classe de stockage si celle du cluster ne convient pas. Stockage bloc, en `ReadWriteOnce`.
+Copy `exemple/` alongside, for example to `kubernetes/our-site/`, and fill in the image with its digest, the address, the project, then the storage class if the cluster’s own is not suitable. Block storage, in `ReadWriteOnce`.
 
 ```bash
-oc apply -k kubernetes/chez-nous --dry-run=server
-oc apply -k kubernetes/chez-nous
+oc apply -k kubernetes/our-site --dry-run=server
+oc apply -k kubernetes/our-site
 oc -n canevif rollout status deployment/canevif --timeout=10m
 ```
 
-- **Mots de passe.** Le Job `canevif-cles` les tire au sort dans le cluster et crée le Secret `canevif-base`. Il ne remplace jamais un Secret présent. Son compte peut créer un Secret, pas en lire un. Si le projet n’autorise pas à créer un Role, [les créer soi-même](../docs/operations/postgresql.md#openshift) et ajouter la pièce `cles-fournies`.
-- **Adresse.** Elle s’écrit une fois, dans `CANEVIF_PUBLIC_ORIGIN`, sans port. La Route, l’Ingress et les sondes la suivent grâce à `components/adresse`, à garder en dernier.
-- **Réglages.** Tous vont dans `configMapGenerator`. En changer un redémarre Canevif, et lui seul. Leur liste : [runbook](../docs/operations/runbook.md).
-- **Adresse des clients.** Mettre dans `CANEVIF_TRUSTED_PROXY_IPS` les adresses exactes des routeurs vues par le pod. Vide, toute l’organisation compte pour une seule adresse dans les limites d’essais. Vérifier depuis deux postes avant la production.
-- **Liens visiteurs.** Ouverts par cette surcouche. `CANEVIF_VISITOR_LINKS=0` et `CANEVIF_VISITOR_CONTRIBUTION=0` les coupent ; le second seul les limite à la lecture.
+- **Passwords.** The `canevif-cles` Job draws them at random in the cluster and creates the `canevif-base` Secret. It never replaces an existing Secret. Its account can create a Secret, not read one. If the project does not allow creating a Role, [create them yourself](../docs/operations/postgresql.md#openshift) and add the `cles-fournies` component.
+- **Address.** It is written once, in `CANEVIF_PUBLIC_ORIGIN`, without a port. The Route, the Ingress and the probes follow it thanks to `components/adresse`, to be kept last.
+- **Settings.** All go into `configMapGenerator`. Changing one restarts Canevif, and only Canevif. Their list: [runbook](../docs/operations/runbook.md).
+- **Client addresses.** Put in `CANEVIF_TRUSTED_PROXY_IPS` the exact addresses of the routers as seen by the pod. If empty, the whole organization counts as a single address in the attempt limits. Check from two computers before production.
+- **Visitor links.** Opened by this overlay. `CANEVIF_VISITOR_LINKS=0` and `CANEVIF_VISITOR_CONTRIBUTION=0` turn them off; the second alone limits them to viewing.
 
-Les pods passent sans identité écrite, pour l’accès `restricted-v2`. Contrôlé contre les types de l’API et le type Route d’OpenShift, **jamais sur un vrai cluster**.
+The pods pass without a written identity, for `restricted-v2` access. Checked against the API types and the OpenShift Route type, **never on a real cluster**.
 
-### Reprendre une installation faite avec les anciens rendus
+### Take over an installation made with the old renderings
 
-Les noms, les étiquettes et les volumes n’ont pas changé : la nouvelle version se pose par-dessus.
+The names, labels and volumes have not changed: the new version is applied on top.
 
-Regarder d’abord où sont les données :
+First look at where the data is:
 
 ```bash
 oc -n canevif get statefulset/canevif-postgres --ignore-not-found
 ```
 
-**Aucune réponse** : elles sont dans SQLite. C’est le cas de `52b40a9`, installée d’après son guide, et des versions plus anciennes. **Elles ne se reprennent pas.** Installer dans un projet neuf, à une autre adresse, et garder l’ancienne installation pour les relire. Poser la nouvelle par-dessus donnerait un Canevif vide ; l’ancien fichier resterait dans le volume `canevif-data`, et l’ancien manifeste le rouvrirait.
+**No answer**: it is in SQLite. This is the case for `52b40a9`, installed according to its guide, and for older versions. **This data cannot be carried over.** Install in a new project, at another address, and keep the old installation to reread it. Applying the new one on top would give an empty Canevif; the old file would remain in the `canevif-data` volume, and the old manifest would open it again.
 
-**Une réponse** : `52b40a9` a été installée avec PostgreSQL, son option. Elle se met à jour sur place :
+**An answer**: `52b40a9` was installed with PostgreSQL, its option. It is updated in place:
 
-1. Sauvegarder : [commandes](../docs/operations/postgresql.md#sauvegarder-et-restaurer).
-2. Ajouter le mot de passe du compte de sauvegarde, que `52b40a9` n’avait pas. Sans lui, PostgreSQL ne démarre pas.
+1. Back up: [commands](../docs/operations/postgresql.md#back-up-and-restore).
+2. Add the password of the backup account, which `52b40a9` did not have. Without it, PostgreSQL does not start.
    ```bash
    (set -o pipefail; openssl rand -hex 32 | tr -d '\n' | base64 -w0 | sed 's/.*/{"data":{"backup-password":"&"}}/' \
      | oc -n canevif patch secret canevif-base --type merge --patch-file /dev/stdin)
    ```
-3. Dans la copie d’`exemple/`, **garder la classe de stockage et les tailles d’origine** : elles ne se changent pas ainsi. Les lire avec `oc -n canevif get pvc`, puis décommenter le bloc `patches`. Y reprendre aussi chaque réglage de l’ancien manifeste.
-4. `oc diff -k kubernetes/chez-nous`, relire, puis appliquer.
+3. In the copy of `exemple/`, **keep the original storage class and sizes**: they cannot be changed this way. Read them with `oc -n canevif get pvc`, then uncomment the `patches` block. Also carry over there each setting of the old manifest.
+4. `oc diff -k kubernetes/our-site`, review, then apply.
 
-Pour revenir, appliquer de nouveau l’ancien manifeste. L’ancienne version ne démarre que si elle connaît le schéma en place : [revenir à la version précédente](../docs/operations/runbook.md#revenir-à-la-version-précédente).
+To go back, apply the old manifest again. The old version starts only if it knows the schema in place: [go back to the previous version](../docs/operations/runbook.md#go-back-to-the-previous-version).
 
-## Un autre Kubernetes
+## Another Kubernetes
 
-`kubectl apply -k` sur une copie d’`exemple/` qui part de `../base`. Sans adresse publique, Canevif s’ouvre par `kubectl port-forward service/canevif 4173:4173`, à `http://localhost:4173`, sans liens visiteurs. Avec une adresse, ajouter `ingress`, le Secret TLS `canevif-tls` et les deux réglages des liens. [Ce que l’Ingress doit garantir](../docs/operations/plusieurs-pods.md#ce-que-lingress-doit-faire).
+`kubectl apply -k` on a copy of `exemple/` that starts from `../base`. Without a public address, Canevif is opened through `kubectl port-forward service/canevif 4173:4173`, at `http://localhost:4173`, without visitor links. With an address, add `ingress`, the `canevif-tls` TLS Secret and the two link settings. [What the Ingress must guarantee](../docs/operations/plusieurs-pods.md#what-the-ingress-must-do).
 
-**Les règles réseau ne valent que si le réseau du cluster les applique** : le vérifier. Le Job fabrique aussi le certificat de la base, valable dix ans. Pour le vôtre, créer d’avance le Secret `canevif-postgres-tls` avec `tls.crt`, `tls.key` et `ca.crt`, au nom `canevif-postgres.<espace>.svc`.
+**The network policies are only worth something if the cluster’s network enforces them**: check this. The Job also makes the database certificate, valid for ten years. To use yours, create in advance the `canevif-postgres-tls` Secret with `tls.crt`, `tls.key` and `ca.crt`, for the name `canevif-postgres.<namespace>.svc`.
 
 ## Options
 
-À lister sous `components`, avant `adresse`.
+To be listed under `components`, before `adresse`.
 
-| Pièce | Effet | À fournir |
+| Component | Effect | To provide |
 |---|---|---|
-| `ia` | [IA compatible OpenAI](../docs/operations/ia-installation.md) | Secret `canevif-ai`, clé `api-key` ; `CANEVIF_AI_BASE_URL`, `CANEVIF_AI_MODEL` |
-| `ia-autorite` | Autorité propre au serveur de modèles | ConfigMap `autorite-ia`, clé `ca.crt` |
-| `ia-modeles` | Plusieurs modèles, à la place de `ia` | ConfigMap `modeles-ia`, clé `models.json` ; clés dans `canevif-ai` |
-| `sso` | [Connexion d’organisation](../docs/operations/sso-installation.md) | Secret `canevif-oidc`, clé `client-secret` ; `CANEVIF_OIDC_ISSUER`, `CANEVIF_OIDC_CLIENT_ID` |
-| `sortie-fermee` | Canevif ne sort plus que vers sa base et les noms du cluster | Une règle de plus pour l’IA et le fournisseur d’identité |
-| `base-fournie` | PostgreSQL de l’organisation, aucun ici. À plusieurs pods, prendre `base-fournie-plusieurs-pods` à la place | [Trois objets et deux adresses](../docs/operations/postgresql.md#openshift) |
-| `base-fournie-plusieurs-pods` | La même chose à plusieurs pods : le Job `canevif-schema` prépare cette base. Leur partie commune est `base-fournie-commun`, à ne pas prendre seule | Les mêmes objets, l’adresse à trois endroits, 16 connexions par pod |
-| `cles-fournies` | Ni Job, ni compte, ni Role pour les mots de passe | [Les Secrets créés à la main](../docs/operations/postgresql.md#openshift). Hors OpenShift, qui fournit le certificat de la base, créer aussi `canevif-postgres-tls` : `tls.crt` au nom `canevif-postgres.<espace>.svc`, `tls.key` et `ca.crt` |
-| `sans-sauvegarde` | Pas de sauvegarde de nuit | Une autre sauvegarde |
-| `ingress` | Adresse publique sans Route | Secret `canevif-tls`, et la classe du contrôleur si ce n’est pas `nginx` |
-| `adresse` | Recopie l’adresse publique partout | `CANEVIF_PUBLIC_ORIGIN`, obligatoire : sans adresse publique, retirer cette pièce, sinon le rendu échoue |
-| `appels` | Appels de groupe, relais dans le pod, un seul pod | Secrets `canevif-appels` et `canevif-relais`, image `canevif-relais` |
-| `appels-reprise` | Les mêmes, le relais fabriquant ses identifiants | Secret `canevif-relais`, image `canevif-relais` |
-| `plusieurs-pods`, `version-precedente` | Service à plusieurs pods, mise à jour sans coupure | [Plusieurs pods](../docs/operations/plusieurs-pods.md) |
+| `ia` | [OpenAI-compatible AI](../docs/operations/ia-installation.md) | Secret `canevif-ai`, key `api-key`; `CANEVIF_AI_BASE_URL`, `CANEVIF_AI_MODEL` |
+| `ia-autorite` | Certificate authority specific to the model server | ConfigMap `autorite-ia`, key `ca.crt` |
+| `ia-modeles` | Several models, instead of `ia` | ConfigMap `modeles-ia`, key `models.json`; keys in `canevif-ai` |
+| `sso` | [Organization sign-in](../docs/operations/sso-installation.md) | Secret `canevif-oidc`, key `client-secret`; `CANEVIF_OIDC_ISSUER`, `CANEVIF_OIDC_CLIENT_ID` |
+| `sortie-fermee` | Canevif can only go out to its database and the cluster’s names | One more rule for AI and the identity provider |
+| `base-fournie` | The organization’s PostgreSQL, none here. With several pods, use `base-fournie-plusieurs-pods` instead | [Three objects and two addresses](../docs/operations/postgresql.md#openshift) |
+| `base-fournie-plusieurs-pods` | The same with several pods: the `canevif-schema` Job prepares this database. Their common part is `base-fournie-commun`, not to be used alone | The same objects, the address in three places, 16 connections per pod |
+| `cles-fournies` | No Job, account or Role for the passwords | [The Secrets created by hand](../docs/operations/postgresql.md#openshift). Outside OpenShift, which provides the database certificate, also create `canevif-postgres-tls`: `tls.crt` for the name `canevif-postgres.<namespace>.svc`, `tls.key` and `ca.crt` |
+| `sans-sauvegarde` | No nightly backup | Another backup |
+| `ingress` | Public address without a Route | Secret `canevif-tls`, and the controller’s class if it is not `nginx` |
+| `adresse` | Copies the public address everywhere | `CANEVIF_PUBLIC_ORIGIN`, required: without a public address, remove this component, otherwise the rendering fails |
+| `appels` | Group calls, relay in the pod, a single pod | Secrets `canevif-appels` and `canevif-relais`, image `canevif-relais` |
+| `appels-reprise` | The same, with the relay making its own credentials | Secret `canevif-relais`, image `canevif-relais` |
+| `plusieurs-pods`, `version-precedente` | Service on several pods, update without interruption | [Several pods](../docs/operations/plusieurs-pods.md) |
 
-Ouvrir une sortie de plus, avec `sortie-fermee` :
+Open one more outbound destination, with `sortie-fermee`:
 
 ```yaml
 patches:
@@ -120,37 +120,37 @@ patches:
         value: { to: [{ ipBlock: { cidr: 10.0.0.8/32 } }], ports: [{ protocol: TCP, port: 443 }] }
 ```
 
-### Appels de groupe
+### Group calls
 
-- `livekit.yaml`, dans `canevif-relais`, est un **objet JSON** : `"port": 7880`, `"bind_addresses": ["127.0.0.1"]`, et les mêmes clés que `canevif-appels`. Avec `appels-reprise`, sans clés.
-- Quatre identités sont écrites : `12021:12001` pour Canevif, `12020:12000` pour le relais, `12000` pour le volume. Un projet OpenShift en admet d’autres : les changer **ensemble**, par un patch. Si l’accès du projet impose un espace d’identités propre au pod, y ajouter `hostUsers: false`.
-- Le Secret du relais absent n’empêche pas les tableaux de s’ouvrir : seuls les appels manquent. Les ports média se publient à part.
-- L’image se construit depuis ce dépôt : `docker build -f Dockerfile.call-relay -t canevif-relais:<version> .`, puis la pousser dans votre registre.
-- Si le relais perd son superviseur, ou si le conteneur `canevif` redémarre seul, les appels manquent alors que le pod reste prêt. Le journal de Canevif le dit, avec la commande : remplacer le pod. Le relais ne se relance pas seul, exprès : il garde la clé des entrées déjà données, et une personne retirée pourrait revenir dans l’appel. [Vérifier les appels](../specs/006-appels-groupe/quickstart.md#5-qualification-openshift-distincte).
+- `livekit.yaml`, in `canevif-relais`, is a **JSON object**: `"port": 7880`, `"bind_addresses": ["127.0.0.1"]`, and the same keys as `canevif-appels`. With `appels-reprise`, without keys.
+- Four identities are written: `12021:12001` for Canevif, `12020:12000` for the relay, `12000` for the volume. An OpenShift project allows others: change them **together**, through a patch. If the project’s access requires a user namespace specific to the pod, add `hostUsers: false`.
+- A missing relay Secret does not prevent boards from opening: only the calls are missing. The media ports are published separately.
+- The image is built from this repository: `docker build -f Dockerfile.call-relay -t canevif-relais:<version> .`, then push it to your registry.
+- If the relay loses its supervisor, or if the `canevif` container restarts alone, calls are missing although the pod remains ready. The Canevif log says so, with the command: replace the pod. The relay does not restart on its own, on purpose: it keeps the key of the entries already given, and a removed person could come back into the call. [Check calls](../specs/006-appels-groupe/quickstart.md#5-qualification-openshift-distincte).
 
-## Plusieurs pods sur Docker Desktop
+## Several pods on Docker Desktop
 
-Pour voir Canevif continuer quand un pod tombe, puis quand tous sont remplacés. C’est **une installation de plus**, dans l’espace `canevif-pods`, avec sa propre base, vide : les deux autres ne changent pas. Prévoir 6 Go de mémoire pour Docker Desktop.
+To see Canevif continue when a pod goes down, then when all are replaced. This is **one more installation**, in the `canevif-pods` namespace, with its own database, empty: the other two do not change. Allow 6 GB of memory for Docker Desktop.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -PlusieursPods
 ```
 
-Canevif s’ouvre sur <https://localhost:8445>. Créer un compte et un tableau, l’ouvrir dans deux fenêtres, puis lancer la démonstration :
+Canevif opens at <https://localhost:8445>. Create an account and a board, open it in two windows, then start the demonstration:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -PlusieursPods -Demonstration
 ```
 
-1. Elle montre les deux pods, puis attend **Entrée**.
-2. Elle arrête net le pod qui tient ce tableau. Continuer d’écrire : la page se reconnecte seule, le plus souvent en moins de dix secondes. Un pod neuf arrive.
-3. **Entrée** encore : elle remplace tous les pods, un par un, comme une mise à jour. Compter deux à trois minutes.
-4. Vérifier que tout ce qui a été écrit est là, une seule fois.
+1. It shows the two pods, then waits for **Enter**.
+2. It abruptly stops the pod that holds this board. Keep writing: the page reconnects on its own, most often in less than ten seconds. A new pod arrives.
+3. **Enter** again: it replaces all the pods, one by one, like an update. Allow two to three minutes.
+4. Check that everything that was written is there, only once.
 
-Une vraie mise à jour : lancer le script du ZIP suivant avec `-PlusieursPods`. `-Retour`, `-Desinstaller` et `-Administrateur` valent aussi, avec cette option. `-Port` ne se donne qu’à l’installation, jamais avec une de ces trois.
+A real update: run the script from the next ZIP with `-PlusieursPods`. `-Retour`, `-Desinstaller` and `-Administrateur` also apply, with this option. `-Port` is given only at installation, never with one of these three.
 
-- **Deux pods, sans plus** : l’autoscaler demande metrics-server, que Docker Desktop ne fournit pas. Pour voir un troisième pod arriver sous charge, appliquer son manifeste officiel et lui ajouter `--kubelet-insecure-tls`, réservé à un PC.
+- **Two pods, no more**: the autoscaler requires metrics-server, which Docker Desktop does not provide. To see a third pod arrive under load, apply its official manifest and add `--kubelet-insecure-tls` to it, reserved for a PC.
 
-## Vérifier un changement
+## Check a change
 
-`node --test tests/kubernetes/*.test.mjs` demande `kubectl` et Python avec PyYAML. `tests/kubernetes/api.sh` fait valider chaque surcouche par un cluster jetable. La CI joue les deux.
+`node --test tests/kubernetes/*.test.mjs` requires `kubectl` and Python with PyYAML. `tests/kubernetes/api.sh` has each overlay validated by a throwaway cluster. CI runs both.

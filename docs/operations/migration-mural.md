@@ -1,110 +1,110 @@
-# Venir de Mural : guide
+# Move from Mural: guide
 
-| Vous êtes… | Chemin | Il faut |
+| You are… | Path | What you need |
 |---|---|---|
-| **une personne, avec ses tableaux** | [Le PDF](#pour-soi-en-une-minute) | Être membre du tableau dans Mural |
-| **une organisation entière** | [Le dossier d’extraction](#pour-toute-lorganisation) | Une application Mural, Node.js et un administrateur |
+| **one person, with their boards** | [The PDF](#for-yourself-in-one-minute) | To be a member of the board in Mural |
+| **a whole organization** | [The extraction folder](#for-the-whole-organization) | A Mural application, Node.js and an administrator |
 
-Un seul vrai export PDF a été converti et comparé à l’original. Le reste n’a été essayé qu’avec des PDF inventés et un faux serveur. **Le premier essai réel se fait sur deux ou trois tableaux sans enjeu**, et se compare à l’original.
+Only one real PDF export has been converted and compared with the original. The rest has been tried only with made-up PDFs and a fake server. **The first real trial is done on two or three boards with nothing at stake**, and is compared with the original.
 
-## Pour soi, en une minute
+## For yourself, in one minute
 
-1. Dans Mural, ouvrez le tableau. Cliquez sur la flèche à droite de son titre, puis **Download mural**. Choisissez **PDF file**, gardez **All content**, puis **Download**.
-2. Dans Canevif, à l’accueil, cliquez sur **Venir de Mural** et déposez le fichier. Vous pouvez aussi le lâcher n’importe où sur la page.
-3. Regardez l’aperçu, corrigez le nom, puis **Créer mon tableau**. Vous seul le voyez tant que vous ne le partagez pas.
+1. In Mural, open the board. Click the arrow to the right of its title, then **Download mural**. Choose **PDF file**, keep **All content**, then **Download**.
+2. In Canevif, on the home page, click **Move from Mural** and drop the file. You can also drop it anywhere on the page.
+3. Look at the preview, correct the name, then **Create my board**. Only you can see it as long as you do not share it.
 
-| Modifiable | Simplifié | Manquant |
+| Editable | Simplified | Missing |
 |---|---|---|
-| Post-it, textes, formes, flèches, zones | Images et dessins non reconnus : une image à leur place. Police. Tracé des flèches coudées | Commentaires, votes, auteurs, étiquettes en tant que telles, historique |
+| Sticky notes, texts, shapes, arrows, areas | Images and unrecognized drawings: an image in their place. Font. Path of elbow arrows | Comments, votes, authors, tags as such, history |
 
-- **Pas le droit d’exporter ?** D’après l’aide de Mural, seuls les membres du tableau le peuvent. Demandez le fichier à l’un d’eux.
-- **Très grand tableau** : 10 000 objets et 6 Mio au plus une fois converti, 100 Mio pour le fichier. Au-delà, « Selection », dans la fenêtre d’export de Mural, découpe le tableau.
-- **Copier-coller, CSV** : ils ne reprennent que les textes des post-it. Une archive ZIP n’est utile que si elle contient un PDF ou un CSV.
-- **Confidentialité** : le fichier est lu sur votre appareil et Canevif ne parle jamais à Mural. Un PDF contient tout ce que le tableau montre, **même sous un autre objet**. Relisez avant de partager.
-- **Le résultat déçoit ?** « Le résultat ne ressemble pas à l’original ? » enregistre un diagnostic : des nombres sur la structure du fichier, sans texte, image ni nom. Relisez-le, puis joignez-le à un signalement. N’envoyez pas le PDF.
+- **Not allowed to export?** According to Mural’s help, only members of the board can. Ask one of them for the file.
+- **Very large board**: 10,000 objects and 6 MiB at most once converted, 100 MiB for the file. Beyond that, “Selection”, in Mural’s export window, splits the board.
+- **Copy and paste, CSV**: they bring over only the texts of the sticky notes. A ZIP archive is useful only if it contains a PDF or a CSV.
+- **Confidentiality**: the file is read on your device and Canevif never talks to Mural. A PDF contains everything the board shows, **even under another object**. Review before sharing.
+- **Disappointed with the result?** “The result doesn’t look like the original?” saves a diagnostic: numbers about the structure of the file, without text, images or names. Review it, then attach it to a report. Do not send the PDF.
 
-## Pour toute l’organisation
+## For the whole organization
 
-### Avant tout : les conditions de Mural
+### Before anything else: Mural’s terms
 
-L’organisation lit ses conditions et son contrat avec Mural avant de lancer l’outil, puis décide. À vérifier au moins :
+The organization reads its terms and its contract with Mural before running the tool, then decides. To check at least:
 
-- l’usage de l’API pour copier ses propres tableaux est permis, y compris pour les importer dans un autre outil ; lire en particulier l’article 2.5 ;
-- la création d’une application dans Mural et la clé Entreprise sont permises par l’administrateur de l’organisation ;
-- les personnes dont les textes, noms et adresses seront copiés en sont informées si vos règles l’exigent.
+- using the API to copy its own boards is permitted, including to import them into another tool; read section 2.5 in particular;
+- creating an application in Mural and the Enterprise key are permitted by the organization’s administrator;
+- the people whose texts, names and email addresses will be copied are informed of it if your rules require it.
 
-L’option `--conditions-lues` atteste cette lecture. Ne l’ajoutez pas sans l’avoir faite. Canevif ne se connecte jamais à Mural : seul l’outil le fait, sur votre machine, avec votre accès.
+The `--conditions-lues` option attests to this reading. Do not add it without having done the reading. Canevif never connects to Mural: only the tool does, on your machine, with your access.
 
-### Qui peut lire quoi
+### Who can read what
 
-L’outil lit les tableaux dont **la personne qui le lance** est propriétaire ou membre. Mural ne décrit aucun droit de plus pour un administrateur. Avec une clé Entreprise, l’outil compte en plus les tableaux qu’il n’a pas pu lire et note leur propriétaire dans `export.json`.
+The tool reads the boards of which **the person running it** is the owner or a member. Mural does not describe any additional permission for an administrator. With an Enterprise key, the tool also counts the boards it could not read and records their owner in `export.json`.
 
-Pour ces tableaux :
+For these boards:
 
-1. leur propriétaire lance l’outil lui-même, puis importe son dossier ;
-2. ou il ajoute à son tableau la personne qui lance l’outil ;
-3. ou l’export PDF de Mural sert d’archive.
+1. their owner runs the tool themselves, then imports their folder;
+2. or they add the person running the tool to their board;
+3. or Mural’s PDF export serves as an archive.
 
-Un tableau dont plus personne n’est membre ne peut être repris que par cette dernière voie.
+A board that no longer has any members can only be recovered by this last route.
 
-### 1. Extraire
+### 1. Extract
 
-Il faut Node.js 24 et une copie du dépôt, sur un poste de confiance.
+You need Node.js 24 and a copy of the repository, on a trusted computer.
 
-1. Dans Mural, créez une application avec l’adresse de retour `http://localhost:8717/retour` et la lecture seule des espaces, salons, tableaux et de votre identité.
-2. Placez son identifiant et son secret dans les variables `MURAL_CLIENT_ID` et `MURAL_CLIENT_SECRET`, sans les écrire dans un fichier partagé. `MURAL_ENTERPRISE_KEY` est facultative.
-3. Lancez l’outil, puis ouvrez l’adresse qu’il affiche :
+1. In Mural, create an application with the redirect address `http://localhost:8717/retour` and read-only access to workspaces, rooms, boards and your identity.
+2. Put its identifier and its secret in the `MURAL_CLIENT_ID` and `MURAL_CLIENT_SECRET` variables, without writing them in a shared file. `MURAL_ENTERPRISE_KEY` is optional.
+3. Run the tool, then open the address it shows:
 
 ```sh
 node tools/mural-export/index.mjs --dossier ~/export-mural --conditions-lues
 ```
 
-`--espace <identifiant>` limite l’export à un espace Mural. Relancer avec le même dossier reprend où l’outil s’est arrêté et ne relit que ce qui a changé.
+`--espace <id>` limits the export to one Mural workspace. Running it again with the same folder resumes where the tool stopped and rereads only what has changed.
 
-**Proxy obligatoire.** Mettre `NODE_USE_ENV_PROXY=1` et `HTTPS_PROXY` avant la commande, sinon la connexion à Mural échoue.
+**Mandatory proxy.** Set `NODE_USE_ENV_PROXY=1` and `HTTPS_PROXY` before the command, otherwise the connection to Mural fails.
 
-**Réseau.** Les images sont demandées directement à leur adresse, sans proxy ni redirection, et jamais à une machine interne. Derrière un proxy obligatoire, elles manquent : un cadre marque leur place.
+**Network.** Images are requested directly at their address, without a proxy or redirection, and an internal machine is never contacted. Behind a mandatory proxy, they are missing: a frame marks their place.
 
-**Le dossier est confidentiel.** Il contient les textes, les images, les noms et les adresses, et aussi **le texte des éléments cachés dans Mural**, que Canevif n’importe pas. Aucun jeton n’y est écrit. Gardez-le sur un disque chiffré, ne l’envoyez pas par courriel et supprimez-le une fois l’import vérifié. Les comptes rendus téléchargés citent eux aussi des textes.
+**The folder is confidential.** It contains the texts, the images, the names and the email addresses, and also **the text of the elements hidden in Mural**, which Canevif does not import. No token is written in it. Keep it on an encrypted disk, do not send it by email and delete it once the import has been checked. The downloaded reports also quote texts.
 
-### 2. Importer pour toute l’organisation
+### 2. Import for the whole organization
 
-Réservé au propriétaire de l’espace : **Administration › Venir de Mural**.
+Reserved for the workspace owner: **Administration › Move from Mural**.
 
-1. Invitez d’abord les personnes dans l’espace, avec la même adresse que dans Mural. Un tableau ne revient qu’à une personne déjà membre : l’import ne crée ni compte, ni invitation, ni accès.
-2. Choisissez le dossier. **L’essai à blanc n’écrit rien.** Il montre les tableaux à importer, déjà importés ou impossibles à reprendre, les propriétaires trouvés ou inconnus, et les salons prévus.
-3. Choisissez le salon de chaque groupe. Un salon qui a déjà des membres leur montrera les tableaux : l’écran le dit.
-4. Importez. Gardez la page ouverte ; « Arrêter » agit entre deux tableaux.
+1. First invite people to the workspace, with the same email address as in Mural. A board goes only to a person who is already a member: the import creates no account, no invitation and no access.
+2. Choose the folder. **The dry run writes nothing.** It shows the boards to be imported, already imported or impossible to bring over, the owners found or unknown, and the planned rooms.
+3. Choose the room for each group. A room that already has members will show them the boards: the screen says so.
+4. Import. Keep the page open; “Stop” acts between two boards.
 
-**Propriétaires inconnus.** Leurs tableaux vont dans le salon « Mural · propriétaire inconnu », au nom de la personne qui importe. Elle peut ensuite les transmettre.
+**Unknown owners.** Their boards go into the “Mural · unknown owner” room, in the name of the person importing. That person can then transfer them.
 
-**Partage à refaire.** Seul le propriétaire du tableau et les membres du salon choisi y ont accès. Les autres personnes de Mural ne sont pas réinvitées.
+**Sharing to be redone.** Only the board’s owner and the members of the chosen room have access to it. The other people from Mural are not invited again.
 
-**Limites d’un espace.** 200 tableaux actifs, 20 salons, 100 tableaux par salon. Au-delà, répartissez l’import entre plusieurs espaces.
+**Limits of a workspace.** 200 active boards, 20 rooms, 100 boards per room. Beyond that, split the import between several workspaces.
 
-**Relancer.** Un tableau déjà importé n’est jamais recréé, même s’il a changé dans Mural : l’essai à blanc le signale. Pour reprendre la version récente, annulez ou archivez l’ancienne.
+**Run again.** A board already imported is never created again, even if it has changed in Mural: the dry run reports it. To bring over the recent version, undo or archive the old one.
 
-**Annuler.** « Imports précédents » archive les tableaux d’un import que personne n’a utilisés. Un tableau modifié, partagé, commenté, mis en favori ou ayant servi à un vote ou à une activité reste en place. Leur propriétaire peut restaurer un tableau archivé pendant 90 jours. Si vous réimportez après une annulation puis restaurez l’ancien tableau, vous aurez les deux.
+**Undo.** “Previous imports” archives the boards of an import that nobody has used. A board that has been edited, shared, commented on, added to favorites or used for a voting session or an activity stays in place. Their owner can restore an archived board for 90 days. If you import again after undoing and then restore the old board, you will have both.
 
-### 3. Importer un dossier pour soi
+### 3. Import a folder for yourself
 
-À l’accueil, **Venir de Mural › Autres façons de faire › Importer ce dossier**. Choisissez le dossier, puis les tableaux. Ils sont créés à votre nom, sans accès pour personne d’autre. Un tableau déjà repris est signalé ; « Nouvelle copie » en crée un second exprès.
+On the home page, **Move from Mural › Other ways to do it › Import this folder**. Choose the folder, then the boards. They are created in your name, without access for anyone else. A board already brought over is reported; “New copy” deliberately creates a second one.
 
-Sans dossier : [le PDF](#pour-soi-en-une-minute).
+Without a folder: [the PDF](#for-yourself-in-one-minute).
 
-### Ce qui passe et ce qui ne passe pas
+### What comes over and what does not
 
-| Repris et modifiable | Simplifié | Non repris |
+| Brought over and editable | Simplified | Not brought over |
 |---|---|---|
-| Post-it, textes et leur mise en forme | Police, bordure des post-it | Dessins à main levée : Mural ne les fournit pas |
-| Formes courantes | Formes rares, remplacées par une forme proche | Grilles : leur contenu n’est pas documenté |
-| Liaisons et leur libellé | Coudes ; libellés multiples réunis | Éléments cachés dans Mural, et ce qui en dépend |
-| Zones et leur contenu | Rangement automatique des zones | Contenu des fichiers joints : un cadre porte leur nom |
-| Images, 300 au plus par tableau | Images réduites | Dessin des icônes : un cadre porte leur nom |
-| Étiquettes, liens, verrous | Commentaires et résultats de vote, en post-it à droite du tableau | Qui a voté, qui a créé quoi et quand, l’historique |
+| Sticky notes, texts and their formatting | Font, sticky note borders | Freehand drawings: Mural does not provide them |
+| Common shapes | Rare shapes, replaced by a similar shape | Grids: their content is not documented |
+| Connections and their label | Elbows; multiple labels merged | Elements hidden in Mural, and what depends on them |
+| Areas and their content | Automatic arrangement of areas | Content of attached files: a frame bears their name |
+| Images, 300 at most per board | Images reduced in size | Drawing of icons: a frame bears their name |
+| Tags, links, locks | Comments and voting results, as sticky notes to the right of the board | Who voted, who created what and when, the history |
 
-Chaque import donne un compte rendu avec la place de chaque perte. Un tableau de plus de 6 Mio une fois converti est refusé : scindez-le dans Mural.
+Each import gives a report with the place of each loss. A board of more than 6 MiB once converted is refused: split it in Mural.
 
-### Contrôle après le premier essai réel
+### Check after the first real trial
 
-Ouvrez le tableau à côté de l’original et vérifiez : la place et l’inclinaison des objets, les extrémités des flèches, la taille des textes, les étiquettes, le recadrage des images, et surtout **qu’aucun élément caché n’apparaît**. La liste des points que la documentation de Mural laisse ouverts est dans la [fiche du lot](../../specs/018-experience-mural/lots/45-migration-mural.md), « À confirmer au premier essai réel ». Au moindre doute, annulez l’import et gardez le dossier jusqu’à la correction.
+Open the board next to the original and check: the position and tilt of the objects, the ends of the arrows, the size of the texts, the tags, the cropping of the images, and above all **that no hidden element appears**. The list of points that Mural’s documentation leaves open is in the [batch sheet](../../specs/018-experience-mural/lots/45-migration-mural.md), “To confirm at the first real trial”. At the slightest doubt, undo the import and keep the folder until the fix.

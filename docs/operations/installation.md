@@ -1,328 +1,330 @@
-# Installer et mettre à jour Canevif
+# Install and update Canevif
+
+[Français](installation.fr.md)
 
 Version @NUMERO@, commit `@COMMIT@`.
 
-- [En une commande, sous Windows](#en-une-commande-sous-windows) : installer, ou mettre à jour
-- [Vos données suivent-elles ?](#vos-données-suivent-elles-)
-- Pas à pas : [Linux avec Docker](#linux-avec-docker), [Windows avec Docker](#windows-avec-docker), [Windows avec Kubernetes](#windows-avec-kubernetes), [OpenShift](#openshift)
-- [Revenir à la version d’avant](#revenir-à-la-version-davant)
-- [Défauts connus](#défauts-connus) et [limites](#limites)
+- [With one command, on Windows](#with-one-command-on-windows): install, or update
+- [Does your data carry over?](#does-your-data-carry-over)
+- Step by step: [Linux with Docker](#linux-with-docker), [Windows with Docker](#windows-with-docker), [Windows with Kubernetes](#windows-with-kubernetes), [OpenShift](#openshift)
+- [Roll back to the previous version](#roll-back-to-the-previous-version)
+- [Known defects](#known-defects) and [limits](#limits)
 
-**Avant un usage réel**, une personne doit relire la sécurité et accepter les [risques qui restent](../../docs/security/threat-model.md) : ce n’est pas encore fait.
+**Before real use**, a person must review the security and accept the [remaining risks](../../docs/security/threat-model.md): this has not been done yet.
 
-## En une commande, sous Windows
+## With one command, on Windows
 
-Il faut Docker Desktop, démarré. Ouvrir PowerShell, coller cette ligne, puis Entrée :
+You need Docker Desktop, running. Open PowerShell, paste this line, then press Enter:
 
 ```text
 irm https://github.com/jpfroud/canevif/releases/latest/download/installer.ps1 | iex
 ```
 
-- **Canevif n’est pas sur ce PC** : elle demande comment l’installer, avec Docker ou avec Kubernetes, à un ou plusieurs pods.
-- **Il y est déjà** : elle reconnaît l’installation et la met à jour, avec les mêmes réglages et les mêmes données. S’il y en a plusieurs, elle demande laquelle.
+- **Canevif is not on this PC**: it asks how to install it, with Docker or with Kubernetes, on one or several pods.
+- **It is already there**: it recognizes the installation and updates it, with the same settings and the same data. If there are several, it asks which one.
 
-Elle télécharge la dernière version dans le dossier `Canevif` de votre compte Windows, compare la somme du ZIP à celle qui est publiée, et s’arrête si elle diffère. **C’est réussi** quand « est prêt » s’affiche, suivi de l’adresse. Si une étape échoue, la version d’avant sert de nouveau, et le script dit pourquoi. S’il ne peut pas tout ramener, il le dit et attend votre accord : [que répondre](#si-le-script-kubernetes-pose-une-question).
+It downloads the latest version into the `Canevif` folder of your Windows account, compares the ZIP’s checksum with the published one, and stops if they differ. **It worked** when “is ready” appears, followed by the address. If a step fails, the previous version serves again, and the script says why. If it cannot bring everything back, it says so and waits for your approval: [what to answer](#if-the-kubernetes-script-asks-a-question).
 
-**« Windows refuse encore l’accès à un fichier »** : rien à faire. Un autre programme, le plus souvent l’antivirus, examine ce qui vient d’être écrit. Le script attend 20 secondes au plus ; pour les fichiers de la version, il finit ensuite autrement. S’il s’arrête quand même : attendre quelques minutes, puis relancer la même commande. Laisser l’antivirus en marche. **Si `-MettreAJour` s’arrête ainsi depuis la 1.0.9 ou avant** (« Access to the path… is denied », ou « L’accès au chemin… est refusé »), prendre la ligne à coller : elle porte la correction.
+**“Windows is still refusing access to a file”**: nothing to do. Another program, most often the antivirus, is examining what has just been written. The script waits 20 seconds at most; for the version’s files, it then finishes another way. If it stops anyway: wait a few minutes, then run the same command again. Leave the antivirus on. **If `-MettreAJour` stops this way from 1.0.9 or earlier** (“Access to the path… is denied”, or « L’accès au chemin… est refusé »), use the line to paste: it carries the fix.
 
-**Les fois suivantes**, la même ligne, ou, depuis le dossier `Canevif\canevif-@NUMERO@` :
+**The next times**, the same line, or, from the `Canevif\canevif-@NUMERO@` folder:
 
-| Installé avec | Télécharger la dernière version et l’installer |
+| Installed with | Download the latest version and install it |
 |---|---|
 | Docker | `powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -MettreAJour` |
-| Kubernetes, à un ou plusieurs pods | `powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -MettreAJour` |
+| Kubernetes, on one or several pods | `powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -MettreAJour` |
 
-`-MettreAJour` ne prend que les versions numérotées, publiées et contrôlées, jamais une plus ancienne. Déjà à jour, il le dit et ne change rien. **Celui d’une version d’avant la 1.0.0 ne voit pas la 1.0.0** : prendre la ligne à coller. Elle télécharge toujours le paquet entier ; `-MettreAJour`, seulement s’il y a du nouveau.
+`-MettreAJour` takes only numbered, published and checked versions, never an older one. If already up to date, it says so and changes nothing. **The one from a version before 1.0.0 does not see 1.0.0**: use the line to paste. That line always downloads the whole package; `-MettreAJour`, only if there is something new.
 
-**Le processeur** doit être récent : Intel Core depuis 2013, AMD depuis 2015 ([x86-64-v3](postgresql.md#processeur-nécessaire)). Le script le vérifie avant d’arrêter la version en place.
+**The processor** must be recent: Intel Core since 2013, AMD since 2015 ([x86-64-v3](postgresql.md#required-processor)). The script checks it before stopping the version in place.
 
-## Vos données suivent-elles ?
+## Does your data carry over?
 
-| Vous avez | Ce qui se passe |
+| You have | What happens |
 |---|---|
-| De la 1.0.4 à la 1.0.10 | **Tout est gardé**, et PostgreSQL ne change pas. Personne ne se reconnecte. Mêmes arrêts que ci-dessous |
-| La 1.0.0, la 1.0.1, la 1.0.2 ou la 1.0.3 | **Tout est gardé**, et PostgreSQL ne change pas. Court arrêt : 15 à 25 secondes avec Docker, 7 à 30 à un pod. À plusieurs pods, le service continue. **En HTTPS, chacun se reconnecte une fois**, deux au plus à plusieurs pods |
-| `17b1daa`, du 26 décembre 2026 | **Tout est gardé.** Court arrêt, le temps de changer PostgreSQL : environ 15 secondes avec Docker, 25 à un pod, 7 à 8 à plusieurs pods |
-| `4b48470` ou `aa058e7`, du 25 décembre 2026 | **Tout est gardé.** Les volumes changent aussi de nom : une à deux minutes d’arrêt, davantage si votre base est grosse, et chacun se reconnecte une fois. [Le détail](passage-ancien-nom.md) |
-| `52b40a9` ou une version plus ancienne | Canevif **part d’une base vide**. Vos anciennes données restent entières dans l’ancienne installation, que l’on rouvre à tout moment. Pour emporter un tableau : l’exporter avant, l’importer ensuite |
+| From 1.0.4 to 1.0.10 | **Everything is kept**, and PostgreSQL does not change. Nobody signs in again. Same stops as below |
+| 1.0.0, 1.0.1, 1.0.2 or 1.0.3 | **Everything is kept**, and PostgreSQL does not change. Short stop: 15 to 25 seconds with Docker, 7 to 30 on one pod. On several pods, the service continues. **Over HTTPS, everyone signs in again once**, twice at most on several pods |
+| `17b1daa`, from 26 December 2026 | **Everything is kept.** Short stop, the time to change PostgreSQL: about 15 seconds with Docker, 25 on one pod, 7 to 8 on several pods |
+| `4b48470` or `aa058e7`, from 25 December 2026 | **Everything is kept.** The volumes also change names: one to two minutes of downtime, more if your database is large, and everyone signs in again once. [The details](passage-ancien-nom.md) |
+| `52b40a9` or an older version | Canevif **starts from an empty database**. Your old data stays whole in the old installation, which you can reopen at any time. To take a board with you: export it before, import it afterwards |
 
-## Mettre à jour à la main
+## Update by hand
 
-Pour choisir soi-même l’installation à mettre à jour. La ligne à coller a déjà mis cette version sur ce PC : ouvrir PowerShell, puis s’y placer.
+To choose the installation to update yourself. The line to paste has already put this version on this PC: open PowerShell, then go to its folder.
 
 ```text
 Set-Location $HOME\Canevif\canevif-@NUMERO@
 ```
 
-Lancer ensuite **la même option qu’à l’installation**. Une autre option crée une installation de plus, vide, à côté de la vôtre.
+Then run **the same option as at installation**. A different option creates one more installation, empty, next to yours.
 
-| Votre adresse | Mettre à jour |
+| Your address | Update |
 |---|---|
-| Kubernetes à plusieurs pods, `https://localhost:8445` | `powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -PlusieursPods` |
-| Kubernetes à un seul pod, souvent `https://localhost:8444` | `powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1` |
+| Kubernetes on several pods, `https://localhost:8445` | `powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -PlusieursPods` |
+| Kubernetes on a single pod, often `https://localhost:8444` | `powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1` |
 | Docker, `https://localhost:8443` | `powershell -ExecutionPolicy Bypass -File .\canevif.ps1` |
 
-- **Ne pas redonner `-Port`** : le script reprend celui de votre installation.
-- **Une page restée ouverte** demande de se recharger, puis de se reconnecter. Un membre retrouve le texte qu’il n’avait pas envoyé.
-- **Revenir** : la même commande avec `-Retour`, **depuis ce dossier-ci**. Le script d’une version plus ancienne ne connaît pas celle-ci.
-- **Garder ce dossier.** Celui de la version d’avant peut partir une fois la mise à jour réussie, **sauf s’il contient `cle-ia.txt`** : Canevif lit toujours la clé de l’IA à cet endroit, et ne redémarre pas sans elle.
-- **Place** : depuis `4b48470` ou `aa058e7`, les anciens volumes restent à côté des nouveaux. Ne rien effacer tant qu’un retour est envisagé. [Les effacer plus tard](passage-ancien-nom.md#effacer-ce-qui-reste-de-lancien-nom), par une commande faite pour cela.
+- **Do not give `-Port` again**: the script reuses your installation’s port.
+- **A page left open** asks to be reloaded, then to sign in again. A member gets back the text they had not sent.
+- **Roll back**: the same command with `-Retour`, **from this folder**. The script of an older version does not know this one.
+- **Keep this folder.** The previous version’s folder can go once the update has succeeded, **unless it contains `cle-ia.txt`**: Canevif still reads the AI key there, and does not restart without it.
+- **Space**: from `4b48470` or `aa058e7`, the old volumes stay next to the new ones. Do not erase anything as long as a rollback is being considered. [Erase them later](passage-ancien-nom.md#erase-what-remains-of-the-old-name), with a command made for that.
 
-## Avant d’installer
+## Before installing
 
-| | Docker sur un PC | Kubernetes sur un PC | OpenShift |
+| | Docker on a PC | Kubernetes on a PC | OpenShift |
 |---|---|---|---|
-| Pour | Essayer Canevif. **Commencer par là** | Essayer l’installation Kubernetes | Un service partagé |
-| Commande | `canevif.ps1` | `canevif-kubernetes.ps1` | `oc apply -k` |
-| Adresse | `https://localhost:8443` | `https://localhost:8444` conseillé ; `8445` avec `-PlusieursPods` | La vôtre |
-| Données | Volumes `canevif-app_…` | Espace `canevif` du cluster, ou `canevif-pods` avec `-PlusieursPods` | Volumes du projet |
-| Retour à la version d’avant | `canevif.ps1 -Retour` | `canevif-kubernetes.ps1 -Retour`, avec `-PlusieursPods` si vous l’aviez mis | [Remettre l’image d’avant](#revenir-à-la-version-davant) |
+| For | Trying Canevif. **Start here** | Trying the Kubernetes installation | A shared service |
+| Command | `canevif.ps1` | `canevif-kubernetes.ps1` | `oc apply -k` |
+| Address | `https://localhost:8443` | `https://localhost:8444` recommended; `8445` with `-PlusieursPods` | Yours |
+| Data | `canevif-app_…` volumes | `canevif` namespace of the cluster, or `canevif-pods` with `-PlusieursPods` | The project’s volumes |
+| Rollback to the previous version | `canevif.ps1 -Retour` | `canevif-kubernetes.ps1 -Retour`, with `-PlusieursPods` if you had used it | [Put the previous image back](#roll-back-to-the-previous-version) |
 
-**Règles pour l’agent qui installe :**
+**Rules for the agent doing the installation:**
 
-1. Ne supprimer aucun volume, espace ni projet, même s’il paraît vide ou ancien. Ne pas lancer `-EffacerAncienNom` sans l’accord de la personne : c’est à elle de taper le mot demandé.
-2. **Demander d’abord comment la version en place a été installée**, et reprendre la même commande avec les mêmes options. `kubectl get namespaces` montre `canevif` ou `canevif-pods` ; `docker volume ls`, les volumes `canevif-app_…`.
-3. Si le script demande de taper `OUI`, il part d’une base vide. Avant de le taper, dire à la personne que les comptes et les tableaux d’avant ne seront pas dans la nouvelle version, et attendre son accord.
-4. Ne mettre ni mot de passe ni clé dans une commande, un message ou un fichier du projet. Les scripts tirent les leurs au sort.
-5. Si une commande échoue, lire son message et s’arrêter. Le script a déjà remis l’installation d’avant, ou dit comment la reprendre.
-6. L’installation est réussie quand le script affiche « est prêt », suivi de l’adresse, ou quand `/api/ready` répond sur OpenShift.
+1. Do not delete any volume, namespace or project, even if it looks empty or old. Do not run `-EffacerAncienNom` without the person’s approval: typing the requested word is up to them.
+2. **First ask how the version in place was installed**, and reuse the same command with the same options. `kubectl get namespaces` shows `canevif` or `canevif-pods`; `docker volume ls`, the `canevif-app_…` volumes.
+3. If the script asks to type `OUI`, it starts from an empty database. Before typing it, tell the person that the earlier accounts and boards will not be in the new version, and wait for their approval.
+4. Do not put a password or a key in a command, a message or a project file. The scripts generate their own at random.
+5. If a command fails, read its message and stop. The script has already put the previous installation back, or said how to resume it.
+6. The installation has succeeded when the script shows “is ready”, followed by the address, or when `/api/ready` answers on OpenShift.
 
-## Linux, avec Docker
+## Linux, with Docker
 
-Il faut Docker Compose 2.24.4 ou plus récent, sur x86-64. Canevif s’ouvre sur <http://127.0.0.1:4173>, depuis cette machine seulement.
+You need Docker Compose 2.24.4 or later, on x86-64. Canevif opens at <http://127.0.0.1:4173>, from this machine only.
 
-| Pour | Commande |
+| To | Command |
 |---|---|
-| Installer | `git clone https://github.com/jpfroud/canevif.git canevif && cd canevif && docker compose up --build --detach` |
-| Mettre à jour, dans ce dossier, Canevif en marche | `git fetch --tags origin && git checkout "$(git tag --sort=-version:refname \| grep -Em1 '^v[0-9.]+$')" && bash scripts/mettre-a-jour.sh` |
-| Revenir, par exemple à la 1.0.10 | `bash scripts/mettre-a-jour.sh v1.0.10` |
-| Arrêter, sans perdre les données | `docker compose stop`, puis `docker compose start` pour repartir ; **jamais `down -v`** |
+| Install | `git clone https://github.com/jpfroud/canevif.git canevif && cd canevif && docker compose up --build --detach` |
+| Update, in this folder, with Canevif running | `git fetch --tags origin && git checkout "$(git tag --sort=-version:refname \| grep -Em1 '^v[0-9.]+$')" && bash scripts/mettre-a-jour.sh` |
+| Roll back, for example to 1.0.10 | `bash scripts/mettre-a-jour.sh v1.0.10` |
+| Stop, without losing data | `docker compose stop`, then `docker compose start` to start again; **never `down -v`** |
 
-**La mise à jour garde vos réglages** : connexion d’entreprise, HTTPS, IA, inscription fermée. Le script les lit sur le Canevif en marche, sauvegarde la base, construit la nouvelle version, puis remplace l’ancienne. S’il ne retrouve pas un réglage, il s’arrête sans rien changer. **Ne pas employer `docker compose up` seul** si Canevif a été démarré avec des `-f` ou des variables : il ne les reprendrait pas.
+**The update keeps your settings**: organization sign-in, HTTPS, AI, closed sign-up. The script reads them from the running Canevif, backs up the database, builds the new version, then replaces the old one. If it cannot find a setting, it stops without changing anything. **Do not use `docker compose up` alone** if Canevif was started with `-f` options or variables: it would not pick them up.
 
-Depuis `4b48470` ou `aa058e7`, lancer d’abord [le script de passage](passage-ancien-nom.md#docker). Une sauvegarde reste chaque fois dans le volume `sauvegardes` : régler `CANEVIF_SAUVEGARDES_JOURS=30` efface celles de plus de trente jours, sauf les trois dernières.
+From `4b48470` or `aa058e7`, first run [the migration script](passage-ancien-nom.md#docker). Each time, a backup stays in the `sauvegardes` volume: setting `CANEVIF_SAUVEGARDES_JOURS=30` erases those older than thirty days, except the last three.
 
-**Ouvrir à d’autres postes** demande HTTPS. Canevif fabrique son certificat ; le navigateur avertit qu’il ne le connaît pas. Écrire le nom de la machine en minuscules, ou son adresse IP :
+**Opening to other computers** requires HTTPS. Canevif makes its own certificate; the browser warns that it does not know it. Write the machine’s name in lowercase, or its IP address:
 
 ```bash
 CANEVIF_HOTE=nom-du-pc CANEVIF_ECOUTE=0.0.0.0 docker compose -f compose.yaml -f compose.https.yaml up --build --detach --wait
 ```
 
-`CANEVIF_PORT` change le port, 8443 sinon. Chacun peut alors créer un compte. Les autres réglages : [exploitation](runbook.md).
+`CANEVIF_PORT` changes the port, 8443 otherwise. Anyone can then create an account. The other settings: [operations](runbook.md).
 
-## Windows, avec Docker
+## Windows, with Docker
 
-Il faut Docker Desktop à jour, démarré, avec les conteneurs Linux, et une fenêtre PowerShell. **Il faut Internet la première fois** : Docker télécharge PostgreSQL, environ 600 Mo. Prévoir 2 Go de mémoire libre. Canevif s’ouvre sur <https://localhost:8443>, depuis ce PC seulement.
+You need an up-to-date Docker Desktop, running, with Linux containers, and a PowerShell window. **You need the Internet the first time**: Docker downloads PostgreSQL, about 600 MB. Allow 2 GB of free memory. Canevif opens at <https://localhost:8443>, from this PC only.
 
-**Installer ou mettre à jour : la [ligne à coller](#en-une-commande-sous-windows) suffit.** Les commandes de cette page se lancent ensuite depuis le dossier où elle a mis Canevif :
+**Install or update: the [line to paste](#with-one-command-on-windows) is enough.** The commands on this page are then run from the folder where it put Canevif:
 
 ```powershell
 Set-Location $HOME\Canevif\canevif-@NUMERO@
 powershell -ExecutionPolicy Bypass -File .\canevif.ps1
 ```
 
-**Depuis `17b1daa`, `4b48470` ou `aa058e7`, vos données sont gardées** et aucun `OUI` n’est attendu ; si personne n’administre encore Canevif, le script peut demander qui le fera. Depuis `52b40a9` ou une version plus ancienne, le script rappelle que la base part vide et attend que vous tapiez `OUI` ; toute autre réponse ne change rien. **Si une étape échoue, il remet l’installation d’avant.** Après une coupure du PC, relancer la même commande.
+**From `17b1daa`, `4b48470` or `aa058e7`, your data is kept** and no `OUI` is expected; if nobody administers Canevif yet, the script may ask who will. From `52b40a9` or an older version, the script reminds you that the database starts empty and waits for you to type `OUI`; any other answer changes nothing. **If a step fails, it puts the previous installation back.** After the PC has shut off unexpectedly, run the same command again.
 
-- **Le navigateur avertit que le certificat est inconnu** : il a été fabriqué sur ce PC. Choisir **Avancé**, puis continuer.
-- **Qui administre ?** Le script le demande à la fin. Ouvrir Canevif, créer votre compte, puis taper son adresse. Cette personne voit le nom et l’adresse de tous les comptes, mais aucun tableau. Pour le faire plus tard : la même commande, suivie de `-Administrer`.
-- **Vos réglages passent d’une version à l’autre** : adresse, ouverture au réseau, inscription, IA.
-- **Au premier démarrage, Canevif ne s’ouvre que sur ce PC**, même si l’ancienne version était ouverte au réseau. Le script dit comment l’ouvrir, une fois la personne qui administre désignée.
-- **Chaque mise à jour garde vos données PostgreSQL.** Une copie sort chaque fois dans `%LOCALAPPDATA%\Canevif\copies` ; le script donne le chemin. Elle contient tout, comptes et clé des liens visiteurs compris : supprimer les copies anciennes.
-- **Après un retour**, un réglage changé depuis ce dossier remet aussi cette version : le script le dit et attend `OUI`.
-- **Garder ce dossier** : il sert à changer un réglage, à refermer le réseau, à sauvegarder et à revenir.
+- **The browser warns that the certificate is unknown**: it was made on this PC. Choose **Advanced**, then continue.
+- **Who administers?** The script asks at the end. Open Canevif, create your account, then type its address. This person sees the name and address of all accounts, but no board. To do it later: the same command, followed by `-Administrer`.
+- **Your settings carry over from one version to the next**: address, opening to the network, sign-up, AI.
+- **At the first start, Canevif opens only on this PC**, even if the old version was open to the network. The script says how to open it, once the person who administers has been named.
+- **Every update keeps your PostgreSQL data.** A copy is written each time to `%LOCALAPPDATA%\Canevif\copies`; the script gives the path. It contains everything, including accounts and the visitor link key: delete old copies.
+- **After a rollback**, a setting changed from this folder also puts this version back: the script says so and waits for `OUI`.
+- **Keep this folder**: it is used to change a setting, close the network again, back up and roll back.
 
-**Ne jamais supprimer les volumes Docker** `canevif-donnees`, vos données d’avant, et `canevif-app_…`, celles d’aujourd’hui. Pour ceux de l’ancien nom, [la commande prévue](passage-ancien-nom.md#effacer-ce-qui-reste-de-lancien-nom) vérifie avant d’effacer.
+**Never delete the Docker volumes** `canevif-donnees`, your earlier data, and `canevif-app_…`, today’s data. For those with the old name, [the dedicated command](passage-ancien-nom.md#erase-what-remains-of-the-old-name) checks before erasing.
 
-**Revenir à la version d’avant.** La même commande ramène ensuite à celle-ci. Lire d’abord [ce que le retour change](#revenir-à-la-version-davant).
+**Roll back to the previous version.** The same command then brings you back to this one. First read [what the rollback changes](#roll-back-to-the-previous-version).
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Retour
 ```
 
-**Copier vos données sur ce PC**, sans arrêter Canevif :
+**Copy your data on this PC**, without stopping Canevif:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Sauvegarder
 ```
 
-**Remettre une de ces copies.** Donner son dossier, que le script a affiché. Il montre ce qui va changer et attend `OUI` ; la base d’aujourd’hui est copiée d’abord.
+**Put one of these copies back.** Give its folder, which the script displayed. It shows what will change and waits for `OUI`; today’s database is copied first.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Restaurer "$env:LOCALAPPDATA\Canevif\copies\canevif-sauvegarde-AAAAMMJJ-HHMMSS"
+powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Restaurer "$env:LOCALAPPDATA\Canevif\copies\canevif-sauvegarde-YYYYMMDD-HHMMSS"
 ```
 
-### Inviter depuis un autre PC du même réseau
+### Invite from another PC on the same network
 
-Par défaut, seul ce PC ouvre Canevif. Cette commande l’ouvre au réseau, sous le nom du PC :
+By default, only this PC opens Canevif. This command opens it to the network, under the PC’s name:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Reseau $env:COMPUTERNAME
 ```
 
-Un nom avec « _ » ou un accent est refusé : donner l’adresse IPv4 du PC. L’adresse devient `https://nom-du-pc:8443`, y compris sur ce PC ; les liens déjà donnés sont à renvoyer. Si Windows demande une autorisation pour Docker, n’accepter que les **réseaux privés**. Si l’autre PC ne trouve pas ce nom, relancer avec l’adresse du PC, par exemple `-Reseau 192.168.1.20` ; `ipconfig` la donne.
+A name with “_” or an accent is refused: give the PC’s IPv4 address. The address becomes `https://nom-du-pc:8443`, on this PC too; links already given out must be sent again. If Windows asks for a permission for Docker, accept only **private networks**. If the other PC cannot find this name, run the command again with the PC’s address, for example `-Reseau 192.168.1.20`; `ipconfig` gives it.
 
-Désigner d’abord la personne qui administre : une fois Canevif ouvert, quelqu’un d’autre pourrait créer un compte à son adresse, que Canevif ne vérifie pas.
+First name the person who administers: once Canevif is open, someone else could create an account with their address, which Canevif does not verify.
 
-**Ce que cela expose :**
+**What this exposes:**
 
-- **Tout le réseau atteint la page de connexion, et chacun peut y créer un compte.** Une fois les comptes utiles créés, fermer l’inscription avec la commande ci-dessous ; `-Inscription ouverte` la rouvre. Les visiteurs entrent toujours par leur lien.
-- **Chaque personne verra l’avertissement du certificat.** Les échanges sont chiffrés, mais rien ne prouve à l’autre PC qu’il parle au bon. Ne pas le faire sur un réseau public.
-- **Quelqu’un du réseau peut ralentir Canevif**, même sans compte. Refermer après l’atelier.
-- **Canevif reste ouvert sur chaque réseau où ce PC se branche**, VPN compris, même après un redémarrage ou une mise à jour. Le refermer avant d’emporter un portable.
-- N’ouvrir aucun port de la box ou du routeur vers ce PC : cette installation n’est pas faite pour Internet.
+- **The whole network reaches the sign-in page, and anyone can create an account there.** Once the accounts you need are created, close sign-up with the command below; `-Inscription ouverte` reopens it. Visitors still enter through their link.
+- **Everyone will see the certificate warning.** Traffic is encrypted, but nothing proves to the other PC that it is talking to the right one. Do not do this on a public network.
+- **Someone on the network can slow Canevif down**, even without an account. Close it again after the workshop.
+- **Canevif stays open on every network this PC connects to**, VPN included, even after a restart or an update. Close it before taking a laptop away.
+- Do not open any port of the internet box or router to this PC: this installation is not made for the Internet.
 
-La base, elle, n’est jamais ouverte au réseau.
+The database itself is never open to the network.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Inscription fermee
 ```
 
-Refermer Canevif aux autres PC :
+Close Canevif to other PCs again:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Reseau localhost
 ```
 
-### Avec une IA compatible OpenAI
+### With an OpenAI-compatible AI
 
-Le modèle peut tourner sur ce PC, par exemple avec Ollama, ou ailleurs sur le réseau. Sa clé va dans un fichier, jamais dans la commande. Si votre serveur n’en demande pas, écrire un mot quelconque.
+The model can run on this PC, for example with Ollama, or elsewhere on the network. Its key goes in a file, never in the command. If your server does not ask for one, write any word.
 
-**1. Écrire la clé.** Elle s’affiche pendant la frappe.
+**1. Write the key.** It is displayed as you type.
 
 ```powershell
-Read-Host 'Cle du serveur IA' | Set-Content -NoNewline -Encoding ascii cle-ia.txt
+Read-Host 'AI server key' | Set-Content -NoNewline -Encoding ascii cle-ia.txt
 ```
 
-**2. Donner l’adresse et le modèle.** Remplacer `votre-modele` par le nom que le serveur connaît. Pour une IA **sur ce PC**, Docker l’appelle `host.docker.internal` ; 11434 est le port d’Ollama :
+**2. Give the address and the model.** Replace `your-model` with the name the server knows. For an AI **on this PC**, Docker calls it `host.docker.internal`; 11434 is Ollama’s port:
 
 ```powershell
 $adresse = 'http://host.docker.internal:11434/v1'
-$modele = 'votre-modele'
+$modele = 'your-model'
 ```
 
-Pour une IA **ailleurs**, mettre son adresse, par exemple `https://llm.exemple.fr/v1`. Sans HTTPS, seule une adresse du réseau interne est acceptée. L’adresse finit presque toujours par `/v1`.
+For an AI **elsewhere**, put its address, for example `https://llm.exemple.fr/v1`. Without HTTPS, only an address on the internal network is accepted. The address almost always ends with `/v1`.
 
-**3. Redémarrer Canevif avec l’IA.** Les données restent en place.
+**3. Restart Canevif with the AI.** The data stays in place.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -IaAdresse $adresse -IaModele $modele -IaCle cle-ia.txt
 ```
 
-**4. Vérifier.** La réponse finit par « L’IA est prête. » ou dit ce qui manque. Aucun contenu de tableau n’est envoyé.
+**4. Check.** The answer ends with “The AI is ready.” or says what is missing. No board content is sent.
 
 ```powershell
 docker exec canevif-app-canevif-1 node server/ai/check.mjs
 ```
 
-Si la connexion est refusée alors que le modèle tourne sur ce PC, il n’écoute peut-être que lui-même : avec Ollama, régler la variable Windows `OLLAMA_HOST` à `0.0.0.0`, puis relancer Ollama. **Laisser `cle-ia.txt` à sa place** : Canevif le relit à chaque demande, et ne redémarre pas sans lui. Pour retirer l’IA, ajouter `-SansIa` à la commande d’installation. [Tous les réglages](ia-installation.md).
+If the connection is refused although the model runs on this PC, it may be listening only to itself: with Ollama, set the Windows variable `OLLAMA_HOST` to `0.0.0.0`, then restart Ollama. **Leave `cle-ia.txt` where it is**: Canevif reads it again for each request, and does not restart without it. To remove the AI, add `-SansIa` to the installation command. [All the settings](ia-installation.md).
 
-## Windows, avec Kubernetes
+## Windows, with Kubernetes
 
-Pour essayer l’installation Kubernetes sur ce PC. Pour essayer Canevif lui-même, la façon précédente est plus simple.
+To try the Kubernetes installation on this PC. To try Canevif itself, the previous way is simpler.
 
-**Une autre base, vide à la première installation.** Déjà installé ? [Mettre à jour](#en-une-commande-sous-windows) garde tout. Rien de l’installation Docker n’est lu ni modifié ; aucun compte ni tableau ne passe de l’une à l’autre.
+**Another database, empty at the first installation.** Already installed? [Updating](#with-one-command-on-windows) keeps everything. Nothing in the Docker installation is read or modified; no account or board passes from one to the other.
 
-Dans Docker Desktop : **Settings**, **Kubernetes**, **Enable Kubernetes**, et au moins 4 Go de mémoire. Puis, depuis le dossier `Canevif\canevif-@NUMERO@` :
+In Docker Desktop: **Settings**, **Kubernetes**, **Enable Kubernetes**, and at least 4 GB of memory. Then, from the `Canevif\canevif-@NUMERO@` folder:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1
 ```
 
-Canevif s’ouvre sur <https://localhost:8443>. **Si l’installation Docker tourne déjà, ce port est pris** : le script s’arrête sans rien changer. Ajouter alors `-Port 8444` à cette seule commande ; le script s’en souvient ensuite :
+Canevif opens at <https://localhost:8443>. **If the Docker installation is already running, this port is taken**: the script stops without changing anything. In that case add `-Port 8444` to this command only; the script remembers it afterwards:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Port 8444
 ```
 
-Créer votre compte, puis se confier l’administration générale :
+Create your account, then give yourself the general administration:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Administrateur moi@exemple.fr
 ```
 
-- `-Retour` ramène à la version précédente, avec les données d’aujourd’hui.
-- `-Desinstaller` retire Canevif et garde ses données ; relancer sans option les reprend.
-- **« Reset Kubernetes Cluster », dans Docker Desktop, peut effacer ces données.** Aucune commande du script ne le fait.
-- Le script avertit si d’autres PC du réseau peuvent ouvrir Canevif. Dans ce cas, fermer le port dans le pare-feu de Windows.
+- `-Retour` goes back to the previous version, with today’s data.
+- `-Desinstaller` removes Canevif and keeps its data; running again without an option picks it up.
+- **“Reset Kubernetes Cluster”, in Docker Desktop, can erase this data.** No command of the script does so.
+- The script warns if other PCs on the network can open Canevif. In that case, close the port in the Windows firewall.
 
-### Voir Canevif continuer quand un pod tombe
+### See Canevif continue when a pod goes down
 
-C’est une troisième installation, à part des deux autres, vide la première fois. Déjà installée, elle se met à jour par la même commande, avec ses données. Canevif ne répond pas pendant quelques secondes si PostgreSQL change ; sinon, il ne s’arrête pas. Prévoir 6 Go de mémoire pour Docker Desktop.
+This is a third installation, separate from the other two, empty the first time. Once installed, it is updated by the same command, with its data. Canevif does not answer for a few seconds if PostgreSQL changes; otherwise, it does not stop. Allow 6 GB of memory for Docker Desktop.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -PlusieursPods
 ```
 
-Canevif s’ouvre sur <https://localhost:8445>. Créer un compte et un tableau, l’ouvrir dans deux fenêtres, puis :
+Canevif opens at <https://localhost:8445>. Create an account and a board, open it in two windows, then:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -PlusieursPods -Demonstration
 ```
 
-La démonstration arrête net le pod qui tient votre tableau, puis remplace tous les pods, comme une mise à jour. Continuer d’écrire pendant ce temps : la page se reconnecte seule, le plus souvent en moins de dix secondes. À la fin, tout ce qui a été écrit est là, une seule fois. [Pas à pas](../../kubernetes/README.md#plusieurs-pods-sur-docker-desktop).
+The demonstration abruptly stops the pod that holds your board, then replaces all the pods, as an update does. Keep writing in the meantime: the page reconnects on its own, most often in less than ten seconds. At the end, everything that was written is there, only once. [Step by step](../../kubernetes/README.md#several-pods-on-docker-desktop).
 
-[Le reste, et ce qui n’est pas prévu](../../kubernetes/README.md#docker-desktop-sous-windows).
+[The rest, and what is not covered](../../kubernetes/README.md#docker-desktop-on-windows).
 
 ## OpenShift
 
-- **Depuis `17b1daa`** : garder le même projet et la même adresse, et suivre les trois étapes ci-dessous.
-- **Depuis `4b48470` ou `aa058e7`** : garder le même projet et la même adresse. Ne pas lancer l’étape 3 : [le script de passage](passage-ancien-nom.md#kubernetes-et-openshift) reprend les données et installe cette version.
-- **Première installation, ou depuis `52b40a9`** : prendre un projet neuf et une autre adresse. L’installation d’avant n’est alors pas touchée, et le retour consiste à la rouvrir.
+- **From `17b1daa`**: keep the same project and the same address, and follow the three steps below.
+- **From `4b48470` or `aa058e7`**: keep the same project and the same address. Do not run step 3: [the migration script](passage-ancien-nom.md#kubernetes-and-openshift) takes over the data and installs this version.
+- **First installation, or from `52b40a9`**: use a new project and a different address. The previous installation is then not touched, and rolling back means reopening it.
 
-Il faut un terminal Bash avec `sha256sum`, `unzip`, `jq`, `skopeo` et `oc`. Garder le même terminal du début à la fin, et copier les blocs un par un. **Passer au suivant seulement si la dernière ligne affiche `Vérifié`.**
+You need a Bash terminal with `sha256sum`, `unzip`, `jq`, `skopeo` and `oc`. Keep the same terminal from start to finish, and copy the blocks one by one. **Move on to the next only if the last line shows `Verified`.**
 
-### 1. Vérifier et envoyer l’image
+### 1. Check and push the image
 
-Télécharger les cinq fichiers de la version dans un même dossier vide, puis s’y placer.
+Download the version’s five files into the same empty folder, then go to it.
 
 ```bash
-verifier() { if [ "$1" = "$2" ]; then echo 'Vérifié'; else echo "ARRÊTER : $3"; fi; }
+verifier() { if [ "$1" = "$2" ]; then echo 'Verified'; else echo "STOP: $3"; fi; }
 oc whoami --show-server
-verifier "$(oc project -q)" "${PROJET:?Nom du projet OpenShift}" 'un autre projet est ouvert'
+verifier "$(oc project -q)" "${PROJET:?OpenShift project name}" 'another project is open'
 ```
 
 ```bash
 sha256sum --strict -c SHA256SUMS.txt && unzip -q canevif-@NUMERO@.zip -d canevif-@NUMERO@ && cd canevif-@NUMERO@ \
-  && sha256sum --strict --quiet -c SHA256SUMS && echo 'Vérifié' || echo 'ARRÊTER : un fichier manque ou a changé'
+  && sha256sum --strict --quiet -c SHA256SUMS && echo 'Verified' || echo 'STOP: a file is missing or has changed'
 ```
 
 ```bash
 SOURCE="docker-archive:$PWD/canevif-linux-amd64.tar:canevif:@NUMERO@"
 CONFIG='@CONFIG@'
 PLATEFORME=(--override-os linux --override-arch amd64)
-verifier "$(skopeo "${PLATEFORME[@]}" inspect --raw "$SOURCE" | jq -er .config.digest)" "$CONFIG" 'l’image du paquet n’est pas celle attendue'
+verifier "$(skopeo "${PLATEFORME[@]}" inspect --raw "$SOURCE" | jq -er .config.digest)" "$CONFIG" 'the image in the package is not the expected one'
 ```
 
 ```bash
-: "${IMAGE_REPOSITORY:?Chemin du dépôt tel que vu par les pods}"
+: "${IMAGE_REPOSITORY:?Repository path as seen by the pods}"
 DEST="docker://${REGISTRY_REPOSITORY:-$IMAGE_REPOSITORY}"
 skopeo "${PLATEFORME[@]}" copy --digestfile digest-registre.txt "$SOURCE" "$DEST:@NUMERO@"
 DIGEST="$(cat digest-registre.txt)"
-verifier "$(skopeo "${PLATEFORME[@]}" inspect --raw "$DEST@$DIGEST" | jq -er .config.digest)" "$CONFIG" 'l’image du registre n’est pas celle du paquet'
+verifier "$(skopeo "${PLATEFORME[@]}" inspect --raw "$DEST@$DIGEST" | jq -er .config.digest)" "$CONFIG" 'the image in the registry is not the one in the package'
 ```
 
-`REGISTRY_REPOSITORY` sert si votre poste atteint le registre par une autre adresse que les pods. Le cluster doit aussi pouvoir télécharger l’image de PostgreSQL, depuis `quay.io` ou une copie interne ; l’équipe des bases peut sinon [fournir la sienne](postgresql.md#openshift).
+`REGISTRY_REPOSITORY` is for when your computer reaches the registry through a different address than the pods. The cluster must also be able to download the PostgreSQL image, from `quay.io` or an internal copy; otherwise the database team can [provide its own](postgresql.md#openshift).
 
-### 2. Remplir votre fichier
+### 2. Fill in your file
 
-Copier l’exemple, puis y écrire l’image, l’adresse et le projet. Aucun secret n’y va. **Pour une mise à jour**, reporter aussi vos autres choix du fichier d’alors : stockage, connexion d’entreprise, IA, plusieurs pods.
+Copy the example, then write the image, the address and the project in it. No secret goes there. **For an update**, also carry over your other choices from the earlier file: storage, organization sign-in, AI, several pods.
 
 ```bash
-cp -r kubernetes/exemple kubernetes/chez-nous
+cp -r kubernetes/exemple kubernetes/our-site
 sed -i -e "s#registre.example.test/canevif/canevif#$IMAGE_REPOSITORY#" -e "s#sha256:0\{64\}#$DIGEST#" \
-  -e "s#canevif.example.test#${ROUTE_HOST:?}#" -e "s#^namespace: canevif#namespace: $PROJET#" kubernetes/chez-nous/kustomization.yaml
-verifier "$(oc kustomize kubernetes/chez-nous | grep -o -F -e "$IMAGE_REPOSITORY@$DIGEST" -e "host: $ROUTE_HOST" | sort -u | wc -l)" 2 'l’image ou l’adresse n’est pas dans le fichier'
+  -e "s#canevif.example.test#${ROUTE_HOST:?}#" -e "s#^namespace: canevif#namespace: $PROJET#" kubernetes/our-site/kustomization.yaml
+verifier "$(oc kustomize kubernetes/our-site | grep -o -F -e "$IMAGE_REPOSITORY@$DIGEST" -e "host: $ROUTE_HOST" | sort -u | wc -l)" 2 'the image or the address is not in the file'
 ```
 
-Ouvrir ensuite le fichier pour choisir la classe de stockage, si celle du cluster ne convient pas, le SSO ([guide](sso-installation.md)) ou une IA ([guide](ia-installation.md)). Les liens visiteurs sont ouverts, en lecture et en modification ; mettre les deux réglages à `0` les refuse partout.
+Then open the file to choose the storage class, if the cluster’s does not suit, SSO ([guide](sso-installation.md)) or an AI ([guide](ia-installation.md)). Visitor links are open, for viewing and for editing; setting both settings to `0` refuses them everywhere.
 
-Les mots de passe de la base se tirent au sort dans le cluster, à la première installation. Personne ne les voit.
+The database passwords are generated at random in the cluster, at the first installation. Nobody sees them.
 
-### 3. Installer
+### 3. Install
 
-**À plusieurs pods, une mise à jour ne suit pas ce bloc** : le schéma passe avant les pods. Suivre [Mettre à jour à plusieurs pods](plusieurs-pods.md#mettre-à-jour).
+**On several pods, an update does not follow this block**: the schema goes before the pods. Follow [Update on several pods](plusieurs-pods.md#update).
 
-**Pour une mise à jour, sauvegarder d’abord**, et continuer seulement si « Sauvegarde vérifiée » s’affiche :
+**For an update, back up first**, and continue only if “Backup verified” appears:
 
 ```bash
 copie=sauvegarde-$(date -u +%Y%m%d-%H%M%S)
@@ -331,183 +333,183 @@ oc create job --from=cronjob/canevif-postgres-sauvegarde "$copie" \
 ```
 
 ```bash
-oc apply -k kubernetes/chez-nous --dry-run=server
-oc apply -k kubernetes/chez-nous
+oc apply -k kubernetes/our-site --dry-run=server
+oc apply -k kubernetes/our-site
 oc -n "$PROJET" rollout status deployment/canevif --timeout=10m
 curl --fail --silent --show-error "https://$ROUTE_HOST/api/ready"
 ```
 
-`52b40a9`, installée d’après son guide, garde ses données dans SQLite : elles ne se reprennent pas. Si PostgreSQL y avait été ajouté, elle se met à jour sur place : [la marche à suivre](../../kubernetes/README.md#reprendre-une-installation-faite-avec-les-anciens-rendus).
+`52b40a9`, installed by following its guide, keeps its data in SQLite: it cannot be taken over. If PostgreSQL had been added to it, it is updated in place: [the procedure](../../kubernetes/README.md#take-over-an-installation-made-with-the-old-renderings).
 
-**Un seul Canevif sert la base**, sauf si vous choisissez [plusieurs pods](plusieurs-pods.md). Une mise à jour de Canevif ou de PostgreSQL coupe donc le service, jusqu’à une demi-minute : il répond « 503 », puis reprend seul.
+**A single Canevif serves the database**, unless you choose [several pods](plusieurs-pods.md). An update of Canevif or PostgreSQL therefore interrupts the service, for up to half a minute: it answers “503”, then resumes on its own.
 
-Sauvegarder, restaurer, changer un mot de passe, installer l’administration générale : [Canevif sur PostgreSQL](postgresql.md). Une archive se fait chaque nuit **dans le cluster** ; la copier ailleurs est à votre charge.
+Back up, restore, change a password, install the general administration: [Canevif on PostgreSQL](postgresql.md). An archive is made every night **in the cluster**; copying it elsewhere is up to you.
 
-## Revenir à la version d’avant
+## Roll back to the previous version
 
-**Vers `17b1daa`, vos données d’aujourd’hui sont gardées**, après la même coupure qu’à l’aller. **Vers `4b48470` ou `aa058e7`** aussi, et chacun se reconnecte. Préférer `4b48470` : `aa058e7` affiche en texte brut les tableaux de cellules, graphiques et documents modifiés depuis.
+**To `17b1daa`, today’s data is kept**, after the same interruption as on the way in. **To `4b48470` or `aa058e7`** too, and everyone signs in again. Prefer `4b48470`: `aa058e7` shows as raw text the tables, charts and documents modified since.
 
-- **Sous Windows** : la commande de votre installation, suivie de `-Retour`, **depuis ce dossier** : le script d’une version plus ancienne ne connaît pas celle-ci. Le script copie d’abord la base. La relancer ramène à cette version.
-- **Sous Windows avec Docker**, si un réglage a changé depuis la mise à jour, le script s’arrête, le nomme et demande d’ajouter `-Rouvrir`.
-- **Sur OpenShift** : vers `17b1daa`, appliquer de nouveau son dossier ; vers une version d’avant, [revenir par le script de passage](passage-ancien-nom.md#revenir).
+- **On Windows**: your installation’s command, followed by `-Retour`, **from this folder**: the script of an older version does not know this one. The script first copies the database. Running it again brings you back to this version.
+- **On Windows with Docker**, if a setting has changed since the update, the script stops, names it and asks you to add `-Rouvrir`.
+- **On OpenShift**: to `17b1daa`, apply its folder again; to an earlier version, [roll back with the migration script](passage-ancien-nom.md#roll-back).
 
-**Vers `52b40a9` ou une version plus ancienne, aucune donnée ne passe**, dans aucun sens. L’ancienne version rouvre vos données telles que vous les aviez quittées ; ce que vous avez fait ici reste dans PostgreSQL et attend votre retour.
+**To `52b40a9` or an older version, no data passes**, in either direction. The old version reopens your data as you had left it; what you did here stays in PostgreSQL and waits for your return.
 
-- **Sous Windows avec Docker** : `canevif.ps1 -Retour` si vous venez directement de cette version ; sinon, ajouter `-AvantPostgreSQL`. Le script demande de taper `OUI`. `-Rouvrir` vaut ici aussi.
-- **Sur OpenShift** : rouvrir l’ancienne adresse. L’ancien projet n’a pas été touché.
-- Un lien visiteur ou une invitation ne marche alors que dans la version où il a été créé. Dire à chacun laquelle utiliser.
+- **On Windows with Docker**: `canevif.ps1 -Retour` if you come directly from that version; otherwise, add `-AvantPostgreSQL`. The script asks you to type `OUI`. `-Rouvrir` applies here too.
+- **On OpenShift**: reopen the old address. The old project has not been touched.
+- A visitor link or an invitation then works only in the version where it was created. Tell everyone which one to use.
 
-### Si le script Kubernetes pose une question
+### If the Kubernetes script asks a question
 
-Rare : il faut que la base elle-même soit tombée, ou que PowerShell ait été fermé au mauvais moment. **Rien n’est jamais effacé, et ne rien répondre ne perd rien.**
+Rare: the database itself has to have gone down, or PowerShell has to have been closed at the wrong moment. **Nothing is ever erased, and not answering loses nothing.**
 
-- **« Taper OUI pour revenir ainsi »** : la base de la nouvelle version ne répond plus. Avec `OUI`, l’ancienne version rouvre les données d’avant la mise à jour : ce qui a été écrit depuis y manque, et un accès retiré depuis (membre, lien, jeton, mot de passe) y marche de nouveau. Sans `OUI`, Canevif reste arrêté. Relancer avec `-Retour` repose la question, ou reprend tout si la base répond de nouveau.
-- **« Taper ANCIENNE ou NOUVELLE »** : un tel retour a été coupé pendant que l’ancienne version démarrait. Deux jeux de données existent, et le script dit ce que contient chacun. Dans le doute, ne pas répondre et ouvrir Canevif pour regarder.
+- **“Type OUI to roll back this way”**: the new version’s database no longer answers. With `OUI`, the old version reopens the data from before the update: what was written since is missing from it, and an access removed since (member, link, token, password) works there again. Without `OUI`, Canevif stays stopped. Running again with `-Retour` asks the question again, or takes everything over if the database answers again.
+- **“Type ANCIENNE or NOUVELLE”**: such a rollback was cut off while the old version was starting. Two sets of data exist, and the script says what each contains. When in doubt, do not answer, and open Canevif to look.
 
-## L’IA, si elle est branchée
+## The AI, if it is connected
 
-Canevif parle à un serveur compatible OpenAI que vous choisissez. Sans réglage, l’interface n’en montre aucune trace. [La brancher](ia-installation.md), ou [sur un PC](#avec-une-ia-compatible-openai).
+Canevif talks to an OpenAI-compatible server that you choose. Without this setting, the interface shows no trace of it. [Connect it](ia-installation.md), or [on a PC](#with-an-openai-compatible-ai).
 
-| Où | Quoi | Ce qui part |
+| Where | What | What is sent |
 |---|---|---|
-| Objets choisis, bouton **IA** de leur barre | Résumer, regrouper par thème ou par ton, proposer un titre, corriger l’orthographe, réécrire, raccourcir, traduire | Le texte de ces objets |
-| Un nœud de carte mentale choisi, **IA › Prolonger la branche** | Des sous-idées | Ce nœud, ceux qui mènent à lui et ses sous-nœuds |
-| **Assistant IA**, en haut de la barre de gauche ; au téléphone, dans **Plus d’outils** | Post-it, carte mentale, schéma, organigramme ou tableau | Votre demande seule |
-| **Assistant IA › Compte rendu** ou **Question** | Un compte rendu à relire, ou une réponse avec renvoi aux objets | Le texte de tout le tableau que vous voyez, et les totaux des trois derniers votes terminés |
+| Selected objects, **AI** button in their toolbar | Summarize, group by theme or by tone, suggest a title, correct spelling, rewrite, shorten, translate | The text of these objects |
+| A selected mind map node, **AI › Extend the branch** | Sub-ideas | This node, those leading to it and its child nodes |
+| **AI assistant**, at the top of the left toolbar; on a phone, in **More tools** | Sticky notes, mind map, diagram, flowchart or table | Your request only |
+| **AI assistant › Report** or **Question** | A report to review, or an answer with references to the objects | The text of the whole board that you can see, and the totals of the last three ended voting sessions |
 
-- **Ne part jamais** : un contenu de mode privé, une étape qui vous est masquée, une carte liée venue d’un autre tableau, l’auteur d’un objet, un commentaire, une image. Un nom écrit dans un texte part avec lui.
-- **L’IA se trompe parfois.** Relire avant de poser. Tout se retire avec `Ctrl+Z`.
-- **Pendant un mode privé**, elle est refusée.
-- **Dans un espace**, son propriétaire peut la couper, ou l’interdire pour certaines classifications, dans **Administration de l’espace › Données et classification**.
-- **Hors d’un espace**, elle est permise dès qu’elle est branchée. Pour la refuser, l’exploitation règle `CANEVIF_AI_PERSONAL_BOARDS` à `0` et nomme les espaces autorisés dans `CANEVIF_AI_SPACES` : [réglages de l’IA](ia-installation.md#limites).
+- **Never sent**: private mode content, a step that is hidden from you, a linked card from another board, the author of an object, a comment, an image. A name written in a text is sent with it.
+- **The AI is sometimes wrong.** Review before adding. Everything can be removed with `Ctrl+Z`.
+- **During private mode**, it is refused.
+- **In a workspace**, its owner can turn it off, or forbid it for some classifications, in **Workspace administration › Data and classification**.
+- **Outside a workspace**, it is allowed as soon as it is connected. To refuse it, the operator sets `CANEVIF_AI_PERSONAL_BOARDS` to `0` and names the allowed workspaces in `CANEVIF_AI_SPACES`: [AI settings](ia-installation.md#limits).
 
-## Ouvrir un lien visiteur quand la connexion est obligatoire
+## Open a visitor link when sign-in is required
 
-Un tableau personnel n’a besoin de rien de plus que **Partager**. Si un espace impose la connexion d’entreprise, l’exploitation, puis le propriétaire de l’espace, puis celui du tableau ont chacun un geste à faire, dans cet ordre : [les trois gestes](administration-avancee.md#ouvrir-les-visiteurs-sous-connexion-obligatoire). Qui tient le lien entre alors sans passer par la connexion d’entreprise, sur ce seul tableau.
+A personal board needs nothing more than **Share**. If a workspace requires organization sign-in, the operator, then the workspace owner, then the board owner each have one thing to do, in that order: [the three actions](administration-avancee.md#open-visitors-under-required-sign-in). Whoever holds the link then enters without going through organization sign-in, on that board only.
 
-## Administration générale
+## General administration
 
-Il y a deux administrations :
+There are two administrations:
 
-- **celle d’un espace**, pour son propriétaire : ouvrir l’espace depuis l’accueil, puis **Administration de l’espace** ;
-- **l’administration générale**, pour toute l’installation : espaces, comptes, règle des liens visiteurs, journal. Elle est en bas de la colonne de gauche de l’accueil, pour les personnes désignées seulement. **Elles voient le nom et l’adresse de tous les comptes**, mais aucun tableau.
+- **that of a workspace**, for its owner: open the workspace from the home page, then **Workspace administration**;
+- **the general administration**, for the whole installation: workspaces, accounts, visitor link rule, audit log. It is at the bottom of the left column of the home page, for the named people only. **They see the name and address of all accounts**, but no board.
 
-Sous Windows, les deux scripts l’installent et demandent qui la tient. Sur OpenShift, elle est absente tant que l’exploitation ne l’a pas [installée](postgresql.md#installer-une-fonction-facultative), puis [confiée à quelqu’un](administration-generale.md#activer). Une fois installée, elle ne s’enlève pas.
+On Windows, both scripts install it and ask who holds it. On OpenShift, it is absent until the operator has [installed](postgresql.md#install-an-optional-feature) it, then [given it to someone](administration-generale.md#activate). Once installed, it cannot be removed.
 
-Essayer : limiter les liens visiteurs à la lecture, suspendre un compte d’essai, le réactiver, lire le journal.
+To try: limit visitor links to viewing, suspend a test account, reactivate it, read the audit log.
 
-## Défauts connus
+## Known defects
 
-Il n’est pas utile de les signaler.
+There is no need to report them.
 
-**À l’installation et à la mise à jour**
+**During installation and update**
 
-- **Page restée ouverte pendant un changement de nom**, depuis `4b48470` ou `aa058e7` : elle demande de se recharger, puis de se reconnecter. Ne pas la fermer avant : le texte pas encore envoyé se retrouve après la reconnexion, dans le même navigateur.
-- **Après un retour vers ces versions**, un texte pas encore envoyé n’est pas retrouvé par la version d’avant. L’envoyer avant de revenir.
-- **Kubernetes, installation laissée arrêtée** : `-MettreAJour` répond que Canevif n’est pas installé. Relancer d’abord la commande avec `-Retour`, ou sans option. Ne pas installer une troisième version à ce moment : `-Retour` ne saurait plus revenir à la première.
-- **Sécurité, mineur** : si la base se remet à répondre juste après une sauvegarde ratée, le retour peut se faire sans sauvegarde neuve. Rien n’est effacé.
-- **Effacer les anciens volumes, Windows** : si un retour vers `4b48470` a été coupé avant de passer à la 1.0.0, `-EffacerAncienNom` refuse, pour ne rien perdre. Laisser ces volumes : ils ne gênent pas Canevif.
-- **Tableau classifié** : son propriétaire peut changer sa classification, puis le déplacer vers un autre de ses espaces. *En attendant* : pour garder un tableau dans l’espace, régler sa conservation.
+- **Page left open during a name change**, from `4b48470` or `aa058e7`: it asks to be reloaded, then to sign in again. Do not close it before that: text not yet sent is found again after signing in, in the same browser.
+- **After a rollback to these versions**, text not yet sent is not found by the previous version. Send it before rolling back.
+- **Kubernetes, installation left stopped**: `-MettreAJour` answers that Canevif is not installed. First run the command again with `-Retour`, or without an option. Do not install a third version at that point: `-Retour` could no longer go back to the first.
+- **Security, minor**: if the database starts answering again just after a failed backup, the rollback may happen without a fresh backup. Nothing is erased.
+- **Erasing the old volumes, Windows**: if a rollback to `4b48470` was cut off before moving to 1.0.0, `-EffacerAncienNom` refuses, so as not to lose anything. Leave these volumes: they do not get in Canevif’s way.
+- **Classified board**: its owner can change its classification, then move it to another of their workspaces. *In the meantime*: to keep a board in the workspace, set its retention.
 
-**Un contenu se perd**
+**Content is lost**
 
-- **Visiteur qui déplace ou dessine pendant une coupure** : le geste est abandonné, son texte est gardé. *En attendant* : refaire le geste après le retour de « En direct ».
-- **Fond d’un texte** : absent des versions de tableau enregistrées avant la 1.0.5. *En attendant* : remettre le fond.
-- **« Remplacer l’image » d’une image recadrée** : annuler rend l’ancienne image telle qu’elle était recadrée, sans la partie rognée. *En attendant* : tant que la partie rognée peut servir, ajouter la nouvelle image à côté plutôt que remplacer l’ancienne.
-- **Objet supprimé par quelqu’un pendant que vous y écrivez** : votre texte vous est rendu, mais les mots dictés, ou tapés au clavier d’un téléphone juste après la suppression, peuvent manquer. *En attendant* : relire le texte rendu avant de le recopier.
-- **Même compte dans deux onglets** : annuler dans l’un la création d’un objet le retire, avec ce que l’autre onglet y a ajouté. Rétablir le ramène.
-- **Page rechargée pendant une saisie** : un membre retrouve son texte pendant deux heures, dans le même navigateur. Ce n’est pas le cas d’un visiteur, d’un tableau protégé par l’organisation, ni d’un commentaire pas encore envoyé. *En attendant* : cliquer à côté de l’objet avant de recharger.
+- **Visitor who moves or draws during a disconnection**: the action is dropped, their text is kept. *In the meantime*: redo the action once “Live” is back.
+- **Text background**: absent from board versions saved before 1.0.5. *In the meantime*: put the background back.
+- **“Replace image” on a cropped image**: undoing gives back the old image as it was cropped, without the part cut off. *In the meantime*: as long as the part cut off may be useful, add the new image next to the old one rather than replacing it.
+- **Object deleted by someone while you are writing in it**: your text is given back to you, but words dictated, or typed on a phone keyboard just after the deletion, may be missing. *In the meantime*: reread the returned text before copying it back.
+- **Same account in two tabs**: undoing the creation of an object in one removes it, along with what the other tab added to it. Redoing brings it back.
+- **Page reloaded while typing**: a member finds their text again for two hours, in the same browser. This is not the case for a visitor, a board protected by the organization, or a comment not yet sent. *In the meantime*: click outside the object before reloading.
 
-- **Réseau très lent, tableau de cellules neuf** : si sa création met plus de huit secondes à arriver, la première case peut se rouvrir avec un message. Le texte est gardé.
+- **Very slow network, new table**: if its creation takes more than eight seconds to arrive, the first cell may reopen with a message. The text is kept.
 
-**Une commande surprend**
+**A command is surprising**
 
-- **110 visiteurs qui écrivent tous en même temps** : le serveur peut s’arrêter jusqu’à 0,4 seconde. Rien ne se perd.
-- **Mise à jour à un seul pod** : Canevif répond « 503 » jusqu’à une demi-minute, puis les pages reprennent seules. À plusieurs pods, le service continue.
-- **Kubernetes à un seul pod, première mise à jour depuis la 1.0.5 ou avant** : une demande partie à cet instant peut rester sans réponse une à deux minutes, car c’est l’ancienne version qui s’arrête. *En attendant* : recharger la page.
-- **Animateur qui ne revient pas** : la présentation reste affichée, sans personne aux commandes, 30 secondes au plus. Pareil si on lui retire son droit pendant sa coupure.
-- **Session fermée depuis un autre appareil au moment où elle se renouvelle** : le tableau reste affiché 7 à 10 secondes. Il ne reçoit plus rien et n’accepte plus d’écriture.
-- **Page figée au moment d’enregistrer un tableau de cellules, avec le moteur de Safari** : vue une seule fois, dans un essai automatique, pendant une vingtaine de secondes. Jamais reproduite en 120 essais, cause inconnue. *En attendant* : recharger la page si elle ne répond plus ; ce qui n’était pas encore enregistré est à refaire.
-- **Stockage du navigateur bloqué dès l’ouverture d’un tableau** : le tableau reste en lecture, et un message le dit après six secondes. *En attendant* : fermer les autres onglets de Canevif, ou redémarrer le navigateur, puis rouvrir le tableau.
-- **Réseau annoncé présent mais qui ne passe plus** : la page l’apprend 20 secondes après une modification sans réponse. Si vous n’écrivez rien, elle l’apprend plus tard.
-- **Plusieurs objets déplacés ensemble** : chez les autres, une partie peut repasser un instant par son ancienne place, puis se poser au bon endroit. Rien ne se perd.
-- **Personne dont la liaison tombe pendant qu’elle déplace un objet** : chez les autres, il revient à sa dernière place enregistrée, puis va à la nouvelle au retour. Rien ne se perd.
-- **Verrou changé juste avant une coupure de plus de dix secondes** : l’objet peut rester déverrouillé, avec un message. *En attendant* : vérifier le cadenas au retour.
-- **Archive JSON avec un texte à fond de couleur** : une version de Canevif plus ancienne la refuse, sans rien créer. *En attendant* : l’importer dans la 1.0.5 ou une suivante.
-- **Archive JSON avec des étapes masquées** : une version de Canevif plus ancienne la refuse, sans rien créer. *En attendant* : l’importer dans la 1.0.6 ou une suivante.
-- **Version rouverte** : une zone masquée ajoutée depuis n’y est pas, et ce qu’elle cache aujourd’hui s’y voit. *En attendant* : regarder la copie avant de la partager.
-- **5 000 objets ou plus** : l’ouverture peut prendre environ cinq secondes sur un ordinateur sans carte graphique.
-- **Nombre de votants** : il se met à jour chez les autres en une à deux secondes. Le début et la fin du vote, eux, arrivent presque aussitôt.
-- **PowerPoint modifiable** : une zone est refusée, avec un message, si elle contient une zone, une copie liée, une carte, un document, un objet à demi transparent autre qu’un dessin, une forme autre que rectangle, rectangle arrondi, ellipse, triangle et losange, ou un objet qui dépasse. Un groupe traversé par un autre objet, ou qui contient un tableau de cellules, part sans être groupé. Une liaison courbe, comme celles des cartes mentales, ne suit pas l’objet que l’on déplace. *En attendant* : exporter en PDF, ou en PowerPoint ordinaire.
-- **Zone étirée pendant une coupure, puis page rechargée avant le retour** : sa taille est gardée, mais elle ne prend ni ne rend les objets. *En attendant* : l’étirer de nouveau.
-- **Archive JSON faite sans connexion** : elle garde les masques connus avant la coupure, pas ceux posés depuis par quelqu’un d’autre.
-- **Verrou des animateurs** : une grille verrouillée ne se supprime pas sans être déverrouillée ; un document ou un tableau au texte mis en forme non plus.
-- **Même compte sur deux appareils, hors ligne** : si chacun écrit dans le même tableau privé, le dernier envoi l’emporte.
-- **Images privées** : au-delà de 8 Mo par personne ou de 32 Mo pour toute la manche, elles sont refusées avec un message.
-- **Révéler une manche pleine d’images** : elles arrivent en plusieurs fois, en quelques secondes. Si le serveur s’arrête au milieu, le reste demeure privé et la manche ouverte. *En attendant* : cliquer de nouveau **Terminer**, puis **Révéler**, rien ne se perd ni ne se double.
-- **Visiteur et tableau très lourd** : au-delà de 16 Mo de contenu, un tableau ne s’ouvre plus par lien visiteur. Une manche pleine d’images, une fois révélée, suffit à le dépasser.
-- **Icône recadrée avec une version d’avant** : elle reste floue. *En attendant* : la recadrer de nouveau et valider sans rien changer. Une copie faite avec l’ancienne version reste une image.
-- **Réactions sur une vue très large** : au-delà de 480 post-it à l’écran, les suivants n’ont pas de pastille. *En attendant* : zoomer.
-- **Votes vus par un lien en lecture seule** : ils suivent avec 4 secondes de retard, et une page de résultats rouverte se referme quand un autre vote commence.
-- **Fin d’un vote** : une personne qui entre dans le vote à la seconde où il se termine peut ne pas être comptée.
-- **Voix et images exportées** : les voix ne figurent que dans l’export CSV, pas sur une image ni un PDF du tableau.
-- **Outil Commentaire pendant les groupes** : il reste grisé.
-- **Post-it déjà étirés en bande** : ils gardent leur forme, et leur texte paraît plus grand qu’avant. Dans un grand post-it, un long texte peut paraître environ 5 % plus petit. Rien n’est modifié dans vos données.
-- **Post-it et formes choisis ensemble** : la sélection garde ses proportions. C’est un choix de Canevif.
-- **Texte à la taille du post-it sous Windows et sur Mac** : essayé avec les polices de Linux seulement. Signaler tout mot coupé.
-- **Grand SVG recadré** : au-delà de 1 400 points, élargir de nouveau le cadre plus tard n’est pas possible. `Ctrl+Z` juste après rend l’image entière.
-- **Frappe très rapide** : ce qui est tapé pendant un enregistrement ne s’affiche qu’une fois la réponse arrivée. S’il ne peut aller nulle part, il revient dans **Texte non ajouté**.
-- **Planificateur en PowerPoint modifiable** : une colonne retirée du plan part quand même avec son planificateur.
-- **Consigne d’une étape** : pas de liste dans une liste. Une consigne déjà écrite dont les lignes commencent par « 1. » s’affiche en liste. Sous Firefox, un style coupé juste avant Entrée peut revenir à la ligne suivante.
-- **Long texte d’un visiteur** : au-delà d’environ 850 caractères, moins avec beaucoup d’accents ou d’émojis, les autres ne le voient qu’une fois enregistré, pas pendant la frappe.
-- **Couleur d’un visiteur** : celle de l’écran d’entrée peut différer de celle du tableau.
-- **Paragraphe neuf** : sur un poste sans la police Inter, il peut paraître aussi gras qu’un titre, et **Gras** n’y change alors rien de visible.
-- **Tableau dynamique au téléphone** : avec deux vues, **Agrandir** et le menu du tableau peuvent sortir de l’écran. *En attendant* : zoomer ou déplacer la vue.
-- **Mode privé lancé pendant qu’une personne écrit** : son texte passe dans un objet privé. Dans un mode privé sans auteurs, il est posé ailleurs, et la vue le suit : sa place aurait dit qui l’a écrit. C’est voulu. Raccourcir un texte commun ou trier un tableau de cellules est refusé jusqu’à la fin de la manche.
-- **Tableau créé depuis une version enregistrée** : il naît hors du salon. Le déplacer ensuite.
-- **Planificateur** : une note verrouillée empêche ses voisines de quitter leur colonne. Renommer une étiquette ne renomme pas la colonne.
-- **Ligne figée** : quand on a fait défiler un tableau de cellules, les poignées du bord disparaissent jusqu’au retour en haut.
-- **Mot de passe oublié** : personne ne peut revenir seul dans son compte. L’exploitation donne un mot de passe provisoire avec une [commande du serveur](sso-installation.md).
-- **Objet créé ou feuille importée au-dessus d’un tableau** : il entre dans une cellule, et le tableau grandit autour de lui. C’est voulu, mais une feuille importée peut doubler la taille du tableau. *En attendant* : se placer sur un endroit vide avant d’importer, ou annuler.
-- **Image de plus de 20 millions de pixels** : un fichier ajouté à la main est réduit ; dans une archive JSON, elle est refusée. Si le tableau en contenait déjà une, elle garde sa place mais ne s’affiche plus. *En attendant* : la réduire, puis la poser de nouveau.
-- **Très grands tableaux** : avec 5 000 objets reliés entre eux, déplacer la vue est moins fluide qu’avant sous Chrome et Edge (29 millièmes de seconde par image, contre 17), et zoomer est plus lent dans Safari. C’est le prix du texte visible de loin.
-- **Safari** : déplacer la vue y est peu fluide, d’après les essais avec son moteur.
+- **110 visitors all writing at the same time**: the server may pause for up to 0.4 seconds. Nothing is lost.
+- **Update on a single pod**: Canevif answers “503” for up to half a minute, then the pages resume on their own. On several pods, the service continues.
+- **Kubernetes on a single pod, first update from 1.0.5 or earlier**: a request sent at that moment may stay unanswered for one to two minutes, because it is the old version that is stopping. *In the meantime*: reload the page.
+- **Facilitator who does not come back**: the presentation stays displayed, with nobody in control, for 30 seconds at most. The same if their permission is removed while they are disconnected.
+- **Session closed from another device at the moment it is being renewed**: the board stays displayed for 7 to 10 seconds. It no longer receives anything and no longer accepts writing.
+- **Page frozen when saving a table, with Safari’s engine**: seen only once, in an automatic test, for about twenty seconds. Never reproduced in 120 tests, cause unknown. *In the meantime*: reload the page if it no longer responds; what was not yet saved has to be redone.
+- **Browser storage blocked as soon as a board is opened**: the board stays view-only, and a message says so after six seconds. *In the meantime*: close the other Canevif tabs, or restart the browser, then reopen the board.
+- **Network reported as present but no longer passing anything**: the page finds out 20 seconds after an unanswered change. If you are not writing anything, it finds out later.
+- **Several objects moved together**: for others, some may briefly go back to their old place, then settle in the right one. Nothing is lost.
+- **Person whose connection drops while they are moving an object**: for others, it returns to its last saved place, then goes to the new one when the person is back. Nothing is lost.
+- **Lock changed just before a disconnection of more than ten seconds**: the object may stay unlocked, with a message. *In the meantime*: check the padlock once you are back.
+- **JSON archive with text on a colored background**: an older version of Canevif refuses it, without creating anything. *In the meantime*: import it into 1.0.5 or later.
+- **JSON archive with hidden steps**: an older version of Canevif refuses it, without creating anything. *In the meantime*: import it into 1.0.6 or later.
+- **Reopened version**: a hidden area added since is not in it, and what it hides today is visible there. *In the meantime*: look at the copy before sharing it.
+- **5,000 objects or more**: opening may take about five seconds on a computer without a graphics card.
+- **Number of voters**: it updates for others in one to two seconds. The start and end of the voting session, however, arrive almost immediately.
+- **Editable PowerPoint**: an area is refused, with a message, if it contains an area, a linked copy, a card, a document, a semi-transparent object other than a drawing, a shape other than a rectangle, rounded rectangle, ellipse, triangle or diamond, or an object that sticks out. A group crossed by another object, or that contains a table, is exported without being grouped. A curved connection, like those of mind maps, does not follow the object you move. *In the meantime*: export to PDF, or to ordinary PowerPoint.
+- **Area stretched during a disconnection, then page reloaded before coming back**: its size is kept, but it neither takes in nor releases objects. *In the meantime*: stretch it again.
+- **JSON archive made while offline**: it keeps the masks known before the disconnection, not those placed since by someone else.
+- **Facilitator lock**: a locked grid cannot be deleted without being unlocked; nor can a document or a table with formatted text.
+- **Same account on two devices, offline**: if each writes in the same private table, the last one sent wins.
+- **Private images**: beyond 8 MB per person or 32 MB for the whole round, they are refused with a message.
+- **Revealing a round full of images**: they arrive in several batches, over a few seconds. If the server stops in the middle, the rest remains private and the round open. *In the meantime*: click **End** again, then **Reveal**; nothing is lost or duplicated.
+- **Visitor and very heavy board**: beyond 16 MB of content, a board no longer opens through a visitor link. A round full of images, once revealed, is enough to exceed it.
+- **Icon cropped with an earlier version**: it stays blurry. *In the meantime*: crop it again and confirm without changing anything. A copy made with the old version remains an image.
+- **Reactions on a very wide view**: beyond 480 sticky notes on screen, the following ones have no badge. *In the meantime*: zoom in.
+- **Votes seen through a view-only link**: they follow with a 4-second delay, and a reopened results page closes when another voting session starts.
+- **End of a voting session**: a person who joins the voting session in the very second it ends may not be counted.
+- **Votes and exported images**: votes appear only in the CSV export, not on an image or a PDF of the board.
+- **Comment tool during groups**: it stays grayed out.
+- **Sticky notes already stretched into a strip**: they keep their shape, and their text looks larger than before. In a large sticky note, a long text may look about 5% smaller. Nothing is modified in your data.
+- **Sticky notes and shapes selected together**: the selection keeps its proportions. This is a Canevif choice.
+- **Text fitted to the sticky note on Windows and Mac**: tested with Linux fonts only. Report any word that is cut off.
+- **Large cropped SVG**: beyond 1,400 points, widening the frame again later is not possible. `Ctrl+Z` right after gives back the whole image.
+- **Very fast typing**: what is typed during a save appears only once the response has arrived. If it cannot go anywhere, it comes back in **Text not added**.
+- **Planner in editable PowerPoint**: a column removed from the outline is still exported with its planner.
+- **Step instructions**: no list within a list. Instructions already written whose lines start with “1.” are displayed as a list. In Firefox, a style turned off just before Enter may come back on the next line.
+- **Long text from a visitor**: beyond about 850 characters, fewer with many accents or emoji, others see it only once saved, not while it is being typed.
+- **A visitor’s color**: the one on the entry screen may differ from the one on the board.
+- **New paragraph**: on a computer without the Inter font, it may look as bold as a heading, and **Bold** then makes no visible difference.
+- **Dynamic table on a phone**: with two views, **Expand** and the table menu may go off screen. *In the meantime*: zoom or move the view.
+- **Private mode started while a person is writing**: their text goes into a private object. In a private mode without authors, it is placed elsewhere, and the view follows it: its place would have revealed who wrote it. This is intended. Shortening a shared text or sorting a table is refused until the end of the round.
+- **Board created from a saved version**: it is created outside the room. Move it afterwards.
+- **Planner**: a locked note prevents its neighbors from leaving their column. Renaming a tag does not rename the column.
+- **Frozen row**: once a table has been scrolled, the handles on the edge disappear until you return to the top.
+- **Forgotten password**: nobody can get back into their account on their own. The operator gives a temporary password with a [server command](sso-installation.md).
+- **Object created or sheet imported on top of a table**: it goes into a cell, and the table grows around it. This is intended, but an imported sheet can double the size of the table. *In the meantime*: go to an empty spot before importing, or undo.
+- **Image of more than 20 million pixels**: a file added by hand is reduced; in a JSON archive, it is refused. If the board already contained one, it keeps its place but is no longer displayed. *In the meantime*: reduce it, then place it again.
+- **Very large boards**: with 5,000 objects connected to each other, moving the view is less smooth than before in Chrome and Edge (29 thousandths of a second per frame, versus 17), and zooming is slower in Safari. This is the price of text visible from afar.
+- **Safari**: moving the view is not very smooth there, according to tests with its engine.
 
-- **Anglais** : un tableau affiché dans un autre site suit la langue du navigateur, pas votre choix.
-- **Visiteur et planificateur** : un visiteur ne déplace pas une zone qui entoure un planificateur.
-- **Visiteur et carte rangée dans une grille** : il ne peut pas y ajouter d’idée.
-- **IA et grand tableau** : tout n’est pas toujours lu. Le volet dit combien d’objets l’ont été.
-- **IA au téléphone** : montrer un objet ferme le volet. **Plus d’outils › Assistant IA** rend la proposition.
-- **IA et étape masquée** : une réponse déjà reçue reste lisible si l’animateur masque ensuite l’étape dont elle parle. Ce qu’elle cite ne s’ouvre plus.
+- **English**: a board displayed in another site follows the browser’s language, not your choice.
+- **Visitor and planner**: a visitor cannot move an area that surrounds a planner.
+- **Visitor and card placed in a grid**: they cannot add an idea to it.
+- **AI and large board**: not everything is always read. The panel says how many objects were.
+- **AI on a phone**: showing an object closes the panel. **More tools › AI assistant** brings the suggestion back.
+- **AI and hidden step**: an answer already received stays readable if the facilitator then hides the step it is about. What it cites no longer opens.
 
-## Pas encore là
+## Not there yet
 
-Ces points sont prévus ou attendent une décision. [Relevé complet](../../docs/interne/ecarts-fonctionnels.md).
+These points are planned or awaiting a decision. [Full list](../../docs/interne/ecarts-fonctionnels.md).
 
-- **Visiteur** : pas d’import ni de lecture de fichier autre qu’une image, pas de réaction sur un post-it, pas les commandes avancées de **Plus d’outils**, pas de modèles, pas de panneau qui réunit tous les commentaires.
-- **SVG importé** : il devient une image, nette jusqu’à 400 % à sa taille de pose.
-- **Liens en carte** : ni image ni titre lus sur le site, pas de vidéo jouée sur place.
-- **Frappe dans une case de tableau** : le texte d’un collègue y paraît sans sa mise en forme ; elle arrive quand il a fini.
-- **Mode privé** : dans un tableau privé, on écrit le texte des cases ; leurs couleurs et leurs liens se règlent après la révélation.
-- **Documents** : pas d’aperçu pour Word, Excel et PowerPoint.
-- **Invitations** : aucun courriel n’est envoyé.
-- **Versions** : vingt au plus sous un nom. Canevif en garde aussi tout seul, 90 par tableau et 90 jours au plus : un contenu supprimé peut donc y rester.
-- **PDF** : le texte se cherche et se copie, sauf celui qu’un autre objet recouvre ou qui dépasse de son cadre, et les alphabets autres que latin, grec et cyrillique : ceux-là restent dans l’image. **Un texte de la couleur du fond**, invisible sur le tableau, se copie quand même : le vérifier avant d’envoyer un PDF.
+- **Visitor**: no import or reading of a file other than an image, no reaction on a sticky note, no advanced commands from **More tools**, no templates, no panel gathering all the comments.
+- **Imported SVG**: it becomes an image, sharp up to 400% at the size it was placed.
+- **Links as cards**: neither image nor title read from the site, no video played in place.
+- **Typing in a table cell**: a colleague’s text appears there without its formatting; that arrives when they have finished.
+- **Private mode**: in a private table, you write the text of the cells; their colors and links are set after the reveal.
+- **Documents**: no preview for Word, Excel and PowerPoint.
+- **Invitations**: no email is sent.
+- **Versions**: twenty at most under a name. Canevif also keeps some on its own, 90 per board and 90 days at most: deleted content may therefore remain there.
+- **PDF**: text can be searched and copied, except text that another object covers or that overflows its frame, and alphabets other than Latin, Greek and Cyrillic: those stay in the image. **Text in the color of the background**, invisible on the board, can still be copied: check for it before sending a PDF.
 
-## Taille d’une installation
+## Size of an installation
 
-Sur PostgreSQL, un pod reste à l’aise jusqu’à 750 personnes connectées environ, et sature entre 1 000 et 1 500. À 120 personnes qui écrivent sur un même tableau, une modification est confirmée en 0,1 à 0,2 seconde, dix-neuf fois sur vingt. C’étaient des clients d’essai, sur une seule machine et sans réseau : commencer par un groupe pilote. [Détail des mesures](capacite.md).
+On PostgreSQL, a pod stays comfortable up to about 750 connected people, and saturates between 1,000 and 1,500. With 120 people writing on the same board, a change is confirmed in 0.1 to 0.2 seconds, nineteen times out of twenty. These were test clients, on a single machine and without a network: start with a pilot group. [Measurement details](capacite.md).
 
-Un espace de travail accepte 200 membres, 200 tableaux actifs et 20 salons ; l’annuaire, 2 000 groupes de 2 000 membres.
+A workspace accepts 200 members, 200 active boards and 20 rooms; the directory, 2,000 groups of 2,000 members.
 
-## Limites
+## Limits
 
-- **La reprise des tableaux de `52b40a9` ou d’avant n’existe pas**, sauf en les exportant puis en les important un par un.
-- **Un seul pod Canevif, sauf si vous en choisissez plusieurs** : [quand et comment](plusieurs-pods.md). Éprouvé sur un Kubernetes jetable, jamais sur OpenShift ; les appels de groupe demandent un seul pod. PostgreSQL reste seul, sans secours automatique.
-- **Restent désactivés jusqu’à votre décision** : l’entrée d’une personne extérieure à l’espace par l’accès général, l’historique visiteur V13, le verrou d’animation V3, le nouveau compteur des réactions et le style des liaisons de carte mentale.
-- **Appels de groupe** : ils demandent un relais à installer à part, et un seul pod.
-- **Administration à plusieurs** (administrateurs, invités, membres désactivés) : installée avec l’administration générale sous Windows ; ailleurs, [sur décision](administration-avancee.md).
-- **Relu par personne d’humain** : la sécurité de cette version a été relue par des agents, et l’anglais par personne dont c’est la langue.
-- **Pas essayé avec cette version** : Docker Desktop et son pare-feu, son Kubernetes, un vrai cluster OpenShift, un cluster à plusieurs nœuds, un vrai Safari, un vrai téléphone, un vrai fournisseur d’identité, un vrai modèle d’IA, un appel de groupe avec cette image. Les deux scripts Windows ont été joués pour de vrai dans PowerShell 7 sous Linux. Sur une machine Windows de GitHub, ils ne l’ont été qu’avec un `docker` et un `kubectl` imités.
+- **Taking over boards from `52b40a9` or earlier does not exist**, except by exporting then importing them one by one.
+- **A single Canevif pod, unless you choose several**: [when and how](plusieurs-pods.md). Proven on a throwaway Kubernetes, never on OpenShift; group calls require a single pod. PostgreSQL remains alone, without automatic failover.
+- **Remain disabled until you decide**: entry of a person from outside the workspace through general access, visitor history V13, facilitator lock V3, the new reaction counter and the style of mind map connections.
+- **Group calls**: they require a relay to be installed separately, and a single pod.
+- **Shared administration** (administrators, guests, deactivated members): installed with the general administration on Windows; elsewhere, [by decision](administration-avancee.md).
+- **Not reviewed by any human**: the security of this version was reviewed by agents, and nobody whose language it is has reviewed the English.
+- **Not tried with this version**: Docker Desktop and its firewall, its Kubernetes, a real OpenShift cluster, a cluster with several nodes, a real Safari, a real phone, a real identity provider, a real AI model, a group call with this image. The two Windows scripts were run for real in PowerShell 7 on Linux. On a GitHub Windows machine, they were run only with a simulated `docker` and `kubectl`.
 
 @CONTROLES@

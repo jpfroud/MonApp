@@ -1,47 +1,47 @@
-# Réglages GitHub à faire une fois
+# GitHub settings to make once
 
-Pour le propriétaire du dépôt. Cinq gestes, dans l’ordre, environ dix minutes. Aucun ne déploie Canevif ni ne touche à des données.
+For the repository owner. Five steps, in order, about ten minutes. None of them deploys Canevif or touches any data.
 
-**Pourquoi.** GitHub ne lance la surveillance et les mises à jour que depuis la branche de référence. La vôtre date d’avant Canevif v3. La recommandation : y faire entrer la v3, l’appeler `main`, puis la protéger. Les sessions continuent sur `codex/canevif-suite-v3`, et le bouton de publication s’appelle désormais « Publier une version ».
+**Why.** GitHub only runs monitoring and updates from the default branch. Yours dates from before Canevif v3. The recommendation: bring v3 into it, call it `main`, then protect it. Sessions continue on `codex/canevif-suite-v3`, and the publish button is now called “Publish a version”.
 
-## 1. Faire entrer la v3
+## 1. Bring v3 in
 
-Ouvrir la [PR nº 5](https://github.com/jpfroud/canevif/pull/5). Vérifier en bas que **CI Success** est vert ; sinon, attendre. Ensuite, choisir **Create a merge commit** (surtout pas « Squash »), puis **Merge pull request** et **Confirm merge**. Ne pas supprimer la branche ensuite.
+Open [PR no. 5](https://github.com/jpfroud/canevif/pull/5). Check at the bottom that **CI Success** is green; if not, wait. Then choose **Create a merge commit** (definitely not “Squash”), then **Merge pull request** and **Confirm merge**. Do not delete the branch afterwards.
 
-## 2. L’appeler `main`
+## 2. Call it `main`
 
-Ouvrir les [branches](https://github.com/jpfroud/canevif/branches). Sur la ligne `codex/monapp-apercu`, sous **Default** : menu **…**, **Rename branch**, écrire `main`, valider.
+Open the [branches](https://github.com/jpfroud/canevif/branches). On the `codex/monapp-apercu` row, under **Default**: **…** menu, **Rename branch**, type `main`, confirm.
 
-**Pour la 1.0.0, publier ici**, avant les gestes suivants : [le bouton](publier-une-version.md). L’étiquette `v1.0.0` montre alors exactement le code de l’image. Un changement des fichiers `.github/workflows` entré avant la publication l’en empêcherait.
+**For 1.0.0, publish here**, before the next steps: [the button](publier-une-version.md). The `v1.0.0` tag then shows exactly the code of the image. A change to the `.github/workflows` files that came in before publication would prevent it.
 
-## 3. La protéger
+## 3. Protect it
 
-1. Ouvrir [ce fichier](https://github.com/jpfroud/canevif/raw/main/docs/operations/regle-main.json) et l’enregistrer (Ctrl + S).
-2. Ouvrir les [règles](https://github.com/jpfroud/canevif/settings/rules), puis **New ruleset**, **Import a ruleset**, choisir ce fichier.
-3. Avant **Create**, vérifier : **Active** ; aucune ligne dans **Bypass list** ; cible **Default** ; **Require status checks** avec **CI Success** et **Require branches to be up to date** cochés.
+1. Open [this file](https://github.com/jpfroud/canevif/raw/main/docs/operations/regle-main.json) and save it (Ctrl + S).
+2. Open the [rules](https://github.com/jpfroud/canevif/settings/rules), then **New ruleset**, **Import a ruleset**, and choose this file.
+3. Before **Create**, check: **Active**; no row in **Bypass list**; target **Default**; **Require status checks** with **CI Success**, and **Require branches to be up to date** ticked.
 
-Désormais, rien n’entre dans `main` sans une CI entièrement verte. **Ce geste allume aussi la fusion automatique des correctifs.** L’option « Allow auto-merge » de GitHub n’est pas nécessaire : la laisser éteinte.
+From now on, nothing enters `main` without a fully green CI. **This step also turns on the automatic merging of patches.** GitHub’s “Allow auto-merge” option is not needed: leave it off.
 
-## 4. Allumer les alertes
+## 4. Turn on the alerts
 
-Ouvrir [Advanced Security](https://github.com/jpfroud/canevif/settings/security_analysis) et appuyer sur **Enable** pour :
+Open [Advanced Security](https://github.com/jpfroud/canevif/settings/security_analysis) and press **Enable** for:
 
-- **Private vulnerability reporting** : `SECURITY.md` y renvoie déjà ;
-- **Dependabot alerts** et **Dependabot security updates** ;
-- la détection de secrets (**Secret scanning** ou **Secret Protection**), puis **Push protection**.
+- **Private vulnerability reporting**: `SECURITY.md` already points to it;
+- **Dependabot alerts** and **Dependabot security updates**;
+- secret detection (**Secret scanning** or **Secret Protection**), then **Push protection**.
 
-Ne pas appuyer sur **Set up** à côté de **CodeQL analysis** : il est déjà fourni par un fichier, et l’onglet **Security** montrera ses 12 signalements, déjà lus, sans défaut réel.
+Do not press **Set up** next to **CodeQL analysis**: it is already provided by a file, and the **Security** tab will show its 12 alerts, already read, with no real defect.
 
-## 5. Vérifier
+## 5. Check
 
-Dans **Actions**, ouvrir [Surveillance quotidienne](https://github.com/jpfroud/canevif/actions/workflows/surveillance.yml), puis **Run workflow**. Après une dizaine de minutes, un ticket dit ce qui reste à régler. Il aura des lignes dès le premier jour : c’est normal.
+In **Actions**, open [Daily monitoring](https://github.com/jpfroud/canevif/actions/workflows/surveillance.yml), then **Run workflow**. After about ten minutes, an issue says what is left to settle. It will have lines from the first day: that is normal.
 
-## Ce qui change ensuite
+## What changes afterwards
 
-- Une session ouvrira une nouvelle PR de `codex/canevif-suite-v3` vers `main` pour la suite du travail. Vous la fusionnez avec **Create a merge commit**, une fois la CI verte. Si un correctif est entré entre-temps, GitHub demande d’abord de la mettre à jour, puis rejoue la CI.
-- Vous recevez les mises à jour mineures et majeures sous forme de PR à accepter. Les correctifs entrent seuls.
-- Si GitHub Actions tombe en panne et qu’il faut agir : [règles](https://github.com/jpfroud/canevif/settings/rules), passer **Enforcement status** à **Disabled**, puis le remettre aussitôt après.
-- **Ne jamais recréer un dépôt nommé `MonApp`** sur ce compte. Le dépôt s’appelait ainsi jusqu’au 27 décembre 2026, et les versions 1.0.0 à 1.0.2 y cherchent encore leurs mises à jour : GitHub les renvoie ici tant que l’ancien nom reste libre.
-- L’ancienne PR nº 2 peut être fermée : sa mise à jour est déjà dans `main`.
+- A session will open a new PR from `codex/canevif-suite-v3` to `main` for the rest of the work. You merge it with **Create a merge commit**, once CI is green. If a patch has come in meanwhile, GitHub first asks for the PR to be updated, then runs CI again.
+- You receive minor and major updates as PRs to accept. Patches come in on their own.
+- If GitHub Actions has an outage and you need to act: [rules](https://github.com/jpfroud/canevif/settings/rules), switch **Enforcement status** to **Disabled**, then switch it back right afterwards.
+- **Never create a repository named `MonApp` again** on this account. The repository had that name until 27 December 2026, and versions 1.0.0 to 1.0.2 still look there for their updates: GitHub redirects them here as long as the old name stays free.
+- The old PR no. 2 can be closed: its update is already in `main`.
 
-Règles complètes : [mises à jour et surveillance](mises-a-jour.md).
+Full rules: [updates and monitoring](mises-a-jour.md).

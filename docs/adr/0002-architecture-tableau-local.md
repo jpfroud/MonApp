@@ -1,19 +1,19 @@
-# ADR-0002 — Rendu et stockage du tableau local
+# ADR-0002 — Rendering and storage of the local board
 
-Décision appliquée le 2026-11-29 pour la première version de Canevif. La réalisation est effectuée en autonomie conformément à la directive de l’utilisateur.
+Decision applied on 2026-11-29 for the first version of Canevif. The work is carried out autonomously, as the user directed.
 
-> **Remplacée pour le stockage** par l’[ADR 0007](0007-postgresql-et-plusieurs-pods.md) : Canevif n’emploie plus que PostgreSQL. Le rendu Canvas 2D et la synchronisation WebSocket restent.
+> **Replaced for storage** by [ADR 0007](0007-postgresql-et-plusieurs-pods.md): Canevif now uses only PostgreSQL. Canvas 2D rendering and WebSocket synchronization remain.
 
-## Choix
+## Choice
 
-Utiliser React, Canvas 2D et une synchronisation WebSocket ordonnée côté serveur avec Node.js 24 et SQLite WAL. Garder le déploiement local mono-instance pendant la vérification. La première implémentation utilise un modèle d’objets indépendant du moteur graphique.
+Use React, Canvas 2D and WebSocket synchronization ordered by the server, with Node.js 24 and SQLite WAL. Keep the local deployment to a single instance during verification. The first implementation uses an object model that is independent of the graphics engine.
 
-## Compromis
+## Trade-offs
 
-Canvas 2D permet de dessiner des primitives et du texte avec le runtime du navigateur. La navigation sur une scène dense exige des niveaux de détail, un élagage hors champ et des caches. WebGL reste une option pour les scénarios qui dépassent ces optimisations. SQLite réduit la configuration locale et permet de vérifier la persistance et la restauration. Une application multi-instance ou multi-région demande une décision distincte sur les sessions et le stockage.
+Canvas 2D can draw primitives and text with the browser’s runtime. Navigating a dense scene requires levels of detail, culling of what is out of view, and caches. WebGL remains an option for scenarios that go beyond these optimizations. SQLite reduces local configuration and makes it possible to verify persistence and restore. A multi-instance or multi-region application requires a separate decision on sessions and storage.
 
-## Vérification
+## Verification
 
-Les critères portent sur le rendu navigateur, la permission cliente et serveur, la convergence sous charge et la récupération d’une base. Les preuves et les seuils ouverts sont conservés avec le résultat. Les tests de la version locale guident tout changement ultérieur du moteur ou du stockage.
+The criteria cover browser rendering, client and server permissions, convergence under load, and recovery of a database. The evidence and the thresholds still open are kept with the result. The tests of the local version guide any later change of engine or storage.
 
-[Architecture](../architecture/overview.md) · [Vérification](../interne/journal-des-essais.md)
+[Architecture](../architecture/overview.md) · [Verification](../interne/journal-des-essais.md)

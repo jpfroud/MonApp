@@ -1,17 +1,17 @@
-# Checklist de mise en production
+# Production release checklist
 
-**Application multi-profils :** lire `docs/engineering/active-profile.md` et `starter.project.json`. Les adaptations explicites du profil actif prévalent sur les exigences Entreprise non pertinentes ; les contrôles de sécurité minimaux et les approbations restent obligatoires. Pour Codex, suivre `docs/engineering/codex.md` pour les installations, skills et revues ; ne pas exécuter les instructions Claude littéralement.
+**Multi-profile application:** read `docs/engineering/active-profile.md` and `starter.project.json`. The explicit adaptations of the active profile take precedence over Enterprise requirements that are not relevant; the minimum security controls and the approvals remain mandatory. For Codex, follow `docs/engineering/codex.md` for installations, skills and reviews; do not carry out the Claude instructions literally.
 
-Version / SHA / digest : à définir. Environnement, date, responsable et approbateur : à définir.
+Version / SHA / digest: to be defined. Environment, date, person responsible and approver: to be defined.
 
-- [ ] Périmètre de la release validé ; notes de version, migration et compatibilité documentées.
-- [ ] CI Success effectivement bloquant, contrôles complets réussis pour le commit/artefact ; SBOM, provenance, scans et preuves conservés.
-- [ ] Vulnérabilités high/critical non acceptées absentes selon les outils et périmètres définis ; exceptions encore valides ; risques sans patch traités.
-- [ ] Préprod teste le même artefact que prod, données synthétiques ; parcours critiques, droits, DAST autorisé, accessibilité, perf/SLO applicables validés.
-- [ ] Authentification, accès, secrets, egress, TLS et permissions conformes ; aucun service tiers non autorisé.
-- [ ] Sauvegarde/restauration réellement testées si données ; migration répétée et rollback compatible avec les données.
-- [ ] Runbook, alertes, responsabilité de maintenance, scans périodiques et circuit d'incident opérationnels.
-- [ ] Autorisation humaine explicite de la production (date, identité et version) ; pas d'auto-approbation IA.
-- [ ] Après déploiement : smoke test, santé, logs, version/digest effectif, alertes et vérification des risques ; retour arrière si critères non satisfaits.
+- [ ] Release scope validated; release notes, migration and compatibility documented.
+- [ ] CI Success actually blocking, full checks successful for the commit/artifact; SBOM, provenance, scans and evidence kept.
+- [ ] No unaccepted high/critical vulnerabilities according to the defined tools and scopes; exceptions still valid; risks without a patch addressed.
+- [ ] Preproduction tests the same artifact as production, synthetic data; critical journeys, permissions, authorized DAST, accessibility, applicable perf/SLO validated.
+- [ ] Authentication, access, secrets, egress, TLS and permissions compliant; no unauthorized third-party service.
+- [ ] Backup/restore actually tested if there is data; migration rehearsed and rollback compatible with the data.
+- [ ] Runbook, alerts, maintenance responsibility, periodic scans and incident channel operational.
+- [ ] Explicit human authorization for production (date, identity and version); no AI self-approval.
+- [ ] After deployment: smoke test, health, logs, actual version/digest, alerts and risk verification; rollback if criteria are not met.
 
-Aucun item n'est réputé validé par la présence de ce fichier.
+No item is deemed validated by the presence of this file.

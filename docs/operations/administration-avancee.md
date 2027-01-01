@@ -1,128 +1,128 @@
-# Administration avancée d’un espace : activation et retour
+# Advanced workspace administration: activation and rollback
 
-Un contrat de base de données facultatif, `sqlite-workspace-administration-v1`, permet à plusieurs personnes d’administrer un espace, à son propriétaire de le céder, et à qui l’administre de désactiver puis réactiver un membre. **Il est absent par défaut.** Aucun démarrage ne l’installe, dans aucun mode. Sans lui, l’interface ne montre aucune de ces commandes et le serveur répond 404.
+An optional database contract, `sqlite-workspace-administration-v1`, lets several people administer a workspace, lets its owner hand it over, and lets whoever administers it deactivate and then reactivate a member. **It is absent by default.** No startup installs it, in any mode. Without it, the interface shows none of these commands and the server answers 404.
 
-Il permet aussi d’inviter une personne comme « invité ». Il permet de fermer des types de fichiers aux invités. Il range aussi les couleurs de l’espace, proposées dans ses tableaux. Aucune table existante n’est modifiée.
+It also allows inviting a person as a “guest”. It allows closing file types to guests. It also stores the workspace’s colors, offered in its boards. No existing table is changed.
 
-`--contract space-openings` installe avec lui un second contrat, `sqlite-organization-visitor-options-v1` : une seule table, pour [les visiteurs sous connexion obligatoire et la durée de leurs liens](#ouvrir-les-visiteurs-sous-connexion-obligatoire). L’installer n’ouvre rien. Sur une base déjà activée avant cet ajout, relancer la commande n’installe que ce qui manque.
+`--contract space-openings` installs a second contract with it, `sqlite-organization-visitor-options-v1`: a single table, for [visitors under required sign-in and the duration of their links](#open-visitors-under-required-sign-in). Installing it opens nothing. On a database already activated before this addition, running the command again installs only what is missing.
 
-Elle installe enfin un troisième contrat, `sqlite-space-openings-v1` : quatre tables, pour [les espaces à rejoindre](#laisser-rejoindre-un-espace) et les notifications que chacun coupe. L’installer ne rend aucun espace visible et ne coupe aucun avis. Il ajoute trois avis dans la cloche : première entrée dans un de ses tableaux, arrivée par son invitation, animation confiée.
+Finally, it installs a third contract, `sqlite-space-openings-v1`: four tables, for [workspaces to join](#let-people-join-a-workspace) and the notifications that each person turns off. Installing it makes no workspace visible and turns off no notification. It adds three notifications to the bell: first entry into one of your boards, arrival through your invitation, facilitation handed to you.
 
-`--contract application-administration` installe ces trois contrats et l’[administration générale](administration-generale.md), pour toute l’installation.
+`--contract application-administration` installs these three contracts and [general administration](administration-generale.md), for the whole installation.
 
-## Activer
+## Activate
 
-C’est à l’exploitant de le décider et de le lancer.
+It is up to the operator to decide on it and to run it.
 
-1. [Sauvegarder](postgresql.md#sauvegarder-et-restaurer), et essayer d’abord sur une copie. L’image de retour doit connaître ces contrats : une image plus ancienne refuse la base.
-2. Arrêter Canevif.
-3. Installer les trois contrats, avec le compte propriétaire du schéma. Avec Compose :
+1. [Back up](postgresql.md#back-up-and-restore), and try it on a copy first. The rollback image must know these contracts: an older image refuses the database.
+2. Stop Canevif.
+3. Install the three contracts, with the account that owns the schema. With Compose:
 
 ```sh
 docker compose run --rm --no-deps schema node server/postgres/manage.mjs migrate --contract space-openings
 ```
 
-4. Redémarrer. Dans **Administration › Membres**, le menu d’une personne propose « Nommer administrateur ».
+4. Restart. In **Administration › Members**, a person’s menu offers “Make administrator”.
 
-Relancée, la commande n’installe que ce qui manque. Elle ne sauvegarde pas la base et n’enlève jamais un contrat.
+Run again, the command installs only what is missing. It does not back up the database and never removes a contract.
 
-Une fois le contrat actif, le serveur exige sur les écritures de l’administration l’en-tête `X-Canevif-Account`, et l’accès affiché (`expectedRole`) pour changer un rôle dans un salon. L’interface les envoie toujours ; un script maison doit les ajouter.
+Once the contract is active, the server requires the `X-Canevif-Account` header on administration writes, and the displayed access (`expectedRole`) to change a role in a room. The interface always sends them; a homemade script must add them.
 
-## Désactiver un membre
+## Deactivate a member
 
-Dans **Administration › Membres**, « Désactiver » retire à la personne tous ses accès à l’espace et garde de quoi les lui rendre. Ses tableaux restent à elle : les autres y gardent leur accès, elle ne les ouvre plus. L’onglet « Désactivés » permet de la réactiver ou de refuser sa demande ; après un refus, elle attend sept jours avant de redemander.
+In **Administration › Members**, “Deactivate” removes all the person’s access to the workspace and keeps what is needed to give it back. Their boards stay theirs: the others keep their access to them, the person no longer opens them. The “Deactivated” tab lets you reactivate the person or decline their request; after a refusal, they wait seven days before asking again.
 
-- Un compte géré par l’annuaire se suspend dans l’annuaire.
-- Pour retirer pour de bon une personne désactivée, la réactiver, puis la retirer : c’est le retrait qui transmet ses tableaux.
-- Un administrateur désactivé laisse ses liens d’invitation valables. Les révoquer dans l’onglet « Invitations » si besoin.
-- Dans un espace, une personne fait au plus 500 nominations, conversions, retraits, désactivations et réactivations par 24 heures, et tous les membres hors propriétaire 2 000 ensemble. Au-delà, le serveur refuse et l’explique ; chacun garde 50 gestes, même quand d’autres ont rempli le plafond commun. Les retraits sont comptés même sans ce contrat. Quitter un espace n’est jamais refusé pour cette raison, mais après cinq départs dans la journée la même personne attend le lendemain pour y revenir.
+- An account managed by the directory is suspended in the directory.
+- To remove a deactivated person for good, reactivate them, then remove them: it is the removal that transfers their boards.
+- A deactivated administrator leaves their invitation links valid. Revoke them in the “Invitations” tab if needed.
+- In a workspace, one person makes at most 500 appointments, conversions, removals, deactivations and reactivations per 24 hours, and all members except the owner 2,000 together. Beyond that, the server refuses and explains it; each person keeps 50 actions, even when others have filled the shared limit. Removals are counted even without this contract. Leaving a workspace is never refused for this reason, but after five departures in the day the same person waits until the next day to come back to it.
 
-## Inviter une personne extérieure à l’équipe
+## Invite a person from outside the team
 
-« Inviter » propose « Membre » ou « Invité ». Un invité travaille dans les tableaux des salons qu’on lui ouvre. Il ne crée, ne duplique et ne reçoit aucun tableau de l’espace, n’invite personne, n’ouvre pas les tableaux accessibles à tout l’espace et ne télécharge pas l’archive réimportable d’un tableau. Il peut copier un contenu qu’il lit : seul un niveau de classification qui restreint la copie l’en empêche.
+“Invite” offers “Member” or “Guest”. A guest works in the boards of the rooms opened to them. They do not create, duplicate or receive any board of the workspace, do not invite anyone, do not open boards accessible to the whole workspace and do not download a board’s reimportable archive. They can copy content that they read: only a classification level that restricts copying prevents them.
 
-Dans **Administration › Membres**, ⋮ convertit un membre en invité, ou l’inverse. Une personne qui possède un tableau de l’espace le transmet d’abord ; un compte géré par l’annuaire reste membre.
+In **Administration › Members**, ⋮ converts a member to a guest, or the reverse. A person who owns a board of the workspace transfers it first; an account managed by the directory stays a member.
 
-## Fermer des fichiers aux invités
+## Close files to guests
 
-**Administration › Partage et visiteurs › Fichiers ouverts aux invités** : tous, tous sauf certains types, seulement certains types, ou aucun. Un fichier fermé garde son nom dans la liste ; un invité ne peut ni l’ouvrir, ni le télécharger, ni en voir la vignette ou les sous-titres, ni le retirer. La règle vaut aussi pour les fichiers qu’il a ajoutés. Un membre n’est jamais concerné, et un visiteur par lien n’a accès à aucun fichier.
+**Administration › Sharing and visitors › Files open to guests**: all, all except certain types, only certain types, or none. A closed file keeps its name in the list; a guest cannot open it, download it, see its thumbnail or subtitles, or remove it. The rule also applies to the files they added. A member is never affected, and a visitor by link has access to no file.
 
-- Un administrateur ferme des types ; seul le propriétaire en rouvre pour les invités. Un administrateur peut toujours convertir un invité en membre : le journal le garde.
-- Le changement vaut tout de suite. Un fichier déjà téléchargé ne se reprend pas.
-- Ce qui est posé sur le tableau reste visible, pages extraites d’un PDF et images collées comprises. Une couverture de tableau prise sur un PDF en montre la première page. Pour le protéger, utiliser la classification.
-- Une archive ZIP peut contenir n’importe quel document : fermer aussi « Archives ZIP » pour fermer vraiment un type.
+- An administrator closes types; only the owner reopens them for guests. An administrator can always convert a guest to a member: the log records it.
+- The change applies immediately. A file already downloaded cannot be taken back.
+- What is placed on the board stays visible, including pages extracted from a PDF and pasted images. A board cover taken from a PDF shows its first page. To protect it, use classification.
+- A ZIP archive can contain any document: also close “ZIP archives” to really close a type.
 
-## Ouvrir les visiteurs sous connexion obligatoire
+## Open visitors under required sign-in
 
-Quand la connexion de l’organisation est obligatoire, tous ses liens visiteurs sont fermés. Trois gestes les ouvrent, dans cet ordre :
+When organization sign-in is required, all its visitor links are closed. Three steps open them, in this order:
 
-1. **Exploitant** : `CANEVIF_VISITOR_LINKS=1` pour la lecture, plus `CANEVIF_VISITOR_CONTRIBUTION=1` pour écrire, et la commande d’activation ci-dessus. Conséquence : le serveur accepte des requêtes de personnes sans compte. Les tableaux personnels peuvent aussitôt donner un lien ; ceux d’une organisation restent fermés.
-2. **Propriétaire de l’organisation**, identité vérifiée : **Administration › Partage et visiteurs › Visiteurs et connexion obligatoire**, puis choisir les classifications dans « Liens visiteurs de l’organisation ». Conséquence : qui tient un lien entre sans passer par le fournisseur d’identité, sur ce seul tableau.
-3. **Propriétaire du tableau** : **Partager**, « Toute autre personne avec le lien ».
+1. **Operator**: `CANEVIF_VISITOR_LINKS=1` for reading, plus `CANEVIF_VISITOR_CONTRIBUTION=1` for writing, and the activation command above. Consequence: the server accepts requests from people without an account. Personal boards can give a link at once; those of an organization stay closed.
+2. **Organization owner**, identity verified: **Administration › Sharing and visitors › Visitors and required sign-in**, then choose the classifications in “Organization visitor links”. Consequence: whoever holds a link enters without going through the identity provider, on this board only.
+3. **Board owner**: **Share**, “Anyone else with the link”.
 
-- Un administrateur lit ce réglage sans pouvoir le changer. Chaque changement est inscrit au journal, retire les liens déjà donnés et ferme les visites en cours.
-- L’accord vaut pour la connexion obligatoire telle qu’elle est ce jour-là. La régler de nouveau, ou la rendre obligatoire après coup, referme tout : le propriétaire accorde de nouveau.
-- L’accord suit la personne qui l’a donné. Après une cession de l’espace, il tombe et la nouvelle personne propriétaire l’accorde à son tour. Si cette personne est suspendue par l’annuaire, les liens donnés sous son accord sont retirés : à son retour, il faut en créer de nouveaux.
-- Durée maximale d’un lien, comptée depuis sa création même s’il est prolongé : sept jours tant que personne ne l’a changée ; de 1 jour à 1 an ensuite. Une visite, elle, se referme après sept jours au plus : le visiteur rouvre le lien.
-- Le lien d’un tableau personnel dure un an au plus.
-- Un tableau archivé, une classification restrictive ou retirée de la liste, un propriétaire d’organisation suspendu : le lien se ferme toujours.
+- An administrator reads this setting without being able to change it. Each change is recorded in the log, removes the links already given and closes the visits in progress.
+- The approval applies to required sign-in as it stands on that day. Configuring it again, or making it required afterward, closes everything again: the owner gives approval again.
+- The approval follows the person who gave it. After a workspace is handed over, it lapses and the new owner gives it in turn. If this person is suspended by the directory, the links given under their approval are removed: when they return, new ones must be created.
+- Maximum duration of a link, counted from its creation even if it is extended: seven days as long as no one has changed it; from 1 day to 1 year after that. A visit, for its part, closes after seven days at most: the visitor opens the link again.
+- A personal board’s link lasts one year at most.
+- An archived board, a classification that is restrictive or removed from the list, a suspended organization owner: the link always closes.
 
-## Laisser rejoindre un espace
+## Let people join a workspace
 
-**Administration › Membres › Rejoindre l’espace**, pour le propriétaire et les administrateurs : sur invitation seulement (au départ), visible sur demande, ou visible en entrée libre.
+**Administration › Members › Joining the workspace**, for the owner and administrators: by invitation only (at first), visible on request, or visible and open to join.
 
-- « Visible » veut dire visible de **tous les comptes de l’installation** : nom de l’espace, nom du propriétaire, nombre de membres. Avec l’inscription par mot de passe ouverte, quiconque crée un compte le voit, et y entre si l’entrée est libre. `CANEVIF_PASSWORD_REGISTRATION=0` ferme cette inscription.
-- Un espace en connexion obligatoire ne paraît qu’à une identité vérifiée.
-- Entrer donne le rôle membre, sans aucun salon. Un membre peut créer des tableaux, ouvrir ceux dont l’accès par lien vaut pour tout l’espace, et lire l’adresse des personnes qu’il ajoute à ses tableaux.
-- Une personne retirée, refusée, ou invitée puis partie doit demander. Le journal sert à retrouver les retraits antérieurs à ce contrat ; il garde les 10 000 derniers.
-- Bornes : 100 demandes en attente par espace, 10 demandes récentes par compte, 30 jours chacune. L’entrée libre s’arrête à 150 membres et à 50 entrées par jour. Cinq espaces visibles par propriétaire. Fermer l’espace écarte toutes les demandes d’un coup.
+- “Visible” means visible to **all accounts of the installation**: workspace name, owner’s name, number of members. With password sign-up open, anyone who creates an account sees it, and enters it if joining is open. `CANEVIF_PASSWORD_REGISTRATION=0` closes this sign-up.
+- A workspace with required sign-in appears only to a verified identity.
+- Entering gives the member role, with no room. A member can create boards, open those whose link access applies to the whole workspace, and read the address of the people they add to their boards.
+- A person who was removed, who was declined, or who was invited and then left must ask. The log is used to find removals that predate this contract; it keeps the last 10,000.
+- Limits: 100 pending requests per workspace, 10 recent requests per account, 30 days each. Open joining stops at 150 members and at 50 entries per day. Five visible workspaces per owner. Closing the workspace dismisses all requests at once.
 
-## Remplacer un propriétaire parti pour de bon
+## Replace an owner who has left for good
 
-Un propriétaire présent cède lui-même son espace. S’il est parti et ne peut plus le faire, l’exploitant confie l’espace à une personne active qui en est déjà membre. La commande marche avec ou sans le contrat, serveur en marche ou arrêté. Rien dans l’application ne la propose.
+An owner who is present hands over their workspace themselves. If they have left and can no longer do so, the operator assigns the workspace to an active person who is already a member of it. The command works with or without the contract, with the server running or stopped. Nothing in the application offers it.
 
 ```sh
-docker compose exec canevif node server/manage-accounts.mjs owner --organization <identifiant de l’espace>
-docker compose exec canevif node server/manage-accounts.mjs owner --organization <identifiant de l’espace> --from <ancien propriétaire> --to <membre> --owner-gone
+docker compose exec canevif node server/manage-accounts.mjs owner --organization <workspace identifier>
+docker compose exec canevif node server/manage-accounts.mjs owner --organization <workspace identifier> --from <former owner> --to <member> --owner-gone
 ```
 
-La première ligne montre le propriétaire et les membres, avec ce qui empêche certains de recevoir l’espace. La seconde change le propriétaire. `--owner-gone` atteste que le départ a été vérifié auprès de l’organisation : ne pas l’ajouter sur la seule demande d’un membre.
+The first line shows the owner and the members, with what prevents some of them from receiving the workspace. The second changes the owner. `--owner-gone` attests that the departure has been verified with the organization: do not add it at the mere request of a member.
 
-- Refusés : personne extérieure, invitée, désactivée, suspendue par l’annuaire, déjà propriétaire de 20 espaces, ou non liée au fournisseur quand la connexion obligatoire est active.
-- L’ancien propriétaire reste simple membre et garde ses tableaux. Le nouveau peut ensuite le retirer et choisir qui les reçoit.
-- Le journal de l’espace garde deux lignes, « Espace confié à une autre personne par l’exploitation », sans nom d’exploitant : noter ailleurs qui l’a décidé.
-- Un espace fermé au démarrage rouvre sans relance.
-- Pour revenir en arrière, relancer la commande en échangeant les deux personnes. Un administrateur devenu propriétaire puis remplacé redevient simple membre.
+- Refused: a person who is from outside, a guest, deactivated, suspended by the directory, already the owner of 20 workspaces, or not linked to the provider when required sign-in is active.
+- The former owner stays a plain member and keeps their boards. The new one can then remove them and choose who receives the boards.
+- The workspace log keeps two lines, “Workspace assigned to another person by server operations”, without an operator’s name: note elsewhere who decided it.
+- A workspace closed at startup reopens without a restart.
+- To go back, run the command again with the two people swapped. An administrator who became owner and was then replaced becomes a plain member again.
 
-## Revenir en arrière
+## Roll back
 
-| Image de retour | Résultat |
+| Rollback image | Result |
 |---|---|
-| Connaît le contrat, les invités les fichiers fermés et les couleurs de l’espace | Tout continue. |
-| Connaît les invités, mais pas les fichiers fermés | Elle démarre et les invités le restent, mais **elle leur rouvre tous les fichiers**, et les partages d’un invité propriétaire remarchent. |
-| Connaît les fichiers fermés, mais pas les couleurs | Tout continue ; les couleurs restent en base, sans être proposées. |
-| Connaît le contrat, mais pas les invités (`43a657c5` à la livraison des invités) | Elle démarre. Administrateurs et désactivations tiennent ; les invités redeviennent membres tant qu’elle sert, et les fichiers fermés leur sont rouverts. |
-| Connaît le contrat, mais pas les réglages des visiteurs | En mode classique, elle démarre et ferme les liens donnés avec ces réglages. En mode roulant, elle refuse de démarrer. |
-| Connaît les deux premiers contrats, mais pas les espaces à rejoindre (`63cd2828` compris) | En mode classique, elle démarre. En mode roulant, **elle refuse de démarrer** dès que ces tables existent. |
-| Ne connaît pas l’[administration générale](administration-generale.md#revenir-en-arrière), installée avec `--application` | En mode classique, elle démarre, et les suspensions tiennent. En mode roulant, elle refuse de démarrer. |
-| Antérieure, mode classique, aucun autre contrat facultatif (verrous V3, visiteurs V13, compteurs ou compensation de réactions) | Elle démarre et ignore ces tables. |
-| Antérieure, mode roulant, ou autre contrat facultatif présent | Elle refuse de démarrer, sans rien écrire. |
+| Knows the contract, guests, closed files and the workspace’s colors | Everything continues. |
+| Knows guests, but not closed files | It starts and guests remain guests, but **it reopens all files to them**, and the shares of a guest who is an owner work again. |
+| Knows closed files, but not colors | Everything continues; the colors stay in the database, without being offered. |
+| Knows the contract, but not guests (`43a657c5` when guests were delivered) | It starts. Administrators and deactivations hold; guests become members again as long as it serves, and closed files are reopened to them. |
+| Knows the contract, but not the visitor settings | In classic mode, it starts and closes the links given with these settings. In rolling mode, it refuses to start. |
+| Knows the first two contracts, but not workspaces to join (`63cd2828` included) | In classic mode, it starts. In rolling mode, **it refuses to start** as soon as these tables exist. |
+| Does not know [general administration](administration-generale.md#roll-back), installed with `--contract application-administration` | In classic mode, it starts, and suspensions hold. In rolling mode, it refuses to start. |
+| Earlier, classic mode, no other optional contract (V3 locks, V13 visitors, reaction counters or compensation) | It starts and ignores these tables. |
+| Earlier, rolling mode, or another optional contract present | It refuses to start, without writing anything. |
 
-Quand une image antérieure sert la base :
+When an earlier image serves the database:
 
-- un administrateur redevient simple membre ;
-- après une cession, le nouveau propriétaire le reste : le rôle est dans la table d’origine ;
-- aucun lien visiteur n’est plus ouvert qu’avant : sous connexion obligatoire, tous se ferment ; ailleurs, ceux donnés après un réglage de l’organisation se ferment, et il faut les redonner. Cette image ne connaît pas la durée maximale choisie : un lien **créé sous elle** peut durer sept jours. Fermer d’abord les liens visiteurs de l’organisation si son maximum est plus court. De retour sur une image à jour, ces liens sont retirés ;
-- un lien long d’un tableau personnel continue d’ouvrir jusqu’à sa date, et se retire depuis **Partager** ;
-- une personne désactivée reste dehors, même avec un lien d’invitation valable : la base refuse son entrée, et ses propres tableaux lui restent fermés ;
-- aucun espace n’est proposé, personne n’y entre sans invitation, et les notifications coupées sont de nouveau envoyées. Réglages, demandes et choix attendent le retour d’une image à jour ;
-- un lien d’invité ne marche plus, il ne fait donc entrer aucun membre ;
-- **un invité déjà entré redevient membre.** Avant ce retour, retirer les invités qui ne doivent pas le devenir. De retour sur une image à jour, il est de nouveau invité, mais garde les tableaux qu’il a créés entre-temps : il y écrit, sans pouvoir les partager ; les liens et jetons qu’il en avait donnés ne marchent plus tant qu’il est invité. S’il redevient membre, ceux qui n’ont pas expiré remarchent : les retirer d’abord si besoin. Les transmettre en le retirant, ou le convertir en membre.
+- an administrator becomes a plain member again;
+- after a handover, the new owner remains the owner: the role is in the original table;
+- no visitor link is more open than before: under required sign-in, all of them close; elsewhere, those given after an organization setting close, and must be given again. This image does not know the chosen maximum duration: a link **created under it** can last seven days. First close the organization’s visitor links if its maximum is shorter. Back on an up-to-date image, these links are removed;
+- a long link of a personal board keeps opening until its date, and is removed from **Share**;
+- a deactivated person stays out, even with a valid invitation link: the database refuses their entry, and their own boards stay closed to them;
+- no workspace is offered, no one enters one without an invitation, and the notifications turned off are sent again. Settings, requests and choices wait for an up-to-date image to return;
+- a guest link no longer works, so it lets in no member;
+- **a guest who has already entered becomes a member again.** Before this rollback, remove the guests who must not become one. Back on an up-to-date image, they are a guest again, but keep the boards they created in the meantime: they write in them, without being able to share them; the links and tokens they had given for them no longer work as long as they are a guest. If they become a member again, those that have not expired work again: remove them first if needed. Transfer the boards by removing the person, or convert them to a member.
 
-De retour sur une image à jour, administrateurs, invités et désactivations sont inchangés.
+Back on an up-to-date image, administrators, guests and deactivations are unchanged.
 
-Aucune commande ne retire le contrat. Pour s’en défaire, restaurer la sauvegarde faite avant l’activation : tout ce qui a été écrit depuis est perdu.
+No command removes the contract. To get rid of it, restore the backup made before the activation: everything written since is lost.
 
-## Connexion obligatoire par fournisseur d’identité
+## Required sign-in through an identity provider
 
-Avant une cession, le serveur vérifie que la future personne propriétaire est active et liée au fournisseur. Si l’annuaire la suspend **plus tard**, l’espace se ferme à la relance suivante, jusqu’à sa réactivation ; les autres espaces sont servis. Voir [Un espace fermé au démarrage](runbook.md#un-espace-fermé-au-démarrage). Faire céder l’espace avant de suspendre son propriétaire dans l’annuaire.
+Before a handover, the server checks that the future owner is active and linked to the provider. If the directory suspends them **later**, the workspace closes at the next restart, until they are reactivated; the other workspaces are served. See [A workspace closed at startup](runbook.md#a-workspace-closed-at-startup). Have the workspace handed over before suspending its owner in the directory.

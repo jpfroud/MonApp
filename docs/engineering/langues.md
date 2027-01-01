@@ -1,8 +1,27 @@
-# Langues de l’interface
+# Languages
 
-Le français s’écrit dans le code. Chaque autre langue est un dossier de `src/i18n/`. [Raisons du choix](../adr/0008-langues-de-l-interface.md).
+## Which language to write in
 
-## Écrire un texte
+**When a text can exist in only one language, it is in English.** Decided by the owner on 1 January 2027: « à chaque fois qu'un texte ne peut être que dans une langue, il faut qu'elle soit en anglais par défaut pour que le plus de monde comprenne » (“whenever a text can only be in one language, it must be in English by default so that as many people as possible understand”).
+
+| Text | Language |
+|---|---|
+| Interface | English and French, chosen by each person |
+| README, user guide, installation guide | English by default: `README.md`, `docs/user-guide.md`, `docs/operations/installation.md`. French beside it: `README.fr.md`, `docs/utilisation.md`, `docs/operations/installation.fr.md`. **Change both in the same commit** |
+| Version page, `GUIDE.md` | English, with a link to the French guide |
+| Every other document | English only |
+| `docs/interne/`, `specs/` | Existing notes stay in French. **Every new document is written in English**, including a batch sheet |
+| The owner’s words | Quoted in French, word for word, between « », followed by a translation in parentheses |
+
+`tests/starter/test_english.py`, run by CI, refuses French in the documents that must be in English. `tests/starter/test_guides.py` refuses an installation guide whose two versions no longer have the same commands or the same sections.
+
+File names keep their French form, because published links lead to them.
+
+## Interface
+
+French is written in the code. Each other language is a folder in `src/i18n/`. [Reasons for this choice](../adr/0008-langues-de-l-interface.md).
+
+## Write a text
 
 ```tsx
 import { plural, t, tc } from '../i18n/text.ts';
@@ -11,79 +30,79 @@ import { rich } from '../i18n/rich';
 t('Créer un tableau')
 t('Tableau « {name} » archivé', { name })
 plural(count, '{count} objet choisi', '{count} objets choisis', { count })
-tc('verbe', 'Copie')                                  // même mot, autre sens
+tc('verbe', 'Copie')                                  // same word, another meaning
 rich('Voir <link>le guide</link>', { link: text => <a href={guide}>{text}</a> })
 ```
 
-- **Une phrase entière par appel.** Ne pas coller deux morceaux : l’ordre des mots change d’une langue à l’autre.
-- **Le texte s’écrit sur place**, jamais dans une variable : le contrôle doit pouvoir le lire.
-- **Dates, nombres, tris** : `locale`, de `src/i18n/text.ts`, à la place de `'fr-FR'`.
-- **Identifiant qui ressemble à un texte** (catégorie, clé de stockage) : le garder brut, traduire à l’affichage, et l’excuser par `// hors traduction : raison`.
-- **Zéro** : « 1 tableau », qui écrit son nombre, ne s’affiche que pour un ; « {count} tableau » s’affiche aussi pour zéro, comme le veut le français.
-- **Contenu des tableaux** : jamais traduit. Un modèle livré s’écrit dans la langue de qui le pose, puis ne change plus ([modèles](../../server/templates/README.md)).
-- **Choix retenu d’une visite à l’autre** : le garder sous `frenchSources(libellé)`, pas sous le texte affiché.
-- **Aide** : une traduction de `src/help/topics.ts` cite une commande par son nom français, `«Partager»`, ou `«Tableau ⟦à cases⟧»` avec son contexte. La page affiche la traduction du moment. Les touches se traduisent entre accents graves.
+- **One whole sentence per call.** Do not join two pieces: word order changes from one language to another.
+- **The text is written in place**, never in a variable: the check must be able to read it.
+- **Dates, numbers, sorting**: `locale`, from `src/i18n/text.ts`, instead of `'fr-FR'`.
+- **Identifier that looks like a text** (category, storage key): keep it raw, translate it when it is displayed, and excuse it with `// hors traduction : raison`.
+- **Zero**: « 1 tableau », which writes its number, is only shown for one; « {count} tableau » is also shown for zero, as French requires.
+- **Content of boards**: never translated. A template supplied with Canevif is written in the language of the person who places it, then never changes ([templates](../../server/templates/README.md)).
+- **Choice remembered from one visit to the next**: keep it under `frenchSources(libellé)`, not under the displayed text.
+- **Help**: a translation of `src/help/topics.ts` cites a command by its French name, `«Partager»`, or `«Tableau ⟦à cases⟧»` with its context. The page shows the current translation. Keys are translated between backquotes.
 
-### Sur le serveur
+### On the server
 
-- Phrase sans trou : rien à faire, `new RequestError(409, 'code', 'Ce tableau a changé.')`.
-- Phrase à trous : `phrase('Un salon accepte jusqu’à {count} groupes.', { count })`, de `server/phrase.mjs`. La réponse porte alors `message`, lu par une page plus ancienne, et `phrase`, traduite par la page.
-- Raison ou libellé écrit hors d’un refus : `spoken(phrase(…))` envoie `message` et `phrase` ; `spokenReason` fait de même sous le nom `reason`. Un nom gardé dans une table s’écrit `named('Zone')`.
-- **Mot écrit sur le tableau par le serveur** (« Groupe 1 ») : `boardWord`, de `server/board-words.mjs`. Il suit l’en-tête `X-Canevif-Language` de la page. Ne pas importer ce module dans un fichier que la page charge aussi.
-- **Mot que le serveur montre à toute une salle** (« Visiteur 1A2B… ») : le garder en français et le traduire à l’affichage, comme `readName` dans `src/visitor/visitor-names.ts`.
-- Ce qu’un trou contient ne doit rien dire de plus en anglais qu’en français.
-- Dans la page, `getApiError` et la connexion en direct traduisent déjà. Ailleurs, passer la réponse à `serverText`.
+- Sentence without a gap: nothing to do, `new RequestError(409, 'code', 'Ce tableau a changé.')`.
+- Sentence with gaps: `phrase('Un salon accepte jusqu’à {count} groupes.', { count })`, from `server/phrase.mjs`. The answer then carries `message`, read by an older page, and `phrase`, translated by the page.
+- Reason or label written outside a refusal: `spoken(phrase(…))` sends `message` and `phrase`; `spokenReason` does the same under the name `reason`. A name kept in a table is written `named('Zone')`.
+- **Word written on the board by the server** (“Group 1”): `boardWord`, from `server/board-words.mjs`. It follows the page’s `X-Canevif-Language` header. Do not import this module in a file that the page also loads.
+- **Word that the server shows to a whole room** (“Visitor 1A2B…”): keep it in French and translate it when it is displayed, like `readName` in `src/visitor/visitor-names.ts`.
+- What a gap contains must say nothing more in English than in French.
+- In the page, `getApiError` and the live connection already translate. Elsewhere, pass the answer to `serverText`.
 
-## Traduire
+## Translate
 
 ```bash
-node scripts/texts.mjs list src/Activities.tsx        # ce qui reste écrit en dur
-node scripts/texts.mjs wrap src/Activities.tsx        # enrobe les cas simples, liste les autres
-node scripts/texts.mjs missing en                     # numérote les phrases sans traduction
-node scripts/texts.mjs add en animation < textes.tsv  # « numéro<tabulation>traduction »
-node scripts/texts.mjs record                         # abaisse la liste d’attente, y compris après une fusion
-pnpm check:texts                                      # le contrôle de la CI
+node scripts/texts.mjs list src/Activities.tsx        # what is still hard-coded
+node scripts/texts.mjs wrap src/Activities.tsx        # wraps the simple cases, lists the others
+node scripts/texts.mjs missing en                     # numbers the sentences without a translation
+node scripts/texts.mjs add en animation < textes.tsv  # “number<tab>translation”
+node scripts/texts.mjs record                         # lowers the waiting list, also after a merge
+pnpm check:texts                                      # the CI check
 ```
 
-- `list` et `wrap` acceptent des lignes : `src/App.tsx:3180-4200`.
-- **Relire le résultat de `wrap`.** Il signale « zéro ? » quand le code d’origine testait `=== 1` : vérifier que le français affiché pour zéro ne change pas.
-- Un pluriel se traduit par « one | other ».
-- Les numéros valent jusqu’au prochain `missing`.
-- **Un catalogue par domaine**, pour que deux sessions n’écrivent pas dans le même fichier.
+- `list` and `wrap` accept lines: `src/App.tsx:3180-4200`.
+- **Review what `wrap` produces.** It reports « zéro ? » when the original code tested `=== 1`: check that the French shown for zero does not change.
+- A plural is translated as “one | other”.
+- The numbers are valid until the next `missing`.
+- **One catalogue per area**, so that two sessions do not write in the same file.
 
-### Longues listes de mots
+### Long lists of words
 
-Les icônes et les émojis se cherchent avec les mots de `src/i18n/<code>/words/<liste>.json`, écrits « Nom|mots cherchés ». `loadWords`, de `src/i18n/language.ts`, ne charge que la liste de la langue affichée, avec le volet qui s’en sert. En anglais, les noms français trouvent encore.
+Icons and emoji are searched with the words of `src/i18n/<code>/words/<liste>.json`, written “Name|search words”. `loadWords`, from `src/i18n/language.ts`, only loads the list of the displayed language, together with the panel that uses it. In English, the French names still find results.
 
-- `emojis.json` s’écrit par `scripts/generate-emoji-list.mjs`.
-- `icons.json` se tient à la main, à partir des mots de Lucide et de Tabler. Un essai signale une icône sans nom.
+- `emojis.json` is written by `scripts/generate-emoji-list.mjs`.
+- `icons.json` is maintained by hand, from the words of Lucide and Tabler. A test reports an icon without a name.
 
-## Ce que le contrôle refuse
+## What the check refuses
 
-- un texte nouveau écrit en dur, dans un fichier traduit ou au-delà du nombre admis dans un fichier en attente ;
-- une phrase sans traduction anglaise, une traduction qui ne sert plus, des trous différents, une forme de pluriel absente ;
-- une liste d’attente, `src/i18n/pending.json`, qui remonte. Elle se compare à toutes ses versions dans l’historique Git.
+- a new hard-coded text, in a translated file or beyond the number allowed in a waiting file;
+- a sentence without an English translation, a translation no longer used, different gaps, a missing plural form;
+- a waiting list, `src/i18n/pending.json`, that grows. It is compared with all its versions in the Git history.
 
-**Français sans accent.** Le contrôle le reconnaît à ses mots courants (`frenchWords`, dans `scripts/texts.mjs`), au nom d’un composant, aux deux mots entre lesquels une phrase choisit et au texte posé dans du SVG ou du XML. S’il apprend à voir davantage de textes, augmenter `searchRules` puis lancer `record` : la liste d’attente repart une seule fois de ce qu’il trouve.
+**French without accents.** The check recognizes it by its common words (`frenchWords`, in `scripts/texts.mjs`), by the name of a component, by the two words between which a sentence chooses and by the text placed in SVG or XML. If it learns to see more texts, increase `searchRules` then run `record`: the waiting list starts again, once, from what it finds.
 
-**Limites.** Un mot seul en minuscules, hors d’une balise, peut lui échapper. Un texte du serveur rangé dans une table ou une constante aussi : l’écrire avec `phrase(…)`. `tests/browser/languages.spec.mjs` cherche le français resté à l’écran et dans les noms accessibles des parcours traduits : y ajouter chaque parcours terminé.
+**Limits.** A single lowercase word, outside a tag, can escape it. So can a server text stored in a table or a constant: write it with `phrase(…)`. `tests/browser/languages.spec.mjs` looks for French left on screen and in the accessible names of the translated journeys: add each finished journey to it.
 
-## Langue inachevée
+## Unfinished language
 
-Le champ `unfinished` de `language.json` porte la mention de la liste et l’avis. Tant qu’il est là, la langue se choisit à la main et ne se prend jamais d’après le navigateur. L’anglais est complet : il ne l’a plus. `check` refuse qu’une langue se dise complète avec une liste d’attente.
+The `unfinished` field of `language.json` carries the mention in the list and the notice. As long as it is there, the language is chosen by hand and never taken from the browser. English is complete: it no longer has it. `check` refuses a language that calls itself complete with a waiting list.
 
-**Essais.** `playwright.config.mjs` fixe `locale: 'fr-FR'`, contextes ouverts à la main compris. Un essai en anglais écrit `test.use({ locale: 'en-US' })` ou pose le cookie. Un outil hors de Playwright Test passe `locale` à `newContext`.
+**Tests.** `playwright.config.mjs` sets `locale: 'fr-FR'`, including for contexts opened by hand. A test in English writes `test.use({ locale: 'en-US' })` or sets the cookie. A tool outside Playwright Test passes `locale` to `newContext`.
 
-## Ajouter une langue
+## Add a language
 
-1. Créer `src/i18n/<code>/language.json` : `name`, `locale`, et `unfinished` tant qu’elle n’est pas complète.
-2. `node scripts/texts.mjs missing <code>`, puis `add`.
+1. Create `src/i18n/<code>/language.json`: `name`, `locale`, and `unfinished` as long as it is not complete.
+2. `node scripts/texts.mjs missing <code>`, then `add`.
 
-Une langue autre que l’anglais peut arriver par morceaux : une phrase absente s’affiche en français.
+A language other than English can arrive piece by piece: a missing sentence is shown in French.
 
-## Réglages
+## Settings
 
-- **Personne** : sous la connexion, ou Réglages du compte, Profil. Cookie `canevif_language`, un an, par navigateur.
-- **Exploitation** : `CANEVIF_DEFAULT_LANGUAGE`, un code de langue. Il sert quand la personne n’a rien choisi et que son navigateur ne demande aucune langue offerte. Sans lui, c’est le français.
+- **Person**: under the sign-in form, or Account settings, Profile. Cookie `canevif_language`, one year, per browser.
+- **Operations**: `CANEVIF_DEFAULT_LANGUAGE`, a language code. It is used when the person has chosen nothing and their browser asks for none of the languages offered. Without it, it is French.
 
-[Glossaire français-anglais](glossaire-anglais.md)
+[French-English glossary](glossaire-anglais.md)

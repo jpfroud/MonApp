@@ -1,45 +1,51 @@
-# Documentation de Canevif
+# Canevif documentation
 
-## Utiliser
+Everything here is in English. The README, the user guide and the installation guide [also exist in French](#en-français).
 
-- [Guide d’utilisation](utilisation.md) · [in English](user-guide.md)
-- [Nouveautés par version](../CHANGELOG.md)
-- [Reprendre des tableaux de Mural](operations/migration-mural.md)
+## Use
 
-## Installer
+- [User guide](user-guide.md)
+- [What’s new in each version](../CHANGELOG.md)
+- [Move boards from Mural](operations/migration-mural.md)
 
-- [Installer en une commande](../README.md#essayer)
-- [Kubernetes, OpenShift et Docker Desktop](../kubernetes/README.md)
-- [Guide détaillé d’installation et de mise à jour](operations/installation.md)
-- [Connexion d’entreprise](operations/sso-installation.md) · [IA](operations/ia-installation.md)
+## Install
 
-## Exploiter
+- [Install with one command](../README.md#try-it)
+- [Kubernetes, OpenShift and Docker Desktop](../kubernetes/README.md)
+- [Detailed installation and update guide](operations/installation.md)
+- [Single sign-on](operations/sso-installation.md) · [AI](operations/ia-installation.md)
 
-- [Réglages, appels, retour à la version précédente](operations/runbook.md)
-- [Mises à jour et surveillance](operations/mises-a-jour.md) · [Réglages GitHub à faire une fois](operations/reglages-github.md)
-- [PostgreSQL : sauvegarder, restaurer, changer le schéma](operations/postgresql.md)
-- [Plusieurs pods](operations/plusieurs-pods.md) · [Capacité mesurée](operations/capacite.md)
-- [Administration générale](operations/administration-generale.md) · [Plusieurs administrateurs et invités](operations/administration-avancee.md)
-- Mettre à jour une installation antérieure à décembre 2026 : [changement de nom des ressources](operations/passage-ancien-nom.md)
+## Operate
 
-## Développer
+- [Settings, calls, rollback to the previous version](operations/runbook.md)
+- [Updates and monitoring](operations/mises-a-jour.md) · [GitHub settings to make once](operations/reglages-github.md)
+- [PostgreSQL: back up, restore, change the schema](operations/postgresql.md)
+- [Several pods](operations/plusieurs-pods.md) · [Measured capacity](operations/capacite.md)
+- [General administration](operations/administration-generale.md) · [Several administrators, and guests](operations/administration-avancee.md)
+- Update an installation older than December 2026: [change of resource names](operations/passage-ancien-nom.md)
 
-- [Contribuer](../CONTRIBUTING.md)
-- [Architecture](architecture/overview.md) · [Décisions techniques](adr/)
-- [Lire des tableaux par l’API](operations/api-lecture.md)
-- [Textes et traductions](engineering/langues.md) · [Glossaire anglais](engineering/glossaire-anglais.md)
-- [Contrat de la CI](engineering/ci-contract.md) · [Parcours de vérification à la main](quality/parcours-de-verification.md)
-- [Publier une version](operations/publier-une-version.md)
+## Develop
 
-## Sécurité et licences
+- [Contribute](../CONTRIBUTING.md)
+- [Architecture](architecture/overview.md) · [Technical decisions](adr/)
+- [Read boards through the API](operations/api-lecture.md)
+- [Texts and translations](engineering/langues.md) · [French-English glossary](engineering/glossaire-anglais.md)
+- [CI contract](engineering/ci-contract.md) · [Journeys to check by hand](quality/parcours-de-verification.md)
+- [Publish a version](operations/publier-une-version.md)
 
-- [Signaler une faille](../SECURITY.md)
-- [Modèle de menaces](security/threat-model.md) · [Contrôles, preuves et exceptions](security/controls.md) · [Politique](security/policy.md) · [Faiblesses corrigées, en clair](security/corrigees.md)
-- [Licence](../LICENSE) · [Composants tiers](../THIRD-PARTY-NOTICES.txt)
+## Security and licenses
 
-## Suivi du projet
+- [Report a vulnerability](../SECURITY.md)
+- [Threat model](security/threat-model.md) · [Controls, evidence and exceptions](security/controls.md) · [Policy](security/policy.md) · [Fixed weaknesses, in plain words](security/corrigees.md)
+- [License](../LICENSE) · [Third-party components](../THIRD-PARTY-NOTICES.txt)
 
-Ces documents servent aux personnes et aux agents qui développent Canevif. Rien n’y est nécessaire pour l’utiliser ou l’installer.
+## Project tracking
 
-- [Documents internes](interne/README.md) · [Plan en cours](interne/plan-en-cours.md) · [Registre des décisions](interne/decisions.md)
-- [Spécifications](../specs/README.md) · [Méthode de travail](engineering/workflow.md) · [Définition de « terminé »](quality/definition-of-done.md)
+These documents are for the people and agents who develop Canevif. Nothing in them is needed to use or install it. Most are working notes in French; each folder has a summary in English.
+
+- [Internal documents](interne/README.md) · [Current plan](interne/plan-en-cours.md) · [Decision log](interne/decisions.md)
+- [Specifications](../specs/README.md) · [Way of working](engineering/workflow.md) · [Definition of done](quality/definition-of-done.md)
+
+## En français
+
+[Présentation](../README.fr.md) · [Guide d’utilisation](utilisation.md) · [Guide d’installation, de mise à jour et de retour](operations/installation.fr.md)

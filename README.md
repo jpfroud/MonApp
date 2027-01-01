@@ -4,109 +4,109 @@
 
 # Canevif
 
-**Le tableau blanc collaboratif que votre équipe héberge elle-même.**
+**The collaborative whiteboard your team hosts itself.**
 
-[![Contrôles](https://github.com/jpfroud/canevif/actions/workflows/product.yml/badge.svg?branch=codex/canevif-suite-v3)](https://github.com/jpfroud/canevif/actions/workflows/product.yml)
-[![Licence : Unlicense](https://img.shields.io/badge/licence-Unlicense-blue)](LICENSE)
+[![Checks](https://github.com/jpfroud/canevif/actions/workflows/product.yml/badge.svg?branch=codex/canevif-suite-v3)](https://github.com/jpfroud/canevif/actions/workflows/product.yml)
+[![License: Unlicense](https://img.shields.io/badge/license-Unlicense-blue)](LICENSE)
 
-[Essayer](#essayer) · [Guide d’utilisation](docs/utilisation.md) · [Documentation](docs/README.md) · [Versions](https://github.com/jpfroud/canevif/releases) · [English](README.en.md)
+[Try it](#try-it) · [User guide](docs/user-guide.md) · [Documentation](docs/README.md) · [Releases](https://github.com/jpfroud/canevif/releases) · [Français](README.fr.md)
 
 </div>
 
-![Un tableau Canevif : des post-it rangés par thème, trois personnes dont on voit le curseur, et la barre d’outils](docs/images/tableau.fr.png)
+![A Canevif board: sticky notes sorted by theme, three people with live cursors, and the toolbar](docs/images/tableau.en.png)
 
-## Ce que l’on y fait
+## What you do with it
 
-- **Penser ensemble.** Post-it, formes, flèches, dessin, images, tableaux et cartes mentales sur un espace sans bord. Chacun voit les autres écrire.
-- **Animer.** Minuteur, votes, mode privé, sondages et quiz, présentation que tout le monde suit.
-- **Partager.** Un droit par personne, des liens pour des visiteurs sans compte (en HTTPS), des commentaires avec mentions.
-- **Démarrer vite.** 118 modèles, des imports PDF, Excel, Word, PowerPoint, Visio, Draw.io et Mermaid, des exports PNG, PDF, SVG, PowerPoint et CSV.
-- **Administrer.** Espaces et salons, connexion d’entreprise OpenID Connect, annuaire SCIM, journal d’audit. La connexion et l’annuaire s’activent par réglage.
-- **Au choix.** Une IA compatible OpenAI, que vous branchez vous-même. Sans réglage, aucun texte ne part.
+- **Think together.** Sticky notes, shapes, arrows, drawing, images, tables and mind maps on a boundless canvas. Everyone sees the others type.
+- **Facilitate.** Timer, voting, private mode, polls and quizzes, and presentations everyone follows.
+- **Share.** One permission per person, links for visitors without an account (over HTTPS), comments with mentions.
+- **Start fast.** 118 templates; imports from PDF, Excel, Word, PowerPoint, Visio, Draw.io and Mermaid; exports to PNG, PDF, SVG, PowerPoint and CSV.
+- **Administer.** Workspaces and rooms, OpenID Connect single sign-on, SCIM directory, audit log. Sign-on and directory are off until configured.
+- **Optional.** An OpenAI-compatible AI that you connect yourself. Without that setting, no text leaves the server.
 
-L’interface est en français et en anglais, sur ordinateur et sur téléphone.
+The interface comes in English and French, on computers and phones.
 
-| Voter | Décrire un processus |
+| Vote | Map a process |
 |---|---|
-| ![Résultats d’un vote affichés sur les post-it](docs/images/vote.fr.png) | ![Schéma d’un processus en trois couloirs](docs/images/schema.fr.png) |
+| ![Voting results shown on the sticky notes](docs/images/vote.en.png) | ![A process drawn in three swimlanes](docs/images/schema.en.png) |
 
-## Essayer
+## Try it
 
-**Sous Windows**, avec Docker Desktop démarré. Ouvrez PowerShell et collez :
+**On Windows**, with Docker Desktop running. Open PowerShell and paste:
 
 ```powershell
 irm https://github.com/jpfroud/canevif/releases/latest/download/installer.ps1 | iex
 ```
 
-La commande télécharge la [dernière version](https://github.com/jpfroud/canevif/releases/latest), vérifie sa somme, puis demande comment l’installer : avec **Docker**, ou avec le **Kubernetes** de Docker Desktop, à un ou plusieurs pods. Pour Kubernetes, l’activer d’abord dans les réglages de Docker Desktop. Si Canevif est déjà là, elle le met à jour et garde vos données. L’adresse, `https://localhost:8443` d’ordinaire, s’affiche à la fin. [Lire le script](scripts/windows/installer.ps1)
+It downloads the [latest version](https://github.com/jpfroud/canevif/releases/latest), checks its checksum, then asks how to install it: with **Docker**, or with Docker Desktop’s **Kubernetes**, on one or several pods. For Kubernetes, first enable it in Docker Desktop’s settings. If Canevif is already there, it updates it and keeps your data. The address, usually `https://localhost:8443`, is shown at the end. The Windows scripts speak French. [Read the script](scripts/windows/installer.ps1)
 
-**Sous Linux x86-64**, avec Docker :
+**On x86-64 Linux**, with Docker:
 
 ```bash
 git clone https://github.com/jpfroud/canevif.git canevif && cd canevif && docker compose up --build
 ```
 
-Canevif s’ouvre sur <http://127.0.0.1:4173>.
+Canevif opens at <http://127.0.0.1:4173>.
 
-Sous Windows, le navigateur signale un certificat inconnu : il est fabriqué sur votre PC. Créez ensuite un compte. PostgreSQL est fourni, et les données restent après un arrêt. [Guide d’installation, de mise à jour et de retour](docs/operations/installation.md)
+On Windows, the browser warns about an unknown certificate: it is made on your PC. Then create an account. PostgreSQL is included, and your data survives a stop. [Install, update and roll back](docs/operations/installation.md)
 
-## Déployer
+## Deploy
 
-Une base Kustomize sert partout.
+One Kustomize base works everywhere.
 
-1. Envoyer l’image dans un registre que le cluster peut lire, et créer l’espace `canevif`.
-2. Copier `kubernetes/exemple/` vers `kubernetes/chez-nous/`, puis y donner l’image, l’adresse et le stockage. L’exemple vise OpenShift ; ailleurs, y remplacer `../overlays/openshift` par `../base` et activer `ingress`.
-3. Appliquer :
+1. Push the image to a registry the cluster can read, and create the `canevif` namespace.
+2. Copy `kubernetes/exemple/` to `kubernetes/our-site/`, then fill in the image, address and storage. The example targets OpenShift; elsewhere, replace `../overlays/openshift` with `../base` and enable `ingress`.
+3. Apply:
 
 ```bash
-kubectl apply -k kubernetes/chez-nous   # sur OpenShift : oc apply -k
+kubectl apply -k kubernetes/our-site    # on OpenShift: oc apply -k
 ```
 
-[Kubernetes et OpenShift](kubernetes/README.md) · [Plusieurs pods](docs/operations/plusieurs-pods.md) · [Sauvegarder et restaurer](docs/operations/postgresql.md) · [Exploiter](docs/operations/runbook.md)
+[Kubernetes and OpenShift](kubernetes/README.md) · [Several pods](docs/operations/plusieurs-pods.md) · [Back up and restore](docs/operations/postgresql.md) · [Operate](docs/operations/runbook.md)
 
-## Comment c’est fait
+## How it works
 
 ```mermaid
 flowchart LR
-    N[Navigateurs] <-->|HTTPS et WebSocket| C[Canevif<br>Node.js 24, un ou plusieurs pods]
+    N[Browsers] <-->|HTTPS and WebSocket| C[Canevif<br>Node.js 24, one or more pods]
     C <--> P[(PostgreSQL 16)]
-    P --> S[(Sauvegarde de nuit<br>sur Kubernetes)]
-    C -.-> O[Connexion d’entreprise]
-    C -.-> I[Serveur d’IA]
-    C -.-> L[Relais d’appels LiveKit]
+    P --> S[(Nightly backup<br>on Kubernetes)]
+    C -.-> O[Single sign-on]
+    C -.-> I[AI server]
+    C -.-> L[LiveKit call relay]
 ```
 
-L’interface est en React et Canvas 2D. Le serveur ordonne et enregistre chaque modification avant de la confirmer. En pointillé, les services facultatifs. [Architecture](docs/architecture/overview.md) · [Décisions techniques](docs/adr/)
+The interface uses React and Canvas 2D. The server orders and stores every change before confirming it. Dotted lines are optional services. [Architecture](docs/architecture/overview.md) · [Technical decisions](docs/adr/)
 
-## Sécurité
+## Security
 
-Les droits sont contrôlés par le serveur à chaque action. L’image est sans interpréteur de commandes et tourne sans compte administrateur. La CI cherche les failles connues des dépendances npm, les secrets et les défauts de code ; l’image est analysée à la publication.
+The server checks permissions on every action. The image has no shell and runs without an administrator account. CI looks for known vulnerabilities in npm dependencies, secrets and code flaws; the image is scanned when a release is published.
 
-Une faille ? Suivez [SECURITY.md](SECURITY.md), sans ouvrir de ticket public. [Modèle de menaces](docs/security/threat-model.md) · [Contrôles et exceptions](docs/security/controls.md)
+Found a vulnerability? Follow [SECURITY.md](SECURITY.md) and do not open a public issue. [Threat model](docs/security/threat-model.md) · [Controls and exceptions](docs/security/controls.md)
 
-## Limites connues et environnements vérifiés
+## Known limits and verified environments
 
-**Vérifié automatiquement** : parcours sous Chromium, Firefox et WebKit ; serveur sur un vrai PostgreSQL 16 ; image et installation Docker sous Linux ; manifestes acceptés par une vraie API Kubernetes ; scripts sous un vrai Windows, avec Docker et Kubernetes imités.
+**Checked automatically**: user journeys in Chromium, Firefox and WebKit; the server on a real PostgreSQL 16; the image and Docker setup on Linux; manifests accepted by a real Kubernetes API; the scripts on real Windows, with Docker and Kubernetes simulated.
 
-**Vérifié à la main** : un et plusieurs pods sur un Kubernetes jetable, avec 120 personnes simulées et des pannes provoquées ; mise à jour et retour depuis la version d’avant, la 1.0.10, avec Docker, un pod et plusieurs pods, sous Linux. La version `17b1daa` a été installée par une personne sur le Kubernetes de Docker Desktop, sous Windows ; la 1.0.11, pas encore.
+**Checked by hand**: one and several pods on a throwaway Kubernetes, with 120 simulated people and induced failures; update and rollback from the previous version, 1.0.10, with Docker, one pod and several pods, on Linux. One person installed `17b1daa` on Docker Desktop’s Kubernetes, on Windows; nobody has done so with 1.0.11 yet.
 
-**Jamais essayé** : un vrai OpenShift, un cluster de plusieurs vraies machines (trois nœuds simulés l’ont été), un vrai Safari ou un vrai téléphone, un lecteur d’écran, un vrai fournisseur d’identité, un vrai modèle d’IA.
+**Never tried**: a real OpenShift, a cluster of several real machines (three simulated nodes have been), a real Safari or phone, a screen reader, a real identity provider, a real AI model.
 
-**À faire avant un usage réel** : une relecture de sécurité par une personne, et l’acceptation des [risques qui restent](docs/security/threat-model.md) par qui exploite le service. Les relectures faites jusqu’ici l’ont été par des agents d’IA. La traduction anglaise n’a pas été relue par une personne anglophone.
+**To do before real use**: a security review by a person, and acceptance of the [remaining risks](docs/security/threat-model.md) by whoever runs the service. Reviews so far were done by AI agents. No native English speaker has reviewed the English translation.
 
-**Failles connues** : CVE-2026-146838, élevée, dans la bibliothèque C de l’image, sans correctif Debian. Les fichiers où elle se trouve sont retirés de l’image. [Détail et échéance](docs/security/controls.md). Le système de l’image de PostgreSQL, faite par un tiers, en garde 18, dont une critique, que son éditeur n’a pas encore corrigées. Un agent d’IA les a lues une par une ([17](specs/018-experience-mural/lots/87-postgresql-16-16.md), puis [`vim`](specs/018-experience-mural/lots/100-version-1-0-3.md#faille-cve-2026-155333-vim-de-limage-postgresql)), sans trouver de chemin à travers Canevif. Le propriétaire du projet les accepte pour les versions 1.0.x, jusqu’au 24 mars 2027 ou dès qu’une image corrigée existe.
+**Known vulnerabilities**: CVE-2026-146838, high, in the image’s C library, with no Debian fix. The files that contain it are removed from the image. [Details and deadline](docs/security/controls.md). The system of the PostgreSQL image, made by a third party, still has 18, one of them critical, that its publisher has not fixed yet. An AI agent read them one by one ([17](specs/018-experience-mural/lots/87-postgresql-16-16.md), then [`vim`](specs/018-experience-mural/lots/100-version-1-0-3.md#faille-cve-2026-155333-vim-de-limage-postgresql)) and found no path through Canevif. The project owner accepts them for versions 1.0.x, until 24 March 2027 or until a fixed image exists.
 
-**À savoir** : processeur [x86-64-v3](docs/operations/postgresql.md#processeur-nécessaire) nécessaire (Intel Core depuis 2013, AMD depuis 2015, avec AVX2), donc ni Mac Apple Silicon ni ARM ; PostgreSQL sans secours automatique ; appels de groupe avec un seul pod ; copie de plus de 200 objets impossible s’ils comprennent une grille, un tableau, un croquis ou un texte mis en forme ; aucun courriel envoyé ; aucune recherche de virus dans les fichiers déposés.
+**Good to know**: an [x86-64-v3](docs/operations/postgresql.md#required-processor) processor is required (Intel Core since 2013, AMD since 2015, with AVX2), so no Apple Silicon or ARM; no automatic PostgreSQL failover; group calls need a single pod; copying more than 200 objects is impossible if they include a grid, a table, a sketch or formatted text; no email is sent; uploaded files are not scanned for viruses.
 
-## Contribuer
+## Contribute
 
 ```bash
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm dev                                # http://127.0.0.1:5173
 ```
 
-Il faut Node.js 24, pnpm 11 et PostgreSQL 16, sous Linux ou WSL. La suite est dans [CONTRIBUTING.md](CONTRIBUTING.md).
+You need Node.js 24, pnpm 11 and PostgreSQL 16, on Linux or WSL. More in [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Licence
+## License
 
-Canevif est dans le domaine public, par [The Unlicense](LICENSE) : utilisez, modifiez et redistribuez sans condition. Les icônes, émojis, polices et bibliothèques gardent [leur propre licence](THIRD-PARTY-NOTICES.txt).
+Canevif is in the public domain under [The Unlicense](LICENSE): use, change and share it without conditions. Icons, emoji, fonts and libraries keep [their own licenses](THIRD-PARTY-NOTICES.txt).

@@ -22,7 +22,7 @@ La branche de travail reste `codex/canevif-suite-v3`. Après la 1.0.11, elle ne 
 
 ## Ce qui reste connu
 
-- Les défauts et limites sont dans le [guide d’installation](../operations/installation.md#défauts-connus), et les restes du dernier lot dans sa [fiche](../../specs/018-experience-mural/lots/148-lettres-et-essais.md#reste).
+- Les défauts et limites sont dans le [guide d’installation](../operations/installation.md#known-defects), et les restes du dernier lot dans sa [fiche](../../specs/018-experience-mural/lots/148-lettres-et-essais.md#reste).
 - Dans une carte mentale, annuler un long texte puis pousser la sélection au même instant peut laisser des nœuds écartés. Sans perte ; pas corrigé. Trouvé par `scripts/agent/hasard.mjs`, graine 21033, 30 objets, plusieurs navigateurs à la fois.
 - **`visitor-presence:211`**, Firefox, une fois en CI : après une coupure, un visiteur reste guidé alors que l’animateur libère les vues. Cause non établie, code identique à la 1.0.9.
 - **`stalled-server:126`**, WebKit : l’essai garde le serveur figé trop longtemps sur une machine lente. Borner la durée, pas seulement le rythme.

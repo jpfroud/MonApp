@@ -127,19 +127,19 @@ Les colonnes calculées prennent les valeurs décimales d’une même ligne pour
 
 Les dépendances d’une grille indiquent les lignes préalables et bloquées. Les lecteurs les retrouvent dans la grille d’origine et les copies synchronisées auxquelles ils ont accès. Les copies indépendantes, les versions et l’archive Canevif préservent les dépendances. [Spécification des dépendances](../../specs/001-tableau-collaboratif/spec.md#relier-les-lignes-dune-même-grille)
 
-Le propriétaire d’organisation peut consulter les échéances des archives et poser ou lever un gel avec contrôle de version. Le gel préserve les pièces jointes et versions encore stockées contre les purges ordinaires. [Contrat de rétention](../operations/runbook.md#rétention-des-archives-dorganisation)
+Le propriétaire d’organisation peut consulter les échéances des archives et poser ou lever un gel avec contrôle de version. Le gel préserve les pièces jointes et versions encore stockées contre les purges ordinaires. [Contrat de rétention](../operations/runbook.md#retention-of-organization-archives)
 
 L’import Excel transforme une feuille visible d’un classeur `.xlsx` en grille éditable. Le choix de la feuille, l’aperçu puis l’insertion se déroulent dans le navigateur. Les cellules calculées reprennent les valeurs enregistrées dans le classeur. Une grille d’origine s’exporte aussi en `.xlsx` lorsque la réplication est autorisée. Le classeur contient les valeurs calculées, les nombres et dates pris en charge et le texte littéral. [Recette de l’import Excel](journal-des-essais.md#import-dune-feuille-excel) · [Recette de l’export Excel](../../tests/browser/excel-grid-export.spec.mjs)
 
 Le propriétaire d’un tableau personnel peut intégrer une vue en direct sur une origine HTTPS choisie. Les lecteurs voient les éditions publiées et peuvent naviguer dans le canevas. Une révocation ou un placement en organisation ferme la vue intégrée. Les accès membres, les commentaires et l’édition dans les sites tiers ont leur propre périmètre. [Recette HTTPS](../../tests/browser/version-embed.spec.mjs)
 
-Un propriétaire de tableau personnel peut déléguer à un script l’ajout de notes ordinaires. L’écriture suit le journal du tableau, se propage en direct et peut être rejouée avec le reçu d’origine. La délégation de création possède une portée distincte de la lecture. [Contrat de l’API tableau](../operations/api-lecture.md#création-de-notes-par-un-script)
+Un propriétaire de tableau personnel peut déléguer à un script l’ajout de notes ordinaires. L’écriture suit le journal du tableau, se propage en direct et peut être rejouée avec le reçu d’origine. La délégation de création possède une portée distincte de la lecture. [Contrat de l’API tableau](../operations/api-lecture.md#creating-sticky-notes-with-a-script)
 
 Sur une largeur de téléphone, les commandes d’options et de zoom restent accessibles. La création au toucher conserve le champ de texte ouvert. Fermer le volet Propriétés redonne le focus au canevas. La recette tactile émulée a vérifié la saisie et le rechargement. Le contrôle multipoint a été exécuté dans Chromium. [Recette de l’éditeur tactile](../../tests/browser/touch-editor-qualification.spec.mjs)
 
 La vue Kanban d’une grille d’origine reprend son filtre et son tri. Elle regroupe les lignes par un champ texte et affiche le champ choisi comme titre. Un éditeur déplace une carte par une modification soumise au même brouillon et au même contrôle de concurrence qu’une cellule. [Spécification des grilles](../../specs/001-tableau-collaboratif/spec.md)
 
-La portée facultative de gestion des notes permet au même jeton de relire, de modifier et de retirer ses propres publications. Les préconditions et les reçus restent liés aux versions du tableau. [Contrat de gestion](../operations/api-lecture.md#mettre-à-jour-et-retirer-les-notes-du-même-jeton)
+La portée facultative de gestion des notes permet au même jeton de relire, de modifier et de retirer ses propres publications. Les préconditions et les reçus restent liés aux versions du tableau. [Contrat de gestion](../operations/api-lecture.md#update-and-remove-the-sticky-notes-of-the-same-token)
 
 Le propriétaire peut comparer une version enregistrée au tableau courant et en rétablir le texte d’une note. La confirmation contrôle que la note n’a pas changé depuis la comparaison, puis journalise la modification. Les autres propriétés et les autres objets restent en place. [Recette de la comparaison et du rétablissement](../../tests/browser/version-comparison.spec.mjs)
 

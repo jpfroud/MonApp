@@ -1,94 +1,94 @@
-# Faiblesses corrigées, en clair
+# Fixed weaknesses, in plain words
 
-Ce qu’une version publiée laissait faire, et ce que la suivante ferme. Écrit après la mise en ligne du correctif, jamais avant. Trouvées par le projet lui-même, en relisant et en essayant. Les gravités sont proposées par le projet : une personne doit encore les relire. Les versions d’avant la 1.0.5 n’ont pas été examinées une par une : les supposer touchées.
+What a published version allowed, and what the next one closes. Written after the fix is online, never before. Found by the project itself, by reviewing and trying things out. The severities are proposed by the project: a person still has to review them. Versions before 1.0.5 have not been examined one by one: assume they are affected.
 
-**Que faire : installer la dernière version**, puis suivre les conseils qui vous concernent.
+**What to do: install the latest version**, then follow the advice that applies to you.
 
-## Corrigées par la 1.0.9
+## Fixed by 1.0.9
 
-Présentes dans la 1.0.8 et avant.
+Present in 1.0.8 and earlier.
 
-| Faiblesse | Qui, et à quelle condition | Gravité | Conseil |
+| Weakness | Who, and under what condition | Severity | Advice |
 |---|---|---|---|
-| Un texte écrit avant une manche privée sans auteurs pouvait encore, dans la 1.0.8, s’enregistrer après elle sous le nom de la personne, quand la page ne le reconnaissait pas : texte de trois signes au plus réuni à d’autres mots, texte transformé par sa fenêtre à l’enregistrement, ou plus de 200 saisies en attente. Il est maintenant rattaché aussi à la fenêtre d’où il part | Page coupée du réseau pendant toute la manche. Le texte s’enregistrait ensuite depuis la fenêtre où il avait été tapé | Faible à moyenne | — |
-| Un texte enregistré pendant une manche privée, mais arrivé au serveur juste après sa fin, se montrait aux autres au lieu de revenir à son auteur, à trois endroits : cellule d’une copie liée, sous-titres d’une vidéo, suggestion dans un document | Personne qui enregistre dans les derniers instants de la manche, avec une liaison lente | Faible | Après la mise à jour, recharger les pages restées ouvertes : une page d’avant n’annonce pas la manche |
+| A text written before a private round without authors could still, in 1.0.8, be saved after it under the person’s name, when the page did not recognize it: text of three characters at most joined to other words, text transformed by its window when saving, or more than 200 pending entries. It is now also tied to the window it is sent from | Page cut off from the network during the whole round. The text was then saved from the window where it had been typed | Low to medium | — |
+| A text saved during a private round, but received by the server just after its end, was shown to the others instead of returning to its author, in three places: cell of a linked copy, subtitles of a video, suggestion in a document | Person who saves in the last moments of the round, with a slow connection | Low | After the update, reload the pages left open: a page from before does not announce the round |
 
-Essais : `open-drafts`, `private-side-doors`, `document-suggestions`, `synced-table-edit`.
+Tests: `open-drafts`, `private-side-doors`, `document-suggestions`, `synced-table-edit`.
 
-## Corrigées par la 1.0.8
+## Fixed by 1.0.8
 
-Présentes dans la 1.0.7 et la 1.0.6. La 1.0.5 est touchée aussi, plus largement : elle n’avait encore aucune de ces deux protections.
+Present in 1.0.7 and 1.0.6. Version 1.0.5 is affected too, more widely: it did not yet have either of these two protections.
 
-| Faiblesse | Qui, et à quelle condition | Gravité | Conseil |
+| Weakness | Who, and under what condition | Severity | Advice |
 |---|---|---|---|
-| Un modèle restait utilisable alors que le tableau d’où il vient ne permettait plus la copie : quand ce tableau était personnel au moment de la publication, puis rangé dans un espace, ou quand il passait d’un espace à un autre | L’auteur du modèle, et les membres de l’espace où il l’avait publié. Il faut un niveau de classification qui interdit la copie | Moyenne | Ces modèles sont suspendus dès la mise à jour. Les tableaux déjà tirés d’eux restent, parfois hors de l’espace : demander à l’auteur et aux membres. Le journal n’en garde pas toujours la trace |
-| Un texte écrit avant une manche privée sans auteurs pouvait s’enregistrer après elle sous le nom de la personne | Page coupée du réseau pendant toute la manche, avec un texte resté dans un champ ou une fenêtre, ou mis en forme et en attente. Les textes simples déjà validés, eux, revenaient à leur auteur. Des cas plus rares n’ont été fermés que [par la 1.0.9](#corrigées-par-la-109) | Faible à moyenne | — |
+| A template remained usable although the board it comes from no longer allowed copying: when that board was personal at the time of publication, then placed in a workspace, or when it moved from one workspace to another | The author of the template, and the members of the workspace where they had published it. It takes a classification level that forbids copying | Medium | These templates are suspended as soon as the update is done. Boards already made from them remain, sometimes outside the workspace: ask the author and the members. The audit log does not always keep a trace of them |
+| A text written before a private round without authors could be saved after it under the person’s name | Page cut off from the network during the whole round, with a text left in a field or a window, or formatted and pending. Simple texts already confirmed did return to their author. Some rarer cases were closed only [by 1.0.9](#fixed-by-109) | Low to medium | — |
 
-Essais : `board-templates`, `late-private-writing`, `late-window-writing`, `open-drafts`, `missed-typing`.
+Tests: `board-templates`, `late-private-writing`, `late-window-writing`, `open-drafts`, `missed-typing`.
 
-## Corrigées par la 1.0.7
+## Fixed by 1.0.7
 
-Présentes dans la 1.0.5 et la 1.0.6.
+Present in 1.0.5 and 1.0.6.
 
-| Faiblesse | Qui, et à quelle condition | Gravité | Conseil |
+| Weakness | Who, and under what condition | Severity | Advice |
 |---|---|---|---|
-| L’analyse automatique pouvait, seule, rouvrir l’IA ou les visiteurs : elle abaissait un niveau qu’elle avait posé, ou montait vers un niveau plus haut mais plus permissif. La copie, elle, restait protégée | Espace où la classification automatique est allumée, avec des niveaux qui ferment l’IA ou les visiteurs. Les liens visiteurs déjà donnés tombaient ; un nouveau redevenait possible | Moyenne | Relire le niveau des tableaux classés par l’analyse |
-| Un éditeur pouvait choisir un niveau qui rouvre l’IA ou les visiteurs | Éditeur non propriétaire, dans un espace classifié. Le journal gardait le changement | Moyenne | Au journal, chercher « Niveau de classification modifié » |
-| Un éditeur pouvait changer le groupe d’un objet caché par une étape masquée | Éditeur qui ne peut pas révéler. Aucun contenu n’en sortait | Faible | — |
-| Des aperçus de regroupement demandés en boucle faisaient attendre les autres écritures | Éditeur, volontairement. Mesuré ici : 0,6 à 0,85 s à huit personnes | Faible | — |
-| Modifier, déplacer, résoudre ou supprimer un commentaire partait sous le compte entré entre-temps dans le même navigateur | Poste partagé ; ce second compte devait lui-même avoir ce droit | Faible | — |
+| Automatic analysis could, on its own, reopen AI or visitors: it lowered a level it had set, or moved up to a level that was higher but more permissive. Copying, for its part, remained protected | Workspace where automatic classification is on, with levels that close AI or visitors. Visitor links already given out stopped working; a new one became possible again | Medium | Review the level of the boards classified by the analysis |
+| An editor could choose a level that reopens AI or visitors | Editor who is not the owner, in a classified workspace. The audit log kept the change | Medium | In the audit log, look for “Classification level changed” |
+| An editor could change the group of an object hidden by a hidden step | Editor who cannot reveal. No content came out of it | Low | — |
+| Grouping previews requested in a loop made other writes wait | Editor, deliberately. Measured here: 0.6 to 0.85 s with eight people | Low | — |
+| Editing, moving, resolving or deleting a comment was sent under the account that had signed in meanwhile in the same browser | Shared computer; that second account itself had to have this permission | Low | — |
 
-Essais : `board-classification-store`, `board-ai`, `outline-covers`, `desks`, `comment-account`. Le journal gagne aussi une ligne quand une restriction est levée (`lifted-restrictions`).
+Tests: `board-classification-store`, `board-ai`, `outline-covers`, `desks`, `comment-account`. The audit log also gains a line when a restriction is lifted (`lifted-restrictions`).
 
-## Corrigées par la 1.0.6
+## Fixed by 1.0.6
 
-Présentes dans la 1.0.5.
+Present in 1.0.5.
 
-### Connexion d’organisation : associer une identité avec le seul mot de passe
+### Organization sign-in: linking an identity with the password alone
 
-- **Quoi.** Sur un compte déjà membre d’un espace à connexion d’organisation obligatoire, mais sans identité associée, le mot de passe local suffisait pour associer une identité du fournisseur.
-- **Qui.** Une personne qui connaissait ce mot de passe **et** avait son propre compte chez le fournisseur : elle entrait dans l’espace à la place du membre. Sans effet sur un compte déjà associé ou tenu par l’annuaire.
-- **Gravité : élevée** là où cette connexion est obligatoire ; sans objet ailleurs.
-- **Correctif.** Le fournisseur certifie l’adresse même du compte, ou une personne qui administre chaque espace concerné autorise l’association, un jour au plus et pour une seule fois, avec une ligne au journal. Essais : `oidc`, `identity-removal`.
-- **Conseil.** Revoir les associations faites avant la 1.0.6. Dans le doute, la personne retire la sienne dans « Mon compte », puis la refait.
+- **What.** On an account that was already a member of a workspace with required organization sign-in, but had no linked identity, the local password was enough to link an identity from the provider.
+- **Who.** A person who knew that password **and** had their own account with the provider: they entered the workspace in the member’s place. No effect on an account already linked or managed by the directory.
+- **Severity: high** where this sign-in is required; not applicable elsewhere.
+- **Fix.** The provider certifies the account’s exact address, or a person who administers each workspace concerned authorizes the link, for one day at most and for one time only, with a line in the audit log. Tests: `oidc`, `identity-removal`.
+- **Advice.** Review the links made before 1.0.6. If in doubt, the person removes theirs in “My account”, then makes it again.
 
-### Revenir dans un espace après en avoir été retiré
+### Returning to a workspace after being removed from it
 
-- **Quoi.** Une personne qui administrait un espace pouvait ouvrir, sans la consommer, une invitation créée par quelqu’un d’autre. Retirée ensuite, elle pouvait s’en servir une fois pour revenir, comme membre ou comme invitée selon le lien, jusqu’à son échéance : 24 heures au plus.
-- **Qui.** Seulement dans un espace à plusieurs administrateurs, et avec un lien gardé et encore valable. Ses propres invitations se fermaient déjà à son départ. L’administration ne revenait pas avec elle.
-- **Gravité : moyenne.**
-- **Correctif.** Ouvrir une invitation d’espace sans la consommer n’est possible que pour la sienne. Essai : `invitation-kept`.
-- **Conseil.** Vérifier les membres et annuler les invitations en attente. Au journal, chercher une invitation utilisée par une personne après son retrait.
+- **What.** A person who administered a workspace could open, without using it up, an invitation created by someone else. Once removed, they could use it one time to return, as a member or as a guest depending on the link, until it expired: 24 hours at most.
+- **Who.** Only in a workspace with several administrators, and with a link that was kept and still valid. Their own invitations already closed when they left. Administration did not come back with them.
+- **Severity: medium.**
+- **Fix.** Opening a workspace invitation without using it up is possible only for one’s own. Test: `invitation-kept`.
+- **Advice.** Check the members and cancel pending invitations. In the audit log, look for an invitation used by a person after their removal.
 
-### Tableaux que l’administration d’un espace n’ouvre pas
+### Boards that a workspace’s administration cannot open
 
-- **Quoi.** Le journal, son export, plusieurs compteurs et la liste de conservation en disaient trop : quel tableau, son niveau, le motif, et le niveau trouvé par l’analyse, qui renseigne sur le contenu. Retirer du catalogue un niveau encore utilisé était refusé, ce qui révélait qu’un tableau fermé le portait.
-- **Qui.** Le propriétaire et les administrateurs de l’espace, pour des tableaux dont ils ne sont pas membres.
-- **Gravité : moyenne** pour le journal et l’export, faible pour le reste.
-- **Correctif.** Le tableau n’y est plus nommé, seul un niveau choisi par une personne y reste, les compteurs l’ignorent, et la conservation le désigne par une référence qui n’ouvre rien. À la suppression d’un niveau, ces tableaux passent au suivant, sans perdre une restriction. Essais : `closed-board-levels`, `organization-audit`, `organization-overview`, `board-retention`.
-- **Reste.** Le propriétaire de l’espace lit toujours leur nom dans la liste de conservation. La ligne d’un tableau sorti de l’espace garde son identifiant.
+- **What.** The audit log, its export, several counters and the retention list said too much about them: which board, its level, the reason, and the level found by the analysis, which gives information about the content. Removing from the catalog a level still in use was refused, which revealed that a closed board carried it.
+- **Who.** The owner and the administrators of the workspace, for boards of which they are not members.
+- **Severity: medium** for the audit log and the export, low for the rest.
+- **Fix.** The board is no longer named there, only a level chosen by a person remains there, the counters ignore it, and the retention list designates it by a reference that opens nothing. When a level is deleted, these boards move to the next one, without losing a restriction. Tests: `closed-board-levels`, `organization-audit`, `organization-overview`, `board-retention`.
+- **Remaining.** The owner of the workspace can still read their name in the retention list. The line of a board taken out of the workspace keeps its identifier.
 
-### Étapes masquées dans les fichiers et les copies
+### Hidden steps in files and copies
 
-- **Quoi.** L’archive JSON, la sauvegarde de plusieurs tableaux, et les exports de « Tout le tableau » ou « Par zones » contenaient les étapes masquées en clair, pour tout membre. La fenêtre d’export l’annonçait. Une copie, une version rouverte ou une archive importée de nouveau **perdaient leurs masques** : le contenu se découvrait à qui on partageait ensuite ce tableau.
-- **Qui.** Les membres du tableau, lecteurs compris, sauf si la copie y est réservée. Copier et rouvrir une version revenaient au propriétaire.
-- **Gravité : faible.** Ce contenu arrivait déjà, et arrive encore, aux pages des membres : **masquer une étape n’est pas un contrôle d’accès**.
-- **Correctif.** Le fichier d’une personne qui ne peut pas révéler part sans ce contenu, et la fenêtre le dit avant. Une copie garde ses masques. Essais : `covered-elsewhere`, `hidden-step-exports`.
-- **Conseil.** Relire les masques des tableaux copiés, importés ou rouverts avant la 1.0.6. Ne rien masquer de secret.
+- **What.** The JSON archive, the backup of several boards, and the “Whole board” or “By area” exports contained the hidden steps in clear text, for any member. The export window said so. A copy, a reopened version or a re-imported archive **lost their masks**: the content was uncovered for whoever that board was then shared with.
+- **Who.** The members of the board, viewers included, unless copying is reserved there. Copying and reopening a version were up to the owner.
+- **Severity: low.** This content already reached, and still reaches, the members’ pages: **hiding a step is not an access control**.
+- **Fix.** The file of a person who cannot reveal leaves without this content, and the window says so beforehand. A copy keeps its masks. Tests: `covered-elsewhere`, `hidden-step-exports`.
+- **Advice.** Review the masks of boards copied, imported or reopened before 1.0.6. Do not hide anything secret.
 
-### Poste partagé
+### Shared computer
 
-- **Texte commencé.** Quand la session finissait sans déconnexion voulue, l’écran de connexion de l’onglet montrait les textes pas encore enregistrés, même si un autre compte était entré depuis dans un autre onglet. Ils portent maintenant leur compte et restent voilés s’il est remplacé. Essais : `hidden-writing`. **Reste** : sur un tableau ordinaire, si personne n’est entré depuis, le texte s’affiche toujours, pour être recopié.
-- **Lien ou code gardé par l’onglet.** Après un changement de langue ou un « Réessayer » sur la page d’entrée, si le rechargement n’aboutissait pas, il restait dans l’historique de l’onglet, sans durée. Il s’oublie maintenant après dix minutes, ou à la fin de la session.
-- **Nom tapé par un visiteur.** Il restait dans l’onglet après la déconnexion d’un compte. La déconnexion l’efface.
-- **Traces d’usage.** La déconnexion laissait des identifiants de tableaux récents et des dates de lecture. Elle les efface. Essai : `account-traces`.
-- **Gravité : faible.** Il faut le même navigateur sur le même poste.
-- **Conseil.** Se déconnecter, puis fermer le navigateur.
+- **Text in progress.** When the session ended without a deliberate sign-out, the tab’s sign-in screen showed the texts not yet saved, even if another account had signed in since in another tab. They now carry their account and stay veiled if it is replaced. Tests: `hidden-writing`. **Remaining**: on an ordinary board, if no one has signed in since, the text is still shown, so that it can be copied out.
+- **Link or code kept by the tab.** After a language change or a “Try again” on the entry page, if the reload did not succeed, it remained in the tab’s history, with no time limit. It is now forgotten after ten minutes, or at the end of the session.
+- **Name typed by a visitor.** It remained in the tab after an account signed out. Signing out erases it.
+- **Usage traces.** Signing out left identifiers of recent boards and reading dates. It erases them. Test: `account-traces`.
+- **Severity: low.** It takes the same browser on the same computer.
+- **Advice.** Sign out, then close the browser.
 
-### Modèles, propriété, réglages cachés
+### Templates, ownership, hidden settings
 
-| Faiblesse | Qui | Gravité | Correctif et conseil |
+| Weakness | Who | Severity | Fix and advice |
 |---|---|---|---|
-| Un modèle publié depuis un tableau d’espace restait utilisable quand ce tableau devenait réservé | Les membres de l’espace, ou l’auteur du modèle | Moyenne | Le modèle est suspendu avec son tableau. Essai : `board-templates` |
-| Deux comptes complices pouvaient se passer un tableau en boucle et chasser d’autres lignes du journal | Propriétaires successifs | Faible | Vingt transmissions par tableau et par jour. Essai : `ownership` |
-| Par une requête fabriquée, un visiteur pouvait écrire dans un tableau de cellules des réglages que la 1.0.5 n’affichait pas : liens sous des mots, vues, filtres. Ils se voient après la mise à jour | Visiteur avec un lien « Peut modifier » | Faible | Depuis la 1.0.6, ces réglages sont ignorés. Lancer une fois [la commande qui les liste](../operations/runbook.md), `review-tables`, si des visiteurs pouvaient modifier avant |
+| A template published from a workspace board remained usable when that board became reserved | The members of the workspace, or the author of the template | Medium | The template is suspended with its board. Test: `board-templates` |
+| Two accounts acting together could pass a board back and forth in a loop and push other lines out of the audit log | Successive owners | Low | Twenty transfers per board per day. Test: `ownership` |
+| With a forged request, a visitor could write into a table settings that 1.0.5 did not show: links under words, views, filters. They become visible after the update | Visitor with a “Can edit” link | Low | Since 1.0.6, these settings are ignored. Run once [the command that lists them](../operations/runbook.md), `review-tables`, if visitors could edit before |

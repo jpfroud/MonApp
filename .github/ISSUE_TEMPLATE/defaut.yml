@@ -1,37 +1,37 @@
-name: Signaler un défaut / Report a bug
-description: Quelque chose ne marche pas comme prévu. / Something does not work as expected.
+name: Report a bug / Signaler un défaut
+description: Something does not work as expected. / Quelque chose ne marche pas comme prévu.
 labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: Inventez les noms et les contenus de vos captures. / Use made-up names and content in screenshots.
+      value: Use made-up names and content in screenshots. / Inventez les noms et les contenus de vos captures.
   - type: textarea
     id: steps
     attributes:
-      label: Ce que vous avez fait / What you did
+      label: What you did / Ce que vous avez fait
       placeholder: "1. …\n2. …"
     validations:
       required: true
   - type: textarea
     id: result
     attributes:
-      label: Ce qui s’est passé, et ce que vous attendiez / What happened, and what you expected
+      label: What happened, and what you expected / Ce qui s’est passé, et ce que vous attendiez
     validations:
       required: true
   - type: input
     id: version
     attributes:
-      label: Version ou commit / Version or commit
+      label: Version or commit / Version ou commit
     validations:
       required: true
   - type: dropdown
     id: installation
     attributes:
-      label: Installation / Setup
-      options: [Docker Compose, Windows avec Docker / with Docker, Windows avec Kubernetes / with Kubernetes, Kubernetes, OpenShift, Développement / Development, Je ne sais pas / I do not know]
+      label: Setup / Installation
+      options: [Docker Compose, Windows with Docker / avec Docker, Windows with Kubernetes / avec Kubernetes, Kubernetes, OpenShift, Development / Développement, I do not know / Je ne sais pas]
     validations:
       required: true
   - type: input
     id: browser
     attributes:
-      label: Navigateur et appareil / Browser and device
+      label: Browser and device / Navigateur et appareil

@@ -15,7 +15,7 @@ cat > "$WORK/bin/oc" <<'OC'
 case "$1 $2" in
   'whoami --show-server') echo https://api.essai.example.test:6443;;
   'project -q') echo "$PROJET";;
-  'kustomize kubernetes/chez-nous') "$KUBECTL" kustomize "$2";;
+  'kustomize kubernetes/our-site') "$KUBECTL" kustomize "$2";;
   'apply -k') "$KUBECTL" kustomize "$3" > "$WORK/applique.yaml"; [ "${4:-}" = --dry-run=server ] || touch "$WORK/pose";;
   'rollout status') ;;
   *) echo "Commande oc inconnue : $*" >&2; exit 9;;
@@ -57,10 +57,10 @@ PY
 cd "$WORK/essai"
 export PROJET=essai IMAGE_REPOSITORY=registre.example.test/essai/canevif ROUTE_HOST=canevif.example.test
 PATH="$WORK/bin:$PATH" bash "$WORK/commandes.sh" 2>&1 | tee "$WORK/sortie.txt"
-expected=$(grep -v '^verifier()' "$WORK/commandes.sh" | grep -cE "echo 'Vérifié'|^verifier ")
-verified=$(grep -cx 'Vérifié' "$WORK/sortie.txt" || true)
+expected=$(grep -v '^verifier()' "$WORK/commandes.sh" | grep -cE "echo 'Verified'|^verifier ")
+verified=$(grep -cx 'Verified' "$WORK/sortie.txt" || true)
 echo "Contrôles du guide : $verified sur $expected."
-[ "$expected" -gt 0 ] && [ "$verified" = "$expected" ] && ! grep -q ARRÊTER "$WORK/sortie.txt"
+[ "$expected" -gt 0 ] && [ "$verified" = "$expected" ] && ! grep -q STOP "$WORK/sortie.txt"
 [ -e "$WORK/pose" ]
 # Canevif et sa base, chacun dans son pod ; l'image envoyée ; l'étape de schéma avant le service.
 python3 -I -c 'import json, sys, yaml; json.dump({"items": [d for d in yaml.safe_load_all(sys.stdin) if d]}, sys.stdout)' < "$WORK/applique.yaml" > "$WORK/applique.json"

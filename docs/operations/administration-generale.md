@@ -1,73 +1,73 @@
-# Administration générale de Canevif : activation, usage et retour
+# Canevif general administration: activation, use and rollback
 
-Un contrat de base de données facultatif, `sqlite-application-administration-v1`, ouvre une page « Administration générale » à quelques personnes désignées. Elles règlent les liens visiteurs pour toute l’installation, voient les espaces et les comptes, confient un espace, suspendent un compte. **Il est absent par défaut**, aucun démarrage ne l’installe, et une fois installé rien ne change tant que personne n’est désigné.
+An optional database contract, `sqlite-application-administration-v1`, opens a “General administration” page to a few designated people. They set visitor links for the whole installation, see the workspaces and the accounts, assign a workspace, suspend an account. **It is absent by default**, no startup installs it, and once installed nothing changes as long as no one is designated.
 
-**Ce rôle ne donne accès à aucun tableau** : ni titre, ni contenu, ni salon. Il montre en revanche le nom, l’adresse et les espaces de tous les comptes. À n’accorder qu’à des personnes habilitées à les voir.
+**This role gives access to no board**: no title, no content, no room. It does, however, show the name, address and workspaces of all accounts. Grant it only to people authorized to see them.
 
-## Activer
+## Activate
 
-Suivre les étapes de [l’administration avancée](administration-avancee.md#activer) : sauvegarde, essai sur une copie, image à jour partout. Seul le nom du contrat change ; il entraîne les trois autres.
+Follow the steps of [advanced administration](administration-avancee.md#activate): backup, trial on a copy, up-to-date image everywhere. Only the contract name changes; it brings in the other three.
 
 ```sh
 docker compose run --rm --no-deps schema node server/postgres/manage.mjs migrate --contract application-administration
 ```
 
-Puis désigner une personne qui a déjà un compte :
+Then designate a person who already has an account:
 
 ```sh
-docker compose exec canevif node server/manage-accounts.mjs administrator --email <adresse> --add
+docker compose exec canevif node server/manage-accounts.mjs administrator --email <address> --add
 ```
 
-Elle trouve « Administration générale » en bas de la colonne de gauche de l’accueil, dans le menu de son compte et dans celui des espaces, après avoir rechargé la page. « Administration de l’espace », juste à côté, ne règle que l’espace ouvert. Dix personnes au plus. Si un espace impose la connexion de l’organisation, il faut aussi s’être connecté par elle : la commande le signale.
+They find “General administration” at the bottom of the left column of the home page, in their account menu and in the workspaces menu, after reloading the page. “Workspace administration”, right next to it, sets only the open workspace. Ten people at most. If a workspace requires organization sign-in, they must also have signed in through it: the command reports it.
 
-Sur un PC Windows, `canevif.ps1` installe ce contrat et demande qui désigner : voir le [guide](installation.md#windows-avec-docker).
+On a Windows PC, `canevif.ps1` installs this contract and asks who to designate: see the [guide](installation.md#windows-with-docker).
 
-## Commandes de l’exploitation
+## Operations commands
 
-| Commande `manage-accounts.mjs administrator` | Effet |
+| Command `manage-accounts.mjs administrator` | Effect |
 |---|---|
-| sans option | Liste les personnes désignées |
-| `--email <adresse> --add` ou `--remove` | Désigne ou retire. Aucune page ne le permet. Les réglages restent en vigueur même si plus personne n’est désigné |
-| `--email <adresse> --reactivate` | Lève une suspension faite dans la page |
-| `--reset-settings` | Rend les réglages généraux à leur état de départ, qui ne limite rien |
+| no option | Lists the designated people |
+| `--email <address> --add` or `--remove` | Designates or removes. No page allows it. The settings stay in force even if no one is designated any more |
+| `--email <address> --reactivate` | Lifts a suspension made in the page |
+| `--reset-settings` | Returns the general settings to their initial state, which limits nothing |
 
-Un contrat incomplet refuse le démarrage, comme les autres contrats : servir sans ses déclencheurs laisserait entrer un compte suspendu. Le message de refus donne la commande de réparation. Arrêter l’instance, sauvegarder la base, puis :
+An incomplete contract refuses the startup, like the other contracts: serving without its triggers would let a suspended account in. The refusal message gives the repair command. Stop the instance, back up the database, then:
 
 ```sh
 docker compose run --rm --no-deps schema node server/postgres/manage.mjs repair
 ```
 
-Sur OpenShift, mettre `["node","server/postgres/manage.mjs","repair"]` à la place de la commande de l’étape `schema` ([comment faire](postgresql.md)), puis remettre `migrate` : sans cela, le schéma ne se met plus à jour. La commande prend le compte propriétaire du schéma. Elle remet les protections de ce contrat, ferme les sessions, accès et tableaux intégrés qu’un compte suspendu entre-temps avait gardés, et le note au journal. Une table manquante, ou une protection perdue ailleurs, l’annule : il faut alors une sauvegarde saine. Redémarrer ensuite.
+On OpenShift, put `["node","server/postgres/manage.mjs","repair"]` in place of the command of the `schema` step ([how to do it](postgresql.md)), then put `migrate` back: otherwise, the schema no longer updates. The command uses the account that owns the schema. It puts back this contract’s protections, closes the sessions, access and embedded boards that an account suspended in the meantime had kept, and records it in the log. A missing table, or a protection lost elsewhere, cancels it: a healthy backup is then needed. Restart afterward.
 
-## Ouvrir les liens visiteurs, de bout en bout
+## Open visitor links, from end to end
 
-La rubrique « Visiteurs » montre l’état de chaque condition.
+The “Visitors” section shows the state of each condition.
 
-1. **Exploitation** : `CANEVIF_VISITOR_LINKS=1`, et `CANEVIF_VISITOR_CONTRIBUTION=1` pour laisser modifier. HTTPS est nécessaire.
-2. **Administration générale** : la règle commune. C’est un maximum ; au départ elle ne limite rien.
-3. **Propriétaire de l’espace** : « Administration › Partage et visiteurs ». Il choisit les classifications ouvertes. Si l’espace n’en publie aucune, il coche « Tableaux sans classification ». En publier une plus tard referme ces liens.
-4. **Connexion obligatoire** : la règle commune, puis le propriétaire de l’espace, doivent l’autoriser.
-5. **Propriétaire du tableau** : « Partager », puis « Toute autre personne avec le lien ».
+1. **Operations**: `CANEVIF_VISITOR_LINKS=1`, and `CANEVIF_VISITOR_CONTRIBUTION=1` to allow editing. HTTPS is required.
+2. **General administration**: the common rule. It is a maximum; at first it limits nothing.
+3. **Workspace owner**: “Administration › Sharing and visitors”. They choose the open classifications. If the workspace publishes none, they check “Unclassified boards”. Publishing one later closes these links again.
+4. **Required sign-in**: the common rule, then the workspace owner, must allow it.
+5. **Board owner**: “Share”, then “Anyone else with the link”.
 
-Resserrer la règle supprime les liens qui la dépassent et ferme leurs visites. La desserrer ne les rend pas. Les intégrations publiques et les activités ouvertes au public ne dépendent pas de cette règle.
+Tightening the rule deletes the links that exceed it and closes their visits. Loosening it does not give them back. Public embeds and activities open to the public do not depend on this rule.
 
-## Suspendre un compte, confier un espace
+## Suspend an account, assign a workspace
 
-Suspendre ferme les sessions et le direct, et retire les liens visiteurs, invitations, jetons et intégrations de la personne. La réactivation ne les rend pas. Impossible sur soi-même, sur une autre personne désignée, ou sur un compte géré par l’annuaire.
+Suspending closes the sessions and live access, and removes the person’s visitor links, invitations, tokens and embeds. Reactivation does not give them back. Not possible on yourself, on another designated person, or on an account managed by the directory.
 
-Un espace se confie quand son propriétaire est suspendu par l’annuaire, ou ici depuis sept jours au moins. En urgence, l’exploitation utilise `manage-accounts.mjs owner` (voir le [runbook](runbook.md)). Une personne désignée ne peut pas se confier un espace.
+A workspace can be assigned when its owner is suspended by the directory, or here for at least seven days. In an emergency, operations uses `manage-accounts.mjs owner` (see the [runbook](runbook.md)). A designated person cannot assign a workspace to themselves.
 
-## Revenir en arrière
+## Roll back
 
-| Image de retour | Résultat |
+| Rollback image | Result |
 |---|---|
-| Ne connaît pas ce contrat, mode classique, sans verrous V3, visiteurs V13 ni compteurs ou compensation de réactions (`63cd2828` et `e45dd7c` essayés) | Elle démarre. La page disparaît, mais **les suspensions tiennent** et aucun lien ne dépasse le mode et la durée choisis : la base les refuse. La partie « connexion obligatoire » de la règle est ignorée ; les liens créés entre-temps sont triés au retour. La création d’espaces redevient ouverte à tous |
-| Mode roulant, ou un des autres contrats présent | Elle refuse de démarrer, sans rien écrire |
+| Does not know this contract, classic mode, without V3 locks, V13 visitors or reaction counters or compensation (`63cd2828` and `e45dd7c` tried) | It starts. The page disappears, but **suspensions hold** and no link exceeds the chosen mode and duration: the database refuses them. The “required sign-in” part of the rule is ignored; links created in the meantime are sorted on return. Creating workspaces is open to everyone again |
+| Rolling mode, or one of the other contracts present | It refuses to start, without writing anything |
 
-Sous une image antérieure, pour lever une suspension, lancer `--reactivate` avec l’image à jour. De retour, rôles, réglages, suspensions et journal sont inchangés. Aucune commande ne retire le contrat : restaurer la sauvegarde d’avant l’activation, en perdant ce qui a été écrit depuis.
+Under an earlier image, to lift a suspension, run `--reactivate` with the up-to-date image. On return, roles, settings, suspensions and log are unchanged. No command removes the contract: restore the backup from before the activation, losing what has been written since.
 
-## Limites
+## Limits
 
-- « Dernière connexion » est celle de la plus récente session encore ouverte : Canevif ne garde pas les sessions fermées.
-- Une personne désignée peut suspendre un propriétaire puis, sept jours après, confier l’espace à quelqu’un avec qui elle s’entend. Les deux gestes sont au journal ; rien ne l’empêche.
-- Une migration de base de données devra reprendre ces tables et leurs déclencheurs.
+- “Last sign-in” is that of the most recent session still open: Canevif does not keep closed sessions.
+- A designated person can suspend an owner and then, seven days later, assign the workspace to someone they are in league with. Both actions are in the log; nothing prevents it.
+- A database migration will have to carry over these tables and their triggers.

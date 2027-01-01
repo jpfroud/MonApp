@@ -102,7 +102,7 @@ export function towards(source, base, place) {
 }
 /** La même commande partout où une personne peut la lire. */
 export function pastedCommand(repository, publication) {
-  const commands = new Set(['README.md', 'README.en.md', 'docs/operations/installation.md', 'docs/operations/publication/page.md'].map(file => commandIn(readFileSync(join(repository, file), 'utf8'))));
+  const commands = new Set(['README.md', 'README.fr.md', 'docs/operations/installation.md', 'docs/operations/installation.fr.md', 'docs/operations/publication/page.md'].map(file => commandIn(readFileSync(join(repository, file), 'utf8'))));
   const [command] = commands;
   if (commands.size !== 1 || !command) throw new Error('les documents ne donnent pas tous la même commande à coller');
   return command.replace('https://github.com', publication.base);

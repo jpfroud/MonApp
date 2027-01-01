@@ -1,11 +1,11 @@
-# Glossaire français-anglais
+# French-English glossary
 
-Le vocabulaire public de Mural d’abord, quand l’objet est le même. Orthographe américaine (color, organization, canceled), apostrophe courbe, guillemets “ ”, phrases en minuscules après le premier mot.
+Mural’s public vocabulary first, when the object is the same. American spelling (color, organization, canceled), curly apostrophe, “ ” quotation marks, sentences in lowercase after the first word.
 
-| Français | Anglais | À noter |
+| French | English | Note |
 |---|---|---|
-| tableau (blanc) | board | Mural dit « mural », sa marque : non repris |
-| tableau (à cases) | table | « whiteboard » quand les deux se croisent |
+| tableau (blanc) | board | Mural says “mural”, its brand: not reused |
+| tableau (à cases) | table | “whiteboard” when the two meet |
 | tableau dynamique | dynamic table | |
 | post-it | sticky note | |
 | zone | area | |
@@ -24,14 +24,14 @@ Le vocabulaire public de Mural d’abord, quand l’objet est le même. Orthogra
 | éditeur | editor | |
 | animateur, animer | facilitator, facilitate | |
 | verrou d’animation | facilitator lock | |
-| visiteur | visitor | Entre par un lien, sans compte |
-| invité | guest | Membre extérieur à l’espace |
-| droit | permission | « rights » évité |
+| visiteur | visitor | Enters through a link, without an account |
+| invité | guest | Member from outside the workspace |
+| droit | permission | “rights” avoided |
 | accès général, Restreint | general access, Restricted | |
 | phrase secrète | passphrase | |
 | peut voir, commenter, modifier | can view, can comment, can edit | |
 | mode privé | private mode | |
-| vote | voting session | « vote » pour la voix d’une personne |
+| vote | voting session | “vote” for one person’s vote |
 | minuteur | timer | |
 | groupes d’atelier | breakout groups | |
 | rassembler, amener ici | summon | |

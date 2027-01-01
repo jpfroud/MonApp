@@ -1,50 +1,50 @@
-# Contribuer à Canevif
+# Contribute to Canevif
 
-Merci. Un ticket clair aide autant que du code, en français ou en anglais.
+Thank you. A clear issue helps as much as code, in French or in English.
 
-- **Un défaut ou une idée** : [ouvrir un ticket](https://github.com/jpfroud/canevif/issues/new/choose). Inventez les noms et les contenus de vos captures.
-- **Une faille de sécurité** : jamais dans un ticket public. Voir [SECURITY.md](SECURITY.md).
-- **Un changement important** : en parler dans un ticket avant de l’écrire.
+- **A bug or an idea**: [open an issue](https://github.com/jpfroud/canevif/issues/new/choose). Make up the names and content in your screenshots.
+- **A security vulnerability**: never in a public issue. See [SECURITY.md](SECURITY.md).
+- **A major change**: discuss it in an issue before writing it.
 
-## Installer
+## Install
 
-Il faut Node.js 24, pnpm 11 et PostgreSQL 16, sous Linux ou WSL : les essais passent par des scripts Bash. Ailleurs, `POSTGRES_BIN` donne le dossier des programmes de PostgreSQL.
+You need Node.js 24, pnpm 11 and PostgreSQL 16, on Linux or WSL: the tests go through Bash scripts. Elsewhere, `POSTGRES_BIN` gives the folder of the PostgreSQL programs.
 
 ```bash
 pnpm install --frozen-lockfile --ignore-scripts
-pnpm dev          # http://127.0.0.1:5173, avec sa propre base dans .local/postgres
+pnpm dev          # http://127.0.0.1:5173, with its own database in .local/postgres
 ```
 
-`docker compose up --build` évite d’installer PostgreSQL.
+`docker compose up --build` saves you from installing PostgreSQL.
 
-## Vérifier
+## Check
 
-| Commande | Ce qu’elle contrôle |
+| Command | What it checks |
 |---|---|
-| `pnpm check` | Les types |
-| `pnpm check:texts` | Les textes de l’interface et leur traduction |
-| `pnpm test` | Le serveur, sur un PostgreSQL jetable |
-| `pnpm build` | La construction |
-| `pnpm exec playwright install chromium`, puis `pnpm test:e2e` | Les parcours dans le navigateur |
-| `python3 -m unittest discover -s tests/starter` | La structure du dépôt et les liens de la documentation |
+| `pnpm check` | Types |
+| `pnpm check:texts` | Interface texts and their translation |
+| `pnpm test` | The server, on a throwaway PostgreSQL |
+| `pnpm build` | The build |
+| `pnpm exec playwright install chromium`, then `pnpm test:e2e` | User journeys in the browser |
+| `python3 -m unittest discover -s tests/starter` | The repository structure and the documentation links |
 
-La CI rejoue tout sous Chromium, Firefox et WebKit. `CI Success` doit être vert avant une fusion.
+CI runs everything again in Chromium, Firefox and WebKit. `CI Success` must be green before a merge.
 
-## Proposer un changement
+## Propose a change
 
-1. Partir d’une branche, avec un seul sujet.
-2. Écrire un essai qui échoue sans le changement. Aucun essai n’est retiré ni affaibli pour passer.
-3. Écrire les textes de l’interface en français et en anglais : [mode d’emploi](docs/engineering/langues.md). Si l’aide change, relancer `node scripts/user-guide.mjs`.
-4. Après une mise à jour de dépendance livrée, refaire les mentions : `pnpm list --prod --depth Infinity --json | node scripts/third-party-notices.mjs`.
-5. N’ajouter ni secret, ni donnée réelle, ni adresse personnelle.
-6. Remplir le modèle de la demande de fusion avec ce qui a vraiment été vérifié.
+1. Start from a branch, with a single topic.
+2. Write a test that fails without the change. No test is removed or weakened to pass.
+3. Write the interface texts in French and in English: [instructions](docs/engineering/langues.md). If the help changes, rerun `node scripts/user-guide.mjs`.
+4. After updating a shipped dependency, regenerate the notices: `pnpm list --prod --depth Infinity --json | node scripts/third-party-notices.mjs`.
+5. Add no secret, no real data and no personal address.
+6. Fill in the pull request template with what was really checked.
 
-Une décision de structure s’écrit dans un [ADR](docs/adr/0000-template.md). [Architecture](docs/architecture/overview.md) · [Contrat de la CI](docs/engineering/ci-contract.md) · [Changer le schéma de la base](docs/operations/postgresql.md)
+A structural decision is written in an [ADR](docs/adr/0000-template.md). [Architecture](docs/architecture/overview.md) · [CI contract](docs/engineering/ci-contract.md) · [Change the database schema](docs/operations/postgresql.md)
 
-## Avec un agent de code
+## With a coding agent
 
-Une grande partie de Canevif a été écrite avec des agents d’IA. Leurs règles sont dans [AGENTS.md](AGENTS.md). Vous n’avez pas besoin de ces outils pour contribuer.
+A large part of Canevif was written with AI agents. Their rules are in [AGENTS.md](AGENTS.md). You do not need these tools to contribute.
 
-## Licence de votre contribution
+## License of your contribution
 
-En proposant un changement, vous le placez dans le domaine public sous [The Unlicense](LICENSE), et vous confirmez en avoir le droit. Un fichier repris d’un autre projet garde sa licence : dites-le, et joignez-la.
+By proposing a change, you place it in the public domain under [The Unlicense](LICENSE), and you confirm that you have the right to do so. A file taken from another project keeps its license: say so, and include it.
