@@ -24,7 +24,7 @@ It downloads the latest version, checks its checksum, then recognizes what is on
 ## Good to know before updating
 
 - **From 1.0.5 or earlier: as soon as you update, an editor can invite people to their board, and any member can create a room.** To reserve these permissions: “Workspace administration”, “Sharing and visitors”, “What members can do”.
-- **From 1.0.5 or earlier, if the AI is set up with `CANEVIF_AI_PERSONAL_BOARDS=0`**, first name the authorized workspaces in `CANEVIF_AI_SPACES`. Without this list, the AI closes everywhere. [AI settings](https://github.com/jpfroud/canevif/blob/35c25466423f58d78ed492e2ed6be81760050f30/docs/operations/ia-installation.md#limites)
+- **From 1.0.5 or earlier, if the AI is set up with `CANEVIF_AI_PERSONAL_BOARDS=0`**, first name the authorized workspaces in `CANEVIF_AI_SPACES`. Without this list, the AI closes everywhere. [AI settings](https://github.com/jpfroud/canevif/blob/97880d4461231ea53f35b3ae9378523309701e6e/docs/operations/ia-installation.md#limites)
 - **From 1.0.3 or earlier, over HTTPS, everyone signs in again once**, with the same account; twice at most with several pods. **From 1.0.4, no.** What was done during the stop is then saved, unless someone else changed the same thing: the page says so.
 - **The database has not changed since 1.0.6.** From an earlier version, a step is added to it while the service runs. Going back to the previous version remains possible.
 - **Restoring a backup closes the access it contains**: sessions, visitor links, tokens, embeds and invitations. The command announces it first. Plan to recreate the links you need. `-Rollback`, on the other hand, keeps links and tokens.
@@ -40,12 +40,12 @@ It downloads the latest version, checks its checksum, then recognizes what is on
 - **A browser set to neither French nor English opens Canevif in English**, no longer in French. To keep French for them: `CANEVIF_DEFAULT_LANGUAGE=fr`.
 - **English names for the script options**, such as `-Update` and `-Rollback`. The French names and answers you already use still work.
 
-[Everything new](https://github.com/jpfroud/canevif/blob/35c25466423f58d78ed492e2ed6be81760050f30/CHANGELOG.md)
+[Everything new](https://github.com/jpfroud/canevif/blob/97880d4461231ea53f35b3ae9378523309701e6e/CHANGELOG.md)
 
 ## Known limits
 
 - **Move from Mural**: tried on a single real export, without any image, arrow or rotated object. Compare with the original. Comments, votes and authors are not in the PDF. A very heavy file can hold the page for a few seconds.
-- **Before real use, a person must review the security** and accept the [remaining risks](https://github.com/jpfroud/canevif/blob/35c25466423f58d78ed492e2ed6be81760050f30/docs/security/threat-model.md). Reviews so far were done by AI agents.
+- **Before real use, a person must review the security** and accept the [remaining risks](https://github.com/jpfroud/canevif/blob/97880d4461231ea53f35b3ae9378523309701e6e/docs/security/threat-model.md). Reviews so far were done by AI agents.
 - **One known vulnerability, high, with no fix**: CVE-2026-146838, in the image’s C library. The files that contain it are removed. The project owner accepts it for versions 1.0.x, until 24 March 2027.
 - **The system of the PostgreSQL image**, CentOS Stream 10, still has 17 vulnerabilities, 16 high and one critical (CVE-2026-144304), that its publisher has not fixed yet. An agent read them one by one and found no path through Canevif. The project owner accepts them for versions 1.0.x, until 24 March 2027, or as soon as a fixed image exists, whichever comes first. The database is not open outside Docker or the cluster; on Kubernetes, check that your network rules are enforced.
 - **One more vulnerability in this PostgreSQL image**, CVE-2026-155333, high, in `vim`, with no fix. The faulty file is not there. The project owner accepts it on the same conditions.
@@ -87,6 +87,6 @@ The guide gives the known defects and the installation size that was measured.
 
 Check them yourself, in the folder of the files: `sha256sum --strict -c SHA256SUMS.txt`.
 
-[License](https://github.com/jpfroud/canevif/blob/35c25466423f58d78ed492e2ed6be81760050f30/LICENSE) · [Third-party components](https://github.com/jpfroud/canevif/blob/35c25466423f58d78ed492e2ed6be81760050f30/THIRD-PARTY-NOTICES.txt) · [Report a vulnerability](https://github.com/jpfroud/canevif/blob/35c25466423f58d78ed492e2ed6be81760050f30/SECURITY.md)
+[License](https://github.com/jpfroud/canevif/blob/97880d4461231ea53f35b3ae9378523309701e6e/LICENSE) · [Third-party components](https://github.com/jpfroud/canevif/blob/97880d4461231ea53f35b3ae9378523309701e6e/THIRD-PARTY-NOTICES.txt) · [Report a vulnerability](https://github.com/jpfroud/canevif/blob/97880d4461231ea53f35b3ae9378523309701e6e/SECURITY.md)
 
-Commit 35c25466423f58d78ed492e2ed6be81760050f30
+Commit 97880d4461231ea53f35b3ae9378523309701e6e
