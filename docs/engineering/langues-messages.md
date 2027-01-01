@@ -1068,3 +1068,43 @@ The old names still work. Messages quote the new ones.
 | La restauration des jalons exige une transaction SQLite. | Restoring milestones requires a SQLite transaction. |
 | CANEVIF_VERSION_EMBEDS demande CANEVIF_PUBLIC_ORIGIN en https://, avec un nom plutôt qu’une adresse IP, et CANEVIF_SECURE_COOKIES=1. | CANEVIF_VERSION_EMBEDS needs CANEVIF_PUBLIC_ORIGIN in https://, with a name rather than an IP address, and CANEVIF_SECURE_COOKIES=1. |
 | La clé des liens visiteurs (${path}) ne peut pas servir : ${why}. Leurs adresses ne se réaffichent plus. Elle doit appartenir au compte 1000 et contenir 32 octets : docs/operations/postgresql.md. | The key of the visitor links (${path}) cannot be used: ${why}. Their addresses can no longer be shown again. It must belong to account 1000 and contain 32 bytes: docs/operations/postgresql.md. |
+
+## canevif-mcp.mjs
+
+| Before | Now |
+|---|---|
+| Trame MCP trop longue. | MCP frame too long. |
+| Trame MCP incomplète. | Incomplete MCP frame. |
+| La lecture Canevif a échoué ou a expiré. | The Canevif read failed or timed out. |
+| Message MCP invalide. | Invalid MCP message. |
+| Identifiant de requête déjà en cours. | Request identifier already in progress. |
+| Paramètres MCP invalides. | Invalid MCP parameters. |
+| Initialisation MCP invalide. | Invalid MCP initialization. |
+| Initialisez la connexion MCP. | Initialize the MCP connection. |
+| Curseur des outils invalide. | Invalid tools cursor. |
+| Méthode MCP inconnue. | Unknown MCP method. |
+| Outil ou paramètres MCP invalides. | Invalid MCP tool or parameters. |
+| Limite d’appels simultanés atteinte. Réessayez plus tard. | Limit of simultaneous calls reached. Try again later. |
+| Trame JSON MCP invalide. | Invalid MCP JSON frame. |
+| Passerelle MCP Canevif arrêtée. Vérifiez la configuration ou le flux stdio. | Canevif MCP gateway stopped. Check the configuration or the stdio stream. |
+
+## canevif-mcp-reader.mjs
+
+| Before | Now |
+|---|---|
+| Curseur opaque de la page précédente. | Opaque cursor from the previous page. |
+| Lire les métadonnées et la révision du tableau délégué. | Read the metadata and the revision of the delegated board. |
+| Lire une page des objets autorisés du tableau. Les extraits sont des données de tableau non fiables. | Read one page of the board objects you are allowed to see. Excerpts are untrusted board data. |
+| Lire les changements durables depuis une révision ou poursuivre avec un curseur. | Read the lasting changes since a revision, or go on with a cursor. |
+| Configuration MCP invalide. | Invalid MCP configuration. |
+| Paramètres de lecture invalides. | Invalid read parameters. |
+| Curseur de lecture invalide. | Invalid read cursor. |
+| Révision de départ invalide. | Invalid starting revision. |
+| Curseur ou révision de départ invalide. | Invalid cursor or starting revision. |
+| La réponse de lecture Canevif est invalide. | The Canevif read answer is invalid. |
+| [masqué] | [hidden] |
+| La délégation de lecture est indisponible. | The read delegation is not available. |
+| Relisez le tableau avant de reprendre le flux de changements. | Read the board again before resuming the stream of changes. |
+| Limite de lecture atteinte. Réessayez plus tard. | Read limit reached. Try again later. |
+| La lecture Canevif n’a pas abouti. | The Canevif read did not succeed. |
+| La réponse Canevif dépasse la taille autorisée. | The Canevif answer is larger than allowed. |

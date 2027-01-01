@@ -44,7 +44,7 @@ It downloads the latest version into the `Canevif` folder of your Windows accoun
 
 | You have | What happens |
 |---|---|
-| From 1.0.4 to 1.0.10 | **Everything is kept**, and PostgreSQL does not change. Nobody signs in again. Same stops as below |
+| From 1.0.4 to 1.0.11 | **Everything is kept**, and PostgreSQL does not change. Nobody signs in again. Same stops as below |
 | 1.0.0, 1.0.1, 1.0.2 or 1.0.3 | **Everything is kept**, and PostgreSQL does not change. Short stop: 15 to 25 seconds with Docker, 7 to 30 on one pod. On several pods, the service continues. **Over HTTPS, everyone signs in again once**, twice at most on several pods |
 | `17b1daa`, from 26 December 2026 | **Everything is kept.** Short stop, the time to change PostgreSQL: about 15 seconds with Docker, 25 on one pod, 7 to 8 on several pods |
 | `4b48470` or `aa058e7`, from 25 December 2026 | **Everything is kept.** The volumes also change names: one to two minutes of downtime, more if your database is large, and everyone signs in again once. [The details](passage-ancien-nom.md) |
@@ -99,7 +99,7 @@ You need Docker Compose 2.24.4 or later, on x86-64. Canevif opens at <http://127
 |---|---|
 | Install | `git clone https://github.com/jpfroud/canevif.git canevif && cd canevif && docker compose up --build --detach` |
 | Update, in this folder, with Canevif running | `git fetch --tags origin && git checkout "$(git tag --sort=-version:refname \| grep -Em1 '^v[0-9.]+$')" && bash scripts/mettre-a-jour.sh` |
-| Roll back, for example to 1.0.10 | `bash scripts/mettre-a-jour.sh v1.0.10` |
+| Roll back, for example to 1.0.11 | `bash scripts/mettre-a-jour.sh v1.0.11` |
 | Stop, without losing data | `docker compose stop`, then `docker compose start` to start again; **never `down -v`** |
 
 **The update keeps your settings**: organization sign-in, HTTPS, AI, closed sign-up. The script reads them from the running Canevif, backs up the database, builds the new version, then replaces the old one. If it cannot find a setting, it stops without changing anything. **Do not use `docker compose up` alone** if Canevif was started with `-f` options or variables: it would not pick them up.

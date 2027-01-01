@@ -6,7 +6,7 @@ What changes for people who use or operate Canevif. Versions follow [semantic ve
 
 **In short**
 
-- **English wherever only one language is possible**: installation scripts, server logs, administration commands, documentation. The app itself stays in English and in French.
+- **English wherever only one language is possible**: installation scripts, server logs, administration commands, the board-reading connector for AI tools, documentation. The app itself stays in English and in French.
 - **A browser set to neither French nor English now opens Canevif in English**, no longer in French. A browser set to French keeps French, and the language someone chose is kept.
 
 **Good to know before updating**: the database does not change. To keep French for browsers set to another language, set `CANEVIF_DEFAULT_LANGUAGE=fr`.

@@ -10,6 +10,7 @@
 | Between versions | The scripts still read what an earlier version says in French: a database too recent for it, accesses closed by a restore |
 | Server | Logs, startup and settings errors, administration commands, SCIM answers in English. An API answer to a program that gives no language, and a board created that way, are in English |
 | Interface | Neither French nor English in the browser: English. Waiting page, offline page, title, manifest: English, with French beside it where there is room |
+| MCP connector | Its tools, answers and errors in English |
 | Repository | Image description, workflow names, daily watch issue, publication tools |
 | Check | `tests/product/programs-in-english.test.mjs` refuses French in scripts, logs and errors |
 

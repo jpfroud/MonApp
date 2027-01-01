@@ -79,7 +79,7 @@ test('les scripts livrés et de publication parlent anglais', () => {
 test('les journaux, les pannes et les commandes du serveur parlent anglais', () => {
   // Les consignes données à un modèle d’IA, les mots déjà écrits dans chaque langue, et les signatures d’images.
   const other = /^server\/(ai\/(features|prompts|whole-board|generate|provider|diagnose|assistant)|board-words|library-search|note-keyword-terms|picture-size)\.mjs$|^server\/(icons|emojis|templates)\//u;
-  const sources = files('server/**/*.mjs', 'scripts/container-*.mjs', 'scripts/prepare-organization-sso.mjs', 'scripts/board-call-relay-*.mjs', 'kubernetes/**/*.mjs').filter(path => !other.test(path));
+  const sources = files('server/**/*.mjs', 'scripts/container-*.mjs', 'scripts/canevif-mcp*.mjs', 'scripts/prepare-organization-sso.mjs', 'scripts/board-call-relay-*.mjs', 'kubernetes/**/*.mjs').filter(path => !other.test(path));
   assert.ok(sources.length > 200);
   assert.deepEqual(sources.flatMap(path => serverFaults(path, read(path))), []);
 });
