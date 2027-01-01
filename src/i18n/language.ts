@@ -27,8 +27,10 @@ function readableCookies() {
   try { return document.cookie; } catch { return ''; }
 }
 
-/** À attendre avant de charger l’application : ses modules lisent la langue en se chargeant. */
-export async function startLanguage() {
+let started: Promise<void> | undefined;
+/** À attendre avant de charger l’application : ses modules lisent la langue en se chargeant. Une seule fois, même demandé à plusieurs endroits. */
+export const startLanguage = () => started ??= readLanguage();
+async function readLanguage() {
   const cookies = readableCookies();
   const wanted = pickLanguage({
     chosen: readCookie(cookies, chosenCookie), fallback: readCookie(cookies, fallbackCookie),

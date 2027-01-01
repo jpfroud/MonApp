@@ -166,25 +166,26 @@ test('the fallback set by operations wins over English, and the saved choice ove
 });
 
 test('without its English texts, the page asks again, then opens in French and says why in English', async ({ browser }) => {
-  const context = await browser.newContext({ locale: 'en-US', serviceWorkers: 'block' });
-  const page = await context.newPage();
-  let asked = 0, lost = 1;
-  await page.route(url => /^\/assets\/admin-[^/]+\.js$/u.test(url.pathname), route => { asked += 1; return asked <= lost ? route.abort('connectionreset') : route.continue(); });
-  const notice = page.getByRole('status').filter({ hasText: 'could not load its English texts' });
-  await page.goto('/');
-  await expect(button(page, 'Create an account')).toBeVisible();
-  await expect(notice).toHaveCount(0);
-  expect(asked).toBeGreaterThan(1);
-  lost = Infinity;
-  await page.reload();
-  await expect(notice).toBeVisible();
-  await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
-  await expect(button(page, 'Créer un compte')).toBeVisible();
-  lost = 0;
-  await button(notice, 'Reload').click();
-  await expect(button(page, 'Create an account')).toBeVisible();
-  await expect(notice).toHaveCount(0);
-  await context.close();
+  // Une fenêtre neuve à chaque fois : un fichier déjà reçu viendrait du cache.
+  for (const lost of [1, 1000]) {
+    const context = await browser.newContext({ locale: 'en-US', serviceWorkers: 'block' });
+    const page = await context.newPage();
+    let asked = 0, back = false;
+    await page.route(url => /^\/assets\/admin-[^/]+\.js$/u.test(url.pathname), route => { asked += 1; return asked <= lost && !back ? route.abort('connectionreset') : route.continue(); });
+    const notice = page.getByRole('status').filter({ hasText: 'could not load its English texts' });
+    await page.goto('/');
+    if (lost > 1) {
+      await expect(notice).toBeVisible();
+      await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
+      await expect(button(page, 'Créer un compte')).toBeVisible();
+      back = true;
+      await button(notice, 'Reload').click();
+    }
+    await expect(button(page, 'Create an account')).toBeVisible();
+    await expect(notice).toHaveCount(0);
+    expect(asked).toBeGreaterThan(1);
+    await context.close();
+  }
 });
 
 test('a refusal of the server reads in the language of the page', async ({ page }) => {
