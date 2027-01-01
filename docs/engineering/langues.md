@@ -17,6 +17,18 @@
 
 File names keep their French form, because published links lead to them.
 
+### One language only: programs
+
+This covers the scripts we ship, the server’s logs, startup and settings errors, administration commands, an answer when the person’s language is unknown, and the interface’s fallback.
+
+- As soon as the language is known, the text follows it: the interface stays in several languages, and French remains the source language of the catalogues.
+- What is displayed before the language is known, such as an error page, is said in both, otherwise in English.
+- Short and clear, without accents or French quotation marks in a PowerShell script.
+- Names are not translated: options, files, volumes, variables, resources. A French option keeps its name and receives an English alias; an answer expected from the keyboard also accepts the old one.
+- Before changing an output, look for what reads it, previous versions included.
+
+`tests/product/programs-in-english.test.mjs` refuses French in these outputs. [Old and new text of each message](langues-messages.md).
+
 ## Interface
 
 French is written in the code. Each other language is a folder in `src/i18n/`. [Reasons for this choice](../adr/0008-langues-de-l-interface.md).
