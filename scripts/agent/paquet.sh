@@ -48,7 +48,7 @@ docker run --rm --network none -v "$package:/paquet:ro" -v "${TRIVY_CACHE:?}:/ca
 
 # Les liens du guide mènent aux documents de ce commit, sans attendre la mise en ligne de la version.
 site=$(git -C "$repo" remote get-url origin | sed -E 's#^.*[:/]([^/]+/[^/]+)$#https://github.com/\1#; s#\.git$##')
-sed -E "s#@NUMERO@#$number#g; s#@COMMIT@#$commit#g; s#@CONFIG@#$config#g; s~\]\(([a-z-]+\.md(#[^)]*)?)\)~](${site}/blob/$commit/docs/operations/\1)~g; s~\]\(\.\./\.\./([^)]+)\)~](${site}/blob/$commit/\1)~g" \
+sed -E "s#@NUMERO@#$number#g; s#@COMMIT@#$commit#g; s#@CONFIG@#$config#g; s~\]\(([a-z.-]+\.md(#[^)]*)?)\)~](${site}/blob/$commit/docs/operations/\1)~g; s~\]\(\.\./\.\./([^)]+)\)~](${site}/blob/$commit/\1)~g" \
   "${PAQUET_GUIDE:-$source/docs/operations/installation.md}" | tr -d '\r' | sed -e "/^@CONTROLES@$/{r $checks" -e 'd}' > "$out/GUIDE.md"
 if grep -nE '@[A-Z]+@' "$out/GUIDE.md"; then echo 'A marker of the guide is still to be filled in.'; exit 1; fi
 

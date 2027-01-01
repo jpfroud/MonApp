@@ -1,27 +1,27 @@
-# Modèles livrés avec Canevif
+# Templates shipped with Canevif
 
-Un fichier `.json` par modèle ; son nom, en minuscules et tirets, sert d’identifiant et ne change plus.
+One `.json` file per template; its name, in lowercase letters and hyphens, serves as its identifier and never changes again.
 
-La voie normale, sans développeur, est « Publier comme modèle » dans le menu d’un tableau. Ce dossier sert seulement aux modèles proposés à tout le monde.
+The normal way, without a developer, is “Publish as template” in a board’s menu. This folder is only for the templates offered to everyone.
 
-1. Dessiner le tableau dans Canevif : contenu original, sans donnée réelle, 200 objets au plus, rien de verrouillé (une pose verrouillée ne s’annule pas).
-2. Menu du tableau › Exporter › JSON, puis déposer le fichier ici.
-3. Ajouter au premier niveau :
-   - `"description"` : une phrase ;
-   - `"category"` : une clé de `server/template-categories.mjs`, la section où il se montre ;
-   - `"also"`, facultatif : ses autres catégories ;
-   - `"guide"`, facultatif : durée et nombre de personnes conseillés, « 45 min · 4 à 10 personnes » ;
-   - `"keywords"`, facultatif : des mots voisins pour la recherche, 200 caractères au plus. Chaque langue a les siens, et tous servent dans toutes les langues.
-4. Écrire ses textes dans les autres langues : `<langue>/<même nom>.json`, avec `name`, `description`, `guide`, `keywords` et `texts`, du français vers cette langue. Les étiquettes s’y traduisent comme les textes. Un texte oublié est refusé, comme un modèle avec mise en forme partielle ou champs de tableau : leur traduction n’est pas encore prévue.
-5. Lancer `node --test tests/product/template-*.test.mjs`. Un fichier invalide empêche le serveur de démarrer : ces essais le disent avant, et signalent un texte qui déborde ou qui se lit mal.
+1. Draw the board in Canevif: original content, no real data, 200 objects at most, nothing locked (adding locked objects cannot be undone).
+2. Board menu › Export › JSON, then put the file here.
+3. Add at the top level:
+   - `"description"`: one sentence;
+   - `"category"`: a key from `server/template-categories.mjs`, the section where it appears;
+   - `"also"`, optional: its other categories;
+   - `"guide"`, optional: recommended duration and number of people, “45 min · 4–10 people”;
+   - `"keywords"`, optional: related words for search, 200 characters at most. Each language has its own, and all of them work in every language.
+4. Write its texts in the other languages: `<langue>/<même nom>.json`, with `name`, `description`, `guide`, `keywords` and `texts`, from French to that language. Tags are translated there like texts. A forgotten text is refused, and so is a template with partial formatting or table fields: translating those is not supported yet.
+5. Run `node --test tests/product/template-*.test.mjs`. An invalid file prevents the server from starting: these tests say so beforehand, and report a text that overflows or is hard to read.
 
-## Modèles dessinés par script
+## Templates drawn by script
 
-La plupart de ces fichiers sont écrits par `node scripts/templates/build.mjs`, d’après `scripts/templates/drawings/`. Pour les corriger, modifier le dessin et relancer la commande, jamais le fichier : un essai compare les deux.
+Most of these files are written by `node scripts/templates/build.mjs`, from `scripts/templates/drawings/`. To correct them, edit the drawing and rerun the command, never the file: a test compares the two.
 
-- `scripts/templates/kit.mjs` range les grilles, attache les liaisons et refuse un texte trop long dans l’une des deux langues. Un texte s’écrit `'français|anglais'`.
-- `time` (minutes, `[de, à]` ou `'ongoing'`) et `people` donnent la durée et le nombre de personnes, écrits sous la consigne et dans la fenêtre.
-- `scripts/templates/overlaps.mjs` refuse ce qui se recouvre : texte caché, post-it à cheval sur le bord d’une zone, trait qui barre des mots.
-- `node scripts/templates/captures.mjs <dossier> [nom…]` photographie les modèles sur un vrai tableau, dans les deux langues. Regarder chaque image avant de livrer : aucun essai ne juge si un dessin est beau.
+- `scripts/templates/kit.mjs` lays out the grids, attaches the connectors and refuses a text that is too long in either language. A text is written `'français|anglais'`.
+- `time` (minutes, `[de, à]` or `'ongoing'`) and `people` give the duration and the number of people, written under the instructions and in the window.
+- `scripts/templates/overlaps.mjs` refuses anything that overlaps: hidden text, a sticky note straddling the edge of an area, a line that crosses words.
+- `node scripts/templates/captures.mjs <dossier> [nom…]` photographs the templates on a real board, in both languages. Look at each image before shipping: no test judges whether a drawing looks good.
 
-Avant de nommer une méthode, vérifier que son nom n’est pas une marque et que son gabarit n’est pas sous une licence restrictive ; sinon, un nom descriptif et une composition à soi. Exemples et sources : [lot 146](../../specs/018-experience-mural/lots/146-bibliotheque-de-modeles.md).
+Before naming a method, check that its name is not a trademark and that its layout is not under a restrictive license; otherwise, use a descriptive name and a composition of your own. Examples and sources: [batch 146](../../specs/018-experience-mural/lots/146-bibliotheque-de-modeles.md).

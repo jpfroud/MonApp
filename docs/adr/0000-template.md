@@ -1,11 +1,11 @@
-# ADR-NNNN — Titre
+# ADR-NNNN — Title
 
-Statut : proposé / accepté / remplacé / rejeté
-Date : AAAA-MM-JJ ; auteur ; validateur : à compléter
+Status: proposed / accepted / replaced / rejected
+Date: YYYY-MM-DD; author; approver: to be filled in
 
-## Contexte et contraintes
-## Options et compromis (coût, exploitation, sécurité, réversibilité)
-## Décision et raisons
-## Conséquences, risques et mesures compensatoires
-## Validation / preuve / mécanisme de rollback
-## Liens vers specs et ADR associés
+## Context and constraints
+## Options and trade-offs (cost, operations, security, reversibility)
+## Decision and reasons
+## Consequences, risks and compensating measures
+## Validation / evidence / rollback mechanism
+## Links to related specs and ADRs

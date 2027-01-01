@@ -1,36 +1,36 @@
-# Canevif sur PostgreSQL
+# Canevif on PostgreSQL
 
-PostgreSQL est la seule base de Canevif ([ADR 0007](../adr/0007-postgresql-et-plusieurs-pods.md)). **Un seul Canevif sert une base**, sauf si l’exploitation choisit [plusieurs pods](plusieurs-pods.md).
+PostgreSQL is Canevif’s only database ([ADR 0007](../adr/0007-postgresql-et-plusieurs-pods.md)). **A single Canevif serves a database**, unless operations choose [several pods](plusieurs-pods.md).
 
-À 120 éditeurs sur un tableau, une modification est confirmée en 0,1 à 0,2 s (p95, réseau de 1 ms vers la base, 80 ms vers les pages) ; 0,3 s dans une passe lancée juste après le remplissage de la base.
+With 120 editors on one board, a change is confirmed in 0.1 to 0.2 s (p95, 1 ms network to the database, 80 ms to the pages); 0.3 s in a run started just after the database was filled.
 
-**Une installation sur SQLite ne se reprend pas** : la base part vide. L’ancien volume, par exemple `canevif-donnees`, n’est ni lu, ni modifié, ni effacé ; seule l’ancienne version le relit. Avec le même projet Compose, l’ancien fichier `canevif.sqlite` reste dans le volume `canevif-data` : il garde les anciennes données. Le supprimer à la main, une fois sûr de ne plus en avoir besoin.
+**An installation on SQLite cannot be carried over**: the database starts empty. The old volume, for example `canevif-donnees`, is neither read, nor changed, nor deleted; only the old version can read it. With the same Compose project, the old `canevif.sqlite` file stays in the `canevif-data` volume: it keeps the old data. Delete it by hand, once you are sure you no longer need it.
 
-## Essayer sur un poste
+## Try it on a computer
 
 ```bash
 docker compose up --build
 ```
 
-Les mots de passe et le certificat se fabriquent au premier démarrage, dans des volumes. La base n’a aucun port ouvert sur le poste.
+The passwords and the certificate are made at first start, in volumes. The database has no open port on the computer.
 
-**Avec l’IA et le SSO**, ajouter leurs surcharges, dans cet ordre : `-f compose.yaml -f compose.ai.yaml -f compose.oidc.yaml`. Leurs réglages sont ceux de [l’IA](ia-installation.md) et du [SSO](sso-installation.md). Garder la même liste pour toutes les commandes qui suivent.
+**With AI and SSO**, add their overrides, in this order: `-f compose.yaml -f compose.ai.yaml -f compose.oidc.yaml`. Their settings are those of [AI](ia-installation.md) and [SSO](sso-installation.md). Keep the same list for all the commands that follow.
 
-**Mémoire**, mesurée le 24 décembre 2026 sur un poste de quatre cœurs, donc trois postes. L’usage : vingt personnes connectées, cinq tableaux de 2 000 objets relus sans cesse pendant trente secondes, sans écriture. C’est une mesure courte, pas une limite.
+**Memory**, measured on 24 December 2026 on a four-core computer, hence three desks. The usage: twenty people connected, five boards of 2,000 objects reread constantly for thirty seconds, with no writes. This is a short measurement, not a limit.
 
-| | Au repos | Au plus haut |
+| | Idle | At peak |
 |---|---|---|
-| Canevif | 450 Mio | 900 Mio |
-| PostgreSQL | 60 Mio | 80 Mio |
+| Canevif | 450 MiB | 900 MiB |
+| PostgreSQL | 60 MiB | 80 MiB |
 
-Prévoir 2 Gio libres pour Docker. `CANEVIF_BOARD_DESKS=1` réduit la mémoire de Canevif sur un petit poste, au prix d’un seul tableau à la fois.
+Allow 2 GiB free for Docker. `CANEVIF_BOARD_DESKS=1` reduces Canevif’s memory on a small computer, at the cost of only one board at a time.
 
 ## OpenShift
 
-PostgreSQL fait partie de la [base Kubernetes](../../kubernetes/README.md) : rien à ajouter. Un Job fabrique les mots de passe. Pour les créer soi-même, avant d’installer :
+PostgreSQL is part of the [Kubernetes base](../../kubernetes/README.md): nothing to add. A Job makes the passwords. To create them yourself, before installing:
 
 ```bash
-# Une fois : trois mots de passe distincts, d’au moins 24 caractères. Ils ne s’affichent pas et ne passent pas en argument.
+# Once: three different passwords, of at least 24 characters. They are not displayed and are not passed as arguments.
 umask 077; dossier=$(mktemp -d)
 openssl rand -hex 32 | tr -d '\n' > "$dossier/owner-password"
 openssl rand -hex 32 | tr -d '\n' > "$dossier/service-password"
@@ -40,7 +40,7 @@ oc -n "$OPENSHIFT_PROJECT" create secret generic canevif-base --from-file="$doss
 rm "$dossier"/*-password
 ```
 
-Taille et mémoire de la base, dans votre copie d’`exemple/` :
+Size and memory of the database, in your copy of `exemple/`:
 
 ```yaml
 patches:
@@ -52,18 +52,18 @@ patches:
       - { op: replace, path: /spec/template/spec/containers/0/resources/limits/memory, value: 4Gi }
 ```
 
-Ce que la base Kubernetes contient :
+What the Kubernetes base contains:
 
-| Ressource | Rôle |
+| Resource | Role |
 |---|---|
-| StatefulSet `canevif-postgres`, un pod | Jamais deux PostgreSQL sur le même volume. Image figée par empreinte, UID du projet, racine en lecture seule |
-| Volume `canevif-postgres` | Les données. Distinct de `canevif-data`, qui garde la clé des liens visiteurs |
-| Service interne et certificat | Sur OpenShift, le certificat et son autorité viennent du cluster (« service serving certificates ») ; ailleurs, le Job les fabrique |
-| Règles réseau | Canevif et la sauvegarde joignent la base, personne d’autre ; la base ne joint personne |
-| Tâche `canevif-postgres-sauvegarde` et son volume | Une archive chaque nuit à 2 h 17 UTC, relue en entier, gardée 14 jours. Son compte, `canevif_sauvegarde`, lit toute la base et n’y écrit pas. Heure et durée se changent par un patch ; la pièce `sans-sauvegarde` la retire |
-| Init `schema` du pod Canevif | Installe l’étape de schéma qui manque, avec le compte propriétaire. Le service ne voit pas ce mot de passe |
+| StatefulSet `canevif-postgres`, one pod | Never two PostgreSQL on the same volume. Image pinned by digest, UID from the project, read-only root |
+| Volume `canevif-postgres` | The data. Separate from `canevif-data`, which keeps the visitor link key |
+| Internal Service and certificate | On OpenShift, the certificate and its authority come from the cluster (“service serving certificates”); elsewhere, the Job makes them |
+| Network policies | Canevif and the backup reach the database, nobody else does; the database reaches nobody |
+| `canevif-postgres-sauvegarde` job and its volume | One archive every night at 2:17 UTC, read back in full, kept for 14 days. Its account, `canevif_sauvegarde`, reads the whole database and does not write to it. Time and retention are changed by a patch; the `sans-sauvegarde` component removes it |
+| `schema` init container of the Canevif pod | Installs the missing schema step, with the owner account. The service does not see this password |
 
-**Avec une base que l’organisation fournit**, aucun PostgreSQL n’est déployé :
+**With a database that the organization provides**, no PostgreSQL is deployed:
 
 ```yaml
 components: [../components/base-fournie, ../components/adresse]
@@ -78,71 +78,71 @@ patches:
         value: postgres://canevif@pg.exemple.ch:5432/canevif?passwordFile=/run/secrets/canevif-postgres/service-password&ca=/run/config/canevif-postgres/ca.crt&files=/var/lib/canevif
 ```
 
-Créer le Secret `canevif-base` avec `owner-password` et `service-password`, et la ConfigMap `autorite-base` avec `ca.crt`. Avec `sortie-fermee`, y ajouter l’adresse de la base. L’équipe des bases prépare :
+Create the `canevif-base` Secret with `owner-password` and `service-password`, and the `autorite-base` ConfigMap with `ca.crt`. With `sortie-fermee`, add the database address to it. The database team prepares:
 
 ```sql
 CREATE ROLE canevif_proprietaire LOGIN PASSWORD '…';
-CREATE ROLE canevif LOGIN PASSWORD '…';  -- aucun autre droit : le service refuse un compte puissant
+CREATE ROLE canevif LOGIN PASSWORD '…';  -- no other permission: the service refuses a powerful account
 CREATE DATABASE canevif OWNER canevif_proprietaire TEMPLATE template0 ENCODING 'UTF8' LOCALE 'C';
 REVOKE ALL ON DATABASE canevif FROM PUBLIC;
 GRANT CONNECT ON DATABASE canevif TO canevif;
 ```
 
-PostgreSQL 16 ou plus récent, avec ICU. Le classement `C` est vérifié : un autre changerait l’ordre des listes. Un répartiteur de connexions en mode « transaction », comme PgBouncer, ne convient pas : le verrou de l’écrivain unique vit dans la session. Laisser `autovacuum` actif : sans statistiques, un grand tableau se lit en entier à chaque geste.
+PostgreSQL 16 or later, with ICU. The `C` collation is checked: another one would change the order of lists. A connection pooler in “transaction” mode, such as PgBouncer, is not suitable: the single-writer lock lives in the session. Leave `autovacuum` on: without statistics, a large board is read in full at every action.
 
-## L’adresse
+## The address
 
 ```text
-postgres://COMPTE@HÔTE:5432/BASE?passwordFile=/…&ca=/…&files=/var/lib/canevif
+postgres://ACCOUNT@HOST:5432/DATABASE?passwordFile=/…&ca=/…&files=/var/lib/canevif
 ```
 
-| Réglage | Sens |
+| Setting | Meaning |
 |---|---|
-| `passwordFile` | Fichier du mot de passe, relu à chaque connexion. Un mot de passe dans l’adresse est refusé |
-| `ca` | Autorité du certificat. Le certificat et le nom d’hôte sont toujours vérifiés |
-| `tls=off` | Liaison en clair, à écrire en toutes lettres |
-| `socket` | Dossier d’une prise locale, sans réseau |
-| `files` | Dossier de la clé des liens visiteurs, qui n’entre pas dans la base. Facultatif avec les clés communes |
+| `passwordFile` | Password file, reread at each connection. A password in the address is refused |
+| `ca` | Certificate authority. The certificate and the host name are always checked |
+| `tls=off` | Unencrypted connection, to be spelled out explicitly |
+| `socket` | Folder of a local socket, without a network |
+| `files` | Folder of the visitor link key, which does not go into the database. Optional with shared keys |
 
-## Les postes
+## Desks
 
-Le service ouvre plusieurs connexions : la sienne et une par « poste », un fil d’exécution qui enregistre les gestes et ouvre les tableaux. Deux tableaux avancent ainsi en même temps ; sur un même tableau, les gestes gardent leur ordre.
+The service opens several connections: its own and one per “desk”, a thread that saves actions and opens boards. Two boards thus move forward at the same time; on a single board, actions keep their order.
 
-| Réglage | Sens |
+| Setting | Meaning |
 |---|---|
-| `CANEVIF_BOARD_DESKS` | Nombre de postes, de 0 à 8. Sans réglage : le nombre de cœurs moins un, entre 2 et 4. `0` revient à une seule connexion, comme avant les postes |
+| `CANEVIF_BOARD_DESKS` | Number of desks, from 0 to 8. When not set: the number of cores minus one, between 2 and 4. `0` goes back to a single connection, as before desks |
 
-- **Connexions à prévoir** par pod : le nombre de postes, plus une, plus quatre pour les limites et les connexions d’entreprise en cours (une seule au calme). Et quelques-unes pour l’exploitation. Avec plusieurs pods, jusqu’à six de plus par pod pour les baux et les annonces : seize pods à quatre postes en demandent 240.
-- **Mémoire** : environ 100 Mo de plus par poste, mesurés sur une base vide. Le pod du modèle OpenShift, à 2 Gio, les contient.
-- **Démarrage** : le service attend ses postes avant de répondre, une à deux secondes de plus.
+- **Connections to allow for** per pod: the number of desks, plus one, plus four for limits and enterprise sign-ins in progress (only one when quiet). And a few for operations. With several pods, up to six more per pod for leases and announcements: sixteen pods with four desks require 240.
+- **Memory**: about 100 MB more per desk, measured on an empty database. The pod of the OpenShift template, at 2 GiB, can hold them.
+- **Startup**: the service waits for its desks before answering, one to two seconds longer.
 
-## Les clés communes
+## Shared keys
 
-**Un seul pod n’en a pas besoin**, sous Windows et avec Compose non plus : il tire son secret au démarrage et garde la clé des liens visiteurs dans `files`. Plusieurs pods doivent relire ce que signe un autre : ils lisent les mêmes clés dans un Secret monté, et refusent de démarrer sans elles.
+**A single pod does not need them**, nor does it on Windows or with Compose: it draws its secret at startup and keeps the visitor link key in `files`. Several pods must be able to read back what another one signs: they read the same keys from a mounted Secret, and refuse to start without them.
 
-| Réglage | Sens |
+| Setting | Meaning |
 |---|---|
-| `CANEVIF_KEYS` | Dossier où le Secret est monté, en chemin absolu. Sans ce réglage, chaque processus a ses propres clés |
+| `CANEVIF_KEYS` | Folder where the Secret is mounted, as an absolute path. Without this setting, each process has its own keys |
 
-| Clé du Secret | Contenu |
+| Key in the Secret | Content |
 |---|---|
-| `current` | Obligatoire. 64 caractères hexadécimaux : `openssl rand -hex 32` |
-| `accepted` | Seulement pendant une rotation : l’autre clé, relue mais jamais employée pour signer |
-| `visitor-link-key` | Facultatif : l’ancien fichier du même nom, tel quel, quand un pod seul passe aux clés communes. Sans lui, les anciens liens s’ouvrent toujours, mais leur adresse ne se réaffiche plus |
+| `current` | Required. 64 hexadecimal characters: `openssl rand -hex 32` |
+| `accepted` | Only during a rotation: the other key, read back but never used to sign |
+| `visitor-link-key` | Optional: the old file of the same name, as is, when a single pod moves to shared keys. Without it, old links still open, but their address can no longer be shown again |
 
-Monter le Secret entier, sans `subPath`, lisible par le seul compte de Canevif. Une clé absente ou mal formée arrête le démarrage ; le message la nomme sans jamais montrer sa valeur. Sur Kubernetes et OpenShift, le Job d’installation a déjà créé ce Secret avec `current`. Le créer soi-même, avant d’installer :
+Mount the whole Secret, without `subPath`, readable only by the Canevif account. A missing or malformed key stops startup; the message names it without ever showing its value. On Kubernetes and OpenShift, the installation Job has already created this Secret with `current`. To create it yourself, before installing:
 
 ```bash
 umask 077
 cles=$(mktemp -d)
 openssl rand -hex 32 > "$cles/current"
-# Passage d’un pod seul aux clés communes : reprendre aussi son ancien fichier.
+# Moving a single pod to shared keys: also carry over its old file.
 # oc exec deployment/canevif -c canevif -- node -e "process.stdout.write(require('fs').readFileSync('/var/lib/canevif/visitor-link-key'))" > "$cles/visitor-link-key"
 oc create secret generic canevif-cles --from-file="$cles"
 rm -r "$cles"
 ```
 
-Le Secret `canevif-cles` existe déjà ? `create` est refusé : y ajouter seulement l’ancienne clé, Canevif à un pod encore en marche.
+Does the `canevif-cles` Secret already exist? `create` is refused: add only the old key to it, with single-pod Canevif still running.
 
 ```bash
 umask 077
@@ -153,60 +153,60 @@ oc exec deployment/canevif -c canevif -- node -e "process.stdout.write(require('
 rm -r "$dossier"
 ```
 
-**Garder une copie de ce Secret à part des sauvegardes de la base**, comme un mot de passe : avec les deux, on recalcule l’adresse des liens visiteurs.
+**Keep a copy of this Secret apart from the database backups**, like a password: with both, the address of visitor links can be recomputed.
 
-**Changer de clé sans coupure**, en trois redémarrages progressifs, chacun terminé avant le suivant :
+**Change the key without interruption**, in three rolling restarts, each finished before the next:
 
-1. mettre la nouvelle clé dans `accepted` : tous les pods sauront la relire ;
-2. échanger les deux : la nouvelle signe, l’ancienne se relit encore ;
-3. retirer `accepted`. Les liens visiteurs émis sous l’ancienne clé s’ouvrent toujours ; leur adresse ne se réaffiche plus.
+1. put the new key in `accepted`: all pods will be able to read it back;
+2. swap the two: the new one signs, the old one can still be read back;
+3. remove `accepted`. Visitor links issued under the old key still open; their address can no longer be shown again.
 
-Pendant l’étape 2, les pods de l’ancienne et de la nouvelle clé comptent les essais à part : une limite peut compter double, le temps du redémarrage. **Clé divulguée** : arrêter tous les pods, mettre une nouvelle clé sans `accepted`, redémarrer, puis révoquer les liens visiteurs. Pod par pod, c’est refusé : un pod dont la clé diffère de celle des pods en service ne démarre pas et le dit (`CANEVIF_KEYS : ce pod n’a pas la même clé…`). S’il ne peut joindre un pod en service par le port interne, il refuse aussi, après une minute. Une clé changée ne ferme aucun lien.
+During step 2, the pods with the old key and those with the new key count attempts separately: a limit may count double, for the duration of the restart. **Leaked key**: stop all pods, set a new key without `accepted`, restart, then revoke the visitor links. Pod by pod, this is refused: a pod whose key differs from that of the running pods does not start and says so (`CANEVIF_KEYS: this pod does not have the same key…`). If it cannot reach a running pod through the internal port, it also refuses, after one minute. Changing a key closes no link.
 
-### Ce que les pods comptent ensemble
+### What the pods count together
 
-Essais de mot de passe, connexions d’entreprise, recherches, visites, lectures lourdes : ces limites et les connexions SSO commencées sont dans deux tables de la base, `cv_limits` et `cv_oidc_flows`. Elles ne contiennent que des empreintes et un contenu chiffré, se vident d’elles-mêmes, et repartent vides si PostgreSQL s’arrête brutalement ou se restaure : une personne en train de se connecter recommence.
+Password attempts, enterprise sign-ins, searches, visits, heavy reads: these limits and the SSO sign-ins in progress are in two tables of the database, `cv_limits` and `cv_oidc_flows`. They contain only digests and encrypted content, empty themselves, and start again empty if PostgreSQL stops abruptly or is restored: a person who is signing in starts over.
 
-## Sauvegarder et restaurer
+## Back up and restore
 
-La sauvegarde se fait en service. Copier aussi `visitor-link-key`, du volume `canevif-data` : sans elle, les liens visiteurs restent valables, mais leur adresse ne se réaffiche plus.
+The backup is made while the service runs. Also copy `visitor-link-key`, from the `canevif-data` volume: without it, visitor links remain valid, but their address can no longer be shown again.
 
-### Sous Windows, installé par `canevif.ps1`
+### On Windows, installed by `canevif.ps1`
 
-`-Sauvegarder` copie la base et la clé, `-Restaurer` les remet : [guide](installation.md#windows-avec-docker). Les commandes `docker compose` ci-dessous ne valent pas pour cette installation : lancées depuis le dossier du ZIP, elles viseraient un autre projet, sans le dire.
+`-Backup` copies the database and the key, `-Restore` puts them back: [guide](installation.md#windows-with-docker). The `docker compose` commands below do not apply to this installation: run from the ZIP folder, they would target another project, without saying so.
 
-### Avec Compose
+### With Compose
 
-Dans ces commandes, `docker compose` porte les mêmes `-f` qu’au démarrage.
+In these commands, `docker compose` takes the same `-f` options as at startup.
 
 ```bash
 docker compose exec postgres bash /outils/sauvegarder.sh
-mkdir sauvegardes   # la première fois ; de préférence hors du dépôt, dans un dossier privé
+mkdir sauvegardes   # the first time; preferably outside the repository, in a private folder
 docker compose cp postgres:/sauvegardes/. ./sauvegardes/
 docker compose cp canevif:/var/lib/canevif/visitor-link-key ./sauvegardes/
 ```
 
-La première commande écrit l’archive dans un volume, la relit en entier et donne son nom. `cp` la sort sur le poste : une sauvegarde restée dans Docker disparaît avec lui. **Ce dossier contient tout**, adresses, empreintes de mots de passe et clé des liens visiteurs comprises : en limiter l’accès et le chiffrer. La dernière commande échoue tant qu’aucun lien visiteur n’a été créé. Ne pas remplacer ces commandes par `pg_dump … > fichier` : Windows PowerShell récrit ce qu’il redirige et abîme l’archive.
+The first command writes the archive to a volume, reads it back in full and gives its name. `cp` takes it out to the computer: a backup left in Docker disappears with it. **This folder contains everything**, including email addresses, password hashes and the visitor link key: restrict access to it and encrypt it. The last command fails as long as no visitor link has been created. Do not replace these commands with `pg_dump … > file`: Windows PowerShell rewrites what it redirects and damages the archive.
 
-**Avant de restaurer, même pour changer seulement de machine** : la restauration ferme les sessions, les liens et séances de visite, les intégrations, les jetons d’API, les invitations et l’accès général par lien que contient la sauvegarde. Sans cela, ceux qui ont été retirés depuis se rouvriraient. Chacun se reconnecte, et **les liens, invitations et jetons encore utiles sont à recréer et à renvoyer** : prévenir les personnes. Les comptes, les tableaux et les personnes qui y ont déjà accès restent. La commande l’annonce en commençant et donne à la fin le nombre d’accès fermés par sorte.
+**Before restoring, even if only to change machines**: the restore closes the sessions, visitor links and visitor sessions, integrations, API tokens, invitations and general access by link that the backup contains. Otherwise, any of them removed after the backup was made would open again. Everyone signs in again, and **the links, invitations and tokens still needed must be created again and sent again**: warn people. Accounts, boards and the people who already have access to them remain. The command announces this when it starts and at the end gives the number of accesses closed, by kind.
 
-Restaurer, avec le nom donné par la sauvegarde :
+Restore, with the name given by the backup:
 
 ```bash
-docker compose cp ./sauvegardes/canevif-AAAAMMJJ-HHMMSS.dump postgres:/sauvegardes/
-docker compose exec --privileged --user 0 postgres chown 26:0 /sauvegardes/canevif-AAAAMMJJ-HHMMSS.dump   # l’archive recopiée appartient au compte du poste ou à root ; elle passe à celui de PostgreSQL
+docker compose cp ./sauvegardes/canevif-YYYYMMDD-HHMMSS.dump postgres:/sauvegardes/
+docker compose exec --privileged --user 0 postgres chown 26:0 /sauvegardes/canevif-YYYYMMDD-HHMMSS.dump   # the archive copied back belongs to the computer’s account or to root; it is handed to the PostgreSQL account
 docker compose stop canevif
-docker compose exec postgres bash /outils/restaurer.sh canevif-AAAAMMJJ-HHMMSS.dump
+docker compose exec postgres bash /outils/restaurer.sh canevif-YYYYMMDD-HHMMSS.dump
 ```
 
-**Avant de relancer Canevif**, relire ce que la sauvegarde ramène. Droits, comptes retirés, mots de passe, identités associées et SSO obligatoire reviennent à la date de l’archive : un accès retiré depuis est rouvert, un espace où le SSO est devenu obligatoire depuis ne l’exige plus. Comparer les deux bases, la seconde sous le nom affiché par la restauration :
+**Before starting Canevif again**, review what the backup brings back. Permissions, removed accounts, passwords, linked identities and required SSO return to the date of the archive: an access removed since then is open again, a workspace where SSO has become required since then no longer requires it. Compare the two databases, the second under the name shown by the restore:
 
 ```bash
 docker compose exec postgres psql canevif -c "SELECT organization_id, enforced, version FROM organization_sso_policies ORDER BY 1"
 docker compose exec postgres psql canevif_avant_… -c "SELECT organization_id, enforced, version FROM organization_sso_policies ORDER BY 1"
 ```
 
-**Remettre la clé des liens visiteurs**, sur une machine neuve par exemple. Recopiée seule, elle appartiendrait à `root` et Canevif ne pourrait pas la lire :
+**Put back the visitor link key**, on a new machine for example. Simply copied back, it would belong to `root` and Canevif could not read it:
 
 ```bash
 docker compose cp ./sauvegardes/visitor-link-key canevif:/var/lib/canevif/
@@ -215,48 +215,48 @@ docker run --rm --network none --user 0:0 --volumes-from "$(docker compose ps --
   -c 'chown 1000:0 /var/lib/canevif/visitor-link-key && chmod 600 /var/lib/canevif/visitor-link-key'
 ```
 
-Refaire les retraits et la [préparation du SSO](sso-installation.md#6-rendre-le-sso-obligatoire-pour-une-organisation) qui manquent, puis `docker compose up -d`. Sans SSO obligatoire dans l’installation, ces deux commandes répondent que la table n’existe pas.
+Remove again any access that was removed after the backup was made, redo the [SSO preparation](sso-installation.md#6-make-sso-required-for-an-organization) if it is missing, then `docker compose up -d`. Without required SSO in the installation, these two commands answer that the table does not exist.
 
-La restauration refuse une base en service. Elle remplit une base neuve, puis échange les noms : une archive abîmée ne change rien, et l’ancienne base reste sous le nom `canevif_avant_…`, affiché à la fin. La supprimer, une fois la restauration vérifiée : `docker compose exec postgres dropdb canevif_avant_…`. Pour y revenir, par exemple si Canevif refuse une archive d’une version plus récente, l’arrêter puis échanger les noms :
+The restore refuses a database in service. It fills a new database, then swaps the names: a damaged archive changes nothing, and the old database remains under the name `canevif_avant_…`, shown at the end. Delete it, once the restore has been checked: `docker compose exec postgres dropdb canevif_avant_…`. To go back to it, for example if Canevif refuses an archive from a later version, stop Canevif then swap the names:
 
 ```bash
-avant=canevif_avant_AAAAMMJJ_HHMMSS   # le nom affiché par la restauration
+avant=canevif_avant_YYYYMMDD_HHMMSS   # the name shown by the restore
 docker compose stop canevif \
   && docker compose exec postgres psql -v ON_ERROR_STOP=1 --single-transaction postgres \
     -c "ALTER DATABASE canevif RENAME TO canevif_refusee" -c "ALTER DATABASE $avant RENAME TO canevif" \
   && docker compose up -d
 ```
 
-### Sur OpenShift ou Kubernetes
+### On OpenShift or Kubernetes
 
-Les commandes sont écrites pour `oc`, dans le bon projet. Sans lui, définir d’abord, dans Bash, avec le contexte et l’espace de l’installation :
+The commands are written for `oc`, in the right project. Without it, first define, in Bash, with the installation’s context and namespace:
 
 ```bash
-oc() { kubectl --context docker-desktop --namespace canevif "$@"; }   # canevif-pods à plusieurs pods
+oc() { kubectl --context docker-desktop --namespace canevif "$@"; }   # canevif-pods with several pods
 ```
 
-Pour rendre une archive de la nuit plutôt qu’une copie faite à la main, [la sortir de son volume](plusieurs-pods.md#surveiller).
+To restore a nightly archive rather than a copy made by hand, [take it out of its volume](plusieurs-pods.md#monitor).
 
 ```bash
 umask 077
-set -o noclobber   # refuse d’écrire dans un fichier déjà là, dont les droits seraient gardés
+set -o noclobber   # refuses to write to a file that already exists, whose permissions would be kept
 oc exec canevif-postgres-0 -- pg_dump --format=custom --no-owner --no-privileges canevif > canevif.dump
 ```
 
-Ce fichier contient tout, adresses et empreintes de mots de passe comprises : le chiffrer et en limiter l’accès. Une restauration ramène aussi les droits et le SSO obligatoire à la date de l’archive : même relecture qu’avec Compose. Une archive se fait aussi chaque nuit, dans le volume `canevif-postgres-sauvegarde`. Dans un Secret d’avant ce compte, [ajouter `backup-password`](../../kubernetes/README.md#reprendre-une-installation-faite-avec-les-anciens-rendus) avant d’appliquer : sinon PostgreSQL ne redémarre pas. **Elle reste dans le cluster** : la perte du stockage emporterait la base et ses archives. La copier ailleurs, chiffrée, revient à l’exploitation ; la fréquence et la durée sont à décider par le propriétaire. Vérifier qu’elle a lieu, et en demander une tout de suite :
+This file contains everything, including email addresses and password hashes: encrypt it and restrict access to it. A restore also brings permissions and required SSO back to the date of the archive: same review as with Compose. An archive is also made every night, in the `canevif-postgres-sauvegarde` volume. In a Secret from before this account, [add `backup-password`](../../kubernetes/README.md#take-over-an-installation-made-with-the-old-renderings) before applying: otherwise PostgreSQL does not restart. **It stays in the cluster**: losing the storage would take away the database and its archives. Copying it elsewhere, encrypted, is up to operations; the frequency and retention are for the owner to decide. Check that it takes place, and request one right away:
 
 ```bash
 oc get cronjob/canevif-postgres-sauvegarde -o jsonpath='{.status.lastSuccessfulTime}{"\n"}'
-copie=sauvegarde-$(date -u +%Y%m%d-%H%M%S)   # un nom neuf : « wait » accepterait la copie d’une autre fois
+copie=sauvegarde-$(date -u +%Y%m%d-%H%M%S)   # a new name: “wait” would accept the copy from another time
 oc create job --from=cronjob/canevif-postgres-sauvegarde "$copie" \
   && oc wait --for=condition=complete "job/$copie" --timeout=10m \
-  && oc logs "job/$copie"   # « Sauvegarde vérifiée : canevif-….dump »
+  && oc logs "job/$copie"   # “Backup verified: canevif-….dump”
 ```
 
-Restaurer se fait dans une base neuve, l’ancienne restant à côté. Les liens, invitations, jetons et sessions de la sauvegarde se ferment, comme avec Compose : prévenir d’abord les personnes.
+Restoring is done in a new database, with the old one remaining alongside. The links, invitations, tokens and sessions in the backup are closed, as with Compose: warn people first.
 
 ```bash
-avant=canevif_avant_$(date -u +%Y%m%d_%H%M%S)   # un nom neuf : une seconde restauration serait sinon refusée
+avant=canevif_avant_$(date -u +%Y%m%d_%H%M%S)   # a new name: otherwise a second restore would be refused
 [ -s canevif.dump ] \
 && oc scale deployment/canevif --replicas=0 && oc rollout status deployment/canevif \
 && oc exec -i canevif-postgres-0 -- psql -v ON_ERROR_STOP=1 postgres <<'NEUVE' \
@@ -266,7 +266,7 @@ avant=canevif_avant_$(date -u +%Y%m%d_%H%M%S)   # un nom neuf : une seconde rest
 && sed -n '/^DO \$fermer/,/^SELECT/p' kubernetes/base/postgres/restaurer.sh >| fermer.sql && [ -s fermer.sql ] \
 && oc exec -i canevif-postgres-0 -- psql -v ON_ERROR_STOP=1 --username=canevif_proprietaire --single-transaction -At -f - canevif_neuve < fermer.sql \
 && oc exec -i canevif-postgres-0 -- psql -v ON_ERROR_STOP=1 --single-transaction -v avant="$avant" -f - postgres <<'ECHANGE' \
-&& rm fermer.sql && echo "Restaurée. L’ancienne base est $avant."
+&& rm fermer.sql && echo "Restored. The old database is $avant."
 DROP DATABASE IF EXISTS canevif_neuve;
 CREATE DATABASE canevif_neuve OWNER canevif_proprietaire TEMPLATE template0 ENCODING 'UTF8' LOCALE 'C';
 NEUVE
@@ -278,30 +278,30 @@ SELECT 'GRANT CONNECT ON DATABASE canevif TO canevif_sauvegarde' FROM pg_roles W
 ECHANGE
 ```
 
-Les deux bases ne s’échangent qu’une fois la nouvelle entière, ses sessions, visites, jetons et invitations fermés comme avec Compose ; leur nombre s’affiche. **Sans « Restaurée », la base d’avant est toujours en place** : relancer Canevif la sert.
+The two databases are swapped only once the new one is complete, with its sessions, visits, tokens and invitations closed as with Compose; their number is shown. **Without “Restored”, the previous database is still in place**: starting Canevif again serves it.
 
-À un pod, l’init `schema` rend ses droits au service et refait les statistiques :
+With one pod, the `schema` init container gives the service its permissions back and rebuilds the statistics:
 
 ```bash
 oc scale deployment/canevif --replicas=1
 ```
 
-À plusieurs pods, le Job `canevif-schema` s’en charge, et il ne se rejoue pas seul. Sans lui, les pods redémarrent sans fin, faute de droits :
+With several pods, the `canevif-schema` Job takes care of it, and it does not run again on its own. Without it, the pods restart endlessly, for lack of permissions:
 
 ```bash
 oc delete job/canevif-schema --ignore-not-found \
-  && oc apply -k kubernetes/chez-nous -l app.kubernetes.io/name=canevif-schema \
+  && oc apply -k kubernetes/our-site -l app.kubernetes.io/name=canevif-schema \
   && oc wait --for=condition=complete --timeout=30m job/canevif-schema \
   && oc scale deployment/canevif --replicas=2
 ```
 
-Une fois la restauration vérifiée, effacer l’ancienne base : `oc exec canevif-postgres-0 -- dropdb "$avant"`.
+Once the restore has been checked, delete the old database: `oc exec canevif-postgres-0 -- dropdb "$avant"`.
 
-La base doit appartenir à `canevif_proprietaire`, sinon les clés étrangères se vérifient sans droit de lecture. Pour revenir : arrêter Canevif et échanger les deux noms.
+The database must belong to `canevif_proprietaire`, otherwise foreign keys are checked without read permission. To go back: stop Canevif and swap the two names.
 
-## Installer une fonction facultative
+## Install an optional feature
 
-Certaines fonctions demandent des tables de plus, absentes par défaut : leur seule présence les allume. Elles s’installent Canevif arrêté, base sauvegardée, et ne s’enlèvent pas.
+Some features need additional tables, absent by default: their mere presence turns the features on. They are installed with Canevif stopped and the database backed up, and cannot be removed.
 
 ```bash
 docker compose stop canevif
@@ -309,93 +309,93 @@ docker compose run --rm --no-deps schema node server/postgres/manage.mjs migrate
 docker compose up -d
 ```
 
-Sur OpenShift, à un pod, l’étape `schema` se joue à chaque démarrage du pod, avant Canevif et avec le compte propriétaire. Changer sa commande suffit ; elle peut rester ainsi. Non essayé sur un vrai cluster.
+On OpenShift, with one pod, the `schema` step runs at each start of the pod, before Canevif and with the owner account. Changing its command is enough; it can stay that way. Not tried on a real cluster.
 
 ```bash
 oc patch deployment/canevif --type=json -p '[{"op":"replace","path":"/spec/template/spec/initContainers/0/command",
   "value":["node","server/postgres/manage.mjs","migrate","--contract","application-administration"]}]'
 ```
 
-À plusieurs pods, cette étape est le Job `canevif-schema` : y changer `command` dans votre surcouche, puis suivre la [mise à jour](plusieurs-pods.md#mettre-à-jour).
+With several pods, this step is the `canevif-schema` Job: change `command` there in your overlay, then follow the [update](plusieurs-pods.md#update).
 
-| `--contract` | Ce qu’il allume |
+| `--contract` | What it turns on |
 |---|---|
-| `workspace-administration`, `visitor-options`, `space-openings`, `application-administration` | L’[administration](administration-avancee.md) ; chacun entraîne les précédents |
-| `organization-sso` | Le registre du [SSO obligatoire](sso-installation.md#6-rendre-le-sso-obligatoire-pour-une-organisation), à préparer ensuite |
-| `sticky-reaction-counters`, `sticky-reaction-compensation`, `visitor-history-v13`, `facilitator-lock-v3` | Sur décision du propriétaire seulement |
+| `workspace-administration`, `visitor-options`, `space-openings`, `application-administration` | [Administration](administration-avancee.md); each one brings in the previous ones |
+| `organization-sso` | The [required SSO](sso-installation.md#6-make-sso-required-for-an-organization) registry, to be prepared afterwards |
+| `sticky-reaction-counters`, `sticky-reaction-compensation`, `visitor-history-v13`, `facilitator-lock-v3` | Only by decision of the owner |
 
-## Processeur nécessaire
+## Required processor
 
-PostgreSQL 16.16 vient de CentOS 10, qui demande un processeur **x86-64-v3** : Intel Core depuis 2013, AMD depuis 2015. Des Pentium et Celeron plus récents n’y répondent pas, ni une machine virtuelle qui masque AVX2. Sur un cluster, le vérifier **avant** la mise à jour, sur le nœud de la base :
+PostgreSQL 16.16 comes from CentOS 10, which requires an **x86-64-v3** processor: Intel Core since 2013, AMD since 2015. Some more recent Pentium and Celeron processors do not qualify, nor does a virtual machine that hides AVX2. On a cluster, check this **before** the update, on the database’s node:
 
 ```bash
-oc exec canevif-postgres-0 -- bash -c 'for f in avx2 bmi1 bmi2 f16c fma abm movbe; do grep -qw $f /proc/cpuinfo || echo "manque : $f"; done; echo vérifié'
+oc exec canevif-postgres-0 -- bash -c 'for f in avx2 bmi1 bmi2 f16c fma abm movbe; do grep -qw $f /proc/cpuinfo || echo "missing: $f"; done; echo verified'
 ```
 
-Si quelque chose manque, garder la version en place, ou placer la base sur un autre nœud. Sous Windows, `canevif.ps1` et `canevif-kubernetes.ps1` le vérifient avant d’arrêter la version en place, et le disent.
+If something is missing, keep the version in place, or put the database on another node. On Windows, `canevif.ps1` and `canevif-kubernetes.ps1` check this before stopping the version in place, and say so.
 
-## Quand quelque chose ne va pas
+## When something goes wrong
 
-| Message | Cause et geste |
+| Message | Cause and action |
 |---|---|
-| « Un autre Canevif sert déjà cette base » | Un second service attend 32 s, puis refuse. Après la perte brutale d’un nœud, l’ancienne session rend sa place en 25 s environ |
-| « a servi cette base pendant la coupure : celui-ci s’arrête » | Le service a perdu sa place ; il s’arrête pour repartir de zéro |
-| `database_link_lost`, réponse 503 | Liaison coupée. Le service se reconnecte seul. Une écriture coupée pendant sa confirmation n’est jamais rejouée. Sur un tableau ou en créant un tableau, la page la redemande avec le même identifiant, sans doublon ; ailleurs, vérifier avant de recommencer |
-| « a perdu des protections de son schéma » | Un déclencheur, une fonction, une clé, un contrôle, une colonne obligatoire, un index ou l’étiquette d’un contrat manque ou reste coupé, après une maintenance ou une restauration partielle. Si les noms commencent par `application_`, lancer la [réparation](administration-generale.md#commandes-de-lexploitation), qui ferme aussi les accès gardés par un compte suspendu. Sinon, restaurer une sauvegarde complète |
-| « permission denied » après une restauration | Relancer `manage.mjs migrate`, ou redémarrer le pod Canevif |
-| `CPU does not support x86-64-v3`, journal de PostgreSQL | [Processeur trop ancien](#processeur-nécessaire). Revenir à la version précédente |
-| `postgres_unfit` | Version, encodage ou classement de la base : la recréer comme ci-dessus |
+| “Another Canevif is already serving this database” | A second service waits 32 s, then refuses. After the abrupt loss of a node, the old session gives up its place in about 25 s |
+| “served this database during the interruption: this one is stopping” | The service has lost its place; it stops in order to start afresh |
+| `database_link_lost`, response 503 | Connection lost. The service reconnects on its own. A write cut off during its confirmation is never replayed. On a board or when creating a board, the page requests it again with the same identifier, without a duplicate; elsewhere, check before trying again |
+| “has lost protections of its schema” | A trigger, a function, a key, a check, a required column, an index or the tag of a contract is missing or remains disabled, after maintenance or a partial restore. If the names start with `application_`, run the [repair](administration-generale.md#operations-commands), which also closes the accesses kept by a suspended account. Otherwise, restore a complete backup |
+| “permission denied” after a restore | Run `manage.mjs migrate` again, or restart the Canevif pod |
+| `CPU does not support x86-64-v3`, PostgreSQL log | [Processor too old](#required-processor). Go back to the previous version |
+| `postgres_unfit` | Version, encoding or collation of the database: create it again as above |
 
-- **Arrêt de PostgreSQL**, pour sa mise à jour par exemple : Canevif répond 503, puis reprend seul. Avec un seul pod de base, cette coupure est inévitable.
-- **Changer un mot de passe** : modifier le Secret, redémarrer `canevif-postgres`, puis `canevif`.
-- **Certificat** : le cluster le renouvelle environ un an avant sa fin. PostgreSQL ne le relit qu’à son redémarrage : le redémarrer au moins une fois par an.
-- **Image de PostgreSQL** : l’empreinte se change dans `kubernetes/base/`, `compose.yaml` et `scripts/passage-ancien-nom.sh` ; un essai vérifie qu’elles restent égales. La surveillance quotidienne signale une image plus récente. Avant de la livrer, jouer `scripts/agent/essais/changement-postgres.mjs`, qui compare chaque table et relit chaque index. Une version majeure demande une sauvegarde puis une restauration.
-- **Copie interne des images** : depuis la 16.16, le nom est `quay.io/sclorg/postgresql-16-c10s`. Une surcouche qui remplace `postgresql-16-c9s` sous `images` ne remplace plus rien : y changer le nom.
+- **PostgreSQL stopped**, for its update for example: Canevif answers 503, then resumes on its own. With a single database pod, this interruption is unavoidable.
+- **Change a password**: edit the Secret, restart `canevif-postgres`, then `canevif`.
+- **Certificate**: the cluster renews it about one year before it ends. PostgreSQL rereads it only when it restarts: restart it at least once a year.
+- **PostgreSQL image**: the digest is changed in `kubernetes/base/`, `compose.yaml` and `scripts/passage-ancien-nom.sh`; a test checks that they remain equal. The daily monitoring reports a more recent image. Before shipping it, run `scripts/agent/essais/changement-postgres.mjs`, which compares each table and rereads each index. A major version requires a backup then a restore.
+- **Internal copy of the images**: since 16.16, the name is `quay.io/sclorg/postgresql-16-c10s`. An overlay that replaces `postgresql-16-c9s` under `images` no longer replaces anything: change the name there.
 
-## Refaire les mots de passe et le certificat
+## Remake the passwords and the certificate
 
-Les trois volumes de clés vont **ensemble** : en retirer un seul empêche Canevif ou PostgreSQL de démarrer. Les données restent. Le certificat, lui, se refait seul s’il est expiré, ou s’il a été fabriqué un jour où l’horloge avançait.
+The three key volumes go **together**: removing only one of them prevents Canevif or PostgreSQL from starting. The data stays. The certificate, for its part, is remade on its own if it has expired, or if it was made on a day when the clock was ahead.
 
 ```bash
-docker compose down   # sans -v, avec les mêmes -f qu’au démarrage
-projet=canevif        # le nom du projet, d’après « docker compose ls »
+docker compose down   # without -v, with the same -f options as at startup
+projet=canevif        # the project name, according to “docker compose ls”
 docker volume rm "${projet}_postgres-cles" "${projet}_schema-cles" "${projet}_canevif-cles"
 ```
 
-Relancer ensuite Canevif comme d’habitude. Sous Windows, dans PowerShell, puis relancer `canevif.ps1` :
+Then start Canevif again as usual. On Windows, in PowerShell, then run `canevif.ps1` again:
 
 ```powershell
 docker compose --project-name canevif-app down
 docker volume rm canevif-app_postgres-cles canevif-app_schema-cles canevif-app_canevif-cles
 ```
 
-## Changer le schéma
+## Change the schema
 
-Pour qui développe. Le schéma PostgreSQL est figé dans `server/postgres/schema/`, à partir de celui que `server/store.mjs` déclare.
+For developers. The PostgreSQL schema is fixed in `server/postgres/schema/`, from the one that `server/store.mjs` declares.
 
 ```bash
-node scripts/postgres-schema.mjs           # compare ; la suite du produit le vérifie aussi
-node scripts/postgres-schema.mjs --write   # écrit les étapes pas encore gelées
-node scripts/postgres-schema.mjs --freeze  # gèle ce qui est écrit, avant de publier la version
+node scripts/postgres-schema.mjs           # compares; the product test suite checks this too
+node scripts/postgres-schema.mjs --write   # writes the steps not yet frozen
+node scripts/postgres-schema.mjs --freeze  # freezes what is written, before publishing the version
 ```
 
-- **Le socle et les neuf contrats sont gelés** depuis le 25 décembre 2026 : leurs empreintes sont dans `server/postgres/schema/empreintes.json`. La suite du produit refuse qu’un de ces fichiers change.
-- **Pour faire évoluer le schéma** : le déclarer dans `server/store.mjs` comme avant, écrire le SQL qui y mène dans `evolutions` de `scripts/postgres-schema.mjs`, sous le nom `0002-…`, ajouter ce nom à `migrations` dans `server/postgres/frozen.mjs`, puis lancer `--write`. L’outil refuse si l’étape ne mène pas exactement au schéma déclaré.
-- **Ce que seul PostgreSQL connaît** (tables et fonctions `cv_…`) s’écrit dans le champ `service` de l’étape, comme `server/postgres/pods.sql` pour `0002-pods`.
-- **Les étapes d’après le socle se notent dans `cv_steps`**, pas dans `cv_schema` : la version précédente les ignore et sert encore la base. La colonne `needs` nomme la plus ancienne étape qu’une version doit connaître ; une étape qui ne fait qu’ajouter garde `0001-socle`.
-- Une étape ajoute des tables, des index, des déclencheurs et des colonnes, ou remplace un déclencheur. Le démarrage refuse une base dont une étape manque ou dont l’empreinte diffère.
-- **Une étape qui ne fait qu’ajouter à côté se pose pendant le service.** La nommer aussi dans `additive` de `server/postgres/frozen.mjs`. `beyondAdding` (`server/postgres/additive.mjs`) relit son texte, et un essai refuse le reste :
+- **The baseline and the nine contracts have been frozen** since 25 December 2026: their digests are in `server/postgres/schema/empreintes.json`. The product test suite refuses any change to one of these files.
+- **To evolve the schema**: declare it in `server/store.mjs` as before, write the SQL that leads to it in `evolutions` of `scripts/postgres-schema.mjs`, under the name `0002-…`, add this name to `migrations` in `server/postgres/frozen.mjs`, then run `--write`. The tool refuses if the step does not lead exactly to the declared schema.
+- **What only PostgreSQL knows** (`cv_…` tables and functions) is written in the step’s `service` field, like `server/postgres/pods.sql` for `0002-pods`.
+- **The steps after the baseline are recorded in `cv_steps`**, not in `cv_schema`: the previous version ignores them and still serves the database. The `needs` column names the oldest step that a version must know; a step that only adds keeps `0001-socle`.
+- A step adds tables, indexes, triggers and columns, or replaces a trigger. Startup refuses a database where a step is missing or whose digest differs.
+- **A step that only adds alongside is applied while the service runs.** Also name it in `additive` of `server/postgres/frozen.mjs`. `beyondAdding` (`server/postgres/additive.mjs`) rereads its text, and a test refuses the rest:
 
-| Pendant le service | À l’arrêt seulement |
+| While the service runs | Only when stopped |
 |---|---|
-| Table, suite, fonction neuves ; index et déclencheurs sur ces tables | Déclencheur sur une table existante, fonction remplacée |
-| Colonne ajoutée à une table existante, facultative ou à valeur par défaut constante | Colonne obligatoire sans défaut, défaut calculé, colonne retirée ou changée |
-| Règle sur les seules colonnes ajoutées, que leur valeur par défaut respecte : `ADD CONSTRAINT cv_0004_nom … NOT VALID`, dans le champ `after` de l’étape. Une clé vers une autre table porte `ON DELETE CASCADE` ou `SET NULL`, sur une colonne facultative sans défaut | Règle sur une colonne existante |
-| Index ordinaire de colonnes sur une table existante | Index d’unicité, ou d’une expression, sur une table existante |
+| New table, sequence, function; indexes and triggers on these tables | Trigger on an existing table, replaced function |
+| Column added to an existing table, optional or with a constant default value | Required column without a default, computed default, column removed or changed |
+| Rule on the added columns only, which their default value satisfies: `ADD CONSTRAINT cv_0004_nom … NOT VALID`, in the step’s `after` field. A key to another table carries `ON DELETE CASCADE` or `SET NULL`, on an optional column without a default | Rule on an existing column |
+| Ordinary index of columns on an existing table | Unique index, or index on an expression, on an existing table |
 
-- **Ajouter, puis retirer deux versions plus tard.** La version N ajoute la colonne et l’écrit, en gardant l’ancienne à jour. La version N+1 ne lit plus l’ancienne. La version N+2 la retire, service arrêté. Entre deux versions voisines, chacune sert ainsi la base de l’autre.
-- **Ce que l’outil ne voit pas.** L’ancienne version recopie, restaure ou recrée une ligne sans la colonne nouvelle : elle reprend alors sa valeur par défaut. La nouvelle version doit l’accepter. Prendre un nom de colonne qu’aucune table n’emploie : l’essai le vérifie, pas pour les alias des requêtes. Un index ordinaire refuse aussi une valeur de plus de 2 700 octets : ne pas indexer un texte libre.
-- **Index et règles s’achèvent après l’étape** : l’index se construit par `CREATE INDEX CONCURRENTLY`, puis la règle se valide, sans retenir une écriture. Chacun attend les transactions déjà ouvertes, une sauvegarde par exemple. Si cela échoue, `migrate` sort en erreur, l’ancienne version continue, la nouvelle refuse de démarrer ; relancer `migrate` achève le travail.
-- **Première colonne ajoutée : pas de retour vers les anciennes versions.** Celles d’avant cette règle lisent `*`, et une colonne de plus décalerait ce qu’elles lisent, un rôle compris. `migrate` refuse donc l’ajout pendant qu’elles servent, puis pose la marque `colonnes-nommees` qui les empêche de démarrer.
-- Pendant le service, `migrate` pose toutes les étapes additives demandées ou aucune, sans arrêter un pod. Il n’attend un verrou qu’une demi-seconde, puis recommence, une minute au plus. S’il manque une autre étape, il refuse avec le code 1 et rien ne change. Relancé une fois l’étape posée, il constate et finit avec le code 0.
-- `tests/postgres/run.sh <essai>` joue un essai sur un PostgreSQL jetable, avec la version 16 installée sur le poste.
+- **Add, then remove two versions later.** Version N adds the column and writes it, while keeping the old one up to date. Version N+1 no longer reads the old one. Version N+2 removes it, with the service stopped. Between two neighboring versions, each one thus serves the other’s database.
+- **What the tool does not see.** The old version copies, restores or recreates a row without the new column: it then takes its default value again. The new version must accept this. Choose a column name that no table uses: the test checks this, but not for query aliases. An ordinary index also refuses a value of more than 2,700 bytes: do not index free text.
+- **Indexes and rules are completed after the step**: the index is built by `CREATE INDEX CONCURRENTLY`, then the rule is validated, without holding back a write. Each one waits for the transactions already open, a backup for example. If this fails, `migrate` exits with an error, the old version continues, the new one refuses to start; running `migrate` again completes the work.
+- **First added column: no going back to the old versions.** Those from before this rule read `*`, and one more column would shift what they read, including a role. `migrate` therefore refuses the addition while they are serving, then sets the `colonnes-nommees` marker that prevents them from starting.
+- While the service runs, `migrate` applies all the requested additive steps or none, without stopping a pod. It waits for a lock for only half a second, then tries again, for one minute at most. If another step is missing, it refuses with code 1 and nothing changes. Run again once the step has been applied, it notes this and ends with code 0.
+- `tests/postgres/run.sh <test>` runs a test on a throwaway PostgreSQL, with version 16 installed on the computer.

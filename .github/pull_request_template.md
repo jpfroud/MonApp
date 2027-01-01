@@ -8,9 +8,9 @@
 
 ## Security, data, migrations and rollback
 
-- [ ] Applicable Definition of Done shown
-- [ ] Tests for the changed behaviour, including end-to-end when relevant
-- [ ] No unapproved weakening of tests or checks
+- [ ] Applicable DoD demonstrated
+- [ ] Tests for the modified behaviors, including E2E where relevant
+- [ ] No unapproved weakening of tests/checks
 - [ ] No secrets or real data
 - [ ] Documentation and spec updated
 

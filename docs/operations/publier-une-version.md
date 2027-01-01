@@ -1,36 +1,36 @@
-# Publier une version
+# Publish a version
 
-Réservé au propriétaire du dépôt. Aucune session ni aucun agent ne lance ce bouton.
+Reserved for the repository owner. No session and no agent presses this button.
 
-## Publier
+## Publish
 
-1. Dans le dépôt, onglet **Actions**, puis **Publier une version** dans la liste de gauche.
-2. **Run workflow**, à droite. Laisser la branche proposée, puis appuyer sur le bouton vert **Run workflow**.
-3. Quand la passe est verte, l’ouvrir : son résumé donne le lien de la page. Elle est aussi dans **Releases**, marquée « Latest ».
+1. In the repository, **Actions** tab, then **Publish a version** in the list on the left.
+2. **Run workflow**, on the right. Leave the proposed branch, then press the green **Run workflow** button.
+3. When the run is green, open it: its summary gives the link to the page. The page is also in **Releases**, marked “Latest”.
 
-Le bouton ne propose qu’une version : celle dont les contrôles sont terminés. Il reprend l’image contrôlée, relève de nouveau ses failles, puis met en ligne l’étiquette `vX.Y.Z` et ses fichiers. S’il n’y a rien à publier, il le dit et s’arrête.
+The button only offers one version: the one whose checks are finished. It takes the checked image, scans it again for vulnerabilities, then puts the `vX.Y.Z` tag and its files online. If there is nothing to publish, it says so and stops.
 
-## Si la passe est rouge
+## If the run is red
 
-Rien n’est en ligne, sauf si le message dit le contraire. Le message d’erreur est en haut de la passe.
+Nothing is online, unless the message says otherwise. The error message is at the top of the run.
 
-| Message | Que faire |
+| Message | What to do |
 |---|---|
-| Aucune version n’est prête | Rien : les contrôles de la suivante ne sont pas terminés |
-| L’étiquette existe déjà | Cette version est déjà en ligne. Rien n’a été remplacé |
-| Un brouillon existe déjà | Le supprimer dans **Releases**, puis recommencer |
-| Faille sans accord, correctif paru, accord terminé | Il faut une décision ou une nouvelle image |
-| Les résultats, la page ou l’image ne sont pas ceux du commit | La version suivante est en cours de préparation |
+| No version is ready | Nothing: the checks of the next one are not finished |
+| The tag already exists | This version is already online. Nothing was replaced |
+| A draft already exists | Delete it in **Releases**, then start again |
+| Vulnerability without approval, fix published, approval ended | A decision or a new image is needed |
+| The results, the page or the image are not those of the commit | The next version is being prepared |
 
-## Préparer la version suivante
+## Prepare the next version
 
-1. Changer `version` dans `package.json` et compléter [les nouveautés](../../CHANGELOG.md). Pousser. Toute la CI doit être verte sur ce commit.
-2. Écrire son identifiant dans `suivante`, dans `scripts/agent/bouton/version.json`, et pousser : GitHub construit l’image et la garde 90 jours. Ce que le bouton propose ne change pas.
-3. Contrôler cette image : failles, essais d’installation, de mise à jour et de retour (`scripts/agent/essais/`).
-4. Remplir [la page](publication/page.md) et [les contrôles](publication/controles.md) avec les résultats de ce commit, et inscrire son empreinte au [registre](../security/controls.md).
-5. Écrire le même identifiant dans `publiee`, et pousser. Le bouton propose alors cette version.
+1. Change `version` in `package.json` and complete [what’s new](../../CHANGELOG.md). Push. All of CI must be green on this commit.
+2. Write its identifier in `suivante`, in `scripts/agent/bouton/version.json`, and push: GitHub builds the image and keeps it for 90 days. What the button offers does not change.
+3. Check this image: vulnerabilities, and installation, update and rollback trials (`scripts/agent/essais/`).
+4. Fill in [the page](publication/page.md) and [the checks](publication/controles.md) with the results of this commit, and enter its digest in the [register](../security/controls.md).
+5. Write the same identifier in `publiee`, and push. The button then offers this version.
 
-## À savoir
+## Good to know
 
-- GitHub ne laisse le bouton poser l’étiquette sur le commit exact que si ses flux d’automatisation sont ceux de la branche par défaut ([règle de GitHub](https://docs.github.com/en/rest/releases/releases#create-a-release)). Sinon, elle se pose sur cette branche, et la page donne le lien du code exact.
-- Le bouton exécute les scripts de la branche par défaut au moment du clic. Qui peut écrire sur cette branche peut donc changer ce qu’il publie.
+- GitHub only lets the button put the tag on the exact commit if its workflows are those of the default branch ([GitHub’s rule](https://docs.github.com/en/rest/releases/releases#create-a-release)). Otherwise, the tag goes on that branch, and the page gives the link to the exact code.
+- The button runs the scripts of the default branch as they are at the time of the click. Anyone who can write to that branch can therefore change what it publishes.

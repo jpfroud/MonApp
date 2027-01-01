@@ -1,6 +1,6 @@
 # Messages des programmes : ancien texte, nouveau texte
 
-Depuis la 1.0.12, un programme qui ne peut parler qu’une langue parle anglais ([règle](langues.md#une-seule-langue-possible)). Cette page dit ce qu’est devenu chaque message, pour corriger un guide ou retrouver une ancienne capture.
+Depuis la 1.0.12, un programme qui ne peut parler qu’une langue parle anglais ([règle](langues.md#one-language-only-programs)). Cette page dit ce qu’est devenu chaque message, pour corriger un guide ou retrouver une ancienne capture.
 
 Ce que les programmes demandent au clavier accepte les deux langues : `YES` ou `OUI`, `ERASE` ou `EFFACER`, `OLD` ou `ANCIENNE`, `NEW` ou `NOUVELLE`. Rien d’autre ne change de nom : fichiers, dossiers de copie, volumes, ressources Kubernetes et variables gardent le leur.
 

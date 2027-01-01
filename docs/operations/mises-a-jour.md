@@ -1,71 +1,71 @@
-# Mises à jour et surveillance
+# Updates and monitoring
 
-Rien de planifié ne tourne avant que la v3 soit dans la branche de référence, et rien ne se fusionne avant que celle-ci soit protégée : [réglages GitHub](reglages-github.md). Choix et raisons : [ADR 0009](../adr/0009-mises-a-jour-et-surveillance.md).
+Nothing scheduled runs until v3 is in the default branch, and nothing merges until that branch is protected: [GitHub settings](reglages-github.md). Choices and reasons: [ADR 0009](../adr/0009-mises-a-jour-et-surveillance.md).
 
-## Ce qui tourne
+## What runs
 
-| Quand | Quoi | Où |
+| When | What | Where |
 |---|---|---|
-| Chaque PR | Tous les contrôles, résumés par `CI Success` | `product.yml` |
-| Chaque jour | Failles et retards, même sans commit | `surveillance.yml` |
-| Le samedi | Passe complète : trois navigateurs, serveur, Kubernetes, Windows | `product.yml` |
-| Le dimanche, et à chaque entrée dans `main` | Analyse plus profonde du code, sans blocage, résultats privés dans l’onglet **Security** | `codeql.yml` |
-| Le lundi | Mises à jour proposées par Dependabot | `dependabot.yml` |
-| Après chaque CI verte d’une PR de Dependabot | Fusion des correctifs | `fusion-correctifs.yml` |
+| Every PR | All the checks, summed up by `CI Success` | `product.yml` |
+| Every day | Vulnerabilities and outdated versions, even without a commit | `surveillance.yml` |
+| On Saturdays | Full CI run: three browsers, server, Kubernetes, Windows | `product.yml` |
+| On Sundays, and each time something enters `main` | Deeper code analysis, non-blocking, with private results in the **Security** tab | `codeql.yml` |
+| On Mondays | Updates proposed by Dependabot | `dependabot.yml` |
+| After each green CI run of a Dependabot PR | Merging of patches | `fusion-correctifs.yml` |
 
-GitHub arrête les flux planifiés d’un dépôt public resté 60 jours sans activité. Ils se relancent dans l’onglet **Actions**.
+GitHub stops the scheduled workflows of a public repository after 60 days without activity. They can be restarted in the **Actions** tab.
 
-L’heure d’un réveil n’est pas garantie : GitHub le retarde, parfois le saute, quand ses serveurs sont chargés ([documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)). Le 27 décembre 2026, les trois réveils du jour sont partis avec six à sept heures de retard ; celui de la surveillance, prévu à 3 h 41 UTC, à 10 h 41. Avant de le dire perdu, attendre la fin de la journée.
+The time of a scheduled run is not guaranteed: GitHub delays it, and sometimes skips it, when its servers are busy ([documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)). On 27 December 2026, the day’s three runs started six to seven hours late; the monitoring run, scheduled for 3:41 UTC, started at 10:41. Before calling a run lost, wait until the end of the day.
 
-## Ce qui se fusionne seul
+## What merges on its own
 
-Uniquement des correctifs npm (x.y.**Z**) venus de Dependabot, publiés depuis au moins sept jours, quand **toute** la CI est verte sur leur commit exact et que la branche n’a pas avancé.
+Only npm patches (x.y.**Z**) from Dependabot, published at least seven days ago, when **all** of CI is green on their exact commit and the branch has not moved.
 
-| Reste à une personne | Pourquoi |
+| Left to a person | Why |
 |---|---|
-| Mineures et majeures, même cachées dans un groupe | Elles peuvent changer un comportement |
-| Tout ce que le serveur exécute (`jose`, `openid-client`, `@peculiar/x509`, `reflect-metadata`, `pg`, `ws`, `fflate`), `livekit-client`, et tout ce dont ils dépendent | Connexion, chiffrement, base de données, liaisons en direct, appels |
-| Outils d’essai et de construction : `@playwright/test`, `@axe-core/playwright`, `typescript`, `vite`, `@vitejs/plugin-react` | Ils jugent ou fabriquent ce qui est livré |
-| Images Docker, flux GitHub, Semgrep | Ce qui s’exécute, ou ce qui contrôle |
-| Tout cas douteux ou illisible | Pas de fusion sans certitude |
+| Minor and major versions, even hidden in a group | They can change a behavior |
+| Everything the server runs (`jose`, `openid-client`, `@peculiar/x509`, `reflect-metadata`, `pg`, `ws`, `fflate`), `livekit-client`, and everything they depend on | Sign-in, encryption, database, live connections, calls |
+| Test and build tools: `@playwright/test`, `@axe-core/playwright`, `typescript`, `vite`, `@vitejs/plugin-react` | They judge or make what is shipped |
+| Docker images, GitHub workflows, Semgrep | What runs, or what checks |
+| Any doubtful or unreadable case | No merge without certainty |
 
-Restent donc automatiques les paquets de la page et leurs types : React, PDF, icônes.
+So what remains automatic is the page’s packages and their types: React, PDF, icons.
 
-Un correctif entre dans `main`. Une version se publie depuis `codex/canevif-suite-v3` : y reporter `main` avant d’en préparer une.
+A patch enters `main`. A version is published from `codex/canevif-suite-v3`: bring `main` into it before preparing one.
 
-Après une fusion automatique, `THIRD-PARTY-NOTICES.txt` garde les anciens numéros jusqu’à la prochaine mise à jour des mentions ; l’image, elle, le refait à chaque construction.
+After an automatic merge, `THIRD-PARTY-NOTICES.txt` keeps the old version numbers until the notices are next updated; the image, however, regenerates it at every build.
 
-Délai avant de proposer une version neuve : 7 jours pour un correctif, 14 pour une mineure, 30 pour une majeure, 3 pour une image. Un correctif de sécurité est proposé sans délai ; s’il a moins de sept jours, une personne le fusionne.
+Delay before a new version is proposed: 7 days for a patch, 14 for a minor version, 30 for a major version, 3 for an image. A security fix is proposed without delay; if it is less than seven days old, a person merges it.
 
-Les PR de Dependabot passent la CI l’une après l’autre : chacune prend plus d’une heure, et ensemble elles bloquaient le travail d’une personne. **Un correctif de sécurité attend donc son tour.** S’il presse : **Actions**, **Canevif product checks**, annuler les passes de Dependabot qui le précèdent, puis les relancer après.
+Dependabot’s PRs go through CI one after the other: each takes more than an hour, and together they were blocking a person’s work. **A security fix therefore waits its turn.** If it is urgent: **Actions**, **Canevif product checks**, cancel the Dependabot runs ahead of it, then rerun them afterwards.
 
-Dependabot ne propose pas ce qui n’est pas à prendre maintenant. Chaque refus porte sa raison et une date dans `dependabot.yml` ; la date passée, le ticket de surveillance le rappelle. Une faille corrigée d’un paquet npm reste proposée.
+Dependabot does not propose what should not be taken now. Each refusal has its reason and a date in `dependabot.yml`; once the date has passed, the monitoring issue brings it up again. A fixed vulnerability in an npm package is still proposed.
 
-| Écarté | Jusqu’au | Pourquoi |
+| Set aside | Until | Why |
 |---|---|---|
-| `livekit-client` et l’image LiveKit | 31 janvier 2027 | À changer ensemble, après la tâche T103. Les failles du relais restent lues chaque jour |
-| Mineures de `lucide-react` | 31 mars 2027 | Presque une par semaine, qui redessine des icônes sans rien corriger |
-| Majeure de Node dans les images | 31 octobre 2027 | Se décide avec `engines` de `package.json` |
+| `livekit-client` and the LiveKit image | 31 January 2027 | To be changed together, after task T103. The relay’s vulnerabilities are still read every day |
+| Minor versions of `lucide-react` | 31 March 2027 | Almost one a week, which redraws icons without fixing anything |
+| Major version of Node in the images | 31 October 2027 | Decided together with `engines` in `package.json` |
 
-La liste des paquets réservés est dans `scripts/ci/correctifs.mjs`. Pour savoir pourquoi une PR attend : **Actions**, **Fusion automatique des correctifs**, dernière passe. **Pour tout arrêter** : au même endroit, menu **…**, **Disable workflow**.
+The list of reserved packages is in `scripts/ci/correctifs.mjs`. To find out why a PR is waiting: **Actions**, **Automatic merge of patches**, latest run. **To stop everything**: in the same place, **…** menu, **Disable workflow**.
 
-## Le ticket de surveillance
+## The monitoring issue
 
-Un seul ticket, tenu par `github-actions`. Il s’ouvre à la première alerte, se met à jour chaque jour, et se ferme quand tous les contrôles ont été joués sans rien trouver. Un commentaire prévient s’il y a du nouveau.
+A single issue, kept by `github-actions`. It opens at the first alert, is updated every day, and closes when all the checks have run without finding anything. A comment gives notice when there is something new.
 
-- Seules les failles **hautes et critiques** y sont. Les autres sont comptées dans la passe.
-- « Contrôle interne » : un défaut possible dans le code de Canevif, ou un secret possible. Le ticket est public et n’en dit pas plus. Une session retrouve le détail avec `scripts/ci/semgrep.sh` et `scripts/agent/secrets.sh --tout` ; un vrai secret se révoque d’abord.
-- « Déjà étudiées » : failles du système de la base lues une par une par un agent, sans chemin trouvé à travers Canevif ([lot 87](../../specs/018-experience-mural/lots/87-postgresql-16-16.md), liste dans `scripts/ci/failles-etudiees.json`). **Ce n’est pas un accord** : sans lui, elles gardent le ticket ouvert. Une autre version du paquet ou un correctif paru les remet parmi les alertes ordinaires.
-- **Contrôle non joué** : rien ne prouve que tout va bien. Relancer la passe, puis en chercher la cause.
-- Une faille acceptée disparaît du ticket jusqu’à la date de son accord, pour la version et l’image exactes. Aujourd’hui : EXC-06 pour les versions 1.0.x, EXC-07 pour 17 failles de l’image PostgreSQL livrée avec elles, EXC-08 et EXC-09 pour deux de plus dans `vim`, EXC-10 pour une de plus dans `sqlite` ; EXC-11, pour la même dans Node, n’écarte aucune alerte, et EXC-02 pour les versions d’essai d’avant. L’image reconstruite est couverte quand `package.json` porte une version 1.0.x ; le relais ne l’est jamais ([registre](../security/controls.md#exceptions)).
+- Only **high and critical** vulnerabilities are in it. The others are counted in the run.
+- “Internal check”: a possible defect in Canevif’s code, or a possible secret. The issue is public and says no more about it. A session finds the details with `scripts/ci/semgrep.sh` and `scripts/agent/secrets.sh --tout`; a real secret is revoked first.
+- “Already studied”: vulnerabilities in the database’s system, read one by one by an agent, with no path found through Canevif ([batch 87](../../specs/018-experience-mural/lots/87-postgresql-16-16.md), list in `scripts/ci/failles-etudiees.json`). **This is not an approval**: without one, they keep the issue open. Another version of the package, or a published fix, puts them back among the ordinary alerts.
+- **Check not run**: nothing proves that all is well. Rerun the workflow, then look for the cause.
+- An accepted vulnerability disappears from the issue until the date of its approval, for the exact version and image. Today: EXC-06 for versions 1.0.x, EXC-07 for 17 vulnerabilities in the PostgreSQL image shipped with them, EXC-08 and EXC-09 for two more in `vim`, EXC-10 for one more in `sqlite`; EXC-11, for the same one in Node, sets no alert aside, and EXC-02 for the earlier trial versions. The rebuilt image is covered when `package.json` has a 1.0.x version; the relay never is ([register](../security/controls.md#exceptions)).
 
-| Contrôle | Ce qu’il lit | Ce qu’il ne voit pas |
+| Check | What it reads | What it does not see |
 |---|---|---|
-| Dépendances | Tout le verrou, dépendances des dépendances comprises | |
-| Secrets | Tout l’historique | |
-| Analyse du code | `server` et `src`, avec Semgrep | |
-| Image reconstruite, dernière version publiée, relais d’appels | Système, paquets et programme Node de l’image exacte | |
-| Base de données | Les images écrites dans `compose.yaml` et `kubernetes/base` : PostgreSQL avec OSV, le système avec Grype, et si une image plus récente existe | |
-| Outils de la CI | Retard de Gitleaks, Trivy, pnpm et Node | |
+| Dependencies | The whole lockfile, including dependencies of dependencies | |
+| Secrets | The whole history | |
+| Code analysis | `server` and `src`, with Semgrep | |
+| Rebuilt image, latest published version, call relay | System, packages and Node program of the exact image | |
+| Database | The images written in `compose.yaml` and `kubernetes/base`: PostgreSQL with OSV, the system with Grype, and whether a more recent image exists | |
+| CI tools | How far behind Gitleaks, Trivy, pnpm and Node are | |
 
-Rejouer un contrôle : `node scripts/ci/surveillance.mjs <contrôle> releve.json`. État des réglages : `node scripts/ci/reglages.mjs`.
+Rerun a check: `node scripts/ci/surveillance.mjs <contrôle> releve.json`. State of the settings: `node scripts/ci/reglages.mjs`.

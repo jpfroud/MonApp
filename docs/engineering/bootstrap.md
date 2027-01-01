@@ -1,33 +1,33 @@
-# Installation et validation de l'environnement
+# Installing and validating the environment
 
-**Application multi-profils :** lire `docs/engineering/active-profile.md` et `starter.project.json`. Les adaptations explicites du profil actif prévalent sur les exigences Entreprise non pertinentes ; les contrôles de sécurité minimaux et les approbations restent obligatoires. Pour Codex, suivre `docs/engineering/codex.md` pour les installations, skills et revues ; ne pas exécuter les instructions Claude littéralement.
+**Multi-profile application:** read `docs/engineering/active-profile.md` and `starter.project.json`. The explicit adaptations of the active profile prevail over Enterprise requirements that are not relevant; the minimum security controls and the approvals remain mandatory. For Codex, follow `docs/engineering/codex.md` for installations, skills and reviews; do not execute the Claude instructions literally.
 
-Ce document est une procédure exécutable par l'agent avec approbation, pas un script qui exécute à l'aveugle du code téléchargé. Les commandes de référence ont été vérifiées dans les docs officielles le 26/11/2026 ; relire les docs de la version retenue avant toute exécution.
+This document is a procedure the agent can execute with approval, not a script that blindly runs downloaded code. The reference commands were checked in the official docs on 26 November 2026; read the docs of the chosen version again before any execution.
 
-## A. Diagnostic
+## A. Diagnosis
 
-- Python >= 3.11, Git, Node.js sur PATH, Bun compatible GStack (la doc actuelle recommande 1.4.2+), uv, Claude Code à jour ; selon l'OS, Git Bash/WSL ou outils natifs. GStack required nécessite Node sur tous les OS. La doc GStack indique que le comportement fail-closed de son hook en cas d'échec est pris en charge à partir de Claude Code 2.1.295 ; vérifier les versions actuelles et les hooks réellement supportés.
-- Vérifier `claude --version`, `git --version`, `node --version`, `bun --version`, `uv --version`, `python3 --version`. Exécuter `scripts/preflight.py`.
-- Examiner les configurations locales/globales sans afficher de secrets. Pour un projet existant, ne jamais initialiser en écrasant des modifications ; sauvegarde/commit préalable approuvé. Vérifier règles de confidentialité et permissions. Ne pas installer via `sudo` ou pipe curl→shell sans contrôle explicite.
+- Python >= 3.11, Git, Node.js on PATH, a Bun version compatible with GStack (the current doc recommends 1.4.2+), uv, Claude Code up to date; depending on the OS, Git Bash/WSL or native tools. GStack required needs Node on every OS. The GStack doc states that the fail-closed behavior of its hook on failure is supported from Claude Code 2.1.295 onward; check the current versions and the hooks actually supported.
+- Check `claude --version`, `git --version`, `node --version`, `bun --version`, `uv --version`, `python3 --version`. Run `scripts/preflight.py`.
+- Examine the local/global configurations without displaying secrets. For an existing project, never initialize by overwriting changes; an approved backup/commit comes first. Check confidentiality rules and permissions. Do not install through `sudo` or a curl→shell pipe without explicit checking.
 
-## B. GStack (global + required au niveau du projet)
+## B. GStack (global + required at project level)
 
-Référence https://github.com/garrytan/gstack/blob/main/docs/install.md et README officiel. Le chemin canonique ci-dessous est celui de l'installation standard. Pour une configuration personnalisée, utiliser le chemin détecté/documenté.
+Reference https://github.com/garrytan/gstack/blob/main/docs/install.md and official README. The canonical path below is that of the standard installation. For a custom configuration, use the detected/documented path.
 
-1. Sélectionner une release stable officielle (tag + SHA vérifié), examiner le script `setup`, les dépendances et hooks. Ne pas réutiliser une installation inconnue ; si déjà installée, identifier la version et vérifier l'intégrité et les autres projets affectés. Les commandes ci-dessous sont pour un shell POSIX.
+1. Select an official stable release (tag + verified SHA), examine the `setup` script, the dependencies and hooks. Do not reuse an unknown installation; if already installed, identify the version and check its integrity and the other projects affected. The commands below are for a POSIX shell.
 
 ```bash
-# Remplacer TAG_VERIFIE par le vrai tag stable avant exécution.
+# Replace TAG_VERIFIE with the real stable tag before execution.
 git clone --branch TAG_VERIFIE --single-branch --depth 1 https://github.com/garrytan/gstack.git "$HOME/.claude/skills/gstack"
 git -C "$HOME/.claude/skills/gstack" rev-parse HEAD
 (cd "$HOME/.claude/skills/gstack" && ./setup --team)
-# Depuis la racine d'un dépôt Git :
+# From the root of a Git repository:
 "$HOME/.claude/skills/gstack/bin/gstack-team-init" required
 ```
 
-Ne pas cloner par-dessus un dossier existant. La procédure officielle team mode configure un auto-update du canal stable ; ce comportement est global, pas un verrouillage permanent du tag initial. Pour le profil Entreprise, préférer un cycle de mise à jour de l'outillage revu par l'équipe ; confirmer avec l'utilisateur si le mode stable auto-update est autorisé. Si non, choisir le mécanisme d'opt-out pris en charge par la version installée, sans neutraliser le hook required ni le routeur ; ne pas inventer de flag. Si aucune configuration ne satisfait les exigences, signaler le blocage avant de développer. Conserver les versions/références effectives au bootstrap et après mises à jour.
+Do not clone over an existing folder. The official team mode procedure configures an auto-update from the stable channel; this behavior is global, not a permanent lock on the initial tag. For the Enterprise profile, prefer a tooling update cycle reviewed by the team; confirm with the user whether stable auto-update mode is authorized. If not, choose the opt-out mechanism supported by the installed version, without neutralizing the required hook or the router; do not invent a flag. If no configuration meets the requirements, report the blocker before developing. Keep the actual versions/references at bootstrap and after updates.
 
-2. Avec accord pour ces réglages utilisateur, utiliser les clés documentées :
+2. With agreement for these user settings, use the documented keys:
 
 ```bash
 "$HOME/.claude/skills/gstack/bin/gstack-config" set telemetry off
@@ -36,31 +36,31 @@ Ne pas cloner par-dessus un dossier existant. La procédure officielle team mode
 (cd "$HOME/.claude/skills/gstack" && ./setup --status)
 ```
 
-Le mode core limite l'auto-invocation au cœur de GStack lorsqu'il cohabite avec d'autres packs ; les autres skills sont invoqués explicitement selon AGENTS.md. Garder le routage, les contrats de skills et le garde-fou commandes destructives activés. Examiner les autres flux réseau et réglages facultatifs selon `docs/privacy.md`. Ne pas activer l'accès navigateur personnel, gbrain partagé, télémétrie ou cross-project learnings. Ne pas accepter les réglages globaux sans regarder leur effet sur d'autres dépôts.
+Core mode limits auto-invocation to the core of GStack when it coexists with other packs; the other skills are invoked explicitly according to AGENTS.md. Keep the routing, the skill contracts and the destructive-command guardrail enabled. Examine the other network flows and optional settings according to `docs/privacy.md`. Do not enable personal browser access, shared gbrain, telemetry or cross-project learnings. Do not accept global settings without looking at their effect on other repositories.
 
-3. Vérifier le diff de `.claude/`, `CLAUDE.md`, `AGENTS.md` et config globale (sans exposer le contenu privé). Conserver l'import `@AGENTS.md`, le hook enterprise-context, les hooks officiels, les règles de permissions. Ne pas ajouter un deuxième routeur GStack maison. Si l'outil team-init a remplacé un fichier, fusionner les entrées JSON sans écraser les autres handlers. Utiliser le hook `check-gstack` réellement généré (nom/extension selon version) et sa configuration officielle.
+3. Check the diff of `.claude/`, `CLAUDE.md`, `AGENTS.md` and the global config (without exposing private content). Keep the `@AGENTS.md` import, the enterprise-context hook, the official hooks and the permission rules. Do not add a second, homemade GStack router. If the team-init tool has replaced a file, merge the JSON entries without overwriting the other handlers. Use the `check-gstack` hook actually generated (name/extension depending on version) and its official configuration.
 
-## C. Spec Kit (spécifications versionnées)
+## C. Spec Kit (versioned specifications)
 
-Références https://github.github.com/spec-kit/installation.html et https://github.github.com/spec-kit/integrations/claude.html. Installer la version stable officielle choisie et enregistrer sa provenance. Exemple documenté :
+References https://github.github.com/spec-kit/installation.html and https://github.github.com/spec-kit/integrations/claude.html. Install the chosen official stable version and record its provenance. Documented example:
 
 ```bash
-# Remplacer vX.Y.Z par la release stable officielle choisie.
+# Replace vX.Y.Z with the chosen official stable release.
 uv tool install specify-cli --from 'git+https://github.com/github/spec-kit.git@vX.Y.Z'
 specify version
-# Dans le dépôt du starter, après backup/commit et revue des options :
+# In the starter repository, after backup/commit and review of the options:
 specify init --here --force --non-interactive --integration claude --integration-options="--events false"
 ```
 
-Si `specify` existe, ne pas le réinstaller automatiquement ; contrôler version et provenance. `--force` signifie fusion dans un dossier non vide : uniquement après sauvegarde et vérification du diff. La désactivation des événements d'intégration est volontaire pour éviter les dispatchs parallèles ; garder les skills modèle-invocables pour orchestrer le cycle automatiquement. Ne pas activer d'extensions supplémentaires à l'aveugle. Vérifier les skills `.claude/skills/speckit-*`, leur contenu et les règles de résolution de feature active (`.specify/feature.json` ou mécanisme de la version). Ne pas supposer que changer de branche suffit. L'agent doit invoquer réellement la constitution Spec Kit à partir de `constitution.md` ; la relire, vérifier qu'elle reflète le profil Entreprise et qu'elle ne génère pas une deuxième politique divergente.
+If `specify` exists, do not reinstall it automatically; check version and provenance. `--force` means merging into a non-empty folder: only after a backup and a check of the diff. Disabling the integration events is deliberate, to avoid parallel dispatches; keep the skills model-invocable to orchestrate the cycle automatically. Do not enable additional extensions blindly. Check the `.claude/skills/speckit-*` skills, their content and the rules for resolving the active feature (`.specify/feature.json` or the version’s mechanism). Do not assume that changing branch is enough. The agent must actually invoke the Spec Kit constitution from `constitution.md`; read it again, check that it reflects the Enterprise profile and that it does not generate a second, diverging policy.
 
-## D. Preuves et test d'intégration dans Claude
+## D. Evidence and integration test in Claude
 
-Redémarrer une session si nécessaire. Utiliser `/memory`, `/hooks`, `/permissions` et le catalogue de skills ; si un nom change, mettre à jour la carte dans AGENTS.md sans inventer un alias. Exécuter le contrôle Python et le test de hook local. Vérifier dans un dépôt/compte de test, sans données client :
+Restart a session if necessary. Use `/memory`, `/hooks`, `/permissions` and the skill catalog; if a name changes, update the map in AGENTS.md without inventing an alias. Run the Python check and the local hook test. Check in a test repository/account, without customer data:
 
-- Tester le diagnostic sur un bug fictif, `office-hours` sur un prompt de cadrage, `review` sur une demande de revue et Spec Kit sur une demande explicite de spécification. Vérifier que les questions simples suivent l’exception prévue. Enregistrer les résultats dans le plan en cours et garder ces exercices hors des spécifications métier.
-- le hook contextuel injecte son rappel ; le routeur officiel injecte son conseil ; vérifier effectivement l'appel Skill. Le hook required bloque les appels de skills lorsque l'installation manque, **pas l'ensemble des écritures**. Tester l'absence dans un environnement isolé selon le fonctionnement réel ; ne pas déplacer l'installation globale de travail. Vérifier que l'échec du hook ne passe pas silencieusement. La CI/les droits distants restent la barrière de livraison.
-- accès aux fichiers secrets refusé par les outils de fichier ; vérifier que le shell et le sandbox ne permettent pas un accès non voulu. Les règles Read ne sont pas une frontière contre toutes les lectures shell ; isoler le workspace, ne pas monter les secrets et activer sandbox/permissions appropriés à l'OS et aux règles de l'entreprise.
-- un `ship` ne pousse/merge/déploie pas sans accord ; vérifier la configuration et utiliser des simulations locales non destructives. Ne pas invoquer un skill potentiellement déployant pour un test non autorisé.
+- Test the diagnosis on a fictitious bug, `office-hours` on a scoping prompt, `review` on a review request and Spec Kit on an explicit specification request. Check that simple questions follow the planned exception. Record the results in the current plan and keep these exercises out of the business specifications.
+- the contextual hook injects its reminder; the official router injects its advice; check that the Skill call actually happens. The required hook blocks skill calls when the installation is missing, **not all writes**. Test the absence in an isolated environment according to how it actually works; do not move the global working installation. Check that a hook failure does not pass silently. CI/remote permissions remain the delivery barrier.
+- access to secret files refused by the file tools; check that the shell and the sandbox do not allow unwanted access. Read rules are not a boundary against all shell reads; isolate the workspace, do not mount secrets, and enable the sandbox/permissions suited to the OS and the company’s rules.
+- a `ship` does not push/merge/deploy without agreement; check the configuration and use non-destructive local simulations. Do not invoke a skill that may deploy for an unauthorized test.
 
-Renseigner `starter.project.json`. Une fois le bootstrap prêt, attendre la description du produit. Aucun choix de métier, aucun pipeline prod ni aucun dépôt distant créé automatiquement.
+Fill in `starter.project.json`. Once the bootstrap is ready, wait for the product description. No business choice, no prod pipeline and no remote repository created automatically.

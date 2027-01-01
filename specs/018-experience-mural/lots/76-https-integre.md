@@ -12,7 +12,7 @@
 
 ## Résultat
 
-- `CANEVIF_HTTPS=1` ouvre Canevif en HTTPS sur son port habituel. Sans ce réglage, rien n’est chargé ni écrit. Réglages et entretien : [runbook](../../../docs/operations/runbook.md#service-partagé-sur-docker-ou-openshift).
+- `CANEVIF_HTTPS=1` ouvre Canevif en HTTPS sur son port habituel. Sans ce réglage, rien n’est chargé ni écrit. Réglages et entretien : [runbook](../../../docs/operations/runbook.md#shared-service-on-docker-or-openshift).
 - `server/https.mjs` tient le certificat : fabriqué pour l’adresse publique, un an environ, renouvelé seul à 30 jours de sa fin, sans couper personne. Clé et certificat sont dans un seul fichier privé du volume. Un certificat fourni est relu quand il change.
 - L’installation Windows n’a plus qu’un conteneur et ne télécharge rien. `-PreparerHttps` a disparu. Compose fait de même avec `compose.https.yaml`.
 - Une installation faite avec Caddy est reprise à la même adresse, sans se reconnecter. L’ancien serveur et son volume restent pour `-Retour`.

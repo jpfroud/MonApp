@@ -1,23 +1,23 @@
-# Politique sécurité et confidentialité
+# Security and privacy policy
 
-**Application multi-profils :** lire `docs/engineering/active-profile.md` et `starter.project.json`. Les adaptations explicites du profil actif prévalent sur les exigences Entreprise non pertinentes ; les contrôles de sécurité minimaux et les approbations restent obligatoires. Pour Codex, suivre `docs/engineering/codex.md` pour les installations, skills et revues ; ne pas exécuter les instructions Claude littéralement.
+**Multi-profile application:** read `docs/engineering/active-profile.md` and `starter.project.json`. The explicit adaptations of the active profile take precedence over Enterprise requirements that are not relevant; the minimum security controls and the approvals remain mandatory. For Codex, follow `docs/engineering/codex.md` for installations, skills and reviews; do not carry out the Claude instructions literally.
 
-Cible initiale web Entreprise : OWASP ASVS niveau 2, ajustée au threat model (niveau supérieur si nécessaire). NIST SSDF pour le cycle de vie, SLSA pour la supply chain. Ne pas revendiquer une certification. Définir réglementation, juridiction, DPA, classification, conservation et résidence des données avec le responsable ; ce kit ne tranche aucune obligation légale spécifique.
+Initial target for an Enterprise web application: OWASP ASVS level 2, adjusted to the threat model (higher level if necessary). NIST SSDF for the life cycle, SLSA for the supply chain. Do not claim a certification. Define regulations, jurisdiction, DPA, classification, retention and data residency with the person responsible; this kit does not settle any specific legal obligation.
 
-## Agent et données
+## Agent and data
 
-Utiliser uniquement des données synthétiques en développement, démos et tests. Le code, tickets, documents, dumps, photos, logs, captures et métadonnées peuvent être confidentiels. Ne transmettre au fournisseur IA que ce que le client autorise ; configurer la rétention et les options appropriées. Désactiver télémétrie facultative, partage de mémoire interprojets, connecteurs inutiles et intégrations externes non autorisées. Délimiter workspace et réseaux. Jamais de jeton de prod, mot de passe, clé, fichier .env réel, kubeconfig ou session navigateur réelle à disposition de l'agent. Les règles Read du starter aident contre les erreurs mais ne remplacent pas l'isolation et le sandbox du shell. L'agent ne lit pas de secret pour « vérifier » sa valeur ; valider par présence/configuration sans divulgation.
+Use only synthetic data in development, demos and tests. Code, tickets, documents, dumps, photos, logs, screenshots and metadata can be confidential. Send the AI provider only what the client authorizes; configure retention and the appropriate options. Turn off optional telemetry, memory sharing between projects, unnecessary connectors and unauthorized external integrations. Set boundaries for workspaces and networks. Never make a production token, password, key, real .env file, kubeconfig or real browser session available to the agent. The starter’s Read rules help against mistakes but do not replace isolation and the shell sandbox. The agent does not read a secret to “verify” its value; validate by presence/configuration without disclosure.
 
-## Produit
+## Product
 
-- Authentification via système éprouvé et adapté ; éviter crypto/auth artisanale. MFA/SSO, expiration, révocation et session selon risque.
-- Contrôler toutes les actions côté serveur par rôle, objet, périmètre et contexte ; tests négatifs d'accès direct, escalade, changement d'identifiant, séparation tenant seulement si le produit en a besoin. Les filtres UI ne sont pas des autorisations.
-- Validation/sanitization des entrées, requêtes paramétrées, encodage sortie, CSRF/CORS/CSP adaptés, protection SSRF, upload avec limites/scan, rate limiting, TLS, secrets hors dépôt et logs. Utiliser defaults sûrs.
-- Intégrations : comptes dédiés/scopes réduits, signatures webhooks si applicable, idempotence, retries bornés, gestion erreurs, rotation secrets, pas de transfert non autorisé. Traitement des données et journaux minimal.
-- Intégrité métier : transactions, contraintes, concurrence, idempotence et audit des opérations sensibles. Export, rétention et effacement définis avant données réelles. Les journaux d'audit sont protégés contre modification et accès indu.
+- Authentication through a proven and suitable system; avoid homemade crypto/auth. MFA/SSO, expiration, revocation and session according to risk.
+- Check all actions on the server side by role, object, scope and context; negative tests for direct access, escalation, changed identifiers, and tenant separation only if the product needs it. UI filters are not authorizations.
+- Input validation/sanitization, parameterized queries, output encoding, suitable CSRF/CORS/CSP, SSRF protection, uploads with limits/scan, rate limiting, TLS, secrets kept out of the repository and logs. Use safe defaults.
+- Integrations: dedicated accounts/reduced scopes, webhook signatures if applicable, idempotence, bounded retries, error handling, secret rotation, no unauthorized transfer. Minimal data processing and logs.
+- Business integrity: transactions, constraints, concurrency, idempotence and audit of sensitive operations. Export, retention and erasure defined before real data. Audit logs are protected against modification and undue access.
 
-## Gestion des vulnérabilités
+## Vulnerability management
 
-Utiliser le registre `controls.md` pour objectifs, outils, preuves, portée et exceptions. SCA sur dépendances directes et transitives, SAST, secrets, scan artefact/runtime, DAST en environnement autorisé, tests droits et invariants, SBOM. Critiques/élevées non acceptées bloquent la promotion ; modérées triées selon exploitabilité/exposition. Même sans correctif, décision explicite, mesures compensatoires et échéance. Ne pas utiliser `ignore-unfixed` comme mécanisme global de disparition des alertes.
+Use the `controls.md` register for objectives, tools, evidence, scope and exceptions. SCA on direct and transitive dependencies, SAST, secrets, artifact/runtime scan, DAST in an authorized environment, permission and invariant tests, SBOM. Critical/high vulnerabilities that are not accepted block promotion; moderate ones are triaged according to exploitability/exposure. Even without a fix: explicit decision, compensating measures and due date. Do not use `ignore-unfixed` as a global mechanism to make alerts disappear.
 
-Définir le responsable et les délais de correction avant prod. Scanner périodiquement ce qui est déployé et déclencher une PR/rebuild/qualification de sécurité. Une alerte n'est résolue que lorsque le correctif ou une mitigation approuvée est effectivement appliqué sur les instances concernées. En cas de secret exposé, révocation/rotation immédiate et procédure d'incident ; supprimer le texte d'un commit ne suffit pas.
+Define the person responsible and the time allowed for fixes before production. Periodically scan what is deployed and trigger a PR/rebuild/security qualification. An alert is resolved only when the fix or an approved mitigation is actually applied on the instances concerned. If a secret is exposed, immediate revocation/rotation and incident procedure; removing the text from a commit is not enough.

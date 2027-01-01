@@ -31,7 +31,7 @@ Demande du propriétaire : 45 000 personnes à l’État de Genève, un nombre d
 | Fichiers de la nouvelle version demandés sans cookie de pod | 1 648 fois 404 sur 4 121 : **le cookie est nécessaire** |
 | Port 4174 | Ouvert entre pods Canevif, fermé aux autres pods du même espace et d’un autre |
 | Deux retraits de pod demandés ensemble | Le second refusé |
-| Un pod sur PostgreSQL | À l’aise à 750 personnes, saturé avant 1 500 : [mesures](../../../docs/operations/capacite.md#un-pod-sur-postgresql) |
+| Un pod sur PostgreSQL | À l’aise à 750 personnes, saturé avant 1 500 : [mesures](../../../docs/operations/capacite.md#one-pod-on-postgresql) |
 | Avis de nouvelle version | Quatre parcours sous Chromium, Firefox et WebKit ; vu à 1440 et 390 px |
 
 Dans ces mises à jour, **chaque pod avait sa propre base** : deux Canevif ne partagent pas encore la même. Les en-têtes, le cookie et le direct ne passaient par aucun routeur.
@@ -63,7 +63,7 @@ Dans ces mises à jour, **chaque pod avait sa propre base** : deux Canevif ne pa
 | Sauvegarde de nuit d’office | La laisser à demander | Aucune n’était planifiée. Elle ajoute un volume de 20 Gio | `--without-backup` |
 | Elle a son compte, en lecture seule. **Modifiable**, choix du pilotage | Le compte propriétaire | PostgreSQL a un rôle prévu pour cela, `pg_read_all_data`. Demande un troisième mot de passe dans le Secret | `openshift/postgres/comptes.sh` |
 | Archives gardées 14 jours, et toujours les trois dernières. **Modifiable** | Plus, ou moins | Deux semaines pour s’apercevoir d’une erreur | `--backup-days` |
-| Copie hors du cluster écrite dans le guide, laissée à l’exploitant. **Modifiable** | L’automatiser | Le lieu et la clé de chiffrement dépendent de l’organisation | [Guide](../../../docs/operations/plusieurs-pods.md#surveiller) |
+| Copie hors du cluster écrite dans le guide, laissée à l’exploitant. **Modifiable** | L’automatiser | Le lieu et la clé de chiffrement dépendent de l’organisation | [Guide](../../../docs/operations/plusieurs-pods.md#monitor) |
 | Répartition préférée, pas exigée | L’exiger | Un petit cluster bloquerait la mise à jour | `whenUnsatisfiable` |
 | L’avis n’apparaît qu’après deux relevés concordants, en 10 à 24 min | Un message par le direct | Pendant une mise à jour, les deux versions répondent tour à tour | `src/new-release.ts` |
 | `--affinite-reglee` à écrire sur Kubernetes | Un cookie `nginx` d’office | Chaque contrôleur a le sien ; un oubli donne des pages vides | L’option |

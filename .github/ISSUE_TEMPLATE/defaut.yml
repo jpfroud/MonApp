@@ -28,7 +28,7 @@ body:
     id: installation
     attributes:
       label: Setup / Installation
-      options: [Docker Compose, Windows avec Docker / with Docker, Windows avec Kubernetes / with Kubernetes, Kubernetes, OpenShift, Développement / Development, Je ne sais pas / I do not know]
+      options: [Docker Compose, Windows with Docker / avec Docker, Windows with Kubernetes / avec Kubernetes, Kubernetes, OpenShift, Development / Développement, I do not know / Je ne sais pas]
     validations:
       required: true
   - type: input

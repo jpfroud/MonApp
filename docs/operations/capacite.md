@@ -1,12 +1,12 @@
-# Ce qu’une instance supporte
+# What an instance can handle
 
-Mesures du 23 décembre 2026. **Elles ne valent pas mesure sur l’OpenShift du propriétaire** : conteneur de session, 4 processeurs Intel Xeon à 2,30 GHz, 16 Gio, Node 24.24, disque local dont `fsync` prend 0,16 ms (médiane). Le serveur, le poste de mesure et la base partagent cette machine. Aucun réseau ni routeur entre eux.
+Measurements of 23 December 2026. **They do not count as a measurement on the owner’s OpenShift**: session container, 4 Intel Xeon processors at 2.30 GHz, 16 GiB, Node 24.24, local disk whose `fsync` takes 0.16 ms (median). The server, the measuring client and the database share this machine. No network or router between them.
 
-> Mesuré sur SQLite, que Canevif n’emploie plus. Sur PostgreSQL, une confirmation à 120 éditeurs prend 0,1 à 0,2 s ([détail](postgresql.md)) ; les personnes connectées en même temps sont [remesurées plus bas](#un-pod-sur-postgresql), le reste est à mesurer.
+> Measured on SQLite, which Canevif no longer uses. On PostgreSQL, a confirmation with 120 editors takes 0.1 to 0.2 s ([details](postgresql.md)); the number of people connected at the same time is [measured again below](#one-pod-on-postgresql), the rest is still to be measured.
 
-## Rejouer
+## Run it again
 
-`tests/postgres/with.sh bash` ouvre un terminal avec un PostgreSQL jetable, où `/tmp/organisation` désigne une base :
+`tests/postgres/with.sh bash` opens a terminal with a throwaway PostgreSQL, where `/tmp/organisation` refers to a database:
 
 ```bash
 node scripts/organization-fixture.mjs --database /tmp/organisation --accounts 45000 --boards 200000
@@ -14,122 +14,122 @@ node scripts/load-organization.mjs --database /tmp/organisation --repeats 6
 node scripts/load-organization-live.mjs --database /tmp/organisation --people 1000,2000,4000
 ```
 
-La base est inventée. Les mesures y ajoutent des sessions et des écritures : ne jamais viser une base réelle. Une vraie base garde beaucoup plus d’écritures par tableau ; celle-ci n’en garde qu’une, avec huit notes par tableau.
+The database is made up. The measurements add sessions and writes to it: never target a real database. A real database keeps many more writes per board; this one keeps only one, with eight sticky notes per board.
 
-## Lectures, avant correction
+## Reads, before the fix
 
-Durée médiane, puis pire attente d’une autre personne au même moment. Le serveur n’a qu’un fil : une lecture lente retarde tout le monde.
+Median duration, then worst wait of another person at the same moment. The server has only one thread: a slow read delays everyone.
 
-| Lecture | 5 000 comptes, 20 000 tableaux | 45 000 comptes, 200 000 tableaux |
+| Read | 5,000 accounts, 20,000 boards | 45,000 accounts, 200,000 boards |
 |---|---|---|
-| Accueil, liste des tableaux (compte le plus chargé) | 5 ms · 6 ms | 5 ms · 5 ms |
-| Ouvrir un tableau de huit notes | 3 ms · 4 ms | 3 ms · 4 ms |
-| Partager, choisir une personne | 2 ms · 4 ms | 2 ms · 3 ms |
-| Administration, membres d’un espace | 4 ms · 4 ms | 5 ms · 7 ms |
-| **Recherche, mot courant** | 23 à 48 ms · 49 ms | **426 à 581 ms · 749 ms** |
-| **Recherche, début de mot** | 23 à 46 ms · 48 ms | **321 à 611 ms · 631 ms** |
-| Recherche, mot absent | 2 ms · 2 ms | 1 à 3 ms · 3 ms |
-| **Annuaire, première page de 100 comptes** | 8 ms · 8 ms | **119 ms · 122 ms** |
-| **Annuaire, dernière page** | 11 ms · 11 ms | **188 ms · 214 ms** |
-| **Annuaire, retrouver une adresse** | 8 ms · 6 ms | **135 ms · 142 ms** |
+| Home, list of boards (busiest account) | 5 ms · 6 ms | 5 ms · 5 ms |
+| Open a board with eight sticky notes | 3 ms · 4 ms | 3 ms · 4 ms |
+| Share, choose a person | 2 ms · 4 ms | 2 ms · 3 ms |
+| Administration, members of a workspace | 4 ms · 4 ms | 5 ms · 7 ms |
+| **Search, common word** | 23 to 48 ms · 49 ms | **426 to 581 ms · 749 ms** |
+| **Search, start of a word** | 23 to 46 ms · 48 ms | **321 to 611 ms · 631 ms** |
+| Search, word not found | 2 ms · 2 ms | 1 to 3 ms · 3 ms |
+| **Directory, first page of 100 accounts** | 8 ms · 8 ms | **119 ms · 122 ms** |
+| **Directory, last page** | 11 ms · 11 ms | **188 ms · 214 ms** |
+| **Directory, find an email address** | 8 ms · 6 ms | **135 ms · 142 ms** |
 
-Démarrage : 0,2 s et 0,7 s. Base : 283 Mio et 2,1 Gio.
+Startup: 0.2 s and 0.7 s. Database: 283 MiB and 2.1 GiB.
 
-### Après correction, même machine, même base
+### After the fix, same machine, same database
 
-| Lecture | 5 000 comptes | 45 000 comptes |
+| Read | 5,000 accounts | 45,000 accounts |
 |---|---|---|
-| Recherche, mot courant | 5 à 6 ms · 7 ms | 20 à 32 ms · 32 ms |
-| Recherche, deux mots courants | 5 à 6 ms · 6 ms | 24 à 34 ms · 36 ms |
-| Annuaire, première et dernière page | 3 ms · 4 ms | 6 à 8 ms · 9 ms |
-| Annuaire, retrouver une adresse | 1 ms · 2 ms | 1 ms · 1 ms |
+| Search, common word | 5 to 6 ms · 7 ms | 20 to 32 ms · 32 ms |
+| Search, two common words | 5 to 6 ms · 6 ms | 24 to 34 ms · 36 ms |
+| Directory, first and last page | 3 ms · 4 ms | 6 to 8 ms · 9 ms |
+| Directory, find an email address | 1 ms · 2 ms | 1 ms · 1 ms |
 
-La recherche filtre d’abord sur les documents de la personne. Un compte qui aurait accès à 180 000 textes, cas extrême, attend 0,12 s au lieu de 0,04 s.
+Search first filters on the person’s documents. An account with access to 180,000 texts, an extreme case, waits 0.12 s instead of 0.04 s.
 
-## Annuaire et connexions du matin
+## Directory and morning sign-ins
 
-Base de 45 000 comptes, limites de trafic actives. « Autres » : attente p95, puis maximale, d’une autre personne pendant l’étape.
+Database of 45,000 accounts, traffic limits active. “Others”: p95 wait, then maximum wait, of another person during the step.
 
-| Étape | Rythme | Autres |
+| Step | Rate | Others |
 |---|---|---|
-| Import de 2 000 comptes, huit demandes à la fois | 1 000 comptes/s | 12 ms · 36 ms |
-| Relance complète des mêmes comptes | 4 600/s | 5 ms · 12 ms |
-| 100 groupes de 60 personnes, huit demandes à la fois | 280/s | **135 ms · 191 ms** |
-| Groupe de 2 000 personnes, une demande à la fois | 18/s | 57 ms · 62 ms |
-| 500 connexions SSO avec l’accueil, vingt à la fois | 114/s | 62 ms · 85 ms |
+| Import of 2,000 accounts, eight requests at a time | 1,000 accounts/s | 12 ms · 36 ms |
+| Complete rerun of the same accounts | 4,600/s | 5 ms · 12 ms |
+| 100 groups of 60 people, eight requests at a time | 280/s | **135 ms · 191 ms** |
+| Group of 2,000 people, one request at a time | 18/s | 57 ms · 62 ms |
+| 500 SSO sign-ins with the home page, twenty at a time | 114/s | 62 ms · 85 ms |
 
-Les 500 connexions prévues en cinq minutes tiennent donc largement. Le fournisseur d’essai signe dans le processus du serveur : un vrai fournisseur le décharge, mais ajoute son propre délai.
+The 500 sign-ins expected in five minutes therefore fit easily. The test provider signs in the server’s process: a real provider takes that load off it, but adds its own delay.
 
-**Limite de trafic.** Une adresse réseau peut commencer 510 connexions SSO en cinq minutes (60 auparavant). Le mot de passe local garde ses limites : 500 essais par adresse réseau et 12 par compte. L’association d’un compte local au SSO reste à 60. Derrière le routeur OpenShift, sans `TRUSTED_PROXY_IPS`, toute l’organisation compte pour une seule adresse : régler ce paramètre. Au plus 1 024 connexions peuvent attendre le fournisseur en même temps, pour toute l’installation : une adresse seule ne peut pas remplir ces places, deux adresses hostiles le peuvent en deux fenêtres.
+**Traffic limit.** One network address can start 510 SSO sign-ins in five minutes (60 previously). The local password keeps its limits: 500 attempts per network address and 12 per account. Linking a local account to SSO stays at 60. Behind the OpenShift router, without `CANEVIF_TRUSTED_PROXY_IPS`, the whole organization counts as a single address: set this parameter. At most 1,024 sign-ins can wait for the provider at the same time, for the whole installation: a single address cannot fill these slots, two hostile addresses can do so in two windows.
 
-## Personnes connectées en même temps
+## People connected at the same time
 
-Tableaux différents, cinq personnes par tableau, base de 45 000 comptes, 12 s par palier. « Confirmation » : délai entre l’envoi d’un geste et sa confirmation durable (p95).
+Different boards, five people per board, database of 45,000 accounts, 12 s per level. “Confirmation”: time between sending an action and its durable confirmation (p95).
 
-| Profil | Personnes | Écritures/s | Confirmation p95 | Autre lecture p95 | Processeur | Mémoire |
+| Profile | People | Writes/s | Confirmation p95 | Other read p95 | Processor | Memory |
 |---|---|---|---|---|---|---|
-| Ordinaire | 1 000 | 200 | 14 ms | 12 ms | 0,42 | 214 Mio |
-| Ordinaire | 2 000 | 400 | 126 ms | 416 ms | 0,78 | 289 Mio |
-| Ordinaire | 4 000 | 800 | 161 ms | 707 ms | 0,91 | 354 Mio |
-| Ordinaire | 6 000 | 1 200 demandées | **4 429 ms** | 15 170 ms | 0,86 | 446 Mio |
-| Soutenu | 250 | 500 | 12 ms | 10 ms | 0,58 | 195 Mio |
-| Soutenu | 500 | 1 000 | 185 ms | 413 ms | 0,86 | 206 Mio |
-| Soutenu | 1 000 | 2 000 demandées | **5 938 ms** | 14 542 ms | 0,87 | 264 Mio |
+| Ordinary | 1,000 | 200 | 14 ms | 12 ms | 0.42 | 214 MiB |
+| Ordinary | 2,000 | 400 | 126 ms | 416 ms | 0.78 | 289 MiB |
+| Ordinary | 4,000 | 800 | 161 ms | 707 ms | 0.91 | 354 MiB |
+| Ordinary | 6,000 | 1,200 requested | **4,429 ms** | 15,170 ms | 0.86 | 446 MiB |
+| Sustained | 250 | 500 | 12 ms | 10 ms | 0.58 | 195 MiB |
+| Sustained | 500 | 1,000 | 185 ms | 413 ms | 0.86 | 206 MiB |
+| Sustained | 1,000 | 2,000 requested | **5,938 ms** | 14,542 ms | 0.87 | 264 MiB |
 
-- **Ordinaire**, hypothèse à confirmer : une écriture toutes les cinq secondes et deux positions de curseur par seconde, par personne connectée.
-- **Soutenu** : deux écritures et dix positions par seconde sans pause, le rythme de `scripts/load.mjs`.
+- **Ordinary**, an assumption to be confirmed: one write every five seconds and two cursor positions per second, per connected person.
+- **Sustained**: two writes and ten positions per second without a pause, the rate of `scripts/load.mjs`.
 
-Une instance sature vers **1 000 écritures par seconde**, toutes personnes confondues. Au profil ordinaire, elle est à l’aise à 1 000 personnes connectées ; les autres lectures attendent déjà 0,4 s à 2 000 ; elle s’effondre entre 4 000 et 6 000. Un seul fil est occupé : un deuxième processeur n’y change presque rien. Un disque plus lent abaisse ce plafond.
+An instance saturates at around **1,000 writes per second**, all people combined. With the ordinary profile, it is comfortable at 1,000 connected people; other reads already wait 0.4 s at 2,000; it collapses between 4,000 and 6,000. Only one thread is busy: a second processor changes almost nothing. A slower disk lowers this ceiling.
 
-**Au-delà de 1 000 à 2 000 personnes connectées en même temps, une seule instance ne suffit plus**, selon l’usage ordinaire supposé ici. Ce qu’il faut alors relève du [service à plusieurs pods](../../specs/018-experience-mural/lots/44-plusieurs-pods.md). Avant de retenir un chiffre pour l’OpenShift, rejouer ces mesures sur son stockage : le temps d’écriture du disque compte autant que le processeur.
+**Beyond 1,000 to 2,000 people connected at the same time, a single instance is no longer enough**, according to the ordinary usage assumed here. What is then needed comes under [service on several pods](../../specs/018-experience-mural/lots/44-plusieurs-pods.md). Before settling on a figure for OpenShift, run these measurements again on its storage: the disk’s write time counts as much as the processor.
 
-## Un pod sur PostgreSQL
+## One pod on PostgreSQL
 
-Mesuré le 25 décembre 2026 : un seul Canevif avec trois postes, profil « ordinaire », quatre cœurs partagés entre Canevif, PostgreSQL et le banc. Une passe courte par palier : des ordres de grandeur, pas une capacité garantie.
+Measured on 25 December 2026: a single Canevif with three desks, “ordinary” profile, four cores shared between Canevif, PostgreSQL and the test bench. One short run per level: orders of magnitude, not a guaranteed capacity.
 
-| Personnes | Confirmation p95 | Autre lecture p95 | Processeur | Mémoire |
+| People | Confirmation p95 | Other read p95 | Processor | Memory |
 |---|---|---|---|---|
-| 500 | 18 ms | 13 ms | 0,43 | 324 Mio |
-| 750 | 25 ms | 20 ms | 0,53 | 384 Mio |
-| 1 000 | 128 ms | 101 ms | 0,60 | 446 Mio |
-| 1 500 | **2 264 ms** | 10 654 ms | 0,56 | 452 Mio, 98 demandes sans réponse |
+| 500 | 18 ms | 13 ms | 0.43 | 324 MiB |
+| 750 | 25 ms | 20 ms | 0.53 | 384 MiB |
+| 1,000 | 128 ms | 101 ms | 0.60 | 446 MiB |
+| 1,500 | **2,264 ms** | 10,654 ms | 0.56 | 452 MiB, 98 requests without a response |
 
-Un pod est à l’aise jusqu’à 750 personnes environ et sature entre 1 000 et 1 500. **Débordé, il ne consomme pas plus** : il attend sa base. C’est pourquoi l’ajout de pods se déclenche à 0,4 cœur, et non à une part élevée d’un cœur. [Dimensionnement](plusieurs-pods.md#dimensionnement-en-service)
+A pod is comfortable up to about 750 people and saturates between 1,000 and 1,500. **When overloaded, it does not consume more**: it waits for its database. This is why adding pods is triggered at 0.4 core, and not at a high share of a core. [Sizing](plusieurs-pods.md#sizing-in-service)
 
-## Plusieurs pods sur PostgreSQL
+## Several pods on PostgreSQL
 
-Mesuré le 25 décembre 2026, avec 3 000 comptes, 6 000 tableaux, cinq personnes par tableau et le même profil « ordinaire ». **Quatre cœurs portent tout** : les pods, PostgreSQL et le banc. Une passe de 12 s par palier : des ordres de grandeur.
+Measured on 25 December 2026, with 3,000 accounts, 6,000 boards, five people per board and the same “ordinary” profile. **Four cores carry everything**: the pods, PostgreSQL and the test bench. One 12 s run per level: orders of magnitude.
 
-| Pods | Personnes | Écritures/s | Confirmation médiane · p95 | Autre lecture p95 | Cœurs pris sur 4 |
+| Pods | People | Writes/s | Confirmation median · p95 | Other read p95 | Cores used out of 4 |
 |---|---|---|---|---|---|
-| 1 | 750 | 150 | 11 · 32 ms | 25 ms | 1,2 |
-| 1 | 1 000 | 200 | 16 à 199 · 115 à 454 ms | 82 à 1 613 ms | 1,3 |
-| 1 | 1 500 | 300 demandées | **1 449 · 4 161 ms** | 13 117 ms, 381 écritures sans réponse | 1,3 |
-| 2 | 1 000 | 200 | 23 · 82 ms | 27 ms | 2,3 |
-| 2 | 1 500 | 300 | 253 · 850 ms | 141 ms | 2,4 |
-| 4 | 1 000 | 200 | 13 · 50 ms | 21 ms | 2,7 |
-| 4 | 1 500 | 300 | 29 · 141 ms | 32 ms | 3,3 |
-| 4 | 2 000 | 400 | 90 · 379 ms | 84 ms | **3,7** |
-| 8 | 1 000 | 200 | 9 · 29 ms | 11 ms | 2,9 |
-| 8 | 2 000 | 400 | 163 · 474 ms | 185 ms | **4,0** |
+| 1 | 750 | 150 | 11 · 32 ms | 25 ms | 1.2 |
+| 1 | 1,000 | 200 | 16 to 199 · 115 to 454 ms | 82 to 1,613 ms | 1.3 |
+| 1 | 1,500 | 300 requested | **1,449 · 4,161 ms** | 13,117 ms, 381 writes without a response | 1.3 |
+| 2 | 1,000 | 200 | 23 · 82 ms | 27 ms | 2.3 |
+| 2 | 1,500 | 300 | 253 · 850 ms | 141 ms | 2.4 |
+| 4 | 1,000 | 200 | 13 · 50 ms | 21 ms | 2.7 |
+| 4 | 1,500 | 300 | 29 · 141 ms | 32 ms | 3.3 |
+| 4 | 2,000 | 400 | 90 · 379 ms | 84 ms | **3.7** |
+| 8 | 1,000 | 200 | 9 · 29 ms | 11 ms | 2.9 |
+| 8 | 2,000 | 400 | 163 · 474 ms | 185 ms | **4.0** |
 
-**Ce qui est mesuré.**
+**What is measured.**
 
-- Compter **500 personnes à l’aise par pod**, 750 au plus. À 1 000 sur un seul pod, le résultat change d’une passe à l’autre.
-- À 1 500 personnes, un pod s’effondre ; deux enregistrent tout, avec lenteur ; quatre suivent. À 4 et 8 pods, c’est cette machine qui manque de cœurs, pas Canevif : 8 pods ne font pas mieux que 4 à 2 000 personnes.
-- PostgreSQL prend environ 0,45 cœur à 200 écritures par seconde et 0,6 à 300, soit 2 ms par écriture. Le disque d’essai est en mémoire : un vrai disque est plus lent.
-- Quand un pod est nettement plus chargé, il cède un tableau toutes les 10 s : ses pages se reconnectent et renvoient ce qui attendait. Le banc compte ces fermetures ; il a vu jusqu’à 35 pages sur 2 000, sans reconnexion de sa part.
+- Count on **500 people comfortably per pod**, 750 at most. At 1,000 on a single pod, the result changes from one run to the next.
+- At 1,500 people, one pod collapses; two save everything, slowly; four keep up. At 4 and 8 pods, it is this machine that lacks cores, not Canevif: 8 pods do no better than 4 at 2,000 people.
+- PostgreSQL takes about 0.45 core at 200 writes per second and 0.6 at 300, that is 2 ms per write. The test disk is in memory: a real disk is slower.
+- When a pod is clearly busier, it hands over one board every 10 s: its pages reconnect and resend what was waiting. The test bench counts these closures; it saw up to 35 pages out of 2,000, without reconnecting them itself.
 
-**Ce qui est extrapolé, jamais mesuré.** 11 pods, le plus que l’on puisse servir aujourd’hui en gardant de quoi mettre à jour, porteraient environ **5 500 personnes en même temps**, soit 1 100 écritures par seconde. Il faudrait à peu près onze fois 0,6 cœur pour Canevif et deux à trois cœurs pour PostgreSQL, sur un disque qui suit. Pour 45 000 personnes, cela suffit si une sur huit est connectée au même moment. **À vérifier sur le cluster**, avec de vrais usages.
+**What is extrapolated, never measured.** 11 pods, the most that can be served today while keeping room to update, would carry about **5,500 people at the same time**, that is 1,100 writes per second. This would take roughly eleven times 0.6 core for Canevif and two to three cores for PostgreSQL, on a disk that keeps up. For 45,000 people, this is enough if one in eight is connected at the same moment. **To be checked on the cluster**, with real usage.
 
-### Combien de pods
+### How many pods
 
-Le schéma en admet 64. **Canevif s’arrête à 16**, mise à jour comprise, tant que l’exploitation ne règle pas `CANEVIF_PODS_MAX` : 5 restent libres pour une mise à jour, donc 11 servent au plus, 10 dans le réglage fourni. Les épreuves et mesures vont jusqu’à 8 pods complets ; à 20, seules l’entrée des pods, leur bail et une écriture ont été essayés.
+The schema allows 64. **Canevif stops at 16**, updates included, as long as operations do not set `CANEVIF_PODS_MAX`: 5 remain free for an update, so 11 serve at most, 10 in the setting provided. The trials and measurements go up to 8 complete pods; at 20, only the entry of the pods, their lease and one write were tried.
 
-| Pods | Connexions à PostgreSQL au pire | Demandes à vide |
+| Pods | Connections to PostgreSQL at worst | Requests when idle |
 |---|---|---|
-| 16 | 256, 250 réglées pour 15 pods au plus ensemble | environ 75 petites demandes par seconde |
-| 32 | 512 | environ 150 |
-| 64 | 1 024 : un regroupeur de connexions devient nécessaire | environ 290 |
+| 16 | 256, 250 set for 15 pods at most together | about 75 small requests per second |
+| 32 | 512 | about 150 |
+| 64 | 1,024: a connection pooler becomes necessary | about 290 |
 
-À vide, un pod fait 4,5 à 5,5 petites demandes par seconde, mesuré à 4 puis à 20 pods : un pod de plus ne fait pas travailler les autres. **Ce sont les connexions qui limitent**, puis PostgreSQL lui-même, seul à écrire. [Relever la limite](plusieurs-pods.md#servir-plus-de-11-pods).
+When idle, a pod makes 4.5 to 5.5 small requests per second, measured at 4 then at 20 pods: one more pod does not make the others work. **Connections are the limit**, then PostgreSQL itself, the only one that writes. [Raise the limit](plusieurs-pods.md#serve-more-than-11-pods).

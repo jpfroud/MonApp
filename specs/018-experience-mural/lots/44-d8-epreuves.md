@@ -1,6 +1,6 @@
 # Lot 44, étape D8 · Épreuves à plusieurs pods
 
-[Étape D](44-d-plusieurs-pods.md) · [Mode d’emploi](../../../docs/operations/plusieurs-pods.md) · [Capacité](../../../docs/operations/capacite.md#plusieurs-pods-sur-postgresql)
+[Étape D](44-d-plusieurs-pods.md) · [Mode d’emploi](../../../docs/operations/plusieurs-pods.md) · [Capacité](../../../docs/operations/capacite.md#several-pods-on-postgresql)
 
 **Canevif peut servir à plusieurs pods, si l’exploitation le choisit.** Un seul pod reste le réglage par défaut. Les épreuves sont passées sur un Kubernetes jetable, jamais sur OpenShift : avant la production, il faut une recette sur le vrai cluster et l’accord d’une personne sur les [risques TM-081 à TM-089](../../../docs/security/threat-model.md).
 

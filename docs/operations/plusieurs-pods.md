@@ -1,145 +1,145 @@
-# Plusieurs pods et mises à jour sans coupure
+# Several pods and updates without interruption
 
-> **Un seul pod reste la règle.** Plusieurs, c’est un choix de l’exploitation : une autre surcouche, des clés communes, une base plus grande. Les épreuves sont passées sur un Kubernetes jetable, **jamais sur un vrai OpenShift ni avec de vraies personnes** : [ce qui est prouvé, et ce qui ne l’est pas](../../specs/018-experience-mural/lots/44-d8-epreuves.md). Commencer par un essai.
+> **A single pod remains the rule.** Several is a choice made by operations: another overlay, shared keys, a larger database. The trials were passed on a throwaway Kubernetes, **never on a real OpenShift or with real people**: [what is proven, and what is not](../../specs/018-experience-mural/lots/44-d8-epreuves.md). Start with a trial.
 
-Choisir plusieurs pods pour mettre à jour sans arrêter le service, pour continuer quand un pod tombe, ou au-delà de 750 personnes en même temps. Ne pas les choisir avec les **appels de groupe** : Canevif refuse alors de démarrer.
+Choose several pods to update without stopping the service, to continue when a pod goes down, or beyond 750 people at the same time. Do not choose them with **group calls**: Canevif then refuses to start.
 
-| | Un pod | Plusieurs pods |
+| | One pod | Several pods |
 |---|---|---|
-| Surcouche | `openshift`, `docker-desktop` ou la base | La même, suivie de `-plusieurs-pods` |
-| Mise à jour | `Recreate` : l’ancien s’arrête, puis le nouveau démarre | Un pod de plus, puis un de moins, jamais moins que prévu |
-| Nombre de pods | 1 | De 2 à 10, réglé par la charge |
-| Volume de l’application | Un, pour la clé des liens visiteurs | Aucun |
+| Overlay | `openshift`, `docker-desktop` or the base | The same one, followed by `-plusieurs-pods` |
+| Update | `Recreate`: the old one stops, then the new one starts | One more pod, then one fewer, never fewer than planned |
+| Number of pods | 1 | From 2 to 10, set by the load |
+| Application volume | One, for the visitor link key | None |
 
-## Sur un Kubernetes sans OpenShift
+## On a Kubernetes without OpenShift
 
-[Installer](../../kubernetes/README.md#un-autre-kubernetes). Les pods passent la norme `restricted` de Kubernetes.
+[Install](../../kubernetes/README.md#another-kubernetes). The pods pass the Kubernetes `restricted` standard.
 
-### Ce que l’Ingress doit faire
+### What the Ingress must do
 
-Aucun réglage ne vaut pour tous les contrôleurs : les donner en annotations de l’Ingress `canevif`, par un patch.
+No setting applies to all controllers: give them as annotations of the `canevif` Ingress, through a patch.
 
-| Besoin | Sinon |
+| Need | Otherwise |
 |---|---|
-| Garder le `Host` public | Canevif refuse la demande |
-| WebSocket, et 310 s d’inactivité au moins sans réponse | Le direct se coupe et reprend sans cesse |
-| Corps de demande aussi grand que les fichiers acceptés | Un import ou une image échoue en 413 |
-| Retirer `Forwarded` et `X-Real-IP`, **remplacer** `X-Forwarded-For` par l’adresse du client | Canevif ignore ces en-têtes : toute l’organisation compte pour une seule adresse dans les limites d’essais. Ajouter à la suite, sans remplacer, a le même effet |
-| À plusieurs pods : un cookie qui garde le navigateur sur son pod | Pendant une mise à jour, une page s’ouvre vide : l’ancien pod ne connaît pas les fichiers de la nouvelle version |
+| Keep the public `Host` | Canevif refuses the request |
+| WebSocket, and at least 310 s of inactivity without a response | Live updates are cut off and resume constantly |
+| Request body as large as the accepted files | An import or an image fails with 413 |
+| Remove `Forwarded` and `X-Real-IP`, **replace** `X-Forwarded-For` with the client’s address | Canevif ignores these headers: the whole organization counts as a single address in the attempt limits. Appending, without replacing, has the same effect |
+| With several pods: a cookie that keeps the browser on its pod | During an update, a page opens empty: the old pod does not know the files of the new version |
 
-Les adresses du contrôleur se déclarent dans `CANEVIF_TRUSTED_PROXY_IPS`, une par une ; un contrôleur dont les pods changent d’adresse demande d’y revenir. `nginx`, par exemple, ajoute `X-Real-IP` d’office : à retirer dans sa configuration.
+The controller’s addresses are declared in `CANEVIF_TRUSTED_PROXY_IPS`, one by one; a controller whose pods change address means coming back to this. `nginx`, for example, adds `X-Real-IP` by default: remove it in its configuration.
 
-La Route d’OpenShift pose ce cookie elle-même. Sans elle, vérifier qu’il est en place **avant** de passer à plusieurs pods : rien ne le contrôle à votre place. Un navigateur qui bloque les cookies tiers n’a pas cette garantie pour un tableau intégré dans une autre page.
+The OpenShift Route sets this cookie itself. Without the Route, check that the cookie is in place **before** moving to several pods: nothing checks it for you. A browser that blocks third-party cookies does not have this guarantee for a board embedded in another page.
 
-## Passer à plusieurs pods
+## Move to several pods
 
-### Préparer une fois
+### Prepare once
 
-Les clés communes vont dans le Secret `canevif-cles`. `current`, 64 chiffres hexadécimaux, est obligatoire ; le Job d’installation la crée. Une installation qui passe d’un à plusieurs pods y met aussi `visitor-link-key`, la clé de son volume `canevif-data` : sans elle, les liens visiteurs déjà envoyés s’ouvrent toujours, mais leur adresse ne se réaffiche plus. [Détail et changement de clé](postgresql.md#les-clés-communes).
+The shared keys go into the `canevif-cles` Secret. `current`, 64 hexadecimal digits, is required; the installation Job creates it. An installation that moves from one to several pods also puts `visitor-link-key` there, the key from its `canevif-data` volume: without it, visitor links already sent still open, but their address can no longer be shown again. [Details and key change](postgresql.md#shared-keys).
 
-Ce passage demande un arrêt : Canevif à zéro, puis la nouvelle surcouche. PostgreSQL redémarre aussi, avec 250 connexions au lieu de 100.
+This move requires a stop: Canevif scaled to zero, then the new overlay. PostgreSQL also restarts, with 250 connections instead of 100.
 
-### Mettre à jour
+### Update
 
-L’ordre compte, et `oc apply` n’attend pas la fin d’un Job.
+The order matters, and `oc apply` does not wait for a Job to finish.
 
 ```bash
 copie=sauvegarde-$(date -u +%Y%m%d-%H%M%S)
-# 1. sauvegarder, sous un nom neuf ; 2. la base et son schéma ; 3. les pods, un par un. Un échec arrête tout le reste.
+# 1. back up, under a new name; 2. the database and its schema; 3. the pods, one by one. A failure stops everything that follows.
 oc create job --from=cronjob/canevif-postgres-sauvegarde "$copie" \
   && oc wait --for=condition=complete --timeout=30m "job/$copie" && oc logs "job/$copie" \
   && oc delete job/canevif-schema job/canevif-cles --ignore-not-found \
-  && oc apply -k kubernetes/chez-nous -l 'app.kubernetes.io/name in (canevif-postgres,canevif-schema,canevif-reglages,canevif-cles)' \
+  && oc apply -k kubernetes/our-site -l 'app.kubernetes.io/name in (canevif-postgres,canevif-schema,canevif-reglages,canevif-cles)' \
   && oc wait --for=condition=complete --timeout=30m job -l app.kubernetes.io/name=canevif-schema \
-  && oc apply -k kubernetes/chez-nous \
+  && oc apply -k kubernetes/our-site \
   && oc rollout status deployment/canevif
 ```
 
-- **Le schéma se change pendant que l’ancienne version sert, si l’étape ne fait qu’ajouter.** Sinon le Job échoue et rien ne change : il faut arrêter le service pour cette version. [Détail](postgresql.md#changer-le-schéma).
-- Le compte propriétaire du schéma n’est lu que par ce Job. Les pods de Canevif ne l’ont plus, et la sauvegarde a le sien, en lecture seule.
-- Pièce `version-precedente`, avec l’image `canevif-precedent` sous `images` : chaque pod neuf copie les fichiers d’interface de l’image d’avant. Les pages ouvertes avant la mise à jour finissent de se charger. Une page ouverte depuis deux versions doit se recharger.
-- Une page ouverte apprend en 10 à 24 minutes qu’une version est sortie : une ligne discrète, « Recharger » ou « Plus tard ». Elle ne se recharge jamais seule, et prévient si un texte n’est pas enregistré.
+- **The schema is changed while the old version is serving, if the step only adds.** Otherwise the Job fails and nothing changes: the service must be stopped for that version. [Details](postgresql.md#change-the-schema).
+- The schema owner account is read only by this Job. The Canevif pods no longer have it, and the backup has its own, read-only.
+- `version-precedente` component, with the `canevif-precedent` image under `images`: each new pod copies the interface files of the previous image. Pages opened before the update finish loading. A page open for two versions must be reloaded.
+- An open page learns within 10 to 24 minutes that a version is out: a discreet line, “Reload” or “Later”. It never reloads on its own, and warns if a text is not saved.
 
-**Repasser à un seul pod** : après la surcouche à un pod, retirer ce que l’autre avait posé, sinon l’autoscaler redemande deux pods.
+**Go back to a single pod**: after the one-pod overlay, remove what the other one had set up, otherwise the autoscaler asks for two pods again.
 
 ```bash
 oc delete hpa/canevif pdb/canevif networkpolicy/canevif-pods networkpolicy/canevif-schema job/canevif-schema --ignore-not-found
 ```
 
-**Revenir en arrière** : remettre l’ancienne image, avec `canevif-precedent` égal à l’image à quitter, puis appliquer. L’ancienne version ne démarre que si elle tolère les étapes de schéma posées depuis : [revenir à la version précédente](runbook.md#revenir-à-la-version-précédente).
+**Roll back**: put the old image back, with `canevif-precedent` equal to the image being left, then apply. The old version starts only if it tolerates the schema steps applied since: [go back to the previous version](runbook.md#go-back-to-the-previous-version).
 
-**Après un arrêt à zéro**, l’autoscaler ne réveille rien : `oc scale deployment/canevif --replicas=2`.
+**After scaling to zero**, the autoscaler does not start any pod again: `oc scale deployment/canevif --replicas=2`.
 
-### Dimensionnement en service
+### Sizing in service
 
-| Réglage | Valeur | Pourquoi |
+| Setting | Value | Why |
 |---|---|---|
-| Mesure | Processeur, moyenne de 400 millièmes de cœur par pod | Un pod débordé plafonne vers 0,6 cœur, car il attend sa base : un seuil en pourcentage d’un cœur ne se déclencherait jamais |
-| Ajouter | 2 pods par minute au plus, après 1 min de charge | Un pod neuf est prêt en moins d’une minute |
-| Retirer | 1 pod toutes les 5 min, après 15 min calmes | Un retrait déplace ses tableaux |
-| `minReplicas`, `maxReplicas` | 2 et 10 | 11 pods au plus : 16 tiennent ensemble (`CANEVIF_PODS_MAX`), et une mise à jour en fait passer jusqu’à 5 de plus |
-| `POSTGRESQL_MAX_CONNECTIONS` | 250 | 16 connexions par pod au pire, 5 pods de passage, 10 gardées pour l’exploitation, dont 3 réservées par PostgreSQL. Chacune prend de la mémoire à la base : la mesurer. Avec une base fournie, vérifier son vrai `max_connections` |
+| Measure | Processor, average of 400 thousandths of a core per pod | An overloaded pod levels off at around 0.6 core, because it is waiting for its database: a threshold as a percentage of a core would never be triggered |
+| Add | 2 pods per minute at most, after 1 min of load | A new pod is ready in less than a minute |
+| Remove | 1 pod every 5 min, after 15 quiet min | A removal moves its boards |
+| `minReplicas`, `maxReplicas` | 2 and 10 | 11 pods at most: 16 fit together (`CANEVIF_PODS_MAX`), and an update temporarily adds up to 5 more |
+| `POSTGRESQL_MAX_CONNECTIONS` | 250 | 16 connections per pod at worst, 5 temporary pods, 10 kept for operations, 3 of them reserved by PostgreSQL. Each one takes memory from the database: measure it. With a provided database, check its real `max_connections` |
 
-La mémoire ne sert pas de mesure : Node la garde, et aucun pod ne se retirerait. Mesures d’un pod sur PostgreSQL : [Capacité](capacite.md#un-pod-sur-postgresql). **Le seuil est à recaler** sur le cluster et avec l’usage réel : lire `oc get hpa canevif` et la charge au moment où la confirmation dépasse 100 ms, puis viser environ les deux tiers.
+Memory is not used as a measure: Node keeps it, and no pod would ever be removed. Measurements of one pod on PostgreSQL: [Capacity](capacite.md#one-pod-on-postgresql). **The threshold must be readjusted** on the cluster and with real usage: read `oc get hpa canevif` and the load at the moment when confirmation exceeds 100 ms, then aim for about two thirds.
 
-Ajouter des pods sert plus de tableaux, pas un tableau plus grand : un tableau vit dans un seul pod.
+Adding pods serves more boards, not a larger board: a board lives in a single pod.
 
-### Servir plus de 11 pods
+### Serve more than 11 pods
 
-Aucune étape de schéma ni aucun arrêt : le schéma en admet 64. **Jamais éprouvé avec de vrais pods au-delà de 8** ; le faire d’abord sur une installation d’essai.
+No schema step and no stop: the schema allows 64. **Never tried with real pods beyond 8**; do it first on a trial installation.
 
-1. Vérifier que PostgreSQL suit : processeur, disque, mémoire. Il est seul à écrire.
-2. Porter `POSTGRESQL_MAX_CONNECTIONS` à 16 par pod, pods de passage compris, plus 10. Changer ce réglage redémarre PostgreSQL.
-3. Mettre `CANEVIF_PODS_MAX` dans la ConfigMap `canevif`, de 2 à 64, au moins 5 de plus que `maxReplicas`. La même valeur pour tous les pods.
-4. Relever `maxReplicas`.
+1. Check that PostgreSQL keeps up: processor, disk, memory. It is the only one that writes.
+2. Raise `POSTGRESQL_MAX_CONNECTIONS` to 16 per pod, temporary pods included, plus 10. Changing this setting restarts PostgreSQL.
+3. Put `CANEVIF_PODS_MAX` in the `canevif` ConfigMap, from 2 to 64, at least 5 more than `maxReplicas`. The same value for all pods.
+4. Raise `maxReplicas`.
 
-**Revenir à une version sans `CANEVIF_PODS_MAX`** (étape de schéma `0005-places` inconnue d’elle) : ramener d’abord `maxReplicas` à 10 et attendre le départ des pods en trop. Elle n’entre que dans les seize premières places.
+**Go back to a version without `CANEVIF_PODS_MAX`** (one that does not know the `0005-places` schema step): first bring `maxReplicas` back to 10 and wait for the extra pods to leave. That version can only enter the first sixteen slots.
 
-Au-delà de la limite, un pod refuse de démarrer et le dit : « 16 pods servent déjà cette base ». Les autres continuent.
+Beyond the limit, a pod refuses to start and says so: “16 pods are already serving this database”. The others continue.
 
-### Durées relevées
+### Recorded durations
 
-Sur un Kubernetes jetable d’un seul nœud, avec l’image réelle, pendant que 120 personnes écrivent sur un tableau et qu’un atelier se déroule. Aucune modification confirmée perdue ni doublée.
+On a throwaway single-node Kubernetes, with the real image, while 120 people write on a board and a workshop is under way. No confirmed change lost or duplicated.
 
-| Événement | Plus longue attente d’une confirmation |
+| Event | Longest wait for a confirmation |
 |---|---|
-| Pod ajouté | 0,5 s |
-| Pod retiré proprement | 3,2 s |
-| Pod tué | 8 s |
-| Pod figé | 22 s |
-| Pod isolé du réseau | 23 s |
-| PostgreSQL redémarré | 11 s |
-| Nœud perdu, avec un autre nœud en service | 45 s, sans rien faire |
-| Nœud perdu qui portait PostgreSQL | Pas de reprise seule ; 20 à 25 s après le geste ci-dessous |
-| Mise à jour avec étape de schéma, puis retour | 3,9 s, puis 3,5 s ; aucune demande refusée |
+| Pod added | 0.5 s |
+| Pod removed cleanly | 3.2 s |
+| Pod killed | 8 s |
+| Pod frozen | 22 s |
+| Pod isolated from the network | 23 s |
+| PostgreSQL restarted | 11 s |
+| Node lost, with another node in service | 45 s, without doing anything |
+| Lost node that was running PostgreSQL | No recovery on its own; 20 to 25 s after the action below |
+| Update with a schema step, then rollback | 3.9 s, then 3.5 s; no request refused |
 
-**Nœud perdu qui portait PostgreSQL** : Kubernetes ne déplace pas la base seul, car il ne sait pas si l’ancienne écrit encore. S’assurer d’abord que ce nœud est éteint, puis `oc delete pod canevif-postgres-0 --force --grace-period=0`. **Jamais sur un nœud seulement injoignable** : deux PostgreSQL ouvriraient les mêmes données. Le volume doit aussi pouvoir suivre sur un autre nœud. Essayé sur trois nœuds, avec un stockage commun : toutes les écritures confirmées étaient là.
+**Lost node that was running PostgreSQL**: Kubernetes does not move the database on its own, because it does not know whether the old one is still writing. First make sure that this node is powered off, then `oc delete pod canevif-postgres-0 --force --grace-period=0`. **Never on a node that is merely unreachable**: two PostgreSQL would open the same data. The volume must also be able to follow to another node. Tried on three nodes, with shared storage: all confirmed writes were there.
 
-**Les 22 à 23 s d’un pod figé ou isolé viennent de la page**, qui attend 20 s de silence avant d’ouvrir une autre liaison ; l’autre pod, lui, reprend le tableau en 5 s environ. Il n’est pas raccourci : PostgreSQL met jusqu’à 11 s à redémarrer, et toutes les pages se reconnecteraient d’un coup au pire moment.
+**The 22 to 23 s of a frozen or isolated pod come from the page**, which waits for 20 s of silence before opening another connection; the other pod, for its part, takes over the board in about 5 s. This wait is not shortened: PostgreSQL takes up to 11 s to restart, and all pages would reconnect at once at the worst moment.
 
-Retirer un droit répond en 0,5 s ; en 5 s si un pod vient de mourir ; jusqu’à 16 s demandé à un pod isolé. Le détail : [épreuves](../../specs/018-experience-mural/lots/44-d8-epreuves.md).
+Removing a permission gets its response in 0.5 s; in 5 s if a pod has just died; up to 16 s when requested from an isolated pod. Details: [trials](../../specs/018-experience-mural/lots/44-d8-epreuves.md).
 
-### Ce qui peut encore couper
+### What can still cause an interruption
 
-- **PostgreSQL est seul dans son pod.** Sa mise à jour, un changement de ses réglages ou l’arrêt de son nœud coupent les écritures le temps d’un redémarrage. Une base en haute disponibilité fournie par l’organisation l’évite.
-- **Vider un nœud** : un pod Canevif à la fois. Celui de PostgreSQL n’est pas protégé.
-- Deux pods se placent sur des nœuds et des zones différents si possible. Sur un seul nœud, ils tombent ensemble.
-- Un pod dont le fil principal se bloque perd ses tableaux après 45 s. Si seule sa liaison à la base ne revient pas, il les garde jusqu’à ce que la sonde de vie l’arrête, deux minutes.
-- Une demande de plus de 12 s, comme un gros téléchargement ou une réponse d’IA, peut être coupée quand son pod s’arrête.
+- **PostgreSQL is alone in its pod.** Its update, a change to its settings or the stop of its node interrupts writes for the duration of a restart. A high-availability database provided by the organization avoids this.
+- **Draining a node**: one Canevif pod at a time. The PostgreSQL pod is not protected.
+- Two pods are placed on different nodes and zones if possible. On a single node, they go down together.
+- A pod whose main thread is blocked loses its boards after 45 s. If only its connection to the database does not come back, it keeps them until the liveness probe stops it, two minutes.
+- A request of more than 12 s, such as a large download or an AI response, can be cut off when its pod stops.
 
-## Surveiller
+## Monitor
 
-| Signal | Alerter quand |
+| Signal | Alert when |
 |---|---|
-| `kube_cronjob_status_last_successful_time` de `canevif-postgres-sauvegarde` | Plus de 26 h : la sauvegarde a échoué ou n’a pas eu lieu |
-| Remplissage des volumes `canevif-postgres` et `canevif-postgres-sauvegarde` | Plus de 80 % |
-| `kube_deployment_status_replicas_unavailable` de `canevif` | Plus de 10 min |
-| Autoscaler au maximum | Plus de 15 min |
-| Job `canevif-schema` en échec | Aussitôt : ne pas appliquer la suite |
+| `kube_cronjob_status_last_successful_time` of `canevif-postgres-sauvegarde` | More than 26 h: the backup failed or did not take place |
+| Usage of the `canevif-postgres` and `canevif-postgres-sauvegarde` volumes | More than 80% |
+| `kube_deployment_status_replicas_unavailable` of `canevif` | More than 10 min |
+| Autoscaler at its maximum | More than 15 min |
+| `canevif-schema` Job failed | Immediately: do not apply what follows |
 
-Aucune de ces alertes n’est posée ici : elles dépendent de la supervision du cluster.
+None of these alerts is set up here: they depend on the cluster’s monitoring.
 
-**Sortir les archives du cluster.** Elles sont en clair dans leur volume, à côté de la base. Tant qu’elles n’en sortent pas, la perte du stockage emporte tout. Le lieu, le rythme et la clé de chiffrement reviennent à l’exploitation. Un pod de passage les lit :
+**Take the archives out of the cluster.** They are unencrypted in their volume, next to the database. As long as they do not leave it, losing the storage takes everything away. The location, the frequency and the encryption key are up to operations. A temporary pod reads them:
 
 ```bash
 image=$(oc get statefulset/canevif-postgres -o jsonpath='{.spec.template.spec.containers[0].image}')
@@ -167,4 +167,4 @@ oc exec lecture-sauvegardes -- cat "/sauvegardes/$archive" | gpg --encrypt --rec
 oc delete pod lecture-sauvegardes
 ```
 
-Rien n’est écrit en clair sur le poste. Sur un Kubernetes sans OpenShift, ajouter au `securityContext` du pod `runAsUser: 26`, `runAsGroup: 0` et `fsGroup: 26`. Essayer une restauration depuis cette copie avant de s’y fier.
+Nothing is written unencrypted on the computer. On a Kubernetes without OpenShift, add `runAsUser: 26`, `runAsGroup: 0` and `fsGroup: 26` to the pod’s `securityContext`. Try a restore from this copy before relying on it.

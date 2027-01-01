@@ -24,8 +24,8 @@ test('chaque accord ne couvre que sa faille, ses images, et jusqu’à sa date',
   for (const label of ['v1.0.0', '1.0.3']) assert.deepEqual([count({}, '2027-03-24', label), count({}, '2027-03-25', label), count({ FixedVersion: '9' }, day, label)], [0, 1, 1], label);
   for (const label of ['', '0.1.0', '1.1.0', 'v1.0.0-rc.1', 'v10.0.0', 'recette-canevif-17b1daa-x']) assert.equal(count({}, day, label), 1, `« ${label} » n’est couvert par aucun accord`);
   assert.deepEqual(accords.map(({ exception, until }) => [exception, until]), [['EXC-02', '2027-01-21'], ['EXC-06', '2027-03-24']]);
-  assert.ok(read('docs/security/controls.md').split('\n').some(line => line.startsWith('| **EXC-06**') && line.includes(accepted.id) && line.includes('24 mars 2027')), 'EXC-06 est au registre');
-  assert.ok(read('docs/security/controls.md').split('\n').some(line => line.startsWith('| **EXC-02**') && line.includes(accepted.id) && line.includes(accepted.version) && line.includes('21 janvier 2027')), 'le registre dit la même chose');
+  assert.ok(read('docs/security/controls.md').split('\n').some(line => line.startsWith('| **EXC-06**') && line.includes(accepted.id) && line.includes('24 March 2027')), 'EXC-06 est au registre');
+  assert.ok(read('docs/security/controls.md').split('\n').some(line => line.startsWith('| **EXC-02**') && line.includes(accepted.id) && line.includes(accepted.version) && line.includes('21 January 2027')), 'le registre dit la même chose');
   assert.equal(trivyFlaws(scan(flaw), day).alerts.length, 1, 'sans étiquette, aucun accord');
   assert.throws(() => trivyFlaws({ Results: [] }, day), /n’a pas été lu/u);
   assert.throws(() => trivyFlaws({ Results: [{ Class: 'os-pkgs' }] }, day), /n’ont pas été lus/u);
@@ -83,7 +83,7 @@ test('l’accord EXC-07 couvre 17 failles d’une seule image, pour la 1.0 et ju
   assert.deepEqual(result([match(more)], {}, day, [...studied, more]), [1, 0]);
   assert.ok(read('compose.yaml').includes(accordBase.image), 'l’image livrée est celle de l’accord');
   const line = read('docs/security/controls.md').split('\n').find(text => text.startsWith('| **EXC-07**'));
-  for (const part of [accordBase.image, '24 mars 2027', ...accordBase.flaws.map(({ id }) => id.slice(9))]) assert.ok(line?.includes(part), `le registre dit ${part}`);
+  for (const part of [accordBase.image, '24 March 2027', ...accordBase.flaws.map(({ id }) => id.slice(9))]) assert.ok(line?.includes(part), `le registre dit ${part}`);
   assert.ok(!accords.some(({ exception }) => exception === 'EXC-07'), 'jamais pour l’image de Canevif');
 });
 
@@ -105,7 +105,7 @@ for (const [exception, accordVim, id, composant, version] of [['EXC-08', accordV
   for (const change of [{ severity: 'Critical' }, { fixed: ['9999-1.el10'] }, { version: '9999-1.el10' }, { composant: 'autre' }, { id: 'CVE-2026-155334' }, { id: 'CVE-2026-160592' }, { id: 'CVE-2026-159453' }]) assert.deepEqual(result(change), [1, 0], JSON.stringify(change));
   for (const given of [{ label: '1.1.0' }, { image: accordVim.image.replace('def1', 'def2') }]) assert.deepEqual(result({}, given), [1, 0], JSON.stringify(given));
   const line = read('docs/security/controls.md').split('\n').find(text => text.startsWith(`| **${exception}**`));
-  for (const part of [accordVim.image, '24 mars 2027', flaw.id, flaw.version]) assert.ok(line?.includes(part), `le registre dit ${part}`);
+  for (const part of [accordVim.image, '24 March 2027', flaw.id, flaw.version]) assert.ok(line?.includes(part), `le registre dit ${part}`);
   assert.ok(!accords.some(accord => accord.exception === exception), 'jamais pour l’image de Canevif');
 });
 

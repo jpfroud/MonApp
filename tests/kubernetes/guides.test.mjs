@@ -28,7 +28,7 @@ for (const [label, file, part, first, from = 1] of [
   ['sauvegarder avant une mise à jour', 'docs/operations/installation.md', 'create job --from=cronjob/canevif-postgres-sauvegarde', 'create job'],
   // Sa première commande ne fait que lire la date de la dernière archive.
   ['sauvegarder', 'docs/operations/postgresql.md', 'create job --from=cronjob/canevif-postgres-sauvegarde', 'get cronjob', 2],
-  ['restaurer', 'docs/operations/postgresql.md', 'echo "Restaurée.', 'scale deployment/canevif --replicas=0'],
+  ['restaurer', 'docs/operations/postgresql.md', 'echo "Restored.', 'scale deployment/canevif --replicas=0'],
   ['refaire le schéma après une restauration', 'docs/operations/postgresql.md', 'scale deployment/canevif --replicas=2', 'delete job/canevif-schema'],
 ]) test(`${label} : un échec arrête tout le reste`, () => {
   const text = block(file, part), whole = paste(text, 0);
@@ -36,13 +36,13 @@ for (const [label, file, part, first, from = 1] of [
   for (let rank = from; rank < whole.calls.length; rank += 1) {
     const cut = paste(text, rank);
     assert.equal(cut.calls.length, rank, `après « ${whole.calls[rank - 1]} » : ${cut.calls.slice(rank)}`);
-    assert.doesNotMatch(cut.output, /Restaurée/u);
+    assert.doesNotMatch(cut.output, /Restored/u);
   }
   assert.ok(!whole.calls.some(call => /delete (?:pvc|persistentvolumeclaim|secret|namespace|project)|\bdropdb\b/u.test(call)));
 });
 
 test('restaurer une archive vide ne commence même pas ; l’échange vient en dernier', () => {
-  const text = block('docs/operations/postgresql.md', 'echo "Restaurée.');
+  const text = block('docs/operations/postgresql.md', 'echo "Restored.');
   assert.deepEqual(paste(text, 0, '').calls, []);
   assert.match(paste(text, 0).calls.at(-1), /--single-transaction -v avant=canevif_avant_\d{8}_\d{6} -f - postgres/u);
 });
