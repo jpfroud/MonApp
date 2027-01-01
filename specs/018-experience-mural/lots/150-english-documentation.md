@@ -20,8 +20,15 @@ In the [decision log](../../../docs/interne/decisions.md), A-150.1 to A-150.5.
 
 ## Checks
 
-CHECKS
+- **Mechanical comparison** of each translated file with its original: sections, tables, lists, commands, links, code between backquotes, numbers and dates. Each difference was explained or fixed.
+- **Links**: every relative link and anchor leads somewhere (`tests/starter/test_links.py`), and no link of `docs/interne/` or `specs/` that worked before is broken.
+- **New CI checks**: `test_english.py` refuses French in the documents that must be in English; `test_guides.py` refuses two installation guides whose commands or sections differ.
+- **English guide replayed**: its OpenShift commands, in order, with `oc`, `skopeo` and the image simulated and the manifests rendered by a real `kubectl`: 5 checks out of 5. Restore and update blocks: `tests/kubernetes/guides.test.mjs`. Publish button, daily monitoring, ZIP links: their tests pass.
+- **Three independent reviews** by AI agents, French against English, line by line: threat model and working rules; controls, backup, restore, rollback and runbook; installation and the rest. No lost negation, date, version or scope. About twenty misleading phrases fixed.
 
 ## Left
 
-LEFT
+- **Not reviewed by a native English speaker.** The changelog before 1.0.7, the measured capacity, the reading API and the move from Mural were only compared mechanically and by their translator.
+- The PowerShell blocks of the guide were not replayed here: that needs the ZIP of 1.0.12.
+- Comments in the code, the Kubernetes files and the workflows, and the tool files in `.claude/`, `.agents/` and `.specify/`, remain in French.
+- Some French originals looked outdated and were translated as they are, for example mentions of SQLite in `sso-installation.md` and `runbook.md`.
