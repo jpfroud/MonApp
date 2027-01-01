@@ -87,7 +87,7 @@ test('un fichier invalide est refusé avec son nom', async t => {
   assert.throws(() => read({ description: '' }), /description/u);
   assert.throws(() => read({ name: 'x'.repeat(templateLimits.name + 1) }));
   assert.throws(() => read({ scene: { ...valid.scene, objects: [{ id: 'a', type: 'inconnu' }] } }));
-  assert.throws(() => readTemplateFile('Essai 1', JSON.stringify(valid)), /minuscules/u);
+  assert.throws(() => readTemplateFile('Essai 1', JSON.stringify(valid)), /lowercase/u);
   await writeFile(join(folder, 'casse.json'), '{');
   assert.throws(() => readTemplateCatalog(pathToFileURL(`${folder}/`)), /casse\.json/u);
 });
