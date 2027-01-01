@@ -128,7 +128,7 @@ powershell -ExecutionPolicy Bypass -File .\canevif.ps1
 **From `17b1daa`, `4b48470` or `aa058e7`, your data is kept** and no `YES` is expected; if nobody administers Canevif yet, the script may ask who will. From `52b40a9` or an older version, the script reminds you that the database starts empty and waits for you to type `YES`; any other answer changes nothing. **If a step fails, it puts the previous installation back.** After the PC has shut off unexpectedly, run the same command again.
 
 - **The browser warns that the certificate is unknown**: it was made on this PC. Choose **Advanced**, then continue.
-- **Who administers?** The script asks at the end. Open Canevif, create your account, then type its address. This person sees the name and address of all accounts, but no board. To do it later: the same command, followed by `-Admin`.
+- **Who administers?** The script asks at the end. Open Canevif, create your account, then type that account’s email address in the script. This person sees the name and address of all accounts, but no board. To do it later: the same command, followed by `-Admin`.
 - **Your settings carry over from one version to the next**: address, opening to the network, sign-up, AI.
 - **At the first start, Canevif opens only on this PC**, even if the old version was open to the network. The script says how to open it, once the person who administers has been named.
 - **Every update keeps your PostgreSQL data.** A copy is written each time to `%LOCALAPPDATA%\Canevif\copies`; the script gives the path. It contains everything, including accounts and the visitor link key: delete old copies.
@@ -444,7 +444,7 @@ There is no need to report them.
 - **Number of voters**: it updates for others in one to two seconds. The start and end of the voting session, however, arrive almost immediately.
 - **Editable PowerPoint**: an area is refused, with a message, if it contains an area, a linked copy, a card, a document, a semi-transparent object other than a drawing, a shape other than a rectangle, rounded rectangle, ellipse, triangle or diamond, or an object that sticks out. A group crossed by another object, or that contains a table, is exported without being grouped. A curved connection, like those of mind maps, does not follow the object you move. *In the meantime*: export to PDF, or to ordinary PowerPoint.
 - **Area stretched during a disconnection, then page reloaded before coming back**: its size is kept, but it neither takes in nor releases objects. *In the meantime*: stretch it again.
-- **JSON archive made while offline**: it keeps the masks known before the disconnection, not those placed since by someone else.
+- **JSON archive made while offline**: it keeps the steps hidden before the disconnection, not those hidden since by someone else.
 - **Facilitator lock**: a locked grid cannot be deleted without being unlocked; nor can a document or a table with formatted text.
 - **Same account on two devices, offline**: if each writes in the same private table, the last one sent wins.
 - **Private images**: beyond 8 MB per person or 32 MB for the whole round, they are refused with a message.

@@ -38,7 +38,7 @@ A summary written on 1 January 2027. The documents above are authoritative.
 
 - **No person has reviewed the security.** Only AI agents have. [Threat model](../security/threat-model.md)
 - **Never tried**: a real OpenShift, a cluster of several real machines, a real Safari or phone, a screen reader, a real identity provider, a real AI model.
-- **Accepted vulnerabilities** in the images, until 24 March 2027 or until a fix exists: EXC-06 to EXC-11 in the [controls register](../security/controls.md).
+- **Accepted vulnerabilities** in the images, until 24 March 2027, or as soon as a fix exists if that comes first: EXC-06 to EXC-11 in the [controls register](../security/controls.md).
 - **Risks and rules waiting for the owner**: visitor links, guests and administrators, kept content, general administration. The list is in [Pending decisions and tests](en-attente.md).
 - **Moving from Mural**: a single real export tried, without any image, arrow or rotated object.
 - **The English** of the interface and of this documentation has not been reviewed by a native speaker.

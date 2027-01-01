@@ -51,7 +51,7 @@ The new volumes, the new image and a backup that has been read back are ready **
 |---|---|
 | A network rule or a service of your project | Add the new name to it next to the old one, then run again with `REGLES_VUES=1` |
 | Settings that differ between the overlay and the installation in place | Check the overlay; if this is intended, run again with `REGLAGES_VUS=1` |
-| A `monapp-postgres-tls` certificate supplied by your organization | Ask for `canevif-postgres-tls`, in the name `canevif-postgres.<projet>.svc` |
+| A `monapp-postgres-tls` certificate supplied by your organization | Ask for `canevif-postgres-tls`, issued for the name `canevif-postgres.<projet>.svc` |
 | A `canevif-…` volume that already exists | Look at it; if it comes from an undone attempt, erase it yourself |
 | An address (Ingress or Route) that also serves another application | Give Canevif its own address |
 | `monapp` in the overlay, when only the address of your site or your database is left | Run again with `NOMS_VUS=1` |

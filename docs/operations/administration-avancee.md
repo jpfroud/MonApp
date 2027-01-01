@@ -90,7 +90,7 @@ The first line shows the owner and the members, with what prevents some of them 
 
 - Refused: a person who is from outside, a guest, deactivated, suspended by the directory, already the owner of 20 workspaces, or not linked to the provider when required sign-in is active.
 - The former owner stays a plain member and keeps their boards. The new one can then remove them and choose who receives the boards.
-- The workspace log keeps two lines, “Workspace assigned to another person by server operations”, without an operator’s name: note elsewhere who decided it.
+- The workspace log keeps two lines, “Workspace assigned to another person by general administration or server operations”, without an operator’s name: note elsewhere who decided it.
 - A workspace closed at startup reopens without a restart.
 - To go back, run the command again with the two people swapped. An administrator who became owner and was then replaced becomes a plain member again.
 

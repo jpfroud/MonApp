@@ -145,7 +145,7 @@ node server/manage-accounts.mjs address                                         
 node server/manage-accounts.mjs address --email personne@example.test --release  # release an address
 ```
 
-**First check with the person** that they never created this account. The old account keeps its password, its boards and its access, under a replacement address displayed by the command; its sessions are closed. Boards or workspaces may have been shared with it in the belief that the person was being invited: remove them in **Share** or in the workspace administration. The emergency account also appears in the list: keep it. An account managed by the directory is refused. An account with a linked identity does not appear in the list, and that identity may carry a different address: when in doubt, view it with `identity`, remove it if it is not the right one, then release the address.
+**First check with the person** that they never created this account. The old account keeps its password, its boards and its access, under a replacement address displayed by the command; its sessions are closed. Boards or workspaces may have been shared with it in the belief that the person was being invited: remove this account’s access in **Share** or in the workspace administration. The emergency account also appears in the list: keep it. An account managed by the directory is refused. An account with a linked identity does not appear in the list, and that identity may carry a different address: when in doubt, view it with `identity`, remove it if it is not the right one, then release the address.
 
 ### Identity linked to an account
 

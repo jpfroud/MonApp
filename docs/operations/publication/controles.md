@@ -29,8 +29,8 @@
 
 - **With one pod**, moving to a made-up next version left up to 71 seconds without an answer, once; 47 seconds the other time.
 - **Tokens and visitor links from before**: they still open after the update, then after the next version.
-- **Signing in again**: never since 1.0.4. Once from 1.0.3 or earlier, over HTTPS.
-- **Image**: start without privileges and read-only; backup given back; new installation with Docker; Linux update script.
+- **Signing in again**: never when updating from 1.0.4 or later. Once from 1.0.3 or earlier, over HTTPS.
+- **Image**: start without privileges and read-only; backup restored; new installation with Docker; Linux update script.
 - **Vulnerabilities**, database of 31 December 2026: none critical, one high, CVE-2026-146838, accepted by the project owner until 24 March 2027; none in Node.js 24.24.0 according to OSV; no secret. OSV does not report CVE-2026-159452 for Node.js, although its SQLite library is affected: the owner accepts it (EXC-11). The PostgreSQL image is not part of the package; it is the one of 1.0.10, with 20 high or critical vulnerabilities, all accepted in the [register](https://github.com/jpfroud/canevif/blob/38c98ceca596a583e8ea04de9acdbc701e7f6522/docs/security/controls.md) (EXC-07 to EXC-10).
 - **Not replayed on this version**: update from 1.0.8 and earlier versions; the 229 tables compared; a disturbed network beyond what CI plays, random gestures, pages and servers of two versions; 120 people writing together; PowerShell killed at each command of the update; HTTPS and visitor link on a new installation; a real, whole update on Windows. The database schema and the exchanges between pages are those of 1.0.9.
 - **Security review**: by agents, in the code only. **A human review remains to be done.**

@@ -38,7 +38,7 @@ The interface comes in English and French, on computers and phones.
 irm https://github.com/jpfroud/canevif/releases/latest/download/installer.ps1 | iex
 ```
 
-It downloads the [latest version](https://github.com/jpfroud/canevif/releases/latest), checks its checksum, then asks how to install it: with **Docker**, or with Docker Desktop’s **Kubernetes**, on one or several pods. For Kubernetes, first enable it in Docker Desktop’s settings. If Canevif is already there, it updates it and keeps your data. The address, usually `https://localhost:8443`, is shown at the end. The Windows scripts speak French. [Read the script](scripts/windows/installer.ps1)
+It downloads the [latest version](https://github.com/jpfroud/canevif/releases/latest), checks its checksum, then asks how to install it: with **Docker**, or with Docker Desktop’s **Kubernetes**, on one or several pods. For Kubernetes, first enable it in Docker Desktop’s settings. If Canevif is already there, it updates it and keeps your data. The address, usually `https://localhost:8443`, is shown at the end. [Read the script](scripts/windows/installer.ps1)
 
 **On x86-64 Linux**, with Docker:
 
@@ -94,7 +94,7 @@ Found a vulnerability? Follow [SECURITY.md](SECURITY.md) and do not open a publi
 
 **To do before real use**: a security review by a person, and acceptance of the [remaining risks](docs/security/threat-model.md) by whoever runs the service. Reviews so far were done by AI agents. No native English speaker has reviewed the English translation.
 
-**Known vulnerabilities**: CVE-2026-146838, high, in the image’s C library, with no Debian fix. The files that contain it are removed from the image. [Details and deadline](docs/security/controls.md). The system of the PostgreSQL image, made by a third party, still has 18, one of them critical, that its publisher has not fixed yet. An AI agent read them one by one ([17](specs/018-experience-mural/lots/87-postgresql-16-16.md), then [`vim`](specs/018-experience-mural/lots/100-version-1-0-3.md#faille-cve-2026-155333-vim-de-limage-postgresql)) and found no path through Canevif. The project owner accepts them for versions 1.0.x, until 24 March 2027 or until a fixed image exists.
+**Known vulnerabilities**: CVE-2026-146838, high, in the image’s C library, with no Debian fix. The files that contain it are removed from the image. [Details and deadline](docs/security/controls.md). The system of the PostgreSQL image, made by a third party, still has 18, one of them critical, that its publisher has not fixed yet. An AI agent read them one by one ([17](specs/018-experience-mural/lots/87-postgresql-16-16.md), then [`vim`](specs/018-experience-mural/lots/100-version-1-0-3.md#faille-cve-2026-155333-vim-de-limage-postgresql)) and found no path through Canevif. The project owner accepts them for versions 1.0.x, until 24 March 2027, or as soon as a fixed image exists, whichever comes first.
 
 **Good to know**: an [x86-64-v3](docs/operations/postgresql.md#required-processor) processor is required (Intel Core since 2013, AMD since 2015, with AVX2), so no Apple Silicon or ARM; no automatic PostgreSQL failover; group calls need a single pod; copying more than 200 objects is impossible if they include a grid, a table, a sketch or formatted text; no email is sent; uploaded files are not scanned for viruses.
 

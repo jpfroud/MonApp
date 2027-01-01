@@ -36,7 +36,7 @@ What changes for people who use or operate Canevif. Versions follow [semantic ve
 
 ### Fixed
 
-- **“Extraction failed… Access to the path… is denied”**, with the line to paste: Windows refused to rename a folder while one of its files was still held, and the installation stopped. It now waits 20 seconds at most, then finishes another way. An incomplete folder is still never used. `-MettreAJour` does the same.
+- **« Decompression ratee… Access to the path… is denied »** (“Unpacking failed…”), with the line to paste: Windows refused to rename a folder while one of its files was still held, and the installation stopped. It now waits 20 seconds at most, then finishes another way. An incomplete folder is still never used. `-MettreAJour` does the same.
 - **Copy of the installation’s data and settings**, on Windows: same wait before giving up.
 - **Accurate message**: a denied access is no longer reported as a lack of space. The message says what to do, and the antivirus stays on.
 - **Leftovers from an interrupted attempt**: the line to paste deletes the temporary folders from previous times.

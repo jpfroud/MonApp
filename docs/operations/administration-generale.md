@@ -68,6 +68,6 @@ Under an earlier image, to lift a suspension, run `--reactivate` with the up-to-
 
 ## Limits
 
-- “Last sign-in” is that of the most recent session still open: Canevif does not keep closed sessions.
+- “Last sign-in still open” is that of the most recent session still open: Canevif does not keep closed sessions.
 - A designated person can suspend an owner and then, seven days later, assign the workspace to someone they are in league with. Both actions are in the log; nothing prevents it.
 - A database migration will have to carry over these tables and their triggers.
