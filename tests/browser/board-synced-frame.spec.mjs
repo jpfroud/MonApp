@@ -170,7 +170,7 @@ test('a linked frame paints only its published visible branch and keeps the targ
     await grantByApi(owner, target, email, 'viewer');
     await json(await owner.request.put(`${targetPath}/start-view`, { data: { x: 0, y: 0, zoom: 1 } }));
     const { draftScope: targetScope } = await json(await owner.request.get(targetPath));
-    const { copyId, revision } = await json(await owner.request.post(copiesPath, { headers: { 'X-Canevif-Account': user.id }, data: {
+    const { copyId, revision } = await json(await owner.request.post(copiesPath, { headers: { 'X-Canevif-Account': user.id, 'X-Canevif-Language': 'fr' }, data: {
       id: randomUUID(), sourceBoardId: source.id, sourceObjectId: frame.id, draftScope: targetScope, x: -265, y: -150,
     } }), 201);
     const targetBefore = await json(await reader.request.get(targetPath));
@@ -312,7 +312,7 @@ test('a linked frame paints and clears its descendant sticky sketch', async ({ p
     const { draftScope } = await json(await owner.request.get(targetPath));
     await json(await owner.request.put(`${targetPath}/start-view`, { data: { x: 0, y: 0, zoom: 1 } }));
     await Promise.all([grantByApi(owner, source.id, email, 'viewer'), grantByApi(owner, target, email, 'viewer')]);
-    await json(await owner.request.post(copiesPath, { headers: { 'X-Canevif-Account': user.id },
+    await json(await owner.request.post(copiesPath, { headers: { 'X-Canevif-Account': user.id, 'X-Canevif-Language': 'fr' },
       data: { id: randomUUID(), sourceBoardId: source.id, sourceObjectId: frame.id, draftScope, x: -265, y: -150 } }), 201);
 
     const labels = [frame.text, nested.text, note.text];
@@ -362,7 +362,7 @@ test('a linked frame falls back one negotiated version at a time and paints the 
     const { draftScope } = await json(await owner.request.get(targetPath));
     await json(await owner.request.put(`${targetPath}/start-view`, { data: { x: 0, y: 0, zoom: 1 } }));
     await Promise.all([grantByApi(owner, source.id, email, 'viewer'), grantByApi(owner, target, email, 'viewer')]);
-    await json(await owner.request.post(copiesPath, { headers: { 'X-Canevif-Account': user.id },
+    await json(await owner.request.post(copiesPath, { headers: { 'X-Canevif-Account': user.id, 'X-Canevif-Language': 'fr' },
       data: { id: randomUUID(), sourceBoardId: source.id, sourceObjectId: frame.id, draftScope, x: -265, y: -150 } }), 201);
     const labels = [frame.text, nested.text, first.text];
     await reader.addInitScript(observeFramePaint, { labels, colors: [] });

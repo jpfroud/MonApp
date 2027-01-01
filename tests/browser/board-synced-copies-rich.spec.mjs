@@ -172,7 +172,7 @@ test('rich linked copies render native previews and keep their persistent scene 
     const copyIds = [];
     for (const { object } of placements) {
       const id = randomUUID();
-      const receipt = await json(await owner.request.post(copiesPath, { headers: { 'X-Canevif-Account': user.id }, data: {
+      const receipt = await json(await owner.request.post(copiesPath, { headers: { 'X-Canevif-Account': user.id, 'X-Canevif-Language': 'fr' }, data: {
         id, sourceBoardId: source.id, sourceObjectId: object.id, draftScope: scope, x: object.x, y: object.y,
       } }), 201);
       expect(receipt.copyId).toBe(id);
@@ -289,7 +289,7 @@ test('format-only changes paint linked labels, frame grid lists and direct grid 
     const { draftScope, revision: initialRevision } = await json(await owner.request.get(targetPath));
     const copyIds = [];
     for (const original of [shape, frame, direct]) {
-      const { copyId } = await json(await owner.request.post(copiesPath, { headers: { 'X-Canevif-Account': user.id }, data: {
+      const { copyId } = await json(await owner.request.post(copiesPath, { headers: { 'X-Canevif-Account': user.id, 'X-Canevif-Language': 'fr' }, data: {
         id: randomUUID(), sourceBoardId: source.id, sourceObjectId: original.id, draftScope, x: original.x, y: original.y,
       } }), 201);
       copyIds.push(copyId);
@@ -414,7 +414,7 @@ test('painted links in a linked grid and inside a linked frame revalidate their 
     const { draftScope } = await json(await owner.request.get(targetPath));
     const copyIds = [];
     for (const object of [direct, frame]) {
-      const { copyId } = await json(await owner.request.post(copiesPath, { headers: { 'X-Canevif-Account': user.id }, data: {
+      const { copyId } = await json(await owner.request.post(copiesPath, { headers: { 'X-Canevif-Account': user.id, 'X-Canevif-Language': 'fr' }, data: {
         id: randomUUID(), draftScope, sourceBoardId: source.id, sourceObjectId: object.id, x: object.x, y: object.y,
       } }), 201);
       copyIds.push(copyId);

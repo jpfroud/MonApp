@@ -250,9 +250,11 @@ test('one publication issues a portable frozen snapshot with exact frame headers
   await expectStatus(f.write(managed, f.owner, { ...access.body, days: 1 }), 409, 'version_embed_request_changed');
   await expectStatus(f.write(managed, f.owner, attempt(version.id).body), 409, 'version_embed_exists');
 
-  const closed = await expectStatus(f.send(location, { actor: f.owner }), 404, 'version_embed_unavailable');
+  // Le même refus, mot pour mot, avec ou sans compte : une page donne toujours sa langue.
+  const headers = { 'X-Canevif-Language': 'fr' };
+  const closed = await expectStatus(f.send(location, { actor: f.owner, headers }), 404, 'version_embed_unavailable');
   assert.equal(closed.headers['set-cookie'], undefined);
-  const wrong = await expectStatus(f.send(location, { token: attempt(version.id).token }), 404, 'version_embed_unavailable');
+  const wrong = await expectStatus(f.send(location, { token: attempt(version.id).token, headers }), 404, 'version_embed_unavailable');
   assert.equal(wrong.raw, closed.raw);
   await expectStatus(f.send(location, { token: access.token, requestOrigin: parentOrigin }), 403, 'invalid_origin');
   await expectStatus(f.send(board, { token: access.token }), 401, 'unauthorized');
