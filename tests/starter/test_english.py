@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-# French on purpose: French versions, working notes, tool files, and the glossary’s French column.
-FRENCH = ('specs/', 'docs/interne/', '.specify/', '.agents/', '.claude/', 'README.fr.md', 'docs/utilisation.md', 'docs/operations/installation.fr.md', 'docs/engineering/glossaire-anglais.md')
+# French on purpose: French versions, working notes, tool files, and the French column of the glossary and of the message table.
+FRENCH = ('specs/', 'docs/interne/', '.specify/', '.agents/', '.claude/', 'README.fr.md', 'docs/utilisation.md', 'docs/operations/installation.fr.md', 'docs/engineering/glossaire-anglais.md', 'docs/engineering/langues-messages.md')
 # These two folders hold French notes, but say in English what they are.
 ENGLISH = ('docs/interne/README.md', 'specs/README.md')
 # Words that English does not use, or not several times in one line.

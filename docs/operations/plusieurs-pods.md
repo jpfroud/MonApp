@@ -37,7 +37,7 @@ The OpenShift Route sets this cookie itself. Without the Route, check that the c
 
 The shared keys go into the `canevif-cles` Secret. `current`, 64 hexadecimal digits, is required; the installation Job creates it. An installation that moves from one to several pods also puts `visitor-link-key` there, the key from its `canevif-data` volume: without it, visitor links already sent still open, but their address can no longer be shown again. [Details and key change](postgresql.md#shared-keys).
 
-This move requires a stop: Canevif at zero, then the new overlay. PostgreSQL also restarts, with 250 connections instead of 100.
+This move requires a stop: Canevif scaled to zero, then the new overlay. PostgreSQL also restarts, with 250 connections instead of 100.
 
 ### Update
 
@@ -68,7 +68,7 @@ oc delete hpa/canevif pdb/canevif networkpolicy/canevif-pods networkpolicy/canev
 
 **Roll back**: put the old image back, with `canevif-precedent` equal to the image being left, then apply. The old version starts only if it tolerates the schema steps applied since: [go back to the previous version](runbook.md#go-back-to-the-previous-version).
 
-**After a stop at zero**, the autoscaler does not wake anything up: `oc scale deployment/canevif --replicas=2`.
+**After scaling to zero**, the autoscaler does not start any pod again: `oc scale deployment/canevif --replicas=2`.
 
 ### Sizing in service
 

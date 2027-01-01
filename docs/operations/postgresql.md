@@ -188,7 +188,7 @@ docker compose cp canevif:/var/lib/canevif/visitor-link-key ./sauvegardes/
 
 The first command writes the archive to a volume, reads it back in full and gives its name. `cp` takes it out to the computer: a backup left in Docker disappears with it. **This folder contains everything**, including email addresses, password hashes and the visitor link key: restrict access to it and encrypt it. The last command fails as long as no visitor link has been created. Do not replace these commands with `pg_dump … > file`: Windows PowerShell rewrites what it redirects and damages the archive.
 
-**Before restoring, even if only to change machines**: the restore closes the sessions, visitor links and visitor sessions, integrations, API tokens, invitations and general access by link that the backup contains. Otherwise, those removed since then would reopen. Everyone signs in again, and **the links, invitations and tokens still needed must be created again and sent again**: warn people. Accounts, boards and the people who already have access to them remain. The command announces this when it starts and at the end gives the number of accesses closed, by kind.
+**Before restoring, even if only to change machines**: the restore closes the sessions, visitor links and visitor sessions, integrations, API tokens, invitations and general access by link that the backup contains. Otherwise, any of them removed after the backup was made would open again. Everyone signs in again, and **the links, invitations and tokens still needed must be created again and sent again**: warn people. Accounts, boards and the people who already have access to them remain. The command announces this when it starts and at the end gives the number of accesses closed, by kind.
 
 Restore, with the name given by the backup:
 
@@ -215,7 +215,7 @@ docker run --rm --network none --user 0:0 --volumes-from "$(docker compose ps --
   -c 'chown 1000:0 /var/lib/canevif/visitor-link-key && chmod 600 /var/lib/canevif/visitor-link-key'
 ```
 
-Redo the missing removals and the missing [SSO preparation](sso-installation.md#6-make-sso-required-for-an-organization), then `docker compose up -d`. Without required SSO in the installation, these two commands answer that the table does not exist.
+Remove again any access that was removed after the backup was made, redo the [SSO preparation](sso-installation.md#6-make-sso-required-for-an-organization) if it is missing, then `docker compose up -d`. Without required SSO in the installation, these two commands answer that the table does not exist.
 
 The restore refuses a database in service. It fills a new database, then swaps the names: a damaged archive changes nothing, and the old database remains under the name `canevif_avant_…`, shown at the end. Delete it, once the restore has been checked: `docker compose exec postgres dropdb canevif_avant_…`. To go back to it, for example if Canevif refuses an archive from a later version, stop Canevif then swap the names:
 
