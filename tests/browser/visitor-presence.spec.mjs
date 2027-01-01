@@ -233,6 +233,8 @@ test('gathering everyone brings the guests, holds their view, then gives it back
     await interrupt({ board, guest, socket }, () => expect(guest.locator('.follow-frame')).toHaveCount(0));
     await expect(status(guest, 'Lou Atelier guide votre vue')).toBeVisible();
 
+    // Le retour d’Ana élargit le bandeau de l’animatrice, et décale le bouton (T174).
+    await expect(status(owner, 'suivent votre vue')).toBeVisible();
     await button(owner, 'Les libérer').click();
     await expect(status(guest, 'Vous suivez Lou Atelier')).toBeVisible();
     await pan(guest, mine, -300);

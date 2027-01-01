@@ -273,6 +273,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T171 [Lot 148](lots/148-lettres-et-essais.md) : 1.0.11 : lettres tapées à l’ouverture d’un texte rendu, essais instables
 - [ ] T172 ([batch 149](lots/149-english-programs.md#a-dragged-tool-that-places-nothing)) A tool dragged from the toolbar places nothing when the drag ends on the selected object’s bar before the preview appears: hide that bar as soon as the drag starts. Real cause of T113; add a test that goes straight to the bar
 - [ ] T173 ([batch 149](lots/149-english-programs.md#a-button-that-moves-under-the-pointer)) Opening a PDF: the first page pushes “Extract pages” and “Download” down when it appears. Keep its place from the start
+- [ ] T174 ([batch 149](lots/149-english-programs.md#a-guide-whose-button-moves)) Follow bar of the person guiding: “Release them” moves by 77 pixels each time someone joins or leaves. Keep the buttons in place
 
 ## Clôture
 

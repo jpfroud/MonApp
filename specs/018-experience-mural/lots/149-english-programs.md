@@ -32,6 +32,10 @@ A person sees this only if the whole drag over the board lasts less than one scr
 
 `board-files.spec.mjs:131` failed once in Firefox. The recording shows it: the test aimed at “Extract pages” while the PDF was still opening. The first page then appeared and pushed the button 230 pixels down, so the click fell beside it. The test now waits for the first page. A person who clicks at that very moment also misses the button and has to click again: T173. The product is unchanged in this version.
 
+## A guide whose button moves
+
+`visitor-presence.spec.mjs:211` failed in Firefox, for the second time since 1.0.11, whose cause was unknown: a guest stays guided although the guide releases the views. **The cause: the click misses the button.** When the guest comes back after a cut, the guide’s bar gets wider and “Release them” moves by 77 pixels. Measured over 100 runs, the test clicked as little as 9 milliseconds after the move. Clicking at the former place gives the same failure every time in all three browsers; the server is not involved. The test now waits for the guest to be back in the bar. For a person, the click does nothing and the button is still there: T174. The product is unchanged in this version.
+
 ## A part of the CI that was cut off
 
 In the same run, one of the nine WebKit parts was stopped at its 60-minute limit, with no failed test: it carried all the tests of the 118 templates added in 1.0.11. The parts are now cut from the durations measured in two full runs: 36 minutes of tests at most, instead of 59. Same 3,960 tests, each played once; same limit.
