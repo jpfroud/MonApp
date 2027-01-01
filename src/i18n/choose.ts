@@ -12,13 +12,13 @@ export interface OfferedLanguage {
 // hors traduction : une langue se nomme elle-même.
 export const french: OfferedLanguage = { code: 'fr', name: 'Français', locale: 'fr-FR' };
 
-/** Le choix de la personne, sinon la première langue de son navigateur qui est prête, sinon le repli de l’exploitation. */
+/** Le choix de la personne, sinon la première langue de son navigateur qui est prête, sinon le repli de l’exploitation, sinon l’anglais. */
 export function pickLanguage({ chosen, preferred, fallback, offered }: {
   chosen?: string; preferred: readonly string[]; fallback?: string; offered: readonly OfferedLanguage[];
 }): OfferedLanguage {
   const find = (code: string | undefined) => offered.find(item => item.code === code);
   const fromBrowser = () => preferred.map(tag => find(tag.toLowerCase().split('-')[0])).find(item => item && !item.unfinished);
-  return find(chosen) ?? fromBrowser() ?? find(fallback) ?? french;
+  return find(chosen) ?? fromBrowser() ?? find(fallback) ?? find('en') ?? french;
 }
 
 /** Une personne d’Irlande et une autre des États-Unis lisent le même anglais, pas les mêmes dates. Le français garde son format. */

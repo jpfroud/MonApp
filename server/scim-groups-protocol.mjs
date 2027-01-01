@@ -19,16 +19,16 @@ const serverFields = new Set(['id', 'schemas', 'meta']);
 
 const invalidSyntax = detail => new ScimError(400, 'invalidSyntax', detail);
 const invalidValue = detail => new ScimError(400, 'invalidValue', detail);
-const invalidPath = () => new ScimError(400, 'invalidPath', 'Ce chemin de groupe SCIM n’est pas pris en charge.');
-const mutability = () => new ScimError(400, 'mutability', 'Cet attribut de groupe ne peut pas être retiré ou modifié.');
-const invalidFilter = () => new ScimError(400, 'invalidFilter', 'Utilisez un filtre d’égalité sur displayName ou externalId avec une chaîne JSON.');
+const invalidPath = () => new ScimError(400, 'invalidPath', 'This SCIM group path is not supported.');
+const mutability = () => new ScimError(400, 'mutability', 'This group attribute cannot be removed or changed.');
+const invalidFilter = () => new ScimError(400, 'invalidFilter', 'Use an equality filter on displayName or externalId with a JSON string.');
 
 function fieldsOf(input) {
-  if (!isRecord(input)) throw invalidSyntax('Un objet JSON est attendu.');
+  if (!isRecord(input)) throw invalidSyntax('A JSON object is expected.');
   const fields = new Map();
   for (const [key, value] of Object.entries(input)) {
     const attribute = key.toLowerCase();
-    if (fields.has(attribute)) throw invalidSyntax('Un attribut SCIM est présent plusieurs fois.');
+    if (fields.has(attribute)) throw invalidSyntax('A SCIM attribute appears more than once.');
     fields.set(attribute, value);
   }
   return fields;
@@ -36,39 +36,39 @@ function fieldsOf(input) {
 
 function allowOnly(fields, allowed) {
   for (const key of fields.keys()) {
-    if (!allowed.has(key)) throw invalidValue('Un attribut SCIM n’est pas pris en charge.');
+    if (!allowed.has(key)) throw invalidValue('A SCIM attribute is not supported.');
   }
 }
 
 function requireSchema(value, schema) {
-  if (!Array.isArray(value) || value.length !== 1 || value[0] !== schema) throw invalidSyntax('Le schéma SCIM de la requête est invalide.');
+  if (!Array.isArray(value) || value.length !== 1 || value[0] !== schema) throw invalidSyntax('The SCIM schema of the request is invalid.');
 }
 
 function displayNameValue(value) {
   if (typeof value !== 'string' || !value.isWellFormed() || unsafeName.test(value)) {
-    throw invalidValue('Renseignez un nom de groupe valide.');
+    throw invalidValue('Give a valid group name.');
   }
   const name = value.trim().normalize('NFC');
-  if (!name || name.length > displayNameLimit) throw invalidValue(`Le nom du groupe doit contenir de 1 à ${displayNameLimit} caractères.`);
+  if (!name || name.length > displayNameLimit) throw invalidValue(`The group name must have from 1 to ${displayNameLimit} characters.`);
   return name;
 }
 
 function externalIdValue(value) {
   if (value === null) return null;
   if (typeof value !== 'string' || !/^[\x21-\x7e]{1,255}$/u.test(value)) {
-    throw invalidValue('externalId doit contenir de 1 à 255 caractères ASCII visibles.');
+    throw invalidValue('externalId must have from 1 to 255 visible ASCII characters.');
   }
   return value;
 }
 
 function memberId(value) {
-  if (typeof value !== 'string' || !uuidPattern.test(value)) throw invalidValue('Un membre doit désigner un identifiant utilisateur SCIM valide.');
+  if (typeof value !== 'string' || !uuidPattern.test(value)) throw invalidValue('A member must name a valid SCIM user identifier.');
   return value.toLowerCase();
 }
 
 function memberList(input) {
   if (!Array.isArray(input) || input.length > scimGroupMemberLimit) {
-    throw invalidValue(`Indiquez au plus ${scimGroupMemberLimit} membres utilisateur par opération.`);
+    throw invalidValue(`Give at most ${scimGroupMemberLimit} user members per operation.`);
   }
   const members = new Set();
   for (const item of input) {
@@ -76,12 +76,12 @@ function memberList(input) {
     allowOnly(fields, memberFields);
     const type = fields.get('type');
     if (fields.has('type') && (typeof type !== 'string' || type.toLowerCase() !== 'user')) {
-      throw invalidValue('Le groupe accepte uniquement des utilisateurs comme membres.');
+      throw invalidValue('The group only accepts users as members.');
     }
     for (const [key, limit] of [['display', 255], ['$ref', 2048]]) {
       const hint = fields.get(key);
       if (hint != null && (typeof hint !== 'string' || hint.length > limit || !hint.isWellFormed() || unsafeName.test(hint))) {
-        throw invalidValue('Une information de membre SCIM est invalide.');
+        throw invalidValue('A piece of SCIM member information is invalid.');
       }
     }
     // Member names and references from the client have no identity authority.
@@ -134,7 +134,7 @@ export function scimPatchGroup(input) {
   requireSchema(fields.get('schemas'), scimSchemas.patch);
   const operations = fields.get('operations');
   if (!Array.isArray(operations) || operations.length < 1 || operations.length > patchLimit) {
-    throw invalidSyntax(`Le PATCH doit contenir de 1 à ${patchLimit} opérations.`);
+    throw invalidSyntax(`The PATCH must have from 1 to ${patchLimit} operations.`);
   }
   const changes = [];
   for (const operation of operations) {
@@ -142,31 +142,31 @@ export function scimPatchGroup(input) {
     allowOnly(fields, operationFields);
     const raw = fields.get('op');
     const op = typeof raw === 'string' ? raw.toLowerCase() : '';
-    if (!['add', 'replace', 'remove'].includes(op)) throw invalidSyntax('Utilisez une opération add, replace ou remove.');
+    if (!['add', 'replace', 'remove'].includes(op)) throw invalidSyntax('Use an add, replace or remove operation.');
     if (op === 'remove') {
-      if (!fields.has('path')) throw new ScimError(400, 'noTarget', 'Indiquez le chemin du retrait SCIM.');
+      if (!fields.has('path')) throw new ScimError(400, 'noTarget', 'Give the path of the SCIM removal.');
       const path = groupPath(fields.get('path'));
       if (fields.has('value')) {
         // Entra can send members plus a value array instead of a filtered path.
-        if (path.attribute !== 'members' || path.selected !== null) throw invalidSyntax('Indiquez une seule cible de retrait.');
+        if (path.attribute !== 'members' || path.selected !== null) throw invalidSyntax('Give a single removal target.');
         const members = memberList(fields.get('value'));
-        if (!members.length) throw invalidValue('Indiquez les membres à retirer.');
+        if (!members.length) throw invalidValue('Give the members to remove.');
         changes.push({ kind: 'remove-members', members });
       } else {
         changes.push(groupChange(op, path));
       }
       continue;
-    } else if (!fields.has('value')) throw invalidSyntax('Indiquez la valeur de la modification.');
+    } else if (!fields.has('value')) throw invalidSyntax('Give the value of the change.');
     const value = fields.get('value');
     if (fields.has('path')) {
       changes.push(groupChange(op, groupPath(fields.get('path')), value));
     } else {
       const nested = fieldsOf(value);
-      if (!nested.size) throw invalidSyntax('Une modification sans chemin doit contenir au moins un attribut.');
+      if (!nested.size) throw invalidSyntax('A change without a path must have at least one attribute.');
       const names = new Set();
       for (const [key, next] of nested) {
         const path = groupPath(key);
-        if (names.has(path.attribute)) throw invalidSyntax('Un attribut SCIM est présent plusieurs fois.');
+        if (names.has(path.attribute)) throw invalidSyntax('A SCIM attribute appears more than once.');
         names.add(path.attribute);
         changes.push(groupChange(op, path, next));
       }
@@ -177,7 +177,7 @@ export function scimPatchGroup(input) {
 
 function pageInteger(value, fallback) {
   if (value === undefined) return fallback;
-  if (!/^[+-]?\d{1,16}$/u.test(value) || !Number.isSafeInteger(Number(value))) throw invalidValue('La pagination SCIM est invalide.');
+  if (!/^[+-]?\d{1,16}$/u.test(value) || !Number.isSafeInteger(Number(value))) throw invalidValue('The SCIM pagination is invalid.');
   return Number(value);
 }
 
@@ -200,13 +200,13 @@ export function scimGroupQuery(searchParams) {
     const key = name.toLowerCase();
     if (!queryFields.has(key) || query.has(key)) {
       if (key === 'filter') throw invalidFilter();
-      throw invalidValue('Un paramètre de recherche SCIM est répété ou non pris en charge.');
+      throw invalidValue('A SCIM search parameter is repeated or not supported.');
     }
     query.set(key, value);
   }
   const exclusion = query.get('excludedattributes')?.trim().toLowerCase();
   if (exclusion !== undefined && exclusion !== 'members' && exclusion !== `${groupUri}members`) {
-    throw invalidValue('Seul l’attribut members peut être exclu.');
+    throw invalidValue('Only the members attribute can be excluded.');
   }
   return {
     startIndex: Math.max(1, pageInteger(query.get('startindex'), 1)),

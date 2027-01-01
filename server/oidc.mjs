@@ -50,8 +50,8 @@ function loginProfile(issuer, subject, verifiedAt, claims) {
 
 function secureUrl(value) {
   let url;
-  try { url = new URL(value); } catch { throw new Error('CANEVIF_OIDC_ISSUER et CANEVIF_PUBLIC_ORIGIN doivent être des adresses https:// complètes, sans compte ni paramètre.'); }
-  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw new Error('CANEVIF_OIDC_ISSUER et CANEVIF_PUBLIC_ORIGIN doivent être des adresses https:// complètes, sans compte ni paramètre.');
+  try { url = new URL(value); } catch { throw new Error('CANEVIF_OIDC_ISSUER and CANEVIF_PUBLIC_ORIGIN must be complete https:// addresses, without an account or a parameter.'); }
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw new Error('CANEVIF_OIDC_ISSUER and CANEVIF_PUBLIC_ORIGIN must be complete https:// addresses, without an account or a parameter.');
   return url;
 }
 
@@ -78,7 +78,7 @@ function mountedClientSecret(path) {
       return value;
     } finally { closeSync(fd); }
   } catch {
-    throw new Error('CANEVIF_OIDC_CLIENT_SECRET_FILE : ce fichier est absent, illisible ou mal formé. Il doit être lisible par le compte 1000 ou le groupe 0, et tenir le secret seul, sur une ligne, sans espace. Avec Compose, son chemin sur l’hôte est CANEVIF_OIDC_SECRET_PATH.');
+    throw new Error('CANEVIF_OIDC_CLIENT_SECRET_FILE: this file is missing, unreadable or malformed. Account 1000 or group 0 must be able to read it, and it must hold the secret alone, on one line, without a space. With Compose, its path on the host is CANEVIF_OIDC_SECRET_PATH.');
   }
 }
 
@@ -86,17 +86,17 @@ export function oidcOptions(env, secureCookies, test) {
   const { CANEVIF_OIDC_ISSUER: issuer, CANEVIF_OIDC_CLIENT_ID: clientId, CANEVIF_PUBLIC_ORIGIN: origin,
     CANEVIF_OIDC_CLIENT_SECRET: directSecret, CANEVIF_OIDC_CLIENT_SECRET_FILE: secretFile } = env;
   const automatic = env.CANEVIF_OIDC_AUTO_LOGIN;
-  if (automatic !== undefined && automatic !== '0' && automatic !== '1') throw new Error('CANEVIF_OIDC_AUTO_LOGIN doit être 0 ou 1.');
+  if (automatic !== undefined && automatic !== '0' && automatic !== '1') throw new Error('CANEVIF_OIDC_AUTO_LOGIN must be 0 or 1.');
   const autoLogin = automatic === '1';
   if (!autoLogin && issuer === undefined && clientId === undefined && directSecret === undefined && secretFile === undefined && !test) return null;
-  if (directSecret !== undefined && secretFile !== undefined) throw new Error('Connexion d’entreprise : donner CANEVIF_OIDC_CLIENT_SECRET ou CANEVIF_OIDC_CLIENT_SECRET_FILE, pas les deux.');
+  if (directSecret !== undefined && secretFile !== undefined) throw new Error('Single sign-on: give CANEVIF_OIDC_CLIENT_SECRET or CANEVIF_OIDC_CLIENT_SECRET_FILE, not both.');
   if (!issuer || !clientId || (!directSecret && secretFile === undefined) || !origin || !secureCookies) {
-    throw new Error('Connexion d’entreprise : il faut ensemble CANEVIF_OIDC_ISSUER, CANEVIF_OIDC_CLIENT_ID, un secret (CANEVIF_OIDC_CLIENT_SECRET_FILE), CANEVIF_PUBLIC_ORIGIN en https:// et CANEVIF_SECURE_COOKIES=1.');
+    throw new Error('Single sign-on: these are all needed together: CANEVIF_OIDC_ISSUER, CANEVIF_OIDC_CLIENT_ID, a secret (CANEVIF_OIDC_CLIENT_SECRET_FILE), CANEVIF_PUBLIC_ORIGIN in https:// and CANEVIF_SECURE_COOKIES=1.');
   }
   const issuerUrl = secureUrl(issuer);
   const publicOrigin = secureUrl(origin);
   if (issuerUrl.pathname.includes('/.well-known/') || publicOrigin.pathname !== '/') {
-    throw new Error('CANEVIF_OIDC_ISSUER est l’identifiant du fournisseur, sans « /.well-known/… » ; CANEVIF_PUBLIC_ORIGIN n’a pas de chemin.');
+    throw new Error('CANEVIF_OIDC_ISSUER is the identifier of the provider, without "/.well-known/..."; CANEVIF_PUBLIC_ORIGIN has no path.');
   }
   if (test && (process.env.NODE_ENV !== 'test' || issuerUrl.hostname !== '127.0.0.1' || publicOrigin.hostname !== '127.0.0.1'
     || typeof test.fetch !== 'function' || (test.now !== undefined && typeof test.now !== 'function'))) {

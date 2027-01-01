@@ -68,7 +68,7 @@ export async function answerApplicationAdministration({ request, response, url, 
       await readJson(request, true, 256);
       administration.authorize(session);
       const lifetime = new AbortController();
-      const left = () => lifetime.abort(new DOMException('La demande est terminée.', 'AbortError'));
+      const left = () => lifetime.abort(new DOMException('The request is over.', 'AbortError'));
       response.once('close', left);
       try {
         const diagnosis = await diagnoseAi(assistant, lifetime.signal);

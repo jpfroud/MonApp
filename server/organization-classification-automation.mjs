@@ -71,7 +71,7 @@ export function createOrganizationClassificationAutomation(db) {
     WHERE placement.organization_id = @organizationId`);
 
   function requireTransaction() {
-    if (!db.isTransaction) throw new Error('Le classement automatique exige une transaction SQLite.');
+    if (!db.isTransaction) throw new Error('Automatic classification requires a SQLite transaction.');
   }
 
   function readRow(statement, organizationId) {

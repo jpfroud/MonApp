@@ -24,8 +24,8 @@ test('chaque accord ne couvre que sa faille, ses images, et jusqu’à sa date',
   for (const label of ['v1.0.0', '1.0.3']) assert.deepEqual([count({}, '2027-03-24', label), count({}, '2027-03-25', label), count({ FixedVersion: '9' }, day, label)], [0, 1, 1], label);
   for (const label of ['', '0.1.0', '1.1.0', 'v1.0.0-rc.1', 'v10.0.0', 'recette-canevif-17b1daa-x']) assert.equal(count({}, day, label), 1, `« ${label} » n’est couvert par aucun accord`);
   assert.deepEqual(accords.map(({ exception, until }) => [exception, until]), [['EXC-02', '2027-01-21'], ['EXC-06', '2027-03-24']]);
-  assert.ok(read('docs/security/controls.md').split('\n').some(line => line.startsWith('| **EXC-06**') && line.includes(accepted.id) && line.includes('24 mars 2027')), 'EXC-06 est au registre');
-  assert.ok(read('docs/security/controls.md').split('\n').some(line => line.startsWith('| **EXC-02**') && line.includes(accepted.id) && line.includes(accepted.version) && line.includes('21 janvier 2027')), 'le registre dit la même chose');
+  assert.ok(read('docs/security/controls.md').split('\n').some(line => line.startsWith('| **EXC-06**') && line.includes(accepted.id) && line.includes('24 March 2027')), 'EXC-06 est au registre');
+  assert.ok(read('docs/security/controls.md').split('\n').some(line => line.startsWith('| **EXC-02**') && line.includes(accepted.id) && line.includes(accepted.version) && line.includes('21 January 2027')), 'le registre dit la même chose');
   assert.equal(trivyFlaws(scan(flaw), day).alerts.length, 1, 'sans étiquette, aucun accord');
   assert.throws(() => trivyFlaws({ Results: [] }, day), /n’a pas été lu/u);
   assert.throws(() => trivyFlaws({ Results: [{ Class: 'os-pkgs' }] }, day), /n’ont pas été lus/u);
@@ -58,7 +58,7 @@ test('le système de la base : la même construction est écartée, un correctif
   for (const status of [undefined, { valid: false, built: day }, { valid: true, built: '2026-12-01' }, { valid: true }]) assert.throws(() => grypeFlaws({ ...scan(match('1', [])), descriptor: { db: { status } } }, day), /base de Grype/u);
   const { points, body } = report(withAlerts('postgresql', [{ id: 'CVE-2026-1', composant: 'zstd', gravite: 'HIGH', etudiee: true }]), context);
   assert.equal(points.length, 1, 'le ticket reste ouvert');
-  assert.match(body, /1 déjà étudiées[^]+Aucun accord ne les couvre ici/u);
+  assert.match(body, /1 already studied[^]+No exception covers them here/u);
 });
 
 test('l’accord EXC-07 couvre 17 failles d’une seule image, pour la 1.0 et jusqu’à sa date, rien d’autre', () => {
@@ -83,7 +83,7 @@ test('l’accord EXC-07 couvre 17 failles d’une seule image, pour la 1.0 et ju
   assert.deepEqual(result([match(more)], {}, day, [...studied, more]), [1, 0]);
   assert.ok(read('compose.yaml').includes(accordBase.image), 'l’image livrée est celle de l’accord');
   const line = read('docs/security/controls.md').split('\n').find(text => text.startsWith('| **EXC-07**'));
-  for (const part of [accordBase.image, '24 mars 2027', ...accordBase.flaws.map(({ id }) => id.slice(9))]) assert.ok(line?.includes(part), `le registre dit ${part}`);
+  for (const part of [accordBase.image, '24 March 2027', ...accordBase.flaws.map(({ id }) => id.slice(9))]) assert.ok(line?.includes(part), `le registre dit ${part}`);
   assert.ok(!accords.some(({ exception }) => exception === 'EXC-07'), 'jamais pour l’image de Canevif');
 });
 
@@ -105,7 +105,7 @@ for (const [exception, accordVim, id, composant, version] of [['EXC-08', accordV
   for (const change of [{ severity: 'Critical' }, { fixed: ['9999-1.el10'] }, { version: '9999-1.el10' }, { composant: 'autre' }, { id: 'CVE-2026-155334' }, { id: 'CVE-2026-160592' }, { id: 'CVE-2026-159453' }]) assert.deepEqual(result(change), [1, 0], JSON.stringify(change));
   for (const given of [{ label: '1.1.0' }, { image: accordVim.image.replace('def1', 'def2') }]) assert.deepEqual(result({}, given), [1, 0], JSON.stringify(given));
   const line = read('docs/security/controls.md').split('\n').find(text => text.startsWith(`| **${exception}**`));
-  for (const part of [accordVim.image, '24 mars 2027', flaw.id, flaw.version]) assert.ok(line?.includes(part), `le registre dit ${part}`);
+  for (const part of [accordVim.image, '24 March 2027', flaw.id, flaw.version]) assert.ok(line?.includes(part), `le registre dit ${part}`);
   assert.ok(!accords.some(accord => accord.exception === exception), 'jamais pour l’image de Canevif');
 });
 
@@ -125,7 +125,7 @@ test('un relevé absent, illisible ou de la veille compte comme un contrôle non
 
 test('le ticket public ne dit rien d’un défaut de Canevif, et neutralise les textes', () => {
   const { body } = report(withAlerts('statique', [{ id: 'server/secret.mjs:12', composant: 'injection', gravite: 'HIGH' }]), context);
-  assert.match(body, /contrôle interne demande une lecture/u);
+  assert.match(body, /internal check needs to be read/u);
   assert.doesNotMatch(body, /secret|injection|défaut|semgrep|scripts\//iu);
   assert.equal(body.replace(/points:\S+/u, ''), report(withAlerts('secrets', [{}, {}]), context).body.replace(/points:\S+/u, ''), 'ni la nature, ni le nombre');
   const trapped = report(withAlerts('dependances', [{ id: 'CVE-1', composant: '@jpfroud](https://x.invalid) | <img src=x> \n# Titre', version: '1`', gravite: 'HIGH', corrige: null }]), context).body;
@@ -240,7 +240,7 @@ test('ce que Dependabot n’a plus à proposer porte une date, rappelée par le 
   assert.deepEqual(reviews(sample, '2027-01-30'), []);
   const [due] = reviews(sample, '2027-01-31');
   assert.deepEqual(due, { composant: 'exemple', propose: '2027-01-31', ouvre: true, ecarte: true });
-  assert.match(report(clean().map(item => (item.name === 'outils' ? { ...item, reading: { ...item.reading, entretien: [due] } } : item)), context).body, /exemple : mises à jour écartées dans dependabot\.yml, à réexaminer depuis le 2027-01-31/u);
+  assert.match(report(clean().map(item => (item.name === 'outils' ? { ...item, reading: { ...item.reading, entretien: [due] } } : item)), context).body, /exemple: updates ignored in dependabot\.yml, to be reviewed since 2027-01-31/u);
   assert.throws(() => reviews(`${sample}      - dependency-name: autre\n`, day), /autre : écarté dans dependabot\.yml sans date/u, 'chaque paquet a sa date');
   for (const odd of ['- dependency-name: autre # note', '  dependency-name: autre']) assert.throws(() => reviews(`${sample}      ${odd}\n`, day), /ligne illisible/u);
 });

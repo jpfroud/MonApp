@@ -131,7 +131,7 @@ Demandée par le pilotage après le premier envoi, pour la mise à jour sans cou
 
 Preuves (`tests/postgres/service/schema-serving.test.mjs`) : la version `c44e148f` écrit sans une demande perdue pendant que `0002` se pose, deux migrations lancées ensemble ; mêmes droits qu’une installation à l’arrêt ; étape échouée, droits de trop repris, verrou occupé ; deux pods écrivent pendant qu’une étape suivante se pose.
 
-**Colonne, règle et index sur une table existante.** Règles exactes : [changer le schéma](../../../docs/operations/postgresql.md#changer-le-schéma) ; principe dans l’ADR 0007.
+**Colonne, règle et index sur une table existante.** Règles exactes : [changer le schéma](../../../docs/operations/postgresql.md#change-the-schema) ; principe dans l’ADR 0007.
 
 - **Le danger trouvé** : chaque `*` partait tel quel à PostgreSQL. Une colonne de plus dans `boards` prenait la place du rôle lu juste après, et les requêtes déjà préparées échouaient. Le traducteur nomme désormais chaque colonne.
 - **Les versions écrites avant** (`069c1543` et plus anciennes) ne le font pas. L’ajout est refusé pendant qu’elles servent. La marque `colonnes-nommees` les empêche ensuite de démarrer : plus de retour vers elles après la première colonne ajoutée.

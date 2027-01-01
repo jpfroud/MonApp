@@ -12,11 +12,11 @@ if [[ ${CANEVIF_SAUVEGARDES_JOURS:-} =~ ^[1-9][0-9]{0,4}$ ]]; then
   find . -maxdepth 1 -type f -name '.canevif-*.dump' -mmin +180 -delete # Laissées par un arrêt brutal.
   ls -1 | grep -E '^canevif-[0-9]{8}-[0-9]{6}[.]dump$' | sort -r | tail -n +4 | while read -r old; do find "./$old" -mtime "+$CANEVIF_SAUVEGARDES_JOURS" -delete; done || true
 elif [ -n "${CANEVIF_SAUVEGARDES_JOURS:-}" ]; then
-  echo 'CANEVIF_SAUVEGARDES_JOURS doit être un nombre de jours, 1 au moins : aucune archive n’est effacée.' >&2
+  echo 'CANEVIF_SAUVEGARDES_JOURS must be a number of days, 1 or more: no archive is erased.' >&2
 fi
 trap 'rm -f "$draft"' EXIT
 pg_dump --format=custom --no-owner --no-privileges --file="$draft" canevif
 pg_restore --file=/dev/null "$draft" # Décompresse tout : une archive tronquée se voit ici, pas le jour où elle sert.
 mv --no-clobber "$draft" "$name"
-[ ! -e "$draft" ] || { echo 'Une sauvegarde porte déjà ce nom : recommencer.' >&2; exit 1; }
-echo "Sauvegarde vérifiée : $name, $(du -h "$name" | cut -f1)"
+[ ! -e "$draft" ] || { echo 'A backup already has this name: try again.' >&2; exit 1; }
+echo "Backup checked: $name, $(du -h "$name" | cut -f1)"

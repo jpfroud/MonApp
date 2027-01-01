@@ -21,13 +21,13 @@ try {
   store = createStore(dbPath, versions, archives, deletedObjects, {
     ...rest, desk: { epoch, slot }, fence,
     // Le plan d’un regroupement par mots-clés arrive tout fait ; l’avoir préparé reste l’affaire du fil principal.
-    keywordPlanner: { plan() { throw new Error('Un poste reçoit un plan déjà préparé.'); }, checkCapacity() {} },
+    keywordPlanner: { plan() { throw new Error('A desk receives a plan that is already prepared.'); }, checkCapacity() {} },
     onPassages: passages => news.push(['passages', passages]),
     onRestoredCovers: boardId => news.push(['covers', boardId]),
     onObjectsForgotten: boardId => news.push(['objects', boardId]),
     publishComments: (boardId, comments) => news.push(['comments', boardId, comments]),
     // Une salle vit dans le fil principal : aucun travail d’un poste ne doit en dépendre.
-    visitorBreakoutActive() { throw new Error('Un poste ne connaît pas les sous-groupes en cours.'); },
+    visitorBreakoutActive() { throw new Error('A desk does not know the breakout groups in progress.'); },
   });
   store.onRights(token => news.push(['withdrawn', token]));
   store.onPodNews(() => news.push(['wake']));

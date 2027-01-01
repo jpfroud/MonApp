@@ -76,24 +76,24 @@ test('every refusal leaves the space as it was', async t => {
   const refused = [
     [() => f.assign(f.member, { ownerGone: false }), /--owner-gone/],
     [() => f.assign(f.member, { from: undefined }), /--from/],
-    [() => f.assign(f.member, { from: f.admin.id }), /n’est pas celui que vous indiquez/],
-    [() => f.assign(f.gone), /pas un membre actif/],
-    [() => f.assign(f.outsider), /pas un membre actif/],
-    [() => f.assign(f.deactivated), /pas un membre actif/],
-    [() => f.assign(f.guest), /invité/],
-    [() => f.assign(f.suspended), /suspendu par l’annuaire/],
-    [() => recoverOwnership(f.database.path, 'inconnu', { from: f.gone.id, to: f.member.id, ownerGone: true }), /Aucun espace/],
+    [() => f.assign(f.member, { from: f.admin.id }), /is not the one you gave/],
+    [() => f.assign(f.gone), /not an active member/],
+    [() => f.assign(f.outsider), /not an active member/],
+    [() => f.assign(f.deactivated), /not an active member/],
+    [() => f.assign(f.guest), /guest in the workspace/],
+    [() => f.assign(f.suspended), /suspended by the directory/],
+    [() => recoverOwnership(f.database.path, 'inconnu', { from: f.gone.id, to: f.member.id, ownerGone: true }), /No workspace/],
   ];
   for (const [attempt, message] of refused) assert.throws(attempt, message);
   for (let index = 0; index < 20; index += 1) {
     f.db.prepare('INSERT INTO organizations VALUES (?, ?)').run(`autre-${index}`, 'Autre');
     f.db.prepare("INSERT INTO organization_members VALUES (?, ?, 'owner')").run(`autre-${index}`, f.member.id);
   }
-  assert.throws(() => f.assign(f.member), /possède déjà 20 espaces/);
+  assert.throws(() => f.assign(f.member), /already owns 20 workspaces/);
   assert.deepEqual(f.roles(), before);
   assert.deepEqual(f.journal(), []);
   f.db.exec('DROP TRIGGER organization_guest_never_administers');
-  assert.throws(() => f.assign(f.admin), /incomplet ou modifié/);
+  assert.throws(() => f.assign(f.admin), /incomplete or modified/);
   assert.deepEqual(f.roles(), before);
 });
 
@@ -108,7 +108,7 @@ test('under required single sign-on, a space closed by its owner’s departure r
   const store = createStore(f.database.path, undefined, undefined, undefined, { organizationSsoProfile: profile, organizationSsoRuntime: true });
   t.after(() => store.close());
   assert.deepEqual(store.closedOrganizations.map(({ reason }) => reason), ['owner_unlinked']);
-  assert.throws(() => f.assign(f.member), /pas encore connecté/);
+  assert.throws(() => f.assign(f.member), /hasn’t signed in/);
   f.assign(f.admin);
 
   const [first, proved] = ['1', '2'].map(digit => digit.repeat(64));
@@ -125,7 +125,7 @@ test('the directory never takes a guest for a member', async t => {
   f.db.prepare('UPDATE scim_directories SET oidc_issuer = ?').run(issuer);
   f.db.prepare('INSERT INTO oidc_identities (issuer, subject, user_id, linked_at) VALUES (?, ?, ?, ?)').run(issuer, 'sujet-invite', f.guest.id, iso);
   const directory = { id: '00000000-0000-4000-8000-000000000001', organizationId: f.organization.id, oidcIssuer: issuer };
-  assert.throws(() => attachDirectoryAccounts(f.database.path, directory, { apply: true, accountIds: [f.guest.id] }), /invité dans l’espace/);
+  assert.throws(() => attachDirectoryAccounts(f.database.path, directory, { apply: true, accountIds: [f.guest.id] }), /guest in the workspace/);
   f.db.prepare("UPDATE users SET password_hash = '!oidc' WHERE id = ?").run(f.guest.id);
   assert.deepEqual(attachDirectoryAccounts(f.database.path, directory, { apply: true }), { attached: [], kept: 1 });
 });
@@ -134,13 +134,13 @@ test('the command shows before it acts, and no route of the server can reach it'
   const f = await installation(t);
   const call = (...args) => run(process.execPath, [command, 'owner', '--db', f.database.path, ...args]);
   const shown = (await call('--organization', f.organization.id)).stdout;
-  assert.match(shown, /Propriétaire : .*gone/);
-  assert.match(shown, /guest.*ne peut pas le recevoir : invité/);
+  assert.match(shown, /Owner: .*gone/);
+  assert.match(shown, /guest.*cannot receive it: /);
   assert.deepEqual(f.journal(), []);
   for (const args of [[], ['--organization', f.organization.id, '--email', 'gone@example.test']]) await assert.rejects(call(...args), { code: 2 });
   await assert.rejects(call('--organization', f.organization.id, '--from', f.gone.id, '--to', f.member.id), { code: 1 });
   const done = await call('--organization', f.organization.id, '--from', f.gone.id, '--to', f.member.id, '--owner-gone');
-  assert.match(done.stdout, /confié à : .*member/);
+  assert.match(done.stdout, /handed over to: .*member/);
   assert.equal(f.roles()[f.member.id], 'owner');
 
   const directory = new URL('../../server/', import.meta.url);

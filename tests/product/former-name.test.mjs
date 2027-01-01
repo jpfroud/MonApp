@@ -234,7 +234,7 @@ test('un pod refuse de servir à côté d’une installation à l’ancien nom, 
   await assert.rejects(refuseFormerInstallation('projet', muted), /panne/u);
   // Le DNS extérieur ne répond pas, celui du cluster si : rien à craindre. Un service présent se voit toujours.
   await refuseFormerInstallation('projet', async name => name === 'kubernetes.default.svc' ? {} : muted());
-  await assert.rejects(refuseFormerInstallation('projet', async name => name.endsWith('.projet.svc') || name === 'kubernetes.default.svc' ? {} : muted()), /encore dans ce projet/u);
+  await assert.rejects(refuseFormerInstallation('projet', async name => name.endsWith('.projet.svc') || name === 'kubernetes.default.svc' ? {} : muted()), /still in this project/u);
   await refuseFormerInstallation('', () => assert.fail('hors d’un cluster, rien ne se demande'));
   // Le serveur aussi, pas seulement la préparation du schéma : à plusieurs pods, aucun pod n’attend son Job.
   assert.match(readFileSync(new URL('server/index.mjs', root), 'utf8'), /stopOnFormerSettings\(\);\s+try \{ await refuseFormerInstallation\(\)/u);
@@ -263,8 +263,8 @@ esac
   for (const name of ['appels', 'change']) rmSync(join(folder, name));
   writeFileSync(join(folder, 'commun/ferme.yaml'), 'metadata: { name: canevif }\n');
   const seen = play();
-  assert.match(seen.stdout, /Cluster : choisi/u);
-  assert.match(seen.stderr, /aucune ancienne installation dans « projet »/u);
+  assert.match(seen.stdout, /Cluster: choisi/u);
+  assert.match(seen.stderr, /no former installation in 'projet'/u);
   const calls = readFileSync(join(folder, 'appels'), 'utf8').trim().split('\n').filter(line => !/^(config current-context|kustomize )/u.test(line));
   assert.ok(calls.length >= 3, calls.join('\n'));
   for (const line of calls) assert.ok(line.startsWith('--context choisi -n projet '), line);

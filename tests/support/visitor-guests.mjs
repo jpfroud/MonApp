@@ -38,7 +38,7 @@ export async function visitorServer(t, { v13Styles = false, generalAccessAccount
   function call(path, { cookie, account, method = 'GET', body, headers = {} } = {}) {
     const json = body === undefined ? undefined : JSON.stringify(body);
     return new Promise((resolve, reject) => {
-      const request = httpRequest(`${app.url}${path}`, { method, timeout: 5000, headers: { Host: host, Origin: origin,
+      const request = httpRequest(`${app.url}${path}`, { method, timeout: 5000, headers: { Host: host, Origin: origin, 'X-Canevif-Language': 'fr',
         ...(cookie && { Cookie: cookie }), ...(account && { 'X-Canevif-Account': account }),
         ...(json !== undefined && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(json) }),
         ...Object.fromEntries(Object.entries(headers).filter(([, value]) => value !== undefined)) } }, response => {

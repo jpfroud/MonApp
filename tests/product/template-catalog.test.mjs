@@ -70,8 +70,8 @@ test('chaque modèle livré existe dans chaque langue, avec le même dessin et t
   assert.deepEqual([JSON.parse(plan.payload).objects[0].tags, JSON.parse(plan.payload).stickyTags.map(({ label }) => label)], [['To do'], ['To do']]);
   const [file] = readdirSync(templateFolder).filter(name => name.endsWith('.json'));
   const raw = readFileSync(new URL(file, templateFolder), 'utf8');
-  assert.throws(() => translateTemplate(raw, { name: 'A', description: 'B', guide: 'C', texts: {} }), /n’est pas traduit/u);
-  assert.throws(() => translateTemplate(raw, { name: 'A', description: 'B', texts: {} }), /durée et le nombre de personnes ne sont pas traduits/u);
+  assert.throws(() => translateTemplate(raw, { name: 'A', description: 'B', guide: 'C', texts: {} }), /is not translated/u);
+  assert.throws(() => translateTemplate(raw, { name: 'A', description: 'B', texts: {} }), /duration and the number of people are not translated/u);
 });
 
 test('un fichier invalide est refusé avec son nom', async t => {
@@ -81,13 +81,13 @@ test('un fichier invalide est refusé avec son nom', async t => {
   const valid = JSON.parse(readFileSync(new URL(file, templateFolder), 'utf8'));
   const read = change => readTemplateFile('essai', JSON.stringify({ ...valid, ...change }));
   assert.equal(read({}).id, 'canevif.essai');
-  assert.throws(() => read({ category: 'inconnue' }), /catégorie/u);
-  for (const also of [['inconnue'], [valid.category], ['agile', 'agile'], 'agile']) assert.throws(() => read({ also }), /autre catégorie/u);
-  assert.throws(() => read({ keywords: 'x'.repeat(201) }), /mots voisins/u);
+  assert.throws(() => read({ category: 'inconnue' }), /category/u);
+  for (const also of [['inconnue'], [valid.category], ['agile', 'agile'], 'agile']) assert.throws(() => read({ also }), /other category/u);
+  assert.throws(() => read({ keywords: 'x'.repeat(201) }), /related words/u);
   assert.throws(() => read({ description: '' }), /description/u);
   assert.throws(() => read({ name: 'x'.repeat(templateLimits.name + 1) }));
   assert.throws(() => read({ scene: { ...valid.scene, objects: [{ id: 'a', type: 'inconnu' }] } }));
-  assert.throws(() => readTemplateFile('Essai 1', JSON.stringify(valid)), /minuscules/u);
+  assert.throws(() => readTemplateFile('Essai 1', JSON.stringify(valid)), /lowercase/u);
   await writeFile(join(folder, 'casse.json'), '{');
   assert.throws(() => readTemplateCatalog(pathToFileURL(`${folder}/`)), /casse\.json/u);
 });

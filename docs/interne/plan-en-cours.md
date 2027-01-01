@@ -1,10 +1,18 @@
 # Plan actif et passage de relais
 
-## 31 décembre 2026 · La 1.0.10 est en ligne, la 1.0.11 se prépare
+## 1 January 2027 · 1.0.12 is ready to publish
 
-**Où on en est.** La [1.0.10](https://github.com/jpfroud/canevif/releases/tag/v1.0.10) ([lot 145](../../specs/018-experience-mural/lots/145-version-1-0-10.md)) est publiée depuis le 31 décembre, 17 h 51 UTC, sur le commit `fef085cb` ; `main` est à `0ffda09d`.
+**State.** 1.0.12 is frozen on `224fe07a`. Full CI of this commit is green, its image is built by GitHub and checked, `publiee` names it. Batches [149](../../specs/018-experience-mural/lots/149-english-programs.md) and [150](../../specs/018-experience-mural/lots/150-english-documentation.md): English wherever only one language is possible. Merging and pressing the button are not done here.
 
-**La 1.0.11**, sur `codex/canevif-suite-v3`, réunit les lots [146](../../specs/018-experience-mural/lots/146-bibliotheque-de-modeles.md), [147](../../specs/018-experience-mural/lots/147-venir-de-mural-seul.md) et [148](../../specs/018-experience-mural/lots/148-lettres-et-essais.md). Son gel et ses contrôles sont dans la fiche du lot 148.
+**Two freezes were dropped.** `35c25466` did not wait for batch 150. `97880d44` was red: six test files wrote their data without giving a language, and now received English.
+
+**Not replayed**: load with 120 people, random gestures, pages and servers of two versions, a real Docker Desktop with this version, a security review by a person, English read by a native speaker.
+
+## 31 décembre 2026 · La 1.0.11 est en ligne
+
+**Où on en est.** La [1.0.11](https://github.com/jpfroud/canevif/releases/tag/v1.0.11) est publiée depuis le 31 décembre, 22 h 30 UTC, sur le commit `38c98cec` ; `main` est à `e2bb8a6d`. Elle réunit les lots [146](../../specs/018-experience-mural/lots/146-bibliotheque-de-modeles.md), [147](../../specs/018-experience-mural/lots/147-venir-de-mural-seul.md) et [148](../../specs/018-experience-mural/lots/148-lettres-et-essais.md). La [1.0.10](https://github.com/jpfroud/canevif/releases/tag/v1.0.10) l’a précédée le même jour ([lot 145](../../specs/018-experience-mural/lots/145-version-1-0-10.md)). Aucune version suivante n’est commencée, et aucun lot n’est ouvert.
+
+La branche de travail reste `codex/canevif-suite-v3`. Après la 1.0.11, elle ne porte que ce plan et un essai corrigé, `typed-on-removed`.
 
 ## Ce qui attend une personne
 
@@ -22,9 +30,14 @@
 
 ## Ce qui reste connu
 
-- Les défauts et limites sont dans le [guide d’installation](../operations/installation.md#défauts-connus), et les restes du dernier lot dans sa [fiche](../../specs/018-experience-mural/lots/148-lettres-et-essais.md#reste).
+- Les défauts et limites sont dans le [guide d’installation](../operations/installation.md#known-defects), et les restes du dernier lot dans sa [fiche](../../specs/018-experience-mural/lots/148-lettres-et-essais.md#reste).
 - Dans une carte mentale, annuler un long texte puis pousser la sélection au même instant peut laisser des nœuds écartés. Sans perte ; pas corrigé. Trouvé par `scripts/agent/hasard.mjs`, graine 21033, 30 objets, plusieurs navigateurs à la fois.
-- `pod-trials` a dépassé une fois sa limite d’attente, 10,9 s pour 10, dans la suite entière ; vert trois fois seul. À suivre.
+- **Boutons qui bougent sous le pointeur** : cause établie de trois essais instables, dont `visitor-presence:211`. Essais corrigés, produit à reprendre : T172, T173, T174.
+- **`stalled-server:126`**, WebKit : l’essai garde le serveur figé trop longtemps sur une machine lente. Borner la durée, pas seulement le rythme.
+- **`private-workshop:790`**, WebKit, figé une fois : cause non établie. L’essai nomme maintenant l’étape où il s’arrête.
+- **WebKit en CI** : une partie a dépassé les 60 minutes permises ; parts refaites le 1er janvier 2027, 36 minutes d’essais au plus. Les relever de nouveau quand des essais s’ajoutent.
+- **Kubernetes à un pod** : 71 et 47 secondes sans réponse vers une version suivante inventée, contre 40 au gel de la 1.0.10. À remesurer.
+- **`pod-trials`** : essai corrigé dans la 1.0.11 pour une commande perdue avec sa liaison. Sa limite de 10 secondes a aussi été dépassée une fois, machine chargée.
 
 ## Reprendre
 

@@ -22,18 +22,18 @@ export async function initializeCallSocket(prepareRelayConfig, { relayRecovery =
   const uid = process.geteuid();
   const gid = process.getegid();
   function initializeEndpoint(parent, name, requireMemory = false) {
-    const component = requireMemory ? 'de projection des identifiants' : 'de contrôle';
+    const component = requireMemory ? 'identifier projection' : 'control';
     const volume = lstatSync(parent);
     if (!uid || !gid || !volume.isDirectory() || volume.gid !== gid || (volume.mode & 0o030) !== 0o030
       || requireMemory && statfsSync(parent).type !== 0x01021994) {
-      throw new Error(`Montage du répertoire ${component} refusé.`);
+      throw new Error(`Mount of the ${component} directory refused.`);
     }
     const endpoint = parent + '/' + name;
     try { mkdirSync(endpoint, { mode: 0o750 }); }
     catch (error) { if (error.code !== 'EEXIST') throw error; }
     const directory = lstatSync(endpoint);
     if (!directory.isDirectory() || directory.uid !== uid || directory.gid !== gid || readdirSync(endpoint).length) {
-      throw new Error(`Répertoire ${component} existant refusé.`);
+      throw new Error(`Existing ${component} directory refused.`);
     }
     chmodSync(endpoint, 0o750);
   }
@@ -128,6 +128,6 @@ export async function waitForCallRelay({ relayRecovery = false } = {}) {
   const expired = new Promise(resolve => deadline.addEventListener('abort', () => resolve(false), { once: true }));
   const available = await Promise.race([ready(), expired]);
   const timely = available && performance.now() - startedAt < budgetMs;
-  writeSync(1, timely ? 'Relais média joignable.\n' : 'Relais média indisponible au démarrage.\n');
+  writeSync(1, timely ? 'Media relay reachable.\n' : 'Media relay unavailable at startup.\n');
   process.exit(0);
 }

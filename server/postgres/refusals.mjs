@@ -12,10 +12,10 @@ export const invalidState = message => Object.assign(new Error(message), { code:
 
 export const linkLost = databaseLinkLost;
 export function lostLink(reason) {
-  return Object.assign(new Error(`Liaison avec PostgreSQL perdue : ${reason}`), { code: linkLost });
+  return Object.assign(new Error(`Connection to PostgreSQL lost: ${reason}`), { code: linkLost });
 }
 
-export const leaseLost = whole => Object.assign(new Error(whole ? 'Ce pod n’est plus reconnu : il n’écrit plus.' : 'Ce tableau n’appartient plus à ce pod.'), { code: whole ? podLeaseLost : boardLeaseLost });
+export const leaseLost = whole => Object.assign(new Error(whole ? 'This pod is no longer recognized: it stops writing.' : 'This board no longer belongs to this pod.'), { code: whole ? podLeaseLost : boardLeaseLost });
 
 /**
  * Refus certains : PostgreSQL a répondu, l’instruction n’a rien laissé, et le travail peut se rejouer.
@@ -56,6 +56,6 @@ export function translated(error, statement) {
     if (code === '55P03') return sqliteError(5);
     if (code === '40001') return sqliteError(517, 'database is locked');
     if (code === '25006') return sqliteError(8);
-    return sqliteError(1, `PostgreSQL ${code ?? ''} : ${message}${where ? `\n    ${where}` : ''}${statement ? `\n    ${statement.slice(0, 1500)}` : ''}`);
+    return sqliteError(1, `PostgreSQL ${code ?? ''}: ${message}${where ? `\n    ${where}` : ''}${statement ? `\n    ${statement.slice(0, 1500)}` : ''}`);
   }
 }

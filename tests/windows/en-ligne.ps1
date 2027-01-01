@@ -47,7 +47,7 @@ Insister {
   if (-not (Test-Path -LiteralPath (Join-Path $dossier 'mise-a-jour.ps1'))) { throw 'la ligne à coller n''a pas rendu son dossier' }
 }
 $dit = [IO.File]::ReadAllText($journal)
-Exiger ($dit.Contains('Avec Docker, le plus simple')) 'la ligne à coller vérifie la somme, décompresse, puis demande comment installer'
+Exiger ($dit.Contains('With Docker, the simplest way') -or $dit.Contains('Avec Docker, le plus simple')) 'la ligne à coller vérifie la somme, décompresse, puis demande comment installer'
 Exiger (-not (Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Canevif/etat.json'))) 'sans réponse, rien n''est installé'
 
 # Le script livré dans ce ZIP, avec chaque nom de dépôt : la liste des versions, puis un fichier de la dernière.

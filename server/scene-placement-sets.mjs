@@ -86,7 +86,7 @@ export function createScenePlacementSets(db, { requireAllMutable, watchPlanner, 
             if (!born) { leaveThreads(boardId, object); leftTexts.push(object.id); }
             else if (object.text || object.tags?.length) newTexts.push(object);
           }
-          if (Number(written.changes) !== batch.length) throw new Error('Une écriture par ensembles n’a pas touché chacun de ses objets.');
+          if (Number(written.changes) !== batch.length) throw new Error('A grouped write did not touch each of its objects.');
         },
       };
     },

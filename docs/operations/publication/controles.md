@@ -1,38 +1,36 @@
-## Contrôles de cette version
+## Checks of this version
 
-**Parcours automatiques dans le navigateur** ([passe complète du commit](https://github.com/jpfroud/canevif/actions/runs/53018559787)), verte. Deux travaux ont échoué une fois, puis réussi sur le même commit, sans aucun changement :
+**Automatic user journeys in the browser** ([full run of the commit](https://github.com/jpfroud/canevif/actions/runs/53144290017)), green, without any job replayed.
 
-- **Un visiteur guidé après une coupure**, Firefox : il est resté guidé alors que l’animateur libérait les vues. Cause non établie ; rejoué cinq fois à part, réussi.
-- **Une longue file d’écritures, serveur figé**, WebKit : défaut de l’essai, qui dure trop sur une machine lente.
-
-| Moteur | Réussis | Non joués |
+| Engine | Passed | Not run |
 |---|---|---|
-| Chromium, celui de Chrome et d’Edge | 3 955 | 3 |
-| Firefox | 3 912 | 46 |
-| WebKit, celui de Safari | 3 916 | 42 |
+| Chromium, the one in Chrome and Edge | 3,957 | 3 |
+| Firefox | 3,914 | 46 |
+| WebKit, the one in Safari | 3,918 | 42 |
 
-**Essais du serveur**, sur un vrai PostgreSQL, dans la même passe : 4 588 réussis, 58 non joués, faute de certificats ou d’outils dans cette suite. Cinq écarts attendus : ces essais, gardés de l’ancienne base, demandent ce que PostgreSQL n’a pas.
+**Server tests**, on a real PostgreSQL, in the same run: 4,579 passed, 58 not run, for lack of certificates or tools in this suite. Five expected differences: these tests, kept from the former database, ask for what PostgreSQL does not have.
 
-**Scripts d’installation, sur un vrai Windows**, PowerShell 5.1 et 7, avec Docker et Kubernetes imités : réussis, un autre programme tenant les fichiers à peine écrits.
+**Installation scripts, on a real Windows**, PowerShell 5.1 and 7, with Docker and Kubernetes simulated: passed, with another program holding the files just written.
 
-**Reprise d’un tableau de Mural** : un seul vrai export essayé, sans image, flèche ni objet tourné, sous Chromium. Tous ses textes sont visibles, à leur place. Le reste vient de PDF inventés, dont des fichiers faits pour figer la page.
+**Bringing over a Mural board**: a single real export tried, without any image, arrow or rotated object, in Chromium. All its texts are visible, in their place. The rest comes from made-up PDFs, including files designed to freeze the page.
 
-**Modèles** : les 118 s’ouvrent, changent de titre et s’exportent sous les trois moteurs, dans les deux langues. L’anglais n’a pas été relu par une personne dont c’est la langue.
+**Templates**: all 118 open, change title and are exported in the three engines, in both languages. The English has not been reviewed by a native speaker.
 
-**Image et ZIP de ce commit** : image bâtie par la [CI du dépôt](https://github.com/jpfroud/canevif/actions/runs/53020692345). Joués sous Linux, avec PowerShell 7 et un Kubernetes jetable à trois nœuds, qui imite celui de Docker Desktop. L’adresse de GitHub y est remplacée par un serveur local : la page n’existait pas encore.
+**Image and ZIP of this commit**: image built by the [repository’s CI](https://github.com/jpfroud/canevif/actions/runs/53144378431). Played on Linux, with PowerShell 7 and a throwaway three-node Kubernetes that imitates Docker Desktop’s. The GitHub address is replaced there by a local server: the page did not exist yet.
 
-| Essai, avec les vrais ZIP | Docker | Un pod | Plusieurs pods |
+| Trial, with the real ZIPs | Docker | One pod | Several pods |
 |---|---|---|---|
-| Depuis la 1.0.10 et la 1.0.9 | Réussi, par `-MettreAJour` et par la ligne à coller | Réussi, par la ligne à coller | Réussi, par la ligne à coller |
-| Retour, puis nouvelle mise à jour | Réussis | Réussis | Réussis |
-| Plus longue attente sans réponse, mise à jour et retour | Pas mesurée | 10 à 17 secondes | 0,2 seconde, aucune demande refusée |
+| From 1.0.11 and 1.0.10 | Passed: 1.0.11 with `-MettreAJour`, 1.0.10 with the line to paste | Passed, in the same way | Passed, in the same way |
+| Rollback, then a new update | Passed | Passed | Passed |
+| Longest wait without an answer, update and rollback | Not measured | 10 to 11 seconds | 0.2 seconds, no request refused |
 
-- **À un pod**, le passage vers une version suivante inventée a laissé jusqu’à 71 secondes sans réponse, une fois ; 47 secondes l’autre fois.
-- **Jetons et liens visiteurs d’avant** : ils ouvrent encore après la mise à jour, puis après la version suivante.
-- **Reconnexion** : aucune depuis la 1.0.4. Une fois depuis la 1.0.3 ou avant, en HTTPS.
-- **Image** : démarrage sans privilège et en lecture seule ; sauvegarde rendue ; installation neuve avec Docker ; script de mise à jour Linux.
-- **Failles**, base du 31 décembre 2026 : aucune critique, une haute, CVE-2026-146838, acceptée par le propriétaire du projet jusqu’au 24 mars 2027 ; aucune de Node.js 24.24.0 d’après OSV ; aucun secret. OSV ne signale pas CVE-2026-159452 pour Node.js, dont la bibliothèque SQLite est pourtant concernée : le propriétaire l’accepte (EXC-11). L’image de PostgreSQL ne fait pas partie du paquet ; elle est celle de la 1.0.10, avec 20 failles hautes ou critiques, toutes acceptées au [registre](https://github.com/jpfroud/canevif/blob/38c98ceca596a583e8ea04de9acdbc701e7f6522/docs/security/controls.md) (EXC-07 à EXC-10).
-- **Pas rejoué sur cette version** : mise à jour depuis la 1.0.8 et les versions d’avant ; les 229 tables comparées ; réseau malmené au-delà de ce que joue la CI, gestes au hasard, pages et serveurs de deux versions ; 120 personnes qui écrivent ensemble ; PowerShell tué à chaque commande de la mise à jour ; HTTPS et lien visiteur en installation neuve ; une vraie mise à jour entière sous Windows. Le schéma de la base et les échanges entre pages sont ceux de la 1.0.9.
-- **Relecture de sécurité** : par des agents, dans le code seulement. **Une relecture humaine reste à faire.**
+- **With one pod**, moving to a made-up next version left up to 14 seconds without an answer.
+- **Tokens and visitor links from before**: they still open after the update, then after the next version.
+- **Signing in again**: never when updating from 1.0.4 or later. Once from 1.0.3 or earlier, over HTTPS.
+- **Image**: start without privileges and read-only; new installation with Docker; Linux update script.
+- **The Docker commands of the Windows guide**, in their order, from the ZIP of this version: installation over a version from before PostgreSQL, rollback, backup, restore, opening to the network and closing, sign-up closed, AI with an imitated server.
+- **Vulnerabilities**, database of 31 December 2026, read on 1 January 2027: none critical, one high, CVE-2026-146838, accepted by the project owner until 24 March 2027; none in Node.js 24.24.0 according to OSV; no secret. OSV does not report CVE-2026-159452 for Node.js, although its SQLite library is affected: the owner accepts it (EXC-11). The PostgreSQL image is not part of the package; it is the one of 1.0.11, with 20 high or critical vulnerabilities, all accepted in the [register](https://github.com/jpfroud/canevif/blob/38c98ceca596a583e8ea04de9acdbc701e7f6522/docs/security/controls.md) (EXC-07 to EXC-10).
+- **Not replayed on this version**: update from 1.0.9 and earlier versions; the 229 tables compared; a disturbed network beyond what CI plays, random gestures, pages and servers of two versions; 120 people writing together; PowerShell killed at each command of the update; HTTPS and visitor link on a new installation; a real, whole update on Windows. The database schema and the exchanges between pages are those of 1.0.9. The English was not reviewed by a native speaker.
+- **Security review**: by agents, in the code only. **A human review remains to be done.**
 
-**Jamais essayés** : cette version sur un vrai Docker Desktop, un vrai OpenShift, un cluster de plusieurs vraies machines, un vrai processeur trop ancien, un vrai Safari ou un vrai téléphone.
+**Never tried**: this version on a real Docker Desktop, a real OpenShift, a cluster of several real machines, a real processor that is too old, a real Safari or a real phone.

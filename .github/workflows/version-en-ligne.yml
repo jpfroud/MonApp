@@ -1,4 +1,4 @@
-name: Version en ligne, vue de Windows
+name: Online version, seen from Windows
 # Après « Publier une version » : sur un vrai Windows, la ligne à coller et la mise à jour trouvent la version sur le vrai GitHub, sous le nom
 # d’aujourd’hui du dépôt et sous l’ancien. Rien ne s’installe. Un échec ne retire pas la version : il dit qu’une personne ne pourra pas la prendre.
 # Sur une PR qui modifie cet essai, il se joue sur la dernière version en ligne.

@@ -59,12 +59,12 @@ export function createTimelineMilestones(db, { transaction, requireBoard, requir
   const seed = db.prepare('INSERT INTO board_timeline_milestones (board_id, version, milestones) VALUES (?, 1, ?)');
 
   function capture(boardId) {
-    if (!db.isTransaction) throw new Error('La capture des jalons exige une transaction SQLite.');
+    if (!db.isTransaction) throw new Error('Capturing milestones requires a SQLite transaction.');
     return select.get(boardId)?.milestones ?? empty;
   }
 
   function restoreSnapshot(boardId, milestones) {
-    if (!db.isTransaction) throw new Error('La restauration des jalons exige une transaction SQLite.');
+    if (!db.isTransaction) throw new Error('Restoring milestones requires a SQLite transaction.');
     if (milestones !== empty) seed.run(boardId, milestones);
   }
 

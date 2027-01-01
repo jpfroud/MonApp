@@ -20,7 +20,7 @@ export async function maintenance(location, work, { stopped = true } = {}) {
   try {
     await requireFitDatabase(client);
     for (const limit = performance.now() + patience; !(await client.query('SELECT pg_try_advisory_lock(6) AS held')).rows[0].held; await pause(500)) {
-      if (performance.now() >= limit) throw refusal('postgres_in_use', 'Une autre maintenance de cette base est en cours. Attendre sa fin, puis relancer.');
+      if (performance.now() >= limit) throw refusal('postgres_in_use', 'Another maintenance of this database is in progress. Wait until it ends, then run this again.');
     }
     if (stopped) await requireStopped(client);
     return await work(client);
@@ -28,16 +28,16 @@ export async function maintenance(location, work, { stopped = true } = {}) {
 }
 async function requireStopped(client, reason = '') {
   const { rows: [{ held }] } = await client.query('SELECT pg_try_advisory_lock(2) AND pg_try_advisory_lock(3) AS held');
-  if (!held) throw refusal('postgres_in_use', `Canevif sert cette base${reason}. Arrêter le service d’abord : rien n’a changé.`);
+  if (!held) throw refusal('postgres_in_use', `Canevif is using this database${reason}. First stop the service: nothing changed.`);
 }
 
 /** Les tris et les majuscules de SQLite sont ceux du classement « C » ; un autre changerait l’ordre des listes et la recherche. */
 async function requireFitDatabase(client) {
   const { rows: [{ encoding, collation, ctype, version }] } = await client.query(`SELECT pg_encoding_to_char(encoding) AS encoding, datcollate AS collation, datctype AS ctype,
     current_setting('server_version_num')::integer AS version FROM pg_database WHERE datname = current_database()`);
-  if (version < 160000) throw refusal('postgres_unfit', 'PostgreSQL 16 ou plus récent est requis.');
+  if (version < 160000) throw refusal('postgres_unfit', 'PostgreSQL 16 or later is required.');
   if (encoding !== 'UTF8' || collation !== 'C' || ctype !== 'C') {
-    throw refusal('postgres_unfit', `La base est en ${encoding}, classement ${collation}, caractères ${ctype}. La créer avec : CREATE DATABASE … TEMPLATE template0 ENCODING 'UTF8' LOCALE 'C'.`);
+    throw refusal('postgres_unfit', `The database is in ${encoding}, collation ${collation}, character type ${ctype}. Create it with: CREATE DATABASE ... TEMPLATE template0 ENCODING 'UTF8' LOCALE 'C'.`);
   }
 }
 
@@ -76,10 +76,10 @@ const rightsSql = `SELECT c.relname AS name, c.relkind AS kind,
   FROM pg_class c, pg_roles r WHERE r.rolname = $1 AND c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')`;
 /** Donne exactement ces droits : ni schéma, ni comptes. Ne touche que les écarts, donc rien d’un Canevif qui sert avec les bons droits. */
 export async function grant(client, account) {
-  if (!accountPattern.test(account)) throw refusal('postgres_account_invalid', 'Nom de compte PostgreSQL invalide.');
+  if (!accountPattern.test(account)) throw refusal('postgres_account_invalid', 'Invalid PostgreSQL account name.');
   const { rows: [found] } = await client.query('SELECT rolname = current_user AS owner FROM pg_roles WHERE rolname = $1', [account]);
-  if (!found) throw refusal('postgres_account_invalid', `Le compte ${account} n’existe pas dans PostgreSQL. Le créer d’abord, sans droit particulier.`);
-  if (found.owner) throw refusal('postgres_account_invalid', 'Le compte de l’application doit différer du compte propriétaire du schéma.');
+  if (!found) throw refusal('postgres_account_invalid', `The account ${account} does not exist in PostgreSQL. First create it, without any special right.`);
+  if (found.owner) throw refusal('postgres_account_invalid', 'The account of the application must differ from the account that owns the schema.');
   await client.query(`REVOKE ALL ON SCHEMA public FROM PUBLIC; GRANT USAGE ON SCHEMA public TO "${account}"`);
   for (const { name, kind, given, loose } of (await client.query(rightsSql, [account])).rows) {
     const wanted = allowed(name, kind);
@@ -93,7 +93,7 @@ export async function grant(client, account) {
 async function requireCurrentReactions(client) {
   const { rowCount } = await client.query(`SELECT 1 FROM board_sticky_reactions r WHERE NOT EXISTS (SELECT 1 FROM board_objects n
     WHERE n.board_id = r.board_id AND n.id = r.object_id AND n.created_revision = r.created_revision AND n.deleted = 0 AND public.cv_parsed(n.payload)->>'type' = 'sticky') LIMIT 1`);
-  if (rowCount) throw refusal('postgres_data_inconsistent', 'Une réaction appartient à une note qui n’existe plus : le contrat des réactions n’est pas installé.');
+  if (rowCount) throw refusal('postgres_data_inconsistent', 'A reaction belongs to a note that no longer exists: the reactions contract is not installed.');
 }
 
 /** Verrou refusé à temps, ou interblocage : rien n’est posé, il suffit de recommencer. */
@@ -112,7 +112,7 @@ async function addBeside(client, work) {
       });
     } catch (error) {
       if (!contended.has(error.code)) throw error;
-      if (performance.now() >= limit) throw refusal('postgres_in_use', 'La base est trop occupée pour poser l’étape pendant le service : rien n’a changé. Relancer plus tard.');
+      if (performance.now() >= limit) throw refusal('postgres_in_use', 'The database is too busy to install the step while the service runs: nothing changed. Run this again later.');
     }
   }
 }
@@ -138,7 +138,7 @@ async function complete(client, names) {
     }
   } catch (error) {
     if (!contended.has(error.code) && error.code !== '57014') throw error;
-    throw refusal('postgres_in_use', 'L’étape est posée et le service continue, mais un index ou une contrainte n’a pas pu s’achever. Relancer migrate avant de démarrer la nouvelle version.');
+    throw refusal('postgres_in_use', 'The step is installed and the service goes on, but an index or a constraint could not be finished. Run migrate again before starting the new version.');
   } finally { await client.query("SET lock_timeout = '10s'; RESET statement_timeout").catch(() => {}); }
 }
 
@@ -150,7 +150,7 @@ async function requireNamedColumns(client) {
   if ((await client.query('SELECT 1 FROM cv_schema WHERE name = $1', [namedColumns])).rowCount) return;
   await client.query('LOCK TABLE cv_schema IN ACCESS EXCLUSIVE MODE');
   const { rowCount } = await client.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'canevif' LIMIT 1");
-  if (rowCount) throw refusal('postgres_in_use', 'La version de Canevif qui sert cette base ne supporte pas une colonne de plus. Arrêter le service, ou passer d’abord par une version intermédiaire. Cette étape n’a rien changé.');
+  if (rowCount) throw refusal('postgres_in_use', 'The version of Canevif that uses this database does not support an extra column. Stop the service, or first go through an intermediate version. This step changed nothing.');
   // Personne ne sert : une version coupée de la base ne doit pas reprendre après. Sinon, les versions qui servent s’annoncent toutes.
   const { rows: [{ alone }] } = await client.query('SELECT pg_try_advisory_xact_lock(2) AND pg_try_advisory_xact_lock(3) AS alone');
   if (alone) await client.query('UPDATE cv_service SET epoch = epoch + 1 WHERE epoch > 0');
@@ -172,7 +172,7 @@ export async function migrate(location, { contracts = [], account }) {
     const heavy = added.find(name => !additive.includes(name));
     let installed;
     if (heavy) {
-      await requireStopped(client, before.length ? `, et l’étape « ${heavy} » ne s’installe que service arrêté` : '');
+      await requireStopped(client, before.length ? `, and the step "${heavy}" can only be installed while the service is stopped` : '');
       for (const name of added) await inTransaction(client, async () => {
         await installStep(client, name);
         if (name === 'sticky-reaction-counters') await requireCurrentReactions(client);
@@ -208,7 +208,7 @@ export async function repairAdministration(location) {
     const whole = async () => requireWhole(names, (await client.query({ text: shapeSql, rowMode: 'array' })).rows);
     if (!names.includes(administration)) {
       await whole(); // Une étiquette perdue n’est pas un contrat absent.
-      throw refusal('postgres_contract_absent', 'L’administration générale n’est pas installée dans cette base : rien à réparer.');
+      throw refusal('postgres_contract_absent', 'The general administration is not installed in this database: nothing to repair.');
     }
     let restored = false;
     try { await whole(); } catch (error) { if (error.code !== 'postgres_schema_incomplete') throw error; restored = true; }
@@ -230,7 +230,7 @@ export async function repairAdministration(location) {
           DELETE FROM public.application_account_suspensions; INSERT INTO public.application_account_suspensions SELECT * FROM reprise;
           DELETE FROM public.sessions WHERE user_id IN (SELECT user_id FROM reprise)`);
         const { rows: [{ total }] } = await client.query(leftOpen);
-        if (Number(total)) throw refusal('postgres_data_inconsistent', 'Un compte suspendu garde des accès ouverts : rien n’a été réparé. Restaurer une sauvegarde saine.');
+        if (Number(total)) throw refusal('postgres_data_inconsistent', 'A suspended account still has open access: nothing was repaired. Restore a sound backup.');
       }
       if (restored || closed) await client.query("INSERT INTO application_audit (scope, type, actor_id, created_at) VALUES ('installation', 'application.contract.repaired', $1, $2)", [operatorActor, Date.now()]);
       return { restored, closed };

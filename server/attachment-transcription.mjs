@@ -32,24 +32,24 @@ function inside(base, path) {
 export function transcriptionConfig(env) {
   const manifest = env.CANEVIF_TRANSCRIPTION_CONFIG;
   if (!manifest) return undefined;
-  const wrong = message => new Error(`CANEVIF_TRANSCRIPTION_CONFIG : ${message}`);
-  if (!isAbsolute(manifest)) throw wrong('donner un chemin absolu.');
+  const wrong = message => new Error(`CANEVIF_TRANSCRIPTION_CONFIG: ${message}`);
+  if (!isAbsolute(manifest)) throw wrong('give an absolute path.');
   let file, input;
-  try { file = realpathSync(manifest); } catch { throw wrong('ce fichier est introuvable ou illisible.'); }
+  try { file = realpathSync(manifest); } catch { throw wrong('this file was not found or cannot be read.'); }
   const base = dirname(file);
-  if (statSync(file).size > 16_384) throw wrong('ce fichier dépasse 16 Kio.');
-  try { input = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/u, '')); } catch { throw wrong('ce fichier est illisible, ou n’est pas du JSON.'); }
+  if (statSync(file).size > 16_384) throw wrong('this file is larger than 16 KiB.');
+  try { input = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/u, '')); } catch { throw wrong('this file cannot be read, or is not JSON.'); }
   const result = {};
   for (const key of ['ffmpeg', 'whisper', 'model']) {
     const entry = input?.[key];
     if (typeof entry?.path !== 'string' || !entry.path || isAbsolute(entry.path) || !/^[a-f0-9]{64}$/iu.test(entry.sha256 ?? '')) {
-      throw wrong(`« ${key} » demande un chemin relatif (path) et une empreinte SHA-256 (sha256).`);
+      throw wrong(`"${key}" needs a relative path (path) and a SHA-256 checksum (sha256).`);
     }
     let path;
-    try { path = realpathSync(resolve(base, entry.path)); } catch { throw wrong(`le fichier de « ${key} » est introuvable.`); }
-    if (!inside(base, path) || !statSync(path).isFile()) throw wrong(`le fichier de « ${key} » doit être dans le même dossier.`);
+    try { path = realpathSync(resolve(base, entry.path)); } catch { throw wrong(`the file of "${key}" was not found.`); }
+    if (!inside(base, path) || !statSync(path).isFile()) throw wrong(`the file of "${key}" must be in the same folder.`);
     const fingerprint = createHash('sha256').update(readFileSync(path)).digest('hex');
-    if (fingerprint !== entry.sha256.toLowerCase()) throw wrong(`le fichier de « ${key} » n’a pas l’empreinte annoncée.`);
+    if (fingerprint !== entry.sha256.toLowerCase()) throw wrong(`the file of "${key}" does not have the announced checksum.`);
     result[key] = path;
   }
   return result;

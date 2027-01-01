@@ -75,7 +75,7 @@ export function createBoardCallSignalGateway({ isCurrentAdmission, allowNewTrans
     const state = track(admission);
     if (state.validation) {
       response.writeHead(429, { 'Cache-Control': 'no-store', 'Content-Type': 'text/plain; charset=utf-8' });
-      response.end('Réessayez dans un instant.');
+      response.end('Try again in a moment.');
       return;
     }
     const validation = new AbortController();

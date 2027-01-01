@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { planNoteTagClusters } from '../../server/note-tag-cluster-layout.mjs';
+import { planNoteTagClusters as planNoteTagClustersSpoken } from '../../server/note-tag-cluster-layout.mjs';
+import { withPageLanguage } from '../../server/board-words.mjs';
+
+// Comme une page en français.
+const planNoteTagClusters = (...given) => withPageLanguage('fr', () => planNoteTagClustersSpoken(...given));
 
 const requestId = 'tag-cluster-proof-01';
 const sticky = (id, fields = {}) => ({ id, type: 'sticky', x: 0, y: 0, w: 110, h: 80, ...fields });

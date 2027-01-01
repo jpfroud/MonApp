@@ -1,4 +1,4 @@
-name: Publication d’une version
+name: Publication of a version
 # Appelé par le bouton « Publier une version » (publier-version.yml), que seul le propriétaire actionne.
 # Aucun autre déclencheur, et aucune session ne le lance. Guide : docs/operations/publier-une-version.md.
 # Ce fichier garde son nom : l’ancien bouton, encore sur la branche par défaut avant la fusion, l’appelle ainsi, sans « outils ».
@@ -19,7 +19,7 @@ on:
 permissions: {}
 jobs:
   preparer:
-    name: Préparer et contrôler les fichiers
+    name: Prepare and check the files
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -33,7 +33,7 @@ jobs:
       - name: Refuser toute autre personne que le propriétaire, et toute autre branche que celle par défaut
         if: github.event_name != 'workflow_dispatch' || github.actor != github.repository_owner || github.triggering_actor != github.repository_owner || github.ref != format('refs/heads/{0}', github.event.repository.default_branch)
         run: |
-          echo '::error::Seul le propriétaire du dépôt publie une version, avec le bouton, depuis la branche par défaut.'
+          echo '::error::Only the owner of the repository publishes a version, with the button, from the default branch.'
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,7 +54,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   publier:
-    name: Mettre la page en ligne
+    name: Put the page online
     needs: preparer
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -67,7 +67,7 @@ jobs:
       - name: Refuser toute autre personne que le propriétaire, et toute autre branche que celle par défaut
         if: github.event_name != 'workflow_dispatch' || github.actor != github.repository_owner || github.triggering_actor != github.repository_owner || github.ref != format('refs/heads/{0}', github.event.repository.default_branch)
         run: |
-          echo '::error::Seul le propriétaire du dépôt publie une version, avec le bouton, depuis la branche par défaut.'
+          echo '::error::Only the owner of the repository publishes a version, with the button, from the default branch.'
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

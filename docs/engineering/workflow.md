@@ -1,46 +1,46 @@
-# Cycle de développement agentique
+# Agentic development cycle
 
-**Application multi-profils :** lire `docs/engineering/active-profile.md` et `starter.project.json`. Les adaptations explicites du profil actif prévalent sur les exigences Entreprise non pertinentes ; les contrôles de sécurité minimaux et les approbations restent obligatoires. Pour Codex, suivre `docs/engineering/codex.md` pour les installations, skills et revues ; ne pas exécuter les instructions Claude littéralement.
+**Multi-profile application:** read `docs/engineering/active-profile.md` and `starter.project.json`. The explicit adaptations of the active profile prevail over Enterprise requirements that are not relevant; the minimum security controls and the approvals remain mandatory. For Codex, follow `docs/engineering/codex.md` for installations, skills and reviews; do not execute the Claude instructions literally.
 
-## Responsabilités (pas de duplication des outils)
+## Responsibilities (no duplication of tools)
 
-- GStack : discussion initiale, revues d'architecture/design, investigation, revue de code, QA réelle, préparation de livraison. Routeur natif à chaque prompt, avec sélection explicite des skills lorsque nécessaire. Il peut générer des artefacts locaux : intégrer les conclusions validées aux docs/specs du dépôt et ne pas entretenir deux vérités. Les skills peuvent changer de nom ; utiliser la liste installée.
-- Spec Kit : constitution, exigences et clarifications, plan technique, critères d'acceptation, liste des tâches et convergence. Le mode de commande documenté pour Claude Code est `/speckit-...` et pour Codex `$speckit-...` (adapter aux skills installés). Les commandes sont dans le chat, pas le terminal. Un plan GStack ne remplace pas la spec.
-- Claude Code : implémente en petites tranches avec tests. Agent reviewer et agent sécurité indépendants en lecture seule ; le développeur ne s'auto-valide pas. L'IA peut proposer les résultats, le responsable valide les décisions métier et les risques.
-- CI/CD : arbitre mécanique, contrôles indépendants des déclarations de l'IA. Les hooks fournissent le contexte ; ils ne suffisent pas à empêcher toutes les mauvaises actions.
+- GStack: initial discussion, architecture/design reviews, investigation, code review, real QA, delivery preparation. Native router at each prompt, with explicit selection of skills when necessary. It may generate local artifacts: integrate the validated conclusions into the repository’s docs/specs and do not maintain two truths. Skills may change names; use the installed list.
+- Spec Kit: constitution, requirements and clarifications, technical plan, acceptance criteria, task list and convergence. The documented command mode for Claude Code is `/speckit-...` and for Codex `$speckit-...` (adapt to the installed skills). The commands are in the chat, not the terminal. A GStack plan does not replace the spec.
+- Claude Code: implements in small slices with tests. Independent, read-only reviewer agent and security agent; the developer does not validate their own work. The AI may propose the results, the person responsible validates the business decisions and the risks.
+- CI/CD: mechanical arbiter, checks independent of the AI’s statements. Hooks provide the context; they are not enough to prevent every bad action.
 
-## 0. Initialisation (une fois)
+## 0. Initialization (once)
 
-Bootstrap validé → description métier → GStack office-hours (cadrage) → brief validé. Identifier utilisateurs, objectifs mesurables, données, contraintes, intégrations, non-objectifs. Comparer build / buy / réutilisation pour éviter de recréer inutilement. Distinguer confirmé, hypothèse, proposition et question ouverte. Écrire l'architecture générale et ADR structurants (stack, authentification, données, déploiement). Ne pas sélectionner un hébergement ou un fournisseur payant sans accord. Valider le premier incrément et ses critères. Définir les environnements, exigences non fonctionnelles et modèle de menaces. L'agent prépare les commandes de vérification et la CI réelle avant le premier incrément exécutable ; ne pas laisser une dette de sécurité au démarrage.
+Validated bootstrap → business description → GStack office-hours (scoping) → validated brief. Identify users, measurable objectives, data, constraints, integrations, non-goals. Compare build / buy / reuse to avoid needless re-creation. Distinguish confirmed, assumption, proposal and open question. Write the general architecture and the structuring ADRs (stack, authentication, data, deployment). Do not select hosting or a paid provider without agreement. Validate the first increment and its criteria. Define the environments, non-functional requirements and threat model. The agent prepares the verification commands and the real CI before the first executable increment; do not leave a security debt at the start.
 
-## 1. Boucle pour une fonctionnalité structurante
+## 1. Loop for a structuring feature
 
-| Étape | Outil / résultat | Porte |
+| Step | Tool / result | Gate |
 |---|---|---|
-| Spécifier | `/speckit-specify`, critères Given/When/Then, IDs, non-objectifs | Besoin compris |
-| Clarifier | `/speckit-clarify`, règles et exemples chiffrés, cas limites | Pas d'inconnue bloquante |
-| Planifier | `/speckit-plan` + GStack plan-eng-review (design si UX) | Valider les choix risqués et ADR |
-| Préparer | `/speckit-checklist` → `/speckit-tasks` → `/speckit-analyze` | Cohérence, critères testables ; checklists approuvées selon responsabilités |
-| Réaliser | `/speckit-implement` une tranche à la fois ; tests et docs associés | Vérification rapide à chaque tranche |
-| Converger | `/speckit-converge` ; corriger les écarts | Critères réellement démontrés |
-| Revoir | GStack review + enterprise-reviewer, security-reviewer selon risque | Constats bloquants résolus, revue humaine sensible |
-| QA | GStack qa/qa-only + automatisation Playwright ou équivalent | Parcours principaux, droits, erreurs, rendu réel |
-| PR | CI Success, revue, preuve de qualité, approbations | Pas de merge sans règles actives |
-| Livrer | GStack ship si explicitement demandé, vérification de l'artefact, préprod, approbation prod | Voir checklist release |
+| Specify | `/speckit-specify`, Given/When/Then criteria, IDs, non-goals | Need understood |
+| Clarify | `/speckit-clarify`, rules and examples with figures, edge cases | No blocking unknown |
+| Plan | `/speckit-plan` + GStack plan-eng-review (design if UX) | Validate the risky choices and ADRs |
+| Prepare | `/speckit-checklist` → `/speckit-tasks` → `/speckit-analyze` | Consistency, testable criteria; checklists approved according to responsibilities |
+| Build | `/speckit-implement` one slice at a time; associated tests and docs | Fast check at each slice |
+| Converge | `/speckit-converge`; correct the gaps | Criteria actually demonstrated |
+| Review | GStack review + enterprise-reviewer, security-reviewer according to risk | Blocking findings resolved, human review of sensitive changes |
+| QA | GStack qa/qa-only + Playwright or equivalent automation | Main journeys, permissions, errors, real rendering |
+| PR | CI Success, review, evidence of quality, approvals | No merge without active rules |
+| Deliver | GStack ship if explicitly requested, artifact verification, pre-production, prod approval | See release checklist |
 
-Les conclusions de GStack modifiant une exigence sont reprises dans la spec et ses tests après validation. Les commandes Spec Kit sont des étapes distinctes, avec lecture des résultats entre elles. Pas de génération de toute l'application en un seul run. Les tâches peuvent être parallélisées uniquement lorsque les interfaces sont stabilisées ; un seul écrivain par branche/fichier, worktrees isolés, intégration avec tests. Respecter l'état de la feature active Spec Kit.
+GStack conclusions that change a requirement are carried over into the spec and its tests after validation. The Spec Kit commands are separate steps, with the results read between them. No generation of the whole application in a single run. Tasks may be parallelized only when the interfaces are stabilized; a single writer per branch/file, isolated worktrees, integration with tests. Respect the state of Spec Kit’s active feature.
 
-## 2. Variantes
+## 2. Variants
 
-- Pour un bug, reproduire en isolation et diagnostiquer la cause. Écrire un test qui échoue si possible, appliquer une correction limitée, puis vérifier que le test passe et que la revue et la CI valident le changement. Si l’attendu change, actualiser la spec et demander un arbitrage. Utiliser l’extension bug de Spec Kit si elle a été choisie et installée.
-- Petite modification sans risque : plan bref, tests ciblés + CI complète, revue proportionnée. Aucune exception pour auth, intégrité des données, changements de CI, permissions et secrets.
-- Dépendances : PR bot, changelog, vulnérabilités et compatibilité, CI normale, classification sûre ; merge autorisé selon politique, puis nouveau build et promotion. CVE urgente suit un circuit accéléré mais testé.
-- Reprise : `/enterprise-resume`. Mettre à jour `docs/interne/plan-en-cours.md` avant de s'arrêter ou de changer de session. Nouvelle session reviewer avec un contexte borné (spec, diff, preuves), pas l'historique d'autojustification.
+- For a bug, reproduce it in isolation and diagnose the cause. Write a failing test if possible, apply a limited fix, then check that the test passes and that review and CI validate the change. If the expected behavior changes, update the spec and ask for a decision. Use Spec Kit’s bug extension if it has been chosen and installed.
+- Small change without risk: brief plan, targeted tests + complete CI, proportionate review. No exception for auth, data integrity, CI changes, permissions and secrets.
+- Dependencies: bot PR, changelog, vulnerabilities and compatibility, normal CI, safe classification; merge authorized according to policy, then new build and promotion. An urgent CVE follows an accelerated but tested path.
+- Resuming: `/enterprise-resume`. Update `docs/interne/plan-en-cours.md` before stopping or changing session. New reviewer session with a bounded context (spec, diff, evidence), not the history of self-justification.
 
-## 3. Les points où tu demandes un accord humain
+## 3. The points where you ask for human agreement
 
-Cadrage et premier parcours ; choix d'architecture difficile à renverser ; changement de règle métier ou de périmètre ; droits et données sensibles ; exception sécurité ; migrations destructives ; engagement financier ; promotion production. Les décisions ordinaires et réversibles peuvent être prises par l'agent et notées. L'agent ne s'attribue pas les approbations. Les validations humaines importantes sont journalisées, sans inventer un nom ou une date.
+Scoping and first journey; an architecture choice that is hard to reverse; a change of business rule or scope; permissions and sensitive data; security exception; destructive migrations; financial commitment; promotion to production. Ordinary, reversible decisions may be made by the agent and noted. The agent does not grant itself approvals. Important human validations are logged, without inventing a name or a date.
 
-## 4. Harness progressif
+## 4. Progressive harness
 
-Fournir à l'agent des commandes documentées et rapides, base de données de test éphémère, fixtures synthétiques, navigateur local, logs de test, rapports E2E et scripts de santé. Les règles d'architecture/test deviennent exécutables dès qu'elles sont stabilisées. Si l'agent répète une erreur, ajouter un test, un lint ou un contrôle déterministe ; mettre à jour les règles au lieu d'allonger les prompts sans fin. Tout changement d'un hook, d'une politique, d'une CI ou d'un skill exige sa propre revue et un test de non-contournement.
+Provide the agent with documented, fast commands, an ephemeral test database, synthetic fixtures, a local browser, test logs, E2E reports and health scripts. Architecture/test rules become executable as soon as they are stabilized. If the agent repeats an error, add a test, a lint rule or a deterministic check; update the rules instead of endlessly lengthening the prompts. Any change to a hook, a policy, a CI or a skill requires its own review and a non-bypass test.

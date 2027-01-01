@@ -3,8 +3,8 @@
 services:
   canevif:
     environment:
-      CANEVIF_AI_BASE_URL: "${CANEVIF_AI_BASE_URL:?Adresse de base du serveur requise, par exemple https://llm.exemple.fr/v1}"
-      CANEVIF_AI_MODEL: "${CANEVIF_AI_MODEL:?Nom du modèle requis}"
+      CANEVIF_AI_BASE_URL: "${CANEVIF_AI_BASE_URL:?Base address of the server required, for example https://llm.example.com/v1}"
+      CANEVIF_AI_MODEL: "${CANEVIF_AI_MODEL:?Model name required}"
       CANEVIF_AI_LABEL: "${CANEVIF_AI_LABEL:-}"
       CANEVIF_AI_KEY_FILE: /run/secrets/canevif-ai-key
       CANEVIF_AI_PLAIN_HTTP_HOSTS: "${CANEVIF_AI_PLAIN_HTTP_HOSTS:-}"
@@ -33,4 +33,4 @@ services:
 secrets:
   canevif-ai-key:
     # Un serveur sans clé accepte n’importe quel mot : écrire « sans-cle » dans ce fichier.
-    file: "${CANEVIF_AI_KEY_PATH:?Chemin absolu du fichier qui contient la clé requis}"
+    file: "${CANEVIF_AI_KEY_PATH:?Absolute path of the file that contains the key required}"

@@ -26,6 +26,8 @@ RUN pnpm install --prod --frozen-lockfile --ignore-scripts
 FROM runtime-dependencies AS runtime-artifact
 COPY --from=build /opt/canevif/dist ./dist
 COPY server ./server
+# L’anglais des refus, pour un programme qui appelle l’API et pour les commandes : server/english.mjs.
+COPY src/i18n/en ./src/i18n/en
 COPY scripts/prepare-organization-sso.mjs scripts/container-healthcheck.mjs scripts/container-storage.mjs ./scripts/
 COPY LICENSE ./
 COPY scripts/build-record.mjs /tmp/canevif-build-record.mjs
@@ -41,6 +43,7 @@ FROM gcr.io/distroless/cc-debian13@sha256:d3060f1f46d2e4b2e11b5dfc1244df4402ec9f
 FROM ${CANEVIF_RUNTIME_IMAGE} AS production
 WORKDIR /opt/canevif
 LABEL org.opencontainers.image.title="Canevif" \
+    org.opencontainers.image.description="Collaborative whiteboard for workshops and projects" \
     org.opencontainers.image.source="https://github.com/jpfroud/canevif" \
     org.opencontainers.image.licenses="Unlicense"
 ENV NODE_ENV=production \

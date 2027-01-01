@@ -7,7 +7,7 @@ import { basename, join } from 'node:path';
 import { gaps } from './ecarts.mjs';
 
 const [folder, ...files] = process.argv.slice(2);
-const wanted = new Set(files.map(file => basename(file, '.test.mjs')));
+const wanted = new Set(files.map(file => `${file.includes('postgres/service/') ? 'service-' : ''}${basename(file, '.test.mjs')}`));
 const totals = { tests: 0, pass: 0, fail: 0, skipped: 0, cancelled: 0 };
 const causes = new Map();
 const failures = [];

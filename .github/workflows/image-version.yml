@@ -1,4 +1,4 @@
-name: Image d’une version
+name: Image of a version
 # Construit l’image Linux de la version suivante et la garde 90 jours dans les artefacts de la passe.
 # Ne publie rien et ne vaut pas accord : les risques acceptés sont dans docs/security/controls.md.
 # scripts/agent/bouton/version.json : « suivante » est le commit à construire ; « publiee », celui que le bouton propose.
@@ -11,7 +11,7 @@ permissions:
   contents: read
 jobs:
   image:
-    name: Image Linux à valider
+    name: Linux image to validate
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

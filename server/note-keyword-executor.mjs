@@ -12,7 +12,7 @@ const mostPerAccount = 2;
 const deadlineMs = 5_000;
 const unavailable = () => new RequestError(503, 'note_keyword_cluster_unavailable', 'L’analyse par mots-clés est momentanément indisponible. Réessayez.');
 const busy = () => new RequestError(503, 'note_keyword_cluster_busy', 'Des analyses par mots-clés sont déjà en cours. Réessayez dans un instant.');
-const abortReason = signal => signal.reason instanceof Error ? signal.reason : new DOMException('Analyse annulée.', 'AbortError');
+const abortReason = signal => signal.reason instanceof Error ? signal.reason : new DOMException('Analysis cancelled.', 'AbortError');
 
 function projectNotes(notes) {
   if (!Array.isArray(notes) || notes.length < 2 || notes.length > maximumClusterNotes) {

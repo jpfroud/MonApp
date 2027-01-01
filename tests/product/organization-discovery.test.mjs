@@ -61,7 +61,7 @@ test('discovery stores only canonical per-organization rules guarded by a versio
   const empty = { version: 0, rules: [] };
   assert.deepEqual(discovery.read('org-a'), empty);
   assert.deepEqual(save(0, []), { discovery: empty, changed: false });
-  assert.throws(() => discovery.save('org-a', { expectedVersion: 0, rules: [] }), /transaction SQLite/u);
+  assert.throws(() => discovery.save('org-a', { expectedVersion: 0, rules: [] }), /SQLite transaction/u);
   assert.throws(() => discovery.read('absent'), { status: 404, code: 'organization_not_found' });
 
   const raw = [{ ...rule('personnel', ['  E\u0301quipe  d’organisation  ', 'Jalon-test'], ['sticky', 'card']), name: '  E\u0301quipe  projet ' }];

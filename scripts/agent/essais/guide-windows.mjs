@@ -27,13 +27,13 @@ const blocks = [...readFileSync(join(files, 'GUIDE.md'), 'utf8').matchAll(/```po
   // Ceux de Kubernetes se jouent à part : tests/kubernetes/windows/script.mjs.
   .filter(block => !block.includes('canevif-kubernetes.ps1'));
 const ready = async base => { for (let tries = 0; tries < 80; tries += 1) { try { if ((await call(base, 'GET', '/api/ready')).status === 200) return true; } catch { /* Pas encore. */ } await delay(250); } return false; };
-/** Trois écarts avec Windows, et eux seuls : le nom du programme et la barre des chemins, le nom du PC, et la clé tapée au clavier. */
-const linux = text => text.replaceAll('powershell -ExecutionPolicy Bypass -File .\\canevif.ps1', 'pwsh -NoProfile -File ./canevif.ps1').replaceAll('$env:COMPUTERNAME', 'PC-ESSAI').replace(/Read-Host '[^']+'/gu, "'cle-essai-123'");
+/** Les écarts avec Windows, et eux seuls : le nom du programme et la barre des chemins, le nom du PC, le dossier des données, et la clé tapée au clavier. */
+const linux = text => text.replaceAll('powershell -ExecutionPolicy Bypass -File .\\canevif.ps1', 'pwsh -NoProfile -File ./canevif.ps1').replaceAll('$env:COMPUTERNAME', 'PC-ESSAI').replaceAll('$env:LOCALAPPDATA', '$env:XDG_DATA_HOME').replace(/Read-Host '[^']+'/gu, "'cle-essai-123'");
 // Sans bloquer ce programme, qui répond lui-même à la place de l'IA.
 const play = async (name, script, typed = '') => {
   writeFileSync(join(work, 'bloc.ps1'), `$ErrorActionPreference = 'Stop'\n$PSNativeCommandUseErrorActionPreference = $true\nSet-Location '${work}'\n${script}`);
   const { status, stdout, stderr } = await new Promise(resolve => { const child = execFile('docker', ['run', '--rm', '-i', '--network', 'host', '--volume', '/var/run/docker.sock:/var/run/docker.sock', '--volume', `${work}:${work}`,
-    '--volume', `${join(work, 'docker')}:/usr/local/bin/docker:ro`, '--volume', `${plugins}:/usr/libexec/docker/cli-plugins:ro`, '--env', `XDG_DATA_HOME=${join(work, 'profil')}`, 'mcr.microsoft.com/powershell:latest', 'pwsh', '-NoProfile', '-File', join(work, 'bloc.ps1')], { encoding: 'utf8' },
+    '--volume', `${join(work, 'docker')}:/usr/local/bin/docker:ro`, '--volume', `${plugins}:/usr/libexec/docker/cli-plugins:ro`, '--env', `XDG_DATA_HOME=${join(work, 'profil')}`, '--env', `HOME=${work}`, 'mcr.microsoft.com/powershell:latest', 'pwsh', '-NoProfile', '-File', join(work, 'bloc.ps1')], { encoding: 'utf8' },
     (error, out, err) => resolve({ status: error ? error.code : 0, stdout: out, stderr: err })); child.stdin.end(typed); });
   check(name, status === 0, stdout + stderr);
   return stdout;
@@ -51,9 +51,12 @@ try {
   cpSync(files, work, { recursive: true });
   mkdirSync(join(work, 'profil'));
   execFileSync('cp', [execFileSync('which', ['docker'], { encoding: 'utf8' }).trim(), join(work, 'docker')]);
-  const [install, back, save, network, shut, close, key, address, assistant, verify, ...others] = blocks.map(linux);
-  check('dix blocs dans le guide', verify && !others.length, blocks.length);
-  const folder = join(work, readdirSync(work).find(name => name.endsWith('.zip')).replace('.zip', ''));
+  const [install, back, save, restore, network, shut, close, key, address, assistant, verify, ...others] = blocks.map(linux);
+  check('onze blocs dans le guide', verify && !others.length, blocks.length);
+  // La ligne à coller met Canevif dans ce dossier, où le guide se place ; script-windows.mjs la joue.
+  const archive = readdirSync(work).find(name => name.endsWith('.zip')), folder = join(work, 'Canevif', archive.replace('.zip', ''));
+  mkdirSync(folder, { recursive: true });
+  execFileSync('unzip', ['-q', join(work, archive), '-d', folder]);
   const inside = script => `Set-Location '${folder}'\n${script}`;
   const ports = () => docker('port', 'canevif-app-canevif-1');
 
@@ -71,14 +74,14 @@ try {
   const before = await read(plain);
   check('ancienne version : tableau', before?.includes('Gardé'), before);
 
-  const said = await play('installer', install, 'OUI\n\n');
-  check('nouvelle version : prête en HTTPS, base vide annoncée, personne n’est désigné sans réponse', await ready(secure) && said.includes('base VIDE') && said.includes('Personne n\'a été désigné'), said);
+  const said = await play('installer', install, 'YES\n\n');
+  check('nouvelle version : prête en HTTPS, base vide annoncée, personne n’est désigné sans réponse', await ready(secure) && said.includes('EMPTY database') && said.includes('No one was named'), said);
   check('aucun compte d’avant', (await call(secure, 'POST', '/api/auth/login', { body: account })).status === 401);
   const now = await enter(secure, '/api/auth/register', { ...account, name: 'Camille Martin' });
   const { board: fresh } = (await call(secure, 'POST', '/api/boards/import', { headers: now, body: { name: 'PC', objects: [sticky('Écrit ici', 0, 0)] } })).body;
   const today = await read(secure, fresh);
   check('nouvelle version : tableau', today?.includes('Écrit ici'), today);
-  await play('revenir', inside(back), 'OUI\n');
+  await play('revenir', inside(back), 'YES\n');
   check('ancienne version : données identiques', await ready(plain) && await read(plain) === before);
   await play('repartir', inside(back));
   check('de nouveau la nouvelle : données identiques', await ready(secure) && await read(secure, fresh) === today);
@@ -86,6 +89,11 @@ try {
   const copies = join(work, 'profil/Canevif/copies');
   const copy = readdirSync(copies).find(name => name.startsWith('canevif-sauvegarde-'));
   check('copie : une archive PostgreSQL', copy && readdirSync(join(copies, copy)).some(name => name.endsWith('.dump') && readFileSync(join(copies, copy, name)).subarray(0, 5).toString() === 'PGDMP'));
+  // Un tableau écrit après la copie dit que c’est bien elle qui est remise.
+  const { board: later } = (await call(secure, 'POST', '/api/boards/import', { headers: await enter(secure, '/api/auth/login', account), body: { name: 'Après la copie', objects: [] } })).body;
+  check('tableau d’après la copie : là', await read(secure, later) === '[]');
+  await play('remettre la copie', inside(restore.replace('canevif-sauvegarde-YYYYMMDD-HHMMSS', copy)), 'YES\n');
+  check('copie remise : ses données, sans le tableau d’après', await ready(secure) && await read(secure, fresh) === today && await read(secure, later) === undefined);
   const opened = await play('ouvrir au réseau', inside(network));
   check('ouvert sous le nom du PC', opened.includes('https://pc-essai:8443') && ports().includes('0.0.0.0:8443'), `${opened}\n${ports()}`);
   await play('fermer l’inscription', inside(shut));
@@ -96,7 +104,7 @@ try {
   for (const [name, given] of [['sur ce PC', address], ['par une adresse du réseau', address.replace('host.docker.internal', docker('network', 'inspect', 'bridge', '--format', '{{(index .IPAM.Config 0).Gateway}}'))]]) {
     await play(`IA ${name} : démarrer`, inside(given + assistant));
     const answered = await play(`IA ${name} : vérifier`, verify);
-    check(`IA ${name} : « L’IA est prête. »`, answered.includes('L’IA est prête.'), answered);
+    check(`IA ${name} : « AI is ready. »`, answered.includes('AI is ready.'), answered);
   }
   check('IA : clé transmise telle quelle', llm.calls.length > 0 && llm.calls.every(({ headers: sent }) => sent.authorization === 'Bearer cle-essai-123'));
   check('données toujours identiques', await read(secure, fresh) === today);

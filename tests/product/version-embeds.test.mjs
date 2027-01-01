@@ -164,7 +164,7 @@ test('version embeds are opt-in and require a canonical HTTPS origin and secure 
     [{ CANEVIF_VERSION_EMBEDS: '1', CANEVIF_PUBLIC_ORIGIN: origin }, false],
   ]) {
     assert.throws(() => withEmbedEnvironment(settings, () => createCanevifServer({ dbPath: ':memory:', secureCookies })),
-      /CANEVIF_VERSION_EMBEDS demande CANEVIF_PUBLIC_ORIGIN/u);
+      /CANEVIF_VERSION_EMBEDS needs CANEVIF_PUBLIC_ORIGIN/u);
   }
   const f = await fixture(t, false);
   const board = await f.importBoard([frame('Diapositive', 0)]);
@@ -250,9 +250,11 @@ test('one publication issues a portable frozen snapshot with exact frame headers
   await expectStatus(f.write(managed, f.owner, { ...access.body, days: 1 }), 409, 'version_embed_request_changed');
   await expectStatus(f.write(managed, f.owner, attempt(version.id).body), 409, 'version_embed_exists');
 
-  const closed = await expectStatus(f.send(location, { actor: f.owner }), 404, 'version_embed_unavailable');
+  // Le même refus, mot pour mot, avec ou sans compte : une page donne toujours sa langue.
+  const headers = { 'X-Canevif-Language': 'fr' };
+  const closed = await expectStatus(f.send(location, { actor: f.owner, headers }), 404, 'version_embed_unavailable');
   assert.equal(closed.headers['set-cookie'], undefined);
-  const wrong = await expectStatus(f.send(location, { token: attempt(version.id).token }), 404, 'version_embed_unavailable');
+  const wrong = await expectStatus(f.send(location, { token: attempt(version.id).token, headers }), 404, 'version_embed_unavailable');
   assert.equal(wrong.raw, closed.raw);
   await expectStatus(f.send(location, { token: access.token, requestOrigin: parentOrigin }), 403, 'invalid_origin');
   await expectStatus(f.send(board, { token: access.token }), 401, 'unauthorized');
@@ -532,7 +534,7 @@ test('live board embeds have a separate opt-in and HTTPS admission', { timeout: 
     [{ CANEVIF_LIVE_BOARD_EMBEDS: '1', CANEVIF_PUBLIC_ORIGIN: origin }, false],
   ]) {
     assert.throws(() => withEmbedEnvironment(settings, () => createCanevifServer({ dbPath: ':memory:', secureCookies })),
-      /CANEVIF_LIVE_BOARD_EMBEDS demande CANEVIF_PUBLIC_ORIGIN/u);
+      /CANEVIF_LIVE_BOARD_EMBEDS needs CANEVIF_PUBLIC_ORIGIN/u);
   }
   const f = await fixture(t);
   const board = await f.importBoard([]);

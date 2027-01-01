@@ -1,6 +1,6 @@
 import { databaseLinkLost } from './postgres/codes.mjs';
 
-const causes = { 53100: 'disque plein', 53200: 'mémoire épuisée', 53300: 'trop de connexions', 57014: 'délai dépassé', 28: 'accès refusé', 42501: 'droit manquant' };
+const causes = { 53100: 'disk full', 53200: 'out of memory', 53300: 'too many connections', 57014: 'timed out', 28: 'access denied', 42501: 'permission missing' };
 
 /** Nom d’une panne dans le journal : jamais son message, qui peut citer une ligne ou une requête. PostgreSQL y ajoute son code, et la cause que l’exploitation peut lever. */
 export function errorName(error) {

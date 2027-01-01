@@ -13,12 +13,12 @@ const keywordLimit = 200;
 
 export function readTemplateFile(slug, text) {
   const { name, description, category, also = [], guide, keywords = '', scene } = JSON.parse(text);
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(slug)) throw new Error('Le nom du fichier s’écrit en minuscules, chiffres et tirets.');
-  if (!templateCategories.some(({ id }) => id === category)) throw new Error('La catégorie est inconnue.');
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(slug)) throw new Error('The file name is written in lowercase letters, digits and hyphens.');
+  if (!templateCategories.some(({ id }) => id === category)) throw new Error('The category is unknown.');
   if (!Array.isArray(also) || new Set([category, ...also]).size !== also.length + 1 || !also.every(key => templateCategories.some(({ id }) => id === key))) {
-    throw new Error('Une autre catégorie est inconnue ou répétée.');
+    throw new Error('Another category is unknown or repeated.');
   }
-  if (typeof keywords !== 'string' || keywords.length > keywordLimit) throw new Error(`Les mots voisins tiennent en ${keywordLimit} caractères.`);
+  if (typeof keywords !== 'string' || keywords.length > keywordLimit) throw new Error(`The related words take at most ${keywordLimit} characters.`);
   const { objects, textFormats, gridAreas, tableFields, tableFormulas, tableRowLayouts, tableTextFormats, stickyTags, textBackgrounds, background } = scene;
   // Le reste de l’archive (révision, statut, ordre de présentation) n’appartient pas au modèle.
   const parts = Object.fromEntries(Object.entries({ objects, textFormats, gridAreas, tableFields, tableFormulas, tableRowLayouts, tableTextFormats, stickyTags, textBackgrounds })
@@ -38,11 +38,11 @@ export function readTemplateFile(slug, text) {
 /** Le même dessin avec ses textes dans une autre langue : `name`, `description`, `guide`, `keywords` et `texts`, du français vers cette langue ; les cases d’un tableau et les étiquettes s’y trouvent une à une. */
 export function translateTemplate(text, { name, description, guide, keywords, texts }) {
   const template = JSON.parse(text);
-  if (template.guide !== undefined && !guide) throw new Error('La durée et le nombre de personnes ne sont pas traduits.');
+  if (template.guide !== undefined && !guide) throw new Error('The duration and the number of people are not translated.');
   // Ces parties portent des textes ou des positions dans le texte, que cette fonction ne sait pas encore traduire.
-  for (const part of ['textFormats', 'tableFields', 'tableFormulas', 'tableTextFormats']) if (template.scene[part]?.length) throw new Error(`Un modèle traduit ne peut pas encore contenir « ${part} ».`);
+  for (const part of ['textFormats', 'tableFields', 'tableFormulas', 'tableTextFormats']) if (template.scene[part]?.length) throw new Error(`A translated template cannot contain "${part}" yet.`);
   const said = value => {
-    if (value && !Object.hasOwn(texts, value)) throw new Error(`Le texte « ${value} » n’est pas traduit.`);
+    if (value && !Object.hasOwn(texts, value)) throw new Error(`The text "${value}" is not translated.`);
     return value && texts[value];
   };
   const objects = template.scene.objects.map(object => ({ ...object,
@@ -77,6 +77,6 @@ export function readTemplateCatalog(folder = templateFolder) {
       };
       return { ...told(template), translations: Object.fromEntries(Object.entries(translations).map(([language, entry]) => [language, told(entry)])) };
     }
-    catch (error) { throw new Error(`Modèle ${file} : ${error.message}`, { cause: error }); }
+    catch (error) { throw new Error(`Template ${file}: ${error.message}`, { cause: error }); }
   });
 }

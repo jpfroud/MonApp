@@ -108,7 +108,7 @@ export function createOrganizationDiscoverySchedule(db, { transaction, now = Dat
   const latestResult = db.prepare(`${activeJobs} WHERE j.board_id = ? AND j.organization_id = ? AND j.result IS NOT NULL`);
 
   function requireTransaction() {
-    if (!db.isTransaction) throw new Error('Une modification du planning de détection exige une transaction SQLite.');
+    if (!db.isTransaction) throw new Error('Changing the detection schedule requires a SQLite transaction.');
   }
 
   function isCurrentJob(job, row) {

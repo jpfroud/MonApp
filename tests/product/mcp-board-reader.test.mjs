@@ -245,9 +245,9 @@ test('stdio confines HTTP destinations, suppresses upstream errors, and bounds o
   assert.equal(redirects, 0);
   mode = 'denied';
   const denied = await client.call('board_read');
-  assert.deepEqual(denied, { isError: true, content: [{ type: 'text', text: 'La délégation de lecture est indisponible.' }] });
+  assert.deepEqual(denied, { isError: true, content: [{ type: 'text', text: 'The read delegation is not available.' }] });
   mode = 'oversized';
-  assert.match((await client.call('board_read')).content[0].text, /taille autorisée/u);
+  assert.match((await client.call('board_read')).content[0].text, /larger than allowed/u);
   mode = 'cancel';
   const operation = client.begin('board_read');
   await started.promise;
@@ -256,7 +256,7 @@ test('stdio confines HTTP destinations, suppresses upstream errors, and bounds o
   await client.request('ping').reply;
   assert.ok(client.messages.every(message => message.id !== operation));
   mode = 'timeout';
-  assert.match((await client.call('board_read')).content[0].text, /a expiré/u);
+  assert.match((await client.call('board_read')).content[0].text, /timed out/u);
   assert.equal(redirects, 0);
   assert.ok(!client.stdout.includes(token) && !client.stderr.includes(token));
 });

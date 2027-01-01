@@ -1,4 +1,4 @@
-name: Publier une version
+name: Publish a version
 # Bouton du propriétaire. Aucune session ne le lance. Guide : docs/operations/publier-une-version.md.
 on:
   workflow_dispatch:
@@ -11,7 +11,7 @@ jobs:
     with:
       outils: ${{ github.sha }}
   en-ligne:
-    name: La version, vue de Windows
+    name: The version, seen from Windows
     needs: version
     permissions:
       contents: read

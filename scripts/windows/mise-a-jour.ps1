@@ -13,7 +13,7 @@ $marqueControlee = '<!-- canevif:controlee -->'
 function Telecharger([string]$adresse, [string]$fichier) {
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
   for ($saut = 0; $saut -lt 6; $saut++) {
-    if ($adresse -cnotmatch $hotesPermis) { throw "Adresse refusée : $adresse. Rien n'a été installé." }
+    if ($adresse -cnotmatch $hotesPermis) { throw "Address refused: $adresse. Nothing was installed." }
     $reponse = $null; $entree = $null; $sortie = $null
     try {
       $demande = [Net.WebRequest]::Create($adresse)
@@ -31,15 +31,15 @@ function Telecharger([string]$adresse, [string]$fichier) {
       $entree = $reponse.GetResponseStream()
       $sortie = [IO.File]::Create($fichier)
       $entree.CopyTo($sortie)
-      if ($reponse.ContentLength -ge 0 -and $sortie.Length -ne $reponse.ContentLength) { throw 'le fichier est arrivé incomplet' }
+      if ($reponse.ContentLength -ge 0 -and $sortie.Length -ne $reponse.ContentLength) { throw 'the file arrived incomplete' }
       return
     } catch {
       $raison = $_.Exception
       while ($raison.InnerException) { $raison = $raison.InnerException }
-      throw "Téléchargement impossible depuis $adresse : $($raison.Message). Rien n'a été installé. Vérifier l'accès à Internet et la place sur le disque, puis recommencer."
+      throw "Cannot download from ${adresse}: $($raison.Message). Nothing was installed. Check your Internet access and the disk space, then try again."
     } finally { foreach ($flux in @($sortie, $entree, $reponse)) { if ($flux) { $flux.Dispose() } } }
   }
-  throw "Trop de redirections depuis GitHub. Rien n'a été installé."
+  throw "Too many redirects from GitHub. Nothing was installed."
 }
 function Somme-De([string]$chemin) {
   $calcul = [System.Security.Cryptography.SHA256]::Create()
@@ -51,14 +51,14 @@ function Lire-Json([string]$adresse) {
   $fichier = [IO.Path]::GetTempFileName()
   try {
     Telecharger $adresse $fichier
-    try { return ([IO.File]::ReadAllText($fichier) | ConvertFrom-Json) } catch { throw "La réponse de GitHub est illisible. Rien n'a été installé." }
+    try { return ([IO.File]::ReadAllText($fichier) | ConvertFrom-Json) } catch { throw "GitHub's answer cannot be read. Nothing was installed." }
   } finally { Remove-Item -LiteralPath $fichier -Force -ErrorAction SilentlyContinue }
 }
 # L'ordre des versions est celui de leurs numéros. Avant la 1.0.0, une version portait les sept premiers caractères de son commit.
 function Rang-De([string]$numero) {
   if ($numero -cmatch '^\d{1,6}\.\d{1,6}\.\d{1,6}$') { return [version]$numero }
   if ($numero -cmatch '^[0-9a-f]{7}$') { return [version]'0.0.0' }
-  throw "La version installée est inconnue : $numero. Rien n'a été installé."
+  throw "The installed version is unknown: $numero. Nothing was installed."
 }
 # La plus récente des versions contrôlées mises en ligne. Une préversion ou une page sans la marque n'est jamais prise.
 function Derniere-Version {
@@ -88,7 +88,7 @@ function Insister([scriptblock]$geste, [int]$secondes = 20) {
   for ($essais = 1; ; $essais++) {
     try { return (& $geste) }
     catch { if (-not (Acces-Refuse $_) -or $montre.Elapsed.TotalSeconds -ge $secondes) { throw } }
-    if ($essais -eq 1) { Dire "Windows refuse encore l'accès à un fichier qui vient d'être écrit, le plus souvent tenu par l'antivirus. Nouvel essai, pendant $secondes secondes au plus…" }
+    if ($essais -eq 1) { Dire "Windows still refuses access to a file that was just written, most often because the antivirus holds it. Trying again, for $secondes seconds at most..." }
     Start-Sleep -Milliseconds 500
   }
 }
@@ -130,7 +130,7 @@ function Decompresser([string]$zip, [string]$vers) {
   try {
     foreach ($piece in $archive.Entries) {
       $cible = [IO.Path]::GetFullPath((Join-Path $vers $piece.FullName))
-      if (-not $cible.StartsWith($racine, [StringComparison]::Ordinal)) { throw "Le ZIP nomme un fichier hors de son dossier. Rien n'a été installé." }
+      if (-not $cible.StartsWith($racine, [StringComparison]::Ordinal)) { throw "The ZIP names a file outside its own folder. Nothing was installed." }
       if ($piece.FullName.EndsWith('/')) { [IO.Directory]::CreateDirectory($cible) | Out-Null; continue }
       [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($cible)) | Out-Null
       $entree = $piece.Open()
@@ -140,16 +140,16 @@ function Decompresser([string]$zip, [string]$vers) {
 }
 # Un seul programme remplit un dossier : le second ne peut pas y créer .en-cours, et n'y efface rien. Ce fichier part avec celui qui le tient.
 function Remplir-Dossier([string]$zip, [string]$dossier) {
-  if (Test-Path -LiteralPath $dossier) { throw "Le dossier $dossier vient d'être créé par une autre fenêtre. Rien n'a été installé. La laisser finir, puis relancer la même commande." }
+  if (Test-Path -LiteralPath $dossier) { throw "Another window has just created the folder $dossier. Nothing was installed. Let it finish, then run the same command again." }
   [IO.Directory]::CreateDirectory($dossier) | Out-Null
   $tenu = New-Object System.IO.FileStream (Join-Path $dossier '.en-cours'), ([IO.FileMode]::CreateNew), ([IO.FileAccess]::Write), ([IO.FileShare]::None), 1, ([IO.FileOptions]::DeleteOnClose)
   $entier = $false; $mien = $false
   try {
     # Une autre fenêtre a pu poser son dossier entier juste avant : il est à elle.
     $mien = @(Get-ChildItem -LiteralPath $dossier -Force).Count -eq 1
-    if (-not $mien) { throw "Le dossier $dossier vient d'être créé par une autre fenêtre. Rien n'a été installé. La laisser finir, puis relancer la même commande." }
+    if (-not $mien) { throw "Another window has just created the folder $dossier. Nothing was installed. Let it finish, then run the same command again." }
     Decompresser $zip $dossier
-    if (-not (Insister { Dossier-Conforme $zip $dossier })) { throw "Le dossier $dossier ne correspond pas au ZIP. Rien n'a été installé. Recommencer." }
+    if (-not (Insister { Dossier-Conforme $zip $dossier })) { throw "The folder $dossier does not match the ZIP. Nothing was installed. Try again." }
     $entier = $true
   } finally {
     $tenu.Dispose()
@@ -171,17 +171,17 @@ function Recuperer-Version([string]$nouvelle) {
     Telecharger "$source/SHA256SUMS.txt" $sommes
     $lignes = @([IO.File]::ReadAllLines($sommes) | Where-Object { $_ -cmatch "^[0-9a-f]{64}  $([regex]::Escape($nom))`$" })
   } finally { Remove-Item -LiteralPath $sommes -Force -ErrorAction SilentlyContinue }
-  if ($lignes.Count -ne 1) { throw "La somme de $nom n'est pas publiée. Rien n'a été installé." }
+  if ($lignes.Count -ne 1) { throw "The checksum of $nom is not published. Nothing was installed." }
   $attendue = $lignes[0].Substring(0, 64)
   # Un ZIP déjà là sert s'il est le bon ; sinon il reste tel quel.
   $recu = ''
   try {
     if (-not (Test-Path -LiteralPath $zip -PathType Leaf) -or (Insister { Somme-De $zip }) -ne $attendue) {
-      Dire "Téléchargement de Canevif $nouvelle, quelques centaines de Mo…"
+      Dire "Downloading Canevif $nouvelle, a few hundred MB..."
       $recu = Join-Path $lieu "$nom.$([Guid]::NewGuid().ToString('N')).partiel"
       $zip = $recu
       Telecharger "$source/$nom" $zip
-      if ((Insister { Somme-De $zip }) -ne $attendue) { throw "Le ZIP reçu n'est pas celui qui a été publié : sa somme diffère. Il est effacé, rien n'a été installé. Recommencer ; si cela se reproduit, ne pas l'installer." }
+      if ((Insister { Somme-De $zip }) -ne $attendue) { throw "The ZIP received is not the one that was published: its checksum differs. It was erased, and nothing was installed. Try again; if this happens again, do not install it." }
     }
     # Un dossier du même nom peut être incomplet, ou contenir des fichiers de la personne : il n'est ni complété, ni effacé.
     $base = Join-Path $lieu "canevif-$nouvelle"
@@ -191,7 +191,7 @@ function Recuperer-Version([string]$nouvelle) {
       try { if (Dossier-Conforme $zip $dossier) { return $dossier } } catch { if (-not (Acces-Refuse $_)) { throw } }
       $dossier = "$base-$rang"
     }
-    Dire 'Décompression…'
+    Dire 'Unpacking...'
     $essai = "$dossier.neuf-$PID"
     try {
       # Un reste de cette même fenêtre, encore tenu : ne rien y mêler.
@@ -201,12 +201,12 @@ function Recuperer-Version([string]$nouvelle) {
       catch {
         if (-not (Acces-Refuse $_) -and -not (Test-Path -LiteralPath $dossier)) { throw }
         # Le refus dure : décompresser droit dans le dossier final, sans rien à renommer. Coupé, il n'est pas conforme au ZIP : la fois suivante l'écarte.
-        Dire 'Décompression directement dans le dossier final…'
+        Dire 'Unpacking straight into the final folder...'
         Remove-Item -LiteralPath $essai -Recurse -Force -ErrorAction SilentlyContinue
         Remplir-Dossier $zip $dossier
       }
     } catch {
-      if (Acces-Refuse $_) { throw "Windows refuse l'accès au dossier $lieu, ou à un fichier tenu par un autre programme, souvent l'antivirus. Rien n'a été installé. Attendre quelques minutes, puis relancer la même commande ; si cela dure, redémarrer le PC avant. $($_.Exception.Message)" }
+      if (Acces-Refuse $_) { throw "Windows refuses access to the folder $lieu, or to a file held by another program, often the antivirus. Nothing was installed. Wait a few minutes, then run the same command again; if it keeps failing, restart the PC first. $($_.Exception.Message)" }
       throw
     } finally { if (Test-Path -LiteralPath $essai) { Remove-Item -LiteralPath $essai -Recurse -Force -ErrorAction SilentlyContinue } }
     return $dossier
@@ -215,21 +215,21 @@ function Recuperer-Version([string]$nouvelle) {
 
 # Rend le dossier de la version à installer, ou rien si Canevif est à jour. $installee : la version en place. $sert : elle est entière et répond.
 function Preparer-MiseAJour([string]$installee, [bool]$sert) {
-  Dire 'Recherche de la dernière version publiée…'
+  Dire 'Looking for the latest published version...'
   $enPlace = Rang-De $installee
   try { $derniere = @(Derniere-Version)[0] }
   catch {
     # La ligne à coller vient de télécharger et de vérifier ce dossier : une liste des versions refusée par un proxy ne l'arrête pas.
     if ((Rang-De $version) -le $enPlace) { throw }
-    Dire "La liste des versions ne se lit pas ; Canevif $version, déjà téléchargée et vérifiée, s'installe. $($_.Exception.Message)"
+    Dire "The list of versions cannot be read; installing Canevif $version, already downloaded and checked. $($_.Exception.Message)"
     return $PSScriptRoot
   }
-  if (-not $derniere) { throw 'Aucune version contrôlée n''est publiée. Rien n''a été installé.' }
+  if (-not $derniere) { throw 'No checked version is published. Nothing was installed.' }
   if ($installee -eq $derniere.version) {
-    if ($sert) { Dire "Canevif est déjà à jour : $installee, publiée le $($derniere.date.ToString('dd/MM/yyyy'))."; return }
+    if ($sert) { Dire "Canevif is already up to date: $installee, published on $($derniere.date.ToString('yyyy-MM-dd'))."; return }
   } else {
-    if ($enPlace -gt $derniere.rang) { Dire "Canevif $installee est plus récente que la dernière version publiée, $($derniere.version). Rien n'a changé."; return }
-    Dire "Canevif $installee est installée ; $($derniere.version) est publiée."
+    if ($enPlace -gt $derniere.rang) { Dire "Canevif $installee is newer than the latest published version, $($derniere.version). Nothing changed."; return }
+    Dire "Canevif $installee is installed; $($derniere.version) is published."
   }
   if ($version -eq $derniere.version) { return $PSScriptRoot }
   return (Recuperer-Version $derniere.version)
@@ -237,24 +237,29 @@ function Preparer-MiseAJour([string]$installee, [bool]$sert) {
 
 # Dans un autre PowerShell, le même que celui-ci : le script de la nouvelle version tient alors son propre verrou.
 function Lancer-Script([string]$chemin, [string[]]$options) {
-  if (-not (Test-Path -LiteralPath $chemin -PathType Leaf)) { throw "$chemin manque." }
+  if (-not (Test-Path -LiteralPath $chemin -PathType Leaf)) { throw "$chemin is missing." }
   $programme = (Get-Process -Id $PID).Path
   if ("$programme" -notmatch '(^|[\\/])(powershell|pwsh)(\.exe)?$') { $programme = 'powershell' }
   # Sans capture : ses questions et ses messages vont droit à l'écran.
   & $programme -NoProfile -ExecutionPolicy Bypass -File $chemin @options
 }
+# Les options passent sous leur nom d'origine, que toute version connaît, et s'affichent en anglais.
+function Options-Anglaises([string[]]$options) {
+  $noms = @{ '-PlusieursPods' = '-MultiplePods'; '-Contexte' = '-Context'; '-AutreCluster' = '-OtherCluster' }
+  return (@($options | ForEach-Object { if ($noms.ContainsKey($_)) { $noms[$_] } else { $_ } }) -join ' ')
+}
 function Installer-MiseAJour([string]$dossier, [string]$nomScript, [string[]]$options) {
-  Dire "Installation depuis $dossier"
+  Dire "Installing from $dossier"
   Lancer-Script (Join-Path $dossier $nomScript) $options
-  if ($LASTEXITCODE -ne 0) { Dire "Pour recommencer sans télécharger de nouveau : $nomScript, dans ce même dossier, sans -MettreAJour$(if ($options) { " et avec $($options -join ' ')" })." }
+  if ($LASTEXITCODE -ne 0) { Dire "To try again without downloading: run $nomScript, in that same folder, without -Update$(if ($options) { " and with $(Options-Anglaises $options)" })." }
 }
 # Pose la question seulement s'il y a plusieurs réponses. Rend le rang, à partir de 0.
-function Choisir([string[]]$choix, [string]$question = 'Plusieurs installations de Canevif sont sur ce PC. Laquelle mettre à jour ?') {
+function Choisir([string[]]$choix, [string]$question = 'This PC has several Canevif installations. Which one should be updated?') {
   if ($choix.Count -eq 1) { return 0 }
   Dire $question
   for ($i = 0; $i -lt $choix.Count; $i++) { Dire "  $($i + 1). $($choix[$i])" }
-  $reponse = "$(Read-Host 'Numéro')".Trim()
-  if ($reponse -notmatch '^[1-9]$' -or [int]$reponse -gt $choix.Count) { throw 'Aucun numéro choisi. Rien n''a été fait.' }
+  $reponse = "$(Read-Host 'Number')".Trim()
+  if ($reponse -notmatch '^[1-9]$' -or [int]$reponse -gt $choix.Count) { throw 'No number chosen. Nothing was done.' }
   return [int]$reponse - 1
 }
 
@@ -269,9 +274,9 @@ function Dire([string]$texte) { Write-Host (Sans-Secret $texte) }
 try {
   $profil = [Environment]::GetFolderPath('LocalApplicationData', 'Create')
   $installations = @()
-  if (Test-Path -LiteralPath (Join-Path (Join-Path $profil 'Canevif') 'etat.json')) { $installations += New-Object PSObject -Property @{ nom = 'Avec Docker'; script = 'canevif.ps1' } }
+  if (Test-Path -LiteralPath (Join-Path (Join-Path $profil 'Canevif') 'etat.json')) { $installations += New-Object PSObject -Property @{ nom = 'With Docker'; script = 'canevif.ps1' } }
   $clusters = Join-Path $profil 'Canevif-Kubernetes'
-  if ((Test-Path -LiteralPath $clusters) -and @(Get-ChildItem -LiteralPath $clusters -Recurse -Filter 'etat.json').Count) { $installations += New-Object PSObject -Property @{ nom = 'Avec Kubernetes'; script = 'canevif-kubernetes.ps1' } }
+  if ((Test-Path -LiteralPath $clusters) -and @(Get-ChildItem -LiteralPath $clusters -Recurse -Filter 'etat.json').Count) { $installations += New-Object PSObject -Property @{ nom = 'With Kubernetes'; script = 'canevif-kubernetes.ps1' } }
   if ($installations.Count) {
     $choisie = $installations[(Choisir @($installations | ForEach-Object { $_.nom }))]
     Lancer-Script (Join-Path $PSScriptRoot $choisie.script) @('-MettreAJour')
@@ -279,10 +284,10 @@ try {
     if ($LASTEXITCODE -ne 3) { exit $LASTEXITCODE }
   }
   $facons = @(
-    @{ nom = 'Avec Docker, le plus simple'; script = 'canevif.ps1'; options = @() }
-    @{ nom = 'Avec le Kubernetes de Docker Desktop, un pod'; script = 'canevif-kubernetes.ps1'; options = @() }
-    @{ nom = 'Avec le Kubernetes de Docker Desktop, plusieurs pods'; script = 'canevif-kubernetes.ps1'; options = @('-PlusieursPods') })
-  $facon = $facons[(Choisir @($facons | ForEach-Object { $_.nom }) 'Aucun Canevif à mettre à jour sur ce PC. Comment l''installer ?')]
+    @{ nom = 'With Docker, the simplest way'; script = 'canevif.ps1'; options = @() }
+    @{ nom = 'With the Kubernetes of Docker Desktop, one pod'; script = 'canevif-kubernetes.ps1'; options = @() }
+    @{ nom = 'With the Kubernetes of Docker Desktop, several pods'; script = 'canevif-kubernetes.ps1'; options = @('-PlusieursPods') })
+  $facon = $facons[(Choisir @($facons | ForEach-Object { $_.nom }) 'No Canevif to update on this PC. How should it be installed?')]
   Lancer-Script (Join-Path $PSScriptRoot $facon.script) $facon.options
   exit $LASTEXITCODE
-} catch { Dire "ARRÊT : $($_.Exception.Message)"; exit 1 }
+} catch { Dire "STOPPED: $($_.Exception.Message)"; exit 1 }

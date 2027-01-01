@@ -1,3 +1,4 @@
+import { pageLanguage } from './board-words.mjs';
 import { RequestError } from './validation.mjs';
 
 const route = /^\/api\/templates(?:\/([^/]+)(?:\/(favorite|boards))?)?$/u;
@@ -9,8 +10,8 @@ export const isBoardTemplatesPath = path => route.test(path);
 export async function answerBoardTemplates({ request, response, url, user, hash, principal, templates, breakoutActive, withinBudget, heavyReads, deliveredReads, templateRate, creating, json, readJson, segment }) {
   const [, encoded, action] = route.exec(url.pathname) ?? [];
   const { method } = request;
-  // Le contenu d’un modèle livré suit la langue de qui le pose. Une langue inconnue donne le français.
-  const language = request.headers['x-canevif-language'];
+  // Le contenu d’un modèle livré suit la langue de qui le pose. Une langue inconnue donne l’anglais.
+  const language = pageLanguage();
   if (url.search) throw notFound();
   // Comme pour la bibliothèque : un onglet resté ouvert après un changement de compte n’écrit pas chez l’autre.
   if (principal.accountPins?.length !== 1 || principal.accountPins[0] !== user.id) {

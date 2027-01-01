@@ -39,7 +39,8 @@ export async function startServer(dbPath, options = {}) {
 }
 
 export async function request(url, path, { cookie, method = 'GET', body, headers: extraHeaders } = {}) {
-  const headers = { ...extraHeaders };
+  // Comme la page française, qui dit sa langue. Une demande sans langue connue : unknown-language.test.mjs.
+  const headers = { 'X-Canevif-Language': 'fr', ...extraHeaders };
   if (cookie) headers.Cookie = cookie;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const response = await fetch(`${url}${path}`, {

@@ -85,15 +85,15 @@ test('a database of another version is refused, and a contract brings those it n
   const all = migrations.map(name => ({ name, digest: step(name).digest }));
   const [socle, ...later] = all;
   assert.deepEqual(requireInstalled(all), all);
-  assert.throws(() => requireInstalled([socle]), /n’est pas à jour \(0002-pods/u);
+  assert.throws(() => requireInstalled([socle]), /is not up to date \(0002-pods/u);
   assert.throws(() => requireInstalled([]), { code: 'postgres_schema_incompatible' });
   assert.throws(() => requireInstalled([{ ...socle, digest: 'autre' }, ...later]), { code: 'postgres_schema_incompatible' });
-  assert.throws(() => requireInstalled([...all, { name: '0099-plus-tard', digest: 'x' }]), /inconnue de cette version/u);
+  assert.throws(() => requireInstalled([...all, { name: '0099-plus-tard', digest: 'x' }]), /unknown to this version/u);
   // Une étape plus récente qui n’a fait qu’ajouter laisse servir cette version ; une étape qui retire dit laquelle il faut connaître.
   assert.deepEqual(requireInstalled([...all, { name: '0099-plus-tard', digest: 'x', needs: '0001-socle' }]), all);
-  assert.throws(() => requireInstalled([...all, { name: '0099-plus-tard', digest: 'x', needs: '0098-retrait' }]), /inconnue de cette version/u);
+  assert.throws(() => requireInstalled([...all, { name: '0099-plus-tard', digest: 'x', needs: '0098-retrait' }]), /unknown to this version/u);
   assert.deepEqual(plan(['application-administration']), [...migrations, 'workspace-administration', 'visitor-options', 'space-openings', 'application-administration']);
-  assert.throws(() => plan(['inconnu']), /Contrat inconnu/u);
+  assert.throws(() => plan(['inconnu']), /Unknown contract/u);
 });
 
 test('only an answer of PostgreSQL that left nothing is a certain refusal', () => {

@@ -40,7 +40,7 @@ async function board(url, person, organizationId) {
   return { id, draftScope };
 }
 async function put(url, person, { id, draftScope }, size) {
-  const response = await fetch(`${url}/api/boards/${id}/attachments/${randomUUID()}`, { method: 'PUT', body: Buffer.alloc(size, 65), headers: { Cookie: person.cookie,
+  const response = await fetch(`${url}/api/boards/${id}/attachments/${randomUUID()}`, { method: 'PUT', body: Buffer.alloc(size, 65), headers: { 'X-Canevif-Language': 'fr', Cookie: person.cookie,
     'X-Canevif-Account': person.id, 'X-Canevif-Draft-Scope': draftScope, 'Content-Type': 'application/octet-stream', 'X-Canevif-File-Name': 'notes.txt' } });
   return { status: response.status, data: await response.json() };
 }

@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { planNoteKeywordClusters } from '../../server/note-keyword-cluster-layout.mjs';
+import { planNoteKeywordClusters as planNoteKeywordClustersSpoken } from '../../server/note-keyword-cluster-layout.mjs';
+import { withPageLanguage } from '../../server/board-words.mjs';
+
+// Comme une page en français.
+const planNoteKeywordClusters = (...given) => withPageLanguage('fr', () => planNoteKeywordClustersSpoken(...given));
 
 const requestId = 'keyword-cluster-recipe';
 const sticky = (id, text, fields = {}) => ({ id, type: 'sticky', x: 10, y: 12, w: 110, h: 80, text, ...fields });

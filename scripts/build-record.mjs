@@ -90,7 +90,7 @@ const containerFiles = process.argv.includes('--container') ? [
   'LICENSE', 'THIRD-PARTY-NOTICES.txt', 'scripts/container-healthcheck.mjs', 'scripts/container-storage.mjs', 'scripts/prepare-organization-sso.mjs',
 ] : [];
 const releaseFiles = [
-  ...files('dist'), ...files('server'), 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
+  ...files('dist'), ...files('server'), ...files('src/i18n/en'), 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
   bomPath, buildPath,
   ...containerFiles,
 ].sort();

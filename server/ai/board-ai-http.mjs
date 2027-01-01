@@ -16,7 +16,7 @@ export async function answerBoardAi({ request, response, feature, boardId, assis
   const userId = principal.accountId;
   const leave = assistant.enter(userId);
   const lifetime = new AbortController();
-  const disconnected = () => lifetime.abort(new DOMException('La demande est terminée.', 'AbortError'));
+  const disconnected = () => lifetime.abort(new DOMException('The request is over.', 'AbortError'));
   let heart;
   let watch;
   try {

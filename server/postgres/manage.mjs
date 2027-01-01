@@ -7,15 +7,15 @@ import { migrate, repairAdministration } from './installation.mjs';
 import { postgresLocation } from './location.mjs';
 
 stopOnFormerSettings();
-const usage = `Usage, avec le compte propriétaire du schéma :
-  node server/postgres/manage.mjs migrate --database <postgres://…> --account <compte de l’application> [--contract <nom>]…
-      installe le schéma ou l’étape qui manque, puis donne ses droits au compte de l’application ;
-      pendant que Canevif sert, seulement une étape qui ne fait qu’ajouter (sinon : arrêter le service d’abord)
-  node server/postgres/manage.mjs repair --database <postgres://…>
-      remet les protections de l’administration générale quand un démarrage les dit perdues ; service arrêté, sauvegarder d’abord
+const usage = `Usage, with the account that owns the schema:
+  node server/postgres/manage.mjs migrate --database <postgres://...> --account <application account> [--contract <name>]...
+      installs the schema or the missing step, then gives the application account its rights;
+      while Canevif is running, only a step that merely adds something (otherwise: stop the service first)
+  node server/postgres/manage.mjs repair --database <postgres://...>
+      puts back the protections of the general administration when a startup says they are lost; service stopped, back up first
 
---database vaut par défaut CANEVIF_POSTGRES_OWNER, et --account CANEVIF_POSTGRES_ACCOUNT.
-Contrats facultatifs : ${contracts.join(', ')}.`;
+--database defaults to CANEVIF_POSTGRES_OWNER, and --account to CANEVIF_POSTGRES_ACCOUNT.
+Optional contracts: ${contracts.join(', ')}.`;
 
 const { positionals: [command], values } = parseArgs({ allowPositionals: true, options: {
   database: { type: 'string', default: process.env.CANEVIF_POSTGRES_OWNER }, account: { type: 'string', default: process.env.CANEVIF_POSTGRES_ACCOUNT },
@@ -28,13 +28,13 @@ try {
     if (command === 'migrate') {
       await refuseFormerInstallation();
       const { added, installed } = await migrate(location, { contracts: values.contract, account: values.account });
-      console.log(added.length ? `Étapes installées : ${added.join(', ')}.` : 'Schéma déjà à jour.');
-      console.log(`En place : ${installed.join(', ')}.`);
+      console.log(added.length ? `Steps installed: ${added.join(', ')}.` : 'Schema already up to date.');
+      console.log(`In place: ${installed.join(', ')}.`);
     } else {
       const { restored, closed } = await repairAdministration(location);
-      if (restored) console.log('Protections de l’administration générale remises en place.');
-      if (closed) console.log(`Accès de comptes suspendus fermés : ${closed}.`);
-      if (!restored && !closed) console.log('Rien à réparer.');
+      if (restored) console.log('Protections of the general administration put back.');
+      if (closed) console.log(`Access of suspended accounts closed: ${closed}.`);
+      if (!restored && !closed) console.log('Nothing to repair.');
     }
   }
 } catch (error) { console.error(error.message); process.exitCode = 1; }

@@ -121,7 +121,7 @@ export class PostgresDatabase {
     const pod = this.fence?.pod();
     if (!this.fence) return;
     if (pod === undefined) throw leaseLost(true);
-    if (kind.length > 40 || subject?.length > 200 || detail?.length > 1000) throw new RangeError(`Annonce trop longue : ${kind.slice(0, 40)}`);
+    if (kind.length > 40 || subject?.length > 200 || detail?.length > 1000) throw new RangeError(`Notice too long: ${kind.slice(0, 40)}`);
     this._news.push([pod, kind, subject, detail]);
     if (!this._transaction) this._spread();
   }
@@ -149,9 +149,9 @@ export class PostgresDatabase {
   _call(operation, input, statement) { return call(operation, input, statement); }
   _tell(operation, input) { tell(operation, input); }
   /** { schema, cache } : de quoi traduire. */
-  get _state() { throw new Error('Schéma non chargé'); }
+  get _state() { throw new Error('Schema not loaded'); }
   _footprints() { return this._state.footprints ??= footprintsOf(this._shadow, this._state.temporary ?? []); }
-  _define() { throw new Error('Schéma figé'); }
+  _define() { throw new Error('Schema frozen'); }
   _refresh() {}
   _early() {}
   _prelude() { return []; }
@@ -301,7 +301,7 @@ export class PostgresDatabase {
     const row = value => [plainRow(value)];
     switch (name) {
       case 'foreign_keys':
-        if (argument && !on) throw new Error('PostgreSQL vérifie toujours les clés étrangères.');
+        if (argument && !on) throw new Error('PostgreSQL always checks foreign keys.');
         return argument ? [] : row({ foreign_keys: 1 });
       case 'busy_timeout':
         if (argument && Number(argument) !== this._timeout) { this._timeout = Number(argument); this._settle(); }
@@ -320,11 +320,11 @@ export class PostgresDatabase {
       case 'data_version': return row({ data_version: this._others() });
       case 'foreign_key_check': return this._orphans(argument?.replaceAll(/^['"]|['"]$/gu, ''));
       case 'user_version': case 'schema_version':
-        if (argument) throw new Error(`Propre à SQLite : écriture de ${name}`);
+        if (argument) throw new Error(`SQLite only: writing ${name}`);
         return this._shadow.prepare(sql).all();
       case 'table_info': case 'table_xinfo': case 'table_list': case 'index_list': case 'index_info': case 'index_xinfo': case 'foreign_key_list':
         return this._shadow.prepare(sql).all();
-      default: throw new Error(`Propre à SQLite : PRAGMA ${name}`);
+      default: throw new Error(`SQLite only: PRAGMA ${name}`);
     }
   }
   /** Date où une étape de la base a été posée, en ISO ; undefined si elle ne l’est pas. */
@@ -397,7 +397,7 @@ export class PostgresDatabase {
     if (type === 'write') this._changes += count;
     return { rows, columns: compiled.columns, changes: type === 'write' ? count : 0 };
   }
-  _copyInto() { throw new Error('Une base PostgreSQL se sauvegarde avec pg_dump (docs/operations/postgresql.md).'); }
+  _copyInto() { throw new Error('A PostgreSQL database is backed up with pg_dump (docs/operations/postgresql.md).'); }
   _compile(statement, args) {
     const { sql } = statement;
     const { values, kinds } = bound(statement, args);
@@ -572,7 +572,7 @@ export class ServedDatabase extends PostgresDatabase {
       if (serves) {
         this.epoch = this._call('serve', { id: this._id, epoch: serves.epoch });
         // Une maintenance a pu passer avant que ce verrou soit accordé : le schéma lu plus haut ne serait plus celui de la base.
-        if (this.#knownSteps().join() !== this.#installed.join()) throw Object.assign(new Error('Le schéma de la base a changé pendant ce démarrage. Relancer Canevif.'), { code: 'postgres_schema_incompatible' });
+        if (this.#knownSteps().join() !== this.#installed.join()) throw Object.assign(new Error('The database schema changed during this startup. Start Canevif again.'), { code: 'postgres_schema_incompatible' });
       }
       this._desk = Boolean(serves.slot);
       this._slot = serves.slot ?? 0;
@@ -581,7 +581,7 @@ export class ServedDatabase extends PostgresDatabase {
     } catch (error) {
       this._open = false;
       this._call('close', { id: this._id });
-      throw error.postgres === '42P01' ? Object.assign(new Error('Cette base PostgreSQL ne porte pas encore le schéma de Canevif. Lancer d’abord : node server/postgres/manage.mjs migrate.', { cause: error }), { code: 'postgres_schema_incompatible' }) : error;
+      throw error.postgres === '42P01' ? Object.assign(new Error('This PostgreSQL database does not have the Canevif schema yet. First run: node server/postgres/manage.mjs migrate.', { cause: error }), { code: 'postgres_schema_incompatible' }) : error;
     }
   }
   #knownSteps() {
@@ -603,7 +603,7 @@ export class ServedDatabase extends PostgresDatabase {
       OR EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND CASE WHEN c.relkind = 'S' THEN has_sequence_privilege(c.oid, 'UPDATE') END)
       OR EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND pg_has_role(c.relowner, 'MEMBER'))
       FROM pg_roles r WHERE r.rolname = current_user` }]);
-    if (powerful) throw Object.assign(new Error('Le compte PostgreSQL de l’application a des droits d’administration. Utiliser le compte réservé au service (docs/operations/postgresql.md).'), { code: 'postgres_account_too_powerful' });
+    if (powerful) throw Object.assign(new Error('The PostgreSQL account of the application has administration rights. Use the account reserved for the service (docs/operations/postgresql.md).'), { code: 'postgres_account_too_powerful' });
   }
   get _state() { return this.#witness; }
   location() { return null; }
@@ -652,6 +652,6 @@ export class ServedDatabase extends PostgresDatabase {
     if (changed) throw this.#frozen(sql);
   }
   #frozen(sql) {
-    return Object.assign(new Error(`Le schéma PostgreSQL est figé et ne contient pas : ${sql.slice(0, 160)}. Ajouter une étape (scripts/postgres-schema.mjs) ou installer le contrat voulu.`), { code: 'postgres_schema_incompatible' });
+    return Object.assign(new Error(`The PostgreSQL schema is frozen and does not contain: ${sql.slice(0, 160)}. Add a step (scripts/postgres-schema.mjs) or install the contract you need.`), { code: 'postgres_schema_incompatible' });
   }
 }

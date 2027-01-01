@@ -89,7 +89,8 @@ export function createBoardTemplates(db, {
     name: 'Modèle indisponible', description: '', category: 'other', objects: 0, bytes: 0, w: 0, h: 0 });
   const deliveredSummary = ({ payload, background, translations, ...template }) => ({ ...template, scope: 'canevif' });
   /** Un modèle livré, dans la langue demandée s’il l’a ; son identifiant reste le même. */
-  const spoken = (template, language) => language && Object.hasOwn(template.translations ?? {}, language) ? template.translations[language] : template;
+  const spoken = (template, language) => language === 'fr' ? template
+    : Object.hasOwn(template.translations ?? {}, language ?? '') ? template.translations[language] : template.translations?.en ?? template;
 
   /** Un invité ne voit, ne publie et ne retire aucun modèle de l’espace. */
   function requireSpaceMember(organizationId, userId, principal) {

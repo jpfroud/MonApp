@@ -59,7 +59,7 @@ test('without the contract or the role, the administration does not exist', asyn
   await t.test('no contract', async child => {
     const f = await installation(child, { contract: false });
     for (const [path, method] of routes) assert.equal((await f.call(f.people.admin, `/api/application/${path}`, method, method && {})).status, 404, path);
-    assert.throws(() => f.designate(), /pas installée/u);
+    assert.throws(() => f.designate(), /not installed/u);
   });
   const f = await installation(t);
   for (const person of [f.people.admin, f.people.owner]) {
@@ -213,7 +213,7 @@ test('a suspended account loses its sessions, links and tokens, and gets none ba
   const { password } = await issuePassword(f.path, f.email(owner));
   const login = () => request(f.app.url, '/api/auth/login', { method: 'POST', body: { email: f.email(owner), password } });
   assert.equal((await login()).status, 401);
-  assert.throws(() => manageAdministrators(f.path, { email: f.email(owner) }), /suspendu/u);
+  assert.throws(() => manageAdministrators(f.path, { email: f.email(owner) }), /suspended/u);
   await f.ok(...suspension(owner, false));
   assert.equal((await login()).status, 200);
   assert.equal(f.db.prepare('SELECT count(*) AS total FROM board_visitor_links').get().total, 0);

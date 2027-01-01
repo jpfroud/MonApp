@@ -1,26 +1,26 @@
-# ADR-0006 — Une administration pour toute l’installation
+# ADR-0006 — One administration for the whole installation
 
-Statut : proposé, appliqué sur la branche `codex/canevif-suite-v3`, éteint par défaut, à valider par le propriétaire
-Date : 2026-12-23 ; auteur : agent de développement ; validateur : à compléter
+Status: proposed, applied on the `codex/canevif-suite-v3` branch, off by default, to be validated by the owner
+Date: 2026-12-23; author: development agent; approver: to be filled in
 
-## Contexte et contraintes
+## Context and constraints
 
-Aucun rôle ne dépassait un espace ([ADR-0005](0005-administrateurs-espace.md)). Ouvrir un lien visiteur demandait des réglages dispersés, et suspendre un compte sans annuaire était impossible. Les images publiées comparent le schéma exact en mode roulant.
+No role went beyond one workspace ([ADR-0005](0005-administrateurs-espace.md)). Opening a visitor link required scattered settings, and suspending an account without a directory was impossible. The published images compare the exact schema in rolling mode.
 
-## Options et compromis
+## Options and trade-offs
 
-- **Variable d’environnement qui liste des adresses** : simple, mais ni journal, ni réglages, ni suspension, et un redémarrage par changement.
-- **Rôle au-dessus de tous les espaces** : ouvrirait les tableaux de tous. Refusé.
-- **Contrat facultatif à part, rôle sans accès au contenu** : retenu.
+- **An environment variable that lists email addresses**: simple, but no log, no settings, no suspension, and a restart for every change.
+- **A role above all workspaces**: would open everyone’s boards. Refused.
+- **A separate optional contract, a role without access to content**: chosen.
 
-## Décision
+## Decision
 
-1. Seule l’exploitation désigne, par une commande sur le serveur. Aucune route ne donne le rôle.
-2. Le rôle ne lit que des nombres sur les tableaux. Il ne peut ni se confier un espace, ni ouvrir ce qu’un propriétaire ferme.
-3. La règle des visiteurs est un maximum ajouté aux conditions existantes, relu à chaque usage d’un lien.
-4. Des déclencheurs tiennent les suspensions, le mode et la durée des liens sous une image antérieure.
-5. Le contrat s’installe par une option séparée, `--application`. Incomplet, il refuse le démarrage ; `--repair` le remet en état.
+1. Only operations appoints, with a command on the server. No route gives the role.
+2. The role reads only numbers about the boards. It can neither give itself a workspace nor open what an owner closes.
+3. The visitor rule is a maximum added to the existing conditions, read again each time a link is used.
+4. Triggers enforce suspensions, the mode and the lifetime of links under an earlier image.
+5. The contract is installed with a separate option, `--application`. If incomplete, it refuses startup; `--repair` puts it back in order.
 
-## Conséquences
+## Consequences
 
-Quatre tables et cinq déclencheurs, à reprendre par la migration du lot 44. Mode d’emploi et retour : [administration générale](../operations/administration-generale.md). Risques : TM-079.
+Four tables and five triggers, to be taken over by the migration in batch 44. Instructions and rollback: [general administration](../operations/administration-generale.md). Risks: TM-079.

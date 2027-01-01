@@ -58,7 +58,7 @@ try {
       return { page, email, headers: { 'X-Canevif-Account': user.id } };
     };
     const call = async (who, path, data) => {
-      const response = await who.page.request.post(path, { data, headers: { ...who.headers, ...(language !== 'fr' && { 'X-Canevif-Language': language }) } });
+      const response = await who.page.request.post(path, { data, headers: { ...who.headers, 'X-Canevif-Language': language } });
       if (!response.ok()) throw new Error(`${path} : ${response.status()} ${await response.text()}`);
       return response.json();
     };

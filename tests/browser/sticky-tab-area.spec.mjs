@@ -11,7 +11,7 @@ const row = [0, 1, 2].map(index => ({ id: randomUUID(), type: 'sticky', text: `I
 async function board(page) {
   await registerByApi(page, 'Anne Bilan');
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const headers = { 'X-Canevif-Account': user.id };
+  const headers = { 'X-Canevif-Account': user.id, 'X-Canevif-Language': 'fr' };
   const response = await page.request.post('/api/boards/import', { headers, data: { format: 'canevif-board', version: 2, name: 'Bilan de recette',
     scene: { objects: [area, beside, ...row], textFormats: [] } } });
   expect(response.status()).toBe(201);
@@ -45,7 +45,7 @@ for (const [name, template, first] of [['en grille', 'remue-meninges', 'Même la
   test(`dans une zone ${name} d’un modèle, Tab remplit le post-it vide suivant au lieu d’en ajouter un`, async ({ page }) => {
     await registerByApi(page, 'Anne Modèle');
     const { user } = await (await page.request.get('/api/auth/me')).json();
-    const headers = { 'X-Canevif-Account': user.id };
+    const headers = { 'X-Canevif-Account': user.id, 'X-Canevif-Language': 'fr' };
     const response = await page.request.post(`/api/templates/canevif.${template}/boards`, { headers, data: { name: 'Modèle à remplir' } });
     expect(response.ok()).toBe(true);
     const { board: { id } } = await response.json();
@@ -78,7 +78,7 @@ for (const [name, template, first] of [['en grille', 'remue-meninges', 'Même la
 
 test('Tab laisse le post-it vide où une autre personne écrit', async ({ page, browser, baseURL }) => {
   await registerByApi(page, 'Anne Modèle');
-  const headers = { 'X-Canevif-Account': (await (await page.request.get('/api/auth/me')).json()).user.id };
+  const headers = { 'X-Canevif-Account': (await (await page.request.get('/api/auth/me')).json()).user.id, 'X-Canevif-Language': 'fr' };
   const { board: { id } } = await (await page.request.post('/api/templates/canevif.bilan-equipe/boards', { headers, data: { name: 'À deux' } })).json();
   const objects = async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects;
   const source = (await objects()).find(({ text }) => text === 'Une aide, une décision, un bon moment');
@@ -130,7 +130,7 @@ test.describe('au téléphone', () => {
   test('une note privée évite les post-it d’un modèle, et reste devant eux à la fin', async ({ page }) => {
     await registerByApi(page, 'Anne Privé');
     const { user } = await (await page.request.get('/api/auth/me')).json();
-    const headers = { 'X-Canevif-Account': user.id };
+    const headers = { 'X-Canevif-Account': user.id, 'X-Canevif-Language': 'fr' };
     const { board: { id } } = await (await page.request.post('/api/templates/canevif.commencer-arreter-continuer/boards', { headers, data: { name: 'Bilan privé' } })).json();
     const read = async () => (await page.request.get(`/api/boards/${id}`)).json();
     const before = (await read()).objects;

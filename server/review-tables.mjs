@@ -18,7 +18,7 @@ export function reviewTables(address, until) {
   const db = openDatabase(address, { readOnly: true });
   try {
     const installed = db.installedAt(upgrade);
-    if (!installed) throw new Error('Cette base n’a pas encore reçu la version 1.0.6.');
+    if (!installed) throw new Error('This database has not received version 1.0.6 yet.');
     const before = until ?? installed;
     const written = db.prepare(`SELECT board_id, object_id, payload, created_at FROM board_visitor_operations
       WHERE created_at < ? AND instr(payload, '"points"') > 0 ORDER BY board_id, revision`);
@@ -43,13 +43,14 @@ export function reviewTables(address, until) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   stopOnFormerSettings();
   try {
-    const { values } = parseArgs({ options: { db: { type: 'string' }, 'jusqu-a': { type: 'string' } } });
-    const until = values['jusqu-a'] === undefined ? undefined : new Date(values['jusqu-a']);
-    if (until && !Number.isFinite(until.valueOf())) throw new Error('--jusqu-a attend une date, par exemple 2026-12-29T18:00:00Z.');
+    const { values } = parseArgs({ options: { db: { type: 'string' }, 'jusqu-a': { type: 'string' }, until: { type: 'string' } } });
+    const date = values.until ?? values['jusqu-a'];
+    const until = date === undefined ? undefined : new Date(date);
+    if (until && !Number.isFinite(until.valueOf())) throw new Error('--until needs a date, for example 2026-12-29T18:00:00Z.');
     const address = values.db ?? process.env.CANEVIF_DB;
-    if (!address) throw new Error('Donner la base : CANEVIF_DB ou --db.');
+    if (!address) throw new Error('Give the database: CANEVIF_DB or --db.');
     const tables = reviewTables(address, until?.toISOString());
-    for (const { boardId, objectId, at, unchanged, links } of tables) console.log([boardId, objectId, at, unchanged ? 'inchangé' : 'modifié depuis', links && 'avec un lien'].filter(Boolean).join('\t'));
-    console.log(`Tableaux de cellules à relire : ${tables.length}.`);
+    for (const { boardId, objectId, at, unchanged, links } of tables) console.log([boardId, objectId, at, unchanged ? 'unchanged' : 'changed since', links && 'with a link'].filter(Boolean).join('\t'));
+    console.log(`Cell tables to review: ${tables.length}.`);
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

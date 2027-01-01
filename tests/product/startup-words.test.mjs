@@ -27,7 +27,7 @@ test('un réglage faux au démarrage se dit en français et se nomme, sans trace
     ['CANEVIF_OIDC_AUTO_LOGIN', () => oidcOptions({ CANEVIF_OIDC_AUTO_LOGIN: 'oui' }, true)],
     ['CANEVIF_OIDC_ISSUER', () => oidcOptions({ CANEVIF_OIDC_ISSUER: 'x' }, true)],
     ['CANEVIF_SCIM_DIRECTORY_ID', () => scimOptions(scim, true, null)],
-  ]) assert.throws(start, error => error.constructor === Error && error.message.includes(name) && !/\b(?:must|requires?|invalid|no such file)\b/iu.test(error.message), name);
+  ]) assert.throws(start, error => error.constructor === Error && error.message.includes(name) && !/ERR_|Invalid URL|no such file/iu.test(error.message), name);
 });
 
 test('un paramètre de lecture inconnu est nommé', () => {
@@ -45,7 +45,7 @@ test('un jeton d’annuaire expiré se dit au démarrage, puis au premier refus,
   const answer = async handler => { let seen; await handler({ method: 'GET', headersDistinct: {}, headers: {} }, { writeHead(status) { seen = status; }, end() {} }, new URL('https://canevif.example.test/scim/v2/Users')); return seen; };
   createScimHandler(options(Date.parse('2026-12-31T00:00:00Z')), parts);
   assert.equal(lines.length, 1);
-  assert.match(lines[0], /expiré le 2026-12-31[^]*CANEVIF_SCIM_TOKEN_EXPIRES_AT/u);
+  assert.match(lines[0], /expired on 2026-12-31[^]*CANEVIF_SCIM_TOKEN_EXPIRES_AT/u);
   const running = createScimHandler(options(Date.parse('2027-01-02T00:00:00Z')), parts);
   assert.equal(await answer(running), 401);
   assert.equal(lines.length, 1, 'encore valable : rien à dire');
@@ -59,7 +59,7 @@ test('un jeton d’annuaire expiré se dit au démarrage, puis au premier refus,
 
 test('appels de groupe perdus : le journal nomme le pod à remplacer, et rien d’autre que lui', () => {
   assert.match(callsLost({ HOSTNAME: 'canevif-94f96b9d9-22m42' }), /kubectl delete pod canevif-94f96b9d9-22m42$/u);
-  assert.match(callsLost({ HOSTNAME: 'x; rm -rf /' }), /<nom du pod>$/u);
+  assert.match(callsLost({ HOSTNAME: 'x; rm -rf /' }), /<pod name>$/u);
 });
 
 test('jetons de lecture sans HTTPS : la personne qui possède le tableau lit ce qui manque ; les autres, rien', { timeout: 30_000 }, async t => {

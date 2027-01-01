@@ -1,15 +1,15 @@
-# Definition of Done — Entreprise
+# Definition of Done — Enterprise
 
-**Application multi-profils :** lire `docs/engineering/active-profile.md` et `starter.project.json`. Les adaptations explicites du profil actif prévalent sur les exigences Entreprise non pertinentes ; les contrôles de sécurité minimaux et les approbations restent obligatoires. Pour Codex, suivre `docs/engineering/codex.md` pour les installations, skills et revues ; ne pas exécuter les instructions Claude littéralement.
+**Multi-profile application:** read `docs/engineering/active-profile.md` and `starter.project.json`. The explicit adaptations of the active profile take precedence over Enterprise requirements that are not relevant; the minimum security controls and the approvals remain mandatory. For Codex, follow `docs/engineering/codex.md` for installations, skills and reviews; do not carry out the Claude instructions literally.
 
-Pour chaque changement significatif :
+For each significant change:
 
-- [ ] Spec/acceptation et décision métier applicables identifiées ; aucune inconnue bloquante ; non-objectifs respectés.
-- [ ] Code proportionné, architecture et droits côté serveur respectés ; changement documenté ; ADR si décision structurante.
-- [ ] Tests unitaires/intégration adaptés, cas négatifs et régression ; E2E des parcours modifiés ; pas de baisse de protection injustifiée.
-- [ ] Revue GStack et revue indépendante selon risque ; QA réelle si applicable ; constats bloquants corrigés ou exception humaine approuvée.
-- [ ] CI complète sur le SHA de la PR, scans, build et agrégat requis réussis ; rapports consultables ; aucune exception non approuvée ou expirée.
-- [ ] Migrations/configuration/observabilité et procédures adaptées ; aucun secret ou donnée client réelle ; documentation et plan mis à jour.
-- [ ] Résultat démontré, tests/preuves listés, risques résiduels explicites. Approvals humains lorsque requis. Une PR prête n'est pas une release prod.
+- [ ] Applicable spec/acceptance and business decision identified; no blocking unknown; non-goals respected.
+- [ ] Proportionate code, architecture and server-side permissions respected; change documented; ADR if the decision is structural.
+- [ ] Suitable unit/integration tests, negative cases and regression; E2E for the modified journeys; no unjustified reduction in protection.
+- [ ] GStack review and independent review according to risk; real QA if applicable; blocking findings fixed or exception approved by a human.
+- [ ] Full CI on the PR’s SHA, scans, build and required aggregate successful; reports available to consult; no unapproved or expired exception.
+- [ ] Migrations/configuration/observability and procedures adapted; no secret or real client data; documentation and plan updated.
+- [ ] Result demonstrated, tests/evidence listed, residual risks explicit. Human approvals when required. A PR that is ready is not a production release.
 
-Cocher seulement sur preuve. Une case hors périmètre exige une justification ; la validation humaine n'est jamais remplie par un agent. Pour la production utiliser également release-checklist.md.
+Tick only on evidence. An out-of-scope box requires a justification; human validation is never filled in by an agent. For production, also use release-checklist.md.

@@ -113,13 +113,13 @@ test('the production worker keeps private data out of its cache and recovers the
       expect(entry.cacheControl).toMatch(/\bimmutable\b/u);
     }
 
-    const retry = page.getByRole('link', { name: 'Réessayer', exact: true });
+    const retry = page.getByRole('link', { name: 'Try again · Réessayer', exact: true });
     await context.setOffline(true);
     try {
       await page.goto('/');
-      await expect(page.getByRole('heading', { name: 'Canevif est hors ligne', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Canevif is offline', exact: true })).toBeVisible();
       await expect(retry).toBeVisible();
-      await expect(page.getByText('Canevif is offline.', { exact: false })).toBeVisible();
+      await expect(page.getByText('Canevif est hors ligne.', { exact: false })).toBeVisible();
       await expect(page.getByText(name, { exact: true })).toHaveCount(0);
       const memberAvailable = await page.evaluate(id => fetch(`/api/boards/${id}`).then(response => response.ok, () => false), board.id);
       expect(memberAvailable).toBe(false);

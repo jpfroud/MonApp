@@ -1,133 +1,133 @@
-# Passer aux ressources nommées « canevif »
+# Move to resources named “canevif”
 
-**Vaut pour qui vient de `4b48470` ou d’avant.** Jusqu’à elle, les pods, volumes et services s’appellent `monapp`. Depuis `17b1daa`, ils s’appellent `canevif`. Kubernetes et Docker ne savent pas renommer un volume : `scripts/passage-ancien-nom.sh` le copie, vérifie la copie, puis démarre la nouvelle version.
+**Applies to anyone coming from `4b48470` or earlier.** Up to that version, the pods, volumes and services are called `monapp`. Since `17b1daa`, they are called `canevif`. Kubernetes and Docker cannot rename a volume: `scripts/passage-ancien-nom.sh` copies it, verifies the copy, then starts the new version.
 
-| Gardé | Changé |
+| Kept | Changed |
 |---|---|
-| Comptes, mots de passe, tableaux, versions, liens visiteurs, jetons de connecteur, sauvegardes, clés | Tout le monde se reconnecte une fois |
-| Les anciens volumes, jamais modifiés ; effacés seulement [si vous le demandez](#effacer-ce-qui-reste-de-lancien-nom) | Les réglages `MONAPP_*` deviennent `CANEVIF_*` ; un ancien nom oublié empêche le démarrage et le message donne le nouveau |
+| Accounts, passwords, boards, versions, visitor links, connector tokens, backups, keys | Everyone signs in again once |
+| The old volumes, never modified; erased only [if you ask for it](#erase-what-remains-of-the-old-name) | The `MONAPP_*` settings become `CANEVIF_*`; a forgotten old name prevents startup and the message gives the new one |
 
-Une seule coupure, le temps de la copie. Les mises à jour suivantes n’en ont pas besoin. `52b40a9` et avant : aucune reprise, les données n’étaient pas dans PostgreSQL.
+A single interruption, for the time of the copy. Later updates do not need it. `52b40a9` and earlier: nothing is carried over, the data was not in PostgreSQL.
 
 ## Docker
 
-Avec les fichiers de la nouvelle version et le `.env` aux nouveaux noms, dans le même dossier de projet :
+With the new version’s files and the `.env` using the new names, in the same project folder:
 
 ```bash
 scripts/passage-ancien-nom.sh docker verifier
 scripts/passage-ancien-nom.sh docker passer
 ```
 
-Ajouter à la fin les options habituelles de `docker compose` (`-p`, `-f`, `--env-file`). `SANS_CONSTRUCTION=1` si l’image est déjà chargée. La base ne se copie pas : seuls deux petits volumes changent de nom.
+Add the usual `docker compose` options at the end (`-p`, `-f`, `--env-file`). `SANS_CONSTRUCTION=1` if the image is already loaded. The database is not copied: only two small volumes change names.
 
-`docker compose up` lancé sans le passage est refusé et le dit. La base s’arrête alors : lancer `passer`, qui la relance.
+`docker compose up` run without the migration is refused and says so. The database then stops: run `passer`, which restarts it.
 
 ## Windows
 
-Rien de spécial : `canevif.ps1` et `canevif-kubernetes.ps1` font le passage pendant la mise à jour, puis le retour avec leur commande habituelle. Tout le monde se reconnecte, et une inscription fermée le reste.
+Nothing special: `canevif.ps1` and `canevif-kubernetes.ps1` do the migration during the update, then the rollback with their usual command. Everyone signs in again, and a closed sign-up stays closed.
 
-Pour revenir, utiliser **le script de la nouvelle version** : l’ancien ne connaît pas les nouveaux noms. Avec Kubernetes, chaque changement de sens range la base remplacée dans un dossier `.avant-…` du volume : prévoir la place, et l’effacer soi-même plus tard. Ceux des anciens volumes partent avec eux.
+To roll back, use **the new version’s script**: the old one does not know the new names. With Kubernetes, each change of direction puts the replaced database away in a `.avant-…` folder of the volume: allow for the space, and erase it yourself later. Those in the old volumes go with them.
 
-Avec Kubernetes, si la nouvelle version ne démarre pas, celle d’avant est remise, avec ce qui a pu être écrit entre-temps. Si la nouvelle base ne répond plus, le script affiche **ATTENTION** et le nom du volume où regarder, puis demande un accord : revenir sans ces données ferait aussi revivre les accès retirés depuis. Ne pas effacer ce volume. Si l’ancienne version ne démarre pas non plus, les données d’aujourd’hui restent la référence : rien n’est copié par-dessus. Une base seulement coupée net est relancée et se répare seule, sans question.
+With Kubernetes, if the new version does not start, the previous one is put back, with whatever may have been written in the meantime. If the new database no longer answers, the script displays **WARNING** and the name of the volume to look at, then asks for approval: rolling back without this data would also bring back access removed since. Do not erase this volume. If the old version does not start either, today’s data remains the reference: nothing is copied over it. A database that was only cut off abruptly is restarted and repairs itself, without a question.
 
-## Kubernetes et OpenShift
+## Kubernetes and OpenShift
 
-Il faut `bash`, `jq`, `kubectl` ou `oc`, le droit de créer volumes, Jobs et règles réseau dans le projet, et la place d’un second jeu de volumes.
+You need `bash`, `jq`, `kubectl` or `oc`, permission to create volumes, Jobs and network rules in the project, and room for a second set of volumes.
 
-1. Mettre votre surcouche aux nouveaux noms. Le script refuse s’il y reste `monapp` : kustomize ignorerait la ligne sans rien dire.
-2. Vérifier. Rien ne change, la durée probable s’affiche :
+1. Change your overlay to the new names. The script refuses if any `monapp` is left in it: kustomize would ignore the line without saying anything.
+2. Check. Nothing changes, and the likely duration is displayed:
 
    ```bash
    KUBECTL=oc scripts/passage-ancien-nom.sh verifier chemin/de/la/surcouche
    ```
 
-3. Prévenir les utilisateurs, puis lancer la même commande avec `passer`.
+3. Warn the users, then run the same command with `passer`.
 
-`CONTEXTE=` choisit le cluster, `ESPACE=` le projet s’il n’est pas dans la surcouche. Le script affiche le cluster et le garde jusqu’à la fin.
+`CONTEXTE=` chooses the cluster, `ESPACE=` the project if it is not in the overlay. The script displays the cluster and keeps it until the end.
 
-Les nouveaux volumes, la nouvelle image et une sauvegarde relue sont prêts **avant** la coupure. Si une copie échoue ou si la nouvelle version ne répond pas (`ATTENTE=300` secondes), l’ancienne reprend seule. Si la nouvelle version a servi, même un instant, ce qui y a été écrit est rapporté dans l’ancienne avant qu’elle reprenne. Si sa base ne répond plus, rien ne peut l’être : le script s’arrête et dit quoi lancer. Si le poste s’éteint en plein passage ou en plein retour, lancer `revenir` : il repart de l’étape atteinte.
+The new volumes, the new image and a backup that has been read back are ready **before** the interruption. If a copy fails or the new version does not answer (`ATTENTE=300` seconds), the old one resumes on its own. If the new version has served, even for a moment, what was written in it is brought back into the old one before it resumes. If its database no longer answers, nothing can be: the script stops and says what to run. If the computer shuts down in the middle of a migration or a rollback, run `revenir`: it starts again from the step reached.
 
-| Le script s’arrête sur | Faire |
+| The script stops on | Do |
 |---|---|
-| Une règle réseau ou un service de votre projet | Y ajouter le nouveau nom à côté de l’ancien, puis relancer avec `REGLES_VUES=1` |
-| Des réglages différents entre la surcouche et l’installation en place | Vérifier la surcouche ; si c’est voulu, relancer avec `REGLAGES_VUS=1` |
-| Un certificat `monapp-postgres-tls` fourni par votre organisation | Demander `canevif-postgres-tls`, au nom `canevif-postgres.<projet>.svc` |
-| Un volume `canevif-…` qui existe déjà | Le regarder ; s’il vient d’un essai défait, l’effacer soi-même |
-| Une adresse (Ingress ou Route) qui sert aussi une autre application | Donner à Canevif sa propre adresse |
-| `monapp` dans la surcouche, alors qu’il ne reste que l’adresse de votre site ou de votre base | Relancer avec `NOMS_VUS=1` |
-| L’image qui copie | En donner une que votre cluster peut charger et qui contient `bash` : `IMAGE_COPIE=…`. Surtout avec une base fournie par l’organisation |
-| Le quota | Demander la place des deux jeux de volumes, le temps du passage |
+| A network rule or a service of your project | Add the new name to it next to the old one, then run again with `REGLES_VUES=1` |
+| Settings that differ between the overlay and the installation in place | Check the overlay; if this is intended, run again with `REGLAGES_VUS=1` |
+| A `monapp-postgres-tls` certificate supplied by your organization | Ask for `canevif-postgres-tls`, issued for the name `canevif-postgres.<projet>.svc` |
+| A `canevif-…` volume that already exists | Look at it; if it comes from an undone attempt, erase it yourself |
+| An address (Ingress or Route) that also serves another application | Give Canevif its own address |
+| `monapp` in the overlay, when only the address of your site or your database is left | Run again with `NOMS_VUS=1` |
+| The image that does the copying | Give one that your cluster can load and that contains `bash`: `IMAGE_COPIE=…`. Especially with a database supplied by the organization |
+| The quota | Ask for room for both sets of volumes, for the duration of the migration |
 
-## Revenir
+## Roll back
 
 ```bash
 scripts/passage-ancien-nom.sh docker revenir
 ESPACE=mon-projet KUBECTL=oc scripts/passage-ancien-nom.sh revenir
 ```
 
-Le script compare d’abord les réglages. Si l’un d’eux a changé depuis le passage, par exemple une inscription fermée, il donne son nom et demande un accord écrit.
+The script first compares the settings. If one of them has changed since the migration, for example a closed sign-up, it gives its name and asks for a written approval.
 
-Avec Docker, c’est la même base : rien n’est perdu, mais l’adresse d’un lien visiteur créé depuis peut ne plus se réafficher. Avec Kubernetes, les données d’aujourd’hui sont rendues à l’ancienne base ; celles du passage restent à côté, sous `canevif_avant_<date>`.
+With Docker, it is the same database: nothing is lost, but the address of a visitor link created since may no longer be displayed again. With Kubernetes, today’s data is returned to the old database; the data from the migration stays next to it, under `canevif_avant_<date>`.
 
-`revenir --donnees-du-passage` reprend les données telles qu’au jour du passage. **Cela rouvre ce qui a été fermé depuis** : membres retirés, liens et jetons révoqués, anciens mots de passe, suspensions. Le script compte ces écarts et demande un accord écrit.
+`revenir --donnees-du-passage` takes the data back as it was on the day of the migration. **This reopens what has been closed since**: removed members, revoked links and tokens, old passwords, suspensions. The script counts these differences and asks for a written approval.
 
-Un texte pas encore envoyé, gardé par le navigateur, n’est pas retrouvé par l’ancienne version : laisser chacun se reconnecter à la nouvelle avant de revenir.
+Text not yet sent, kept by the browser, is not found by the old version: let everyone sign in to the new one again before rolling back.
 
-Revenir à `4b48470`, pas à `aa058e7` : celle-ci afficherait en texte brut les tableaux et graphiques modifiés depuis.
+Roll back to `4b48470`, not to `aa058e7`: the latter would show as raw text the tables and charts modified since.
 
-## Effacer ce qui reste de l’ancien nom
+## Erase what remains of the old name
 
-**Ne pas relancer l’ancienne version à la main**, ni par un outil qui repose une ancienne surcouche : elle ne sait pas que la nouvelle sert déjà. Mettre cet outil à jour avant le passage.
+**Do not start the old version again by hand**, or with a tool that reapplies an old overlay: it does not know that the new one is already serving. Update that tool before the migration.
 
-### Ce qui part seul, sous Windows
+### What goes on its own, on Windows
 
-**À partir de la 1.0.0.** Dès qu’une mise à jour ou un retour a réussi, le script retire ce qui ne sert plus à rien, et le dit. Depuis `17b1daa`, cela se fait en passant à la 1.0.0.
+**From 1.0.0 on.** As soon as an update or a rollback has succeeded, the script removes what is no longer of any use, and says so. From `17b1daa`, this happens when moving to 1.0.0.
 
-| Installation | Part seul | Reste |
+| Installation | Goes on its own | Stays |
 |---|---|---|
-| Kubernetes | Les anciens réglages (ConfigMaps `monapp-postgres-…`, `monapp-postgres-sauvegarde-…`, et les `canevif-…` des versions passées), le certificat `monapp-postgres-tls` | Les volumes `monapp-data`, `monapp-postgres` et `monapp-postgres-sauvegarde`. À plusieurs pods, les deux derniers |
-| Docker | L’ancien conteneur arrêté, `canevif-app-monapp-1` | Les volumes `canevif-app_monapp-data` et `canevif-app_monapp-cles` |
+| Kubernetes | The old settings (ConfigMaps `monapp-postgres-…`, `monapp-postgres-sauvegarde-…`, and the `canevif-…` ones of past versions), the `monapp-postgres-tls` certificate | The volumes `monapp-data`, `monapp-postgres` and `monapp-postgres-sauvegarde`. On several pods, the last two |
+| Docker | The old stopped container, `canevif-app-monapp-1` | The volumes `canevif-app_monapp-data` and `canevif-app_monapp-cles` |
 
-`-Retour` marche toujours : il refait ce qui est parti.
+`-Rollback` still works: it recreates what has gone.
 
-### Effacer aussi les volumes
+### Erase the volumes too
 
-Avec Kubernetes, les anciens volumes contiennent tous les comptes, tous les tableaux et les sauvegardes du jour du passage. Avec Docker, ils gardent un mot de passe et une clé ; vos tableaux n’y sont pas.
+With Kubernetes, the old volumes contain all the accounts, all the boards and the backups from the day of the migration. With Docker, they keep a password and a key; your boards are not in them.
 
-**Après cela, revenir à `4b48470` n’est plus possible.** Attendre d’être sûr de la nouvelle version.
+**After this, rolling back to `4b48470` is no longer possible.** Wait until you are sure of the new version.
 
-| Installation | Commande |
+| Installation | Command |
 |---|---|
-| Windows, Kubernetes | `powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -EffacerAncienNom`, avec `-PlusieursPods` si vous l’aviez mis |
-| Windows, Docker | `powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -EffacerAncienNom` |
+| Windows, Kubernetes | `powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -EraseOldName`, with `-MultiplePods` if you had used it |
+| Windows, Docker | `powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -EraseOldName` |
 | OpenShift, Kubernetes | `ESPACE=mon-projet KUBECTL=oc scripts/passage-ancien-nom.sh effacer` |
-| Docker sous Linux | `scripts/passage-ancien-nom.sh docker effacer` |
+| Docker on Linux | `scripts/passage-ancien-nom.sh docker effacer` |
 
-1. Le script vérifie que Canevif sert bien, depuis ses propres volumes, et que rien ne manque.
-2. Il fait une sauvegarde de vos données d’aujourd’hui et la relit.
-3. Il écrit la liste de ce qui va partir, et combien de comptes et de tableaux servent. **Lire ces nombres** : s’ils surprennent, ne pas continuer.
-4. Il attend le mot `EFFACER`, en majuscules. Toute autre réponse n’efface rien.
+1. The script checks that Canevif is indeed serving, from its own volumes, and that nothing is missing.
+2. It makes a backup of today’s data and reads it back.
+3. It writes the list of what will go, and how many accounts and boards are in use. **Read these numbers**: if they surprise you, do not continue.
+4. It waits for the word `ERASE`, in capitals. Any other answer erases nothing.
 
-Canevif continue de servir pendant ce temps. Au moindre doute, le script refuse et dit pourquoi : un retour coupé, une base vide ou incomplète, un programme qui se sert encore d’un ancien volume. Ne pas effacer à la main pour passer outre.
+Canevif keeps serving in the meantime. At the slightest doubt, the script refuses and says why: a rollback that was cut off, an empty or incomplete database, a program still using an old volume. Do not erase by hand to get around it.
 
-**Si l’ancienne version a servi de son côté après le passage**, ce qui y a été écrit n’est que là : avec Kubernetes, le script compare les dates et refuse.
+**If the old version has served on its own side after the migration**, what was written there exists only there: with Kubernetes, the script compares the dates and refuses.
 
-- Sous Windows : lancer `-Retour`, regarder, relancer `-Retour` pour revenir. L’ancienne base est alors mise de côté dans son volume, et partira avec lui. Si une autre version a été installée depuis, `-Retour` ne mène plus à l’ancienne : le script le dit, et ces volumes restent. Ils ne gênent pas Canevif.
-- Ailleurs : une fois sûr qu’il n’y a rien à garder, relancer avec `ANCIENNE_VUE=1`.
-- Si le script ne peut pas comparer, il affiche la date du dernier arrêt de l’ancienne base. Après la date de votre mise à jour, ne pas continuer.
+- On Windows: run `-Rollback`, look, run `-Rollback` again to come back. The old database is then set aside in its volume, and will go with it. If another version has been installed since, `-Rollback` no longer leads to the old one: the script says so, and these volumes stay. They do not get in Canevif’s way.
+- Elsewhere: once sure there is nothing to keep, run again with `ANCIENNE_VUE=1`.
+- If the script cannot compare, it displays the date the old database was last stopped. If that is after the date of your update, do not continue.
 
-Sur OpenShift et Docker sous Linux, rien ne part avant cette commande : tant qu’un retour est possible, l’ancienne installation arrêtée sert à le faire.
+On OpenShift and Docker on Linux, nothing goes before this command: as long as a rollback is possible, the stopped old installation is used to do it.
 
-## Durées mesurées
+## Measured durations
 
-Cluster jetable d’un nœud, base de 73 à 90 Mo. Une grosse base dure plus longtemps : `verifier` donne une fourchette.
+Throwaway single-node cluster, database of 73 to 90 MB. A large database takes longer: `verifier` gives a range.
 
-| Installation | Passage | Retour |
+| Installation | Migration | Rollback |
 |---|---|---|
-| Kubernetes, un pod | 24 à 25 s | 10 à 14 s |
-| Kubernetes, plusieurs pods | 31 à 43 s | 18 à 23 s |
-| Kubernetes, base fournie par l’organisation | 22 s | 14 s |
-| Surcouche OpenShift, cluster simulé | 26 à 29 s | 11 à 12 s |
-| Docker | 6 à 8 s | 2 s |
+| Kubernetes, one pod | 24 to 25 s | 10 to 14 s |
+| Kubernetes, several pods | 31 to 43 s | 18 to 23 s |
+| Kubernetes, database supplied by the organization | 22 s | 14 s |
+| OpenShift overlay, simulated cluster | 26 to 29 s | 11 to 12 s |
+| Docker | 6 to 8 s | 2 s |
 
-Avec une base fournie par l’organisation, seul `canevif-data` se copie. Aucun vrai cluster OpenShift n’a servi à ces essais.
+With a database supplied by the organization, only `canevif-data` is copied. No real OpenShift cluster was used for these trials.

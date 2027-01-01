@@ -3,13 +3,13 @@
 services:
   canevif:
     build: !reset null
-    image: "${CANEVIF_IMAGE:?Image Canevif locale requise}"
+    image: "${CANEVIF_IMAGE:?Local Canevif image required}"
     pull_policy: never
     environment:
       CANEVIF_SECURE_COOKIES: "1"
-      CANEVIF_PUBLIC_ORIGIN: "${CANEVIF_PUBLIC_ORIGIN:?Origine HTTPS publique requise}"
-      CANEVIF_OIDC_ISSUER: "${CANEVIF_OIDC_ISSUER:?Émetteur OIDC requis}"
-      CANEVIF_OIDC_CLIENT_ID: "${CANEVIF_OIDC_CLIENT_ID:?Identifiant du client requis}"
+      CANEVIF_PUBLIC_ORIGIN: "${CANEVIF_PUBLIC_ORIGIN:?Public HTTPS origin required}"
+      CANEVIF_OIDC_ISSUER: "${CANEVIF_OIDC_ISSUER:?OIDC issuer required}"
+      CANEVIF_OIDC_CLIENT_ID: "${CANEVIF_OIDC_CLIENT_ID:?Client identifier required}"
       CANEVIF_OIDC_CLIENT_SECRET_FILE: /run/secrets/canevif-oidc
       CANEVIF_OIDC_AUTO_LOGIN: "${CANEVIF_OIDC_AUTO_LOGIN-0}"
       CANEVIF_ORGANIZATION_SSO_RUNTIME: "${CANEVIF_ORGANIZATION_SSO_RUNTIME:-0}"
@@ -21,4 +21,4 @@ services:
 
 secrets:
   canevif-oidc:
-    file: "${CANEVIF_OIDC_SECRET_PATH:?Chemin du fichier secret requis}"
+    file: "${CANEVIF_OIDC_SECRET_PATH:?Path of the secret file required}"

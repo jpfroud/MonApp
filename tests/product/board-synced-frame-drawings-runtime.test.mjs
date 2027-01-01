@@ -40,7 +40,7 @@ async function fixture(t) {
     const server = onReplica ? replica : app;
     const response = await fetch(server.url + path, {
       method, redirect: manual ? 'manual' : 'follow', signal: AbortSignal.timeout(5_000), headers: {
-        Cookie: actor.cookie, ...(pin && { 'X-Canevif-Account': actor.id }),
+        'X-Canevif-Language': 'fr', Cookie: actor.cookie, ...(pin && { 'X-Canevif-Account': actor.id }),
         ...(method !== 'GET' && { Origin: server.url }), ...(body !== undefined && { 'Content-Type': 'application/json' }),
         ...(frames && { 'X-Canevif-Projection': 'compact', 'X-Canevif-Frame-Projection': frames }),
         ...(rich && { 'X-Canevif-Synced-Text-Formats': '1' }),

@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 /**
  * Mots que le serveur écrit sur un tableau : ils y restent, dans la langue de la page qui les demande, comme un modèle livré.
- * La page l’annonce par l’en-tête `X-Canevif-Language` ; sans lui, ou dans une langue inconnue, c’est le français.
+ * La page l’annonce par l’en-tête `X-Canevif-Language` ; sans lui, `askedLanguage` (language.mjs) la cherche. Une langue inconnue donne l’anglais.
  * Ce module ne sert qu’au serveur. Un refus ou une explication passe par `phrase.mjs`.
  */
 const page = new AsyncLocalStorage();
@@ -45,9 +45,9 @@ const written = {
   matrixCell: { fr: 'Ligne · {row}\nColonne · {column}\nRéponses · {count}', en: 'Row · {row}\nColumn · {column}\nAnswers · {count}' },
 };
 const locales = { fr: 'fr-FR', en: 'en-GB' };
-const known = () => Object.hasOwn(locales, page.getStore() ?? '') ? page.getStore() : 'fr';
+const known = () => Object.hasOwn(locales, page.getStore() ?? '') ? page.getStore() : 'en';
 
 /** `boardWord('groupTitle', { number: 2 })`. */
-export const boardWord = (name, values = {}) => (written[name][known()] ?? written[name].fr)
+export const boardWord = (name, values = {}) => (written[name][known()] ?? written[name].en)
   .replace(/\{(\w+)\}/gu, (hole, key) => Object.hasOwn(values, key) ? String(values[key]) : hole);
 export const boardNumber = (value, options) => new Intl.NumberFormat(locales[known()], options).format(value);

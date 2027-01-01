@@ -40,16 +40,16 @@ docker rm -f "$project-double" > /dev/null 2>&1 || true
 [ "$(settings)" = "$before" ]
 docker stop "$project-postgres-1" > /dev/null
 docker run -d --name "$project-double" --entrypoint sleep --volume "${project}_postgres-data:/d" "$(docker inspect --format '{{.Config.Image}}' "$project-postgres-1")" 600 > /dev/null
-! bash scripts/mettre-a-jour.sh > sortie 2>&1; grep -q 'se sert déjà du volume' sortie; [ "$(docker inspect --format '{{.State.Running}}' "$project-postgres-1")" = false ]; docker rm -f "$project-double" > /dev/null
+! bash scripts/mettre-a-jour.sh > sortie 2>&1; grep -q 'already uses the volume' sortie; [ "$(docker inspect --format '{{.State.Running}}' "$project-postgres-1")" = false ]; docker rm -f "$project-double" > /dev/null
  bash .git/canevif-mettre-a-jour.sh > sortie 2>&1 || { cat sortie; exit 1; }
 [ "$(settings)" = "$before" ] || { echo 'ÉCHEC : la reprise a changé un réglage.'; exit 1; }
 # Deux lancements ensemble : un seul travaille, l’autre s’arrête avant de rien toucher.
 bash scripts/mettre-a-jour.sh > un 2>&1 & first=$!; two=0; bash scripts/mettre-a-jour.sh > deux 2>&1 || two=1; one=0; wait "$first" || one=1
-[ $((one + two)) = 1 ] && grep -q 'est en cours' un deux || { cat un deux; echo 'ÉCHEC : deux mises à jour ensemble.'; exit 1; }
+[ $((one + two)) = 1 ] && grep -q 'is running' un deux || { cat un deux; echo 'ÉCHEC : deux mises à jour ensemble.'; exit 1; }
 rm un deux; [ "$(settings)" = "$before" ] && [ "$(docker ps -q --filter "volume=${project}_postgres-data" | wc -l)" = 1 ]
 # Des fichiers qui mèneraient à un autre volume : refusé, même en acceptant les réglages changés, et ce volume n’est pas créé.
 cp a-moi.yaml gardee; echo "volumes: { postgres-data: { name: $project-autre } }" >> a-moi.yaml
-! ACCEPTER=1 bash scripts/mettre-a-jour.sh > sortie 2>&1; grep -q 'autre volume' sortie; ! docker volume inspect "$project-autre" > /dev/null 2>&1; mv gardee a-moi.yaml
+! ACCEPTER=1 bash scripts/mettre-a-jour.sh > sortie 2>&1; grep -q 'another volume' sortie; ! docker volume inspect "$project-autre" > /dev/null 2>&1; mv gardee a-moi.yaml
 [ "$(settings)" = "$before" ]
-mv a-moi.yaml ailleurs; ! bash scripts/mettre-a-jour.sh > sortie 2>&1 && grep -q introuvable sortie && [ "$(settings)" = "$before" ]; mv ailleurs a-moi.yaml
+mv a-moi.yaml ailleurs; ! bash scripts/mettre-a-jour.sh > sortie 2>&1; grep -q 'was not found' sortie; [ "$(settings)" = "$before" ]; mv ailleurs a-moi.yaml
 echo 'Réussi : mise à jour, retour et refus, réglages identiques.'

@@ -35,12 +35,12 @@ export function call(operation, input, statement) {
       return reply.value;
     }
     const seen = Atomics.load(current.flag, 0);
-    if (seen < 0) throw lostLink('fil annexe arrêté');
+    if (seen < 0) throw lostLink('worker thread stopped');
     if (seen >= rank) continue;
     const left = limit - performance.now();
     if (left <= 0) {
       if (input?.id) current.port.postMessage({ operation: 'cut', input: { id: input.id } });
-      throw lostLink('aucune réponse dans le délai');
+      throw lostLink('no answer in time');
     }
     Atomics.wait(current.flag, 0, seen, left);
   }

@@ -73,7 +73,7 @@ test('Latest confirmed editor is private, generation-specific and invalidated by
   const anonymous = { objectId: 'note', kind: 'anonymous' };
   writeMember.run('board', 1, ownerId, JSON.stringify({ kind: 'create', object: { id: 'note', type: 'sticky' } }));
   assert.deepEqual(attribution.read('board', 1), []);
-  assert.throws(() => attribution.remember('board', 'note', 1, 2, true), /transaction SQLite/u);
+  assert.throws(() => attribution.remember('board', 'note', 1, 2, true), /SQLite transaction/u);
 
   patch(2, { text: 'Révisé' }, { changed: true });
   const first = attribution.read('board', 2);

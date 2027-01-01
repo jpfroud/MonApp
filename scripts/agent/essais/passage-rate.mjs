@@ -128,7 +128,7 @@ try {
 
   if (trial === 'servi') {
     const [failed] = await Promise.all([play(current), failing(kept, closed[0])]);
-    check('échec dit, et données reprises dites', failed.status === 1 && failed.text.includes('ce qui y a été écrit est repris') && failed.text.includes('sert de nouveau, avec ses données'), failed.text);
+    check('échec dit, et données reprises dites', failed.status === 1 && failed.text.includes('what was written in it is kept') && failed.text.includes('is running again, with its data'), failed.text);
     await whole('ancienne version après l’échec', kept, { given, closed });
     check('base de la version ratée arrêtée, volume gardé', !quiet('-n', space, 'get', 'statefulset', pg, '--ignore-not-found', '-o', 'name') && volumes().includes(`${pg}=`));
     const updated = await play(current);
@@ -144,7 +144,7 @@ try {
     const original = kube('-n', space, 'get', 'cronjob', job, '-o', 'jsonpath={.spec.jobTemplate.spec.template.spec.containers[0].command}');
     spoil(job);
     const refused = await play(current);
-    check('sauvegarde ratée : mise à jour refusée, et dite', refused.status === 1 && refused.text.includes('La sauvegarde a échoué, rien n\'a changé'), refused.text);
+    check('sauvegarde ratée : mise à jour refusée, et dite', refused.status === 1 && refused.text.includes('The backup failed, nothing changed'), refused.text);
     await whole('ancienne version, jamais arrêtée', kept, { given });
     check('aucun nouveau volume', volumes() === before, volumes());
     kube('-n', space, 'patch', 'cronjob', job, '--type', 'json', '-p', JSON.stringify([{ op: 'replace', path: '/spec/jobTemplate/spec/template/spec/containers/0/command', value: JSON.parse(original) }]));
@@ -154,7 +154,7 @@ try {
     kept.push(await board('Depuis la mise à jour'));
     spoil(`${pg}-sauvegarde`);
     const kepton = await play(current, ['-Retour']);
-    check('sauvegarde ratée avant le retour : refusé, et dit', kepton.status === 1 && kepton.text.includes('La sauvegarde a échoué, rien n\'a changé'), kepton.text);
+    check('sauvegarde ratée avant le retour : refusé, et dit', kepton.status === 1 && kepton.text.includes('The backup failed, nothing changed'), kepton.text);
     await whole('nouvelle version, toujours là', kept, { from: files, given });
   } else if (trial === 'muette' || trial === 'sale') {
     const updated = await play(current);
@@ -170,20 +170,20 @@ try {
       check('désinstallation, base coupée net', gone.status === 0, gone.text);
       await until('base coupée', () => !quiet('-n', space, 'get', 'pod', `${pg}-0`, '--ignore-not-found', '-o', 'name'), 200);
       const back = await play(current, ['-Retour']);
-      check('retour : base relancée, réparée, aucune question', back.status === 0 && back.text.includes('relancée pour se réparer') && !back.text.includes('ATTENTION'), back.text);
+      check('retour : base relancée, réparée, aucune question', back.status === 0 && back.text.includes('so that it repairs itself') && !back.text.includes('WARNING'), back.text);
       await whole('retour', kept, { given, closed });
     } else {
       inBase('mv /var/lib/pgsql/data/userdata/global/pg_control /var/lib/pgsql/data/pg_control.essai');
       docker('exec', node, 'pkill', '-KILL', '-x', 'postgres');
       await delay(5000);
       const refused = await play(current, ['-Retour'], 'non\n');
-      check('base muette, refus : arrêté, et le script dit où sont les données', refused.status === 1 && /ATTENTION[^]*accès retiré[^]*Canevif est arrêté[^]*« canevif-postgres »/u.test(refused.text) && !refused.text.includes('Rien n\'a changé'), refused.text);
+      check('base muette, refus : arrêté, et le script dit où sont les données', refused.status === 1 && /WARNING[^]*access removed[^]*Canevif is stopped[^]*'canevif-postgres'/u.test(refused.text) && !refused.text.includes('Nothing changed'), refused.text);
       check('rien ne sert', !version(), version());
       // L’ancienne version ne démarre pas non plus : son Deployment sera cassé dès qu’il est posé.
       const breaking = (async () => { if (await until('ancienne version posée', () => quiet('-n', space, 'get', 'deployment', sealedName, '--ignore-not-found', '-o', 'name'), 1200)) kube('-n', space, 'set', 'image', `deployment/${sealedName}`, `${sealedName}=canevif:absente`); })();
       const neither = await play(current, ['-Retour'], 'OUI\n');
       await breaking;
-      check('accord, mais l’ancienne ne démarre pas : dit, sans « Rien n’a changé »', neither.status === 1 && neither.text.includes('ne démarre pas non plus') && !neither.text.includes('Rien n\'a changé'), neither.text);
+      check('accord, mais l’ancienne ne démarre pas : dit, sans « Rien n’a changé »', neither.status === 1 && neither.text.includes('does not start either') && !neither.text.includes('Nothing changed'), neither.text);
       check('les données d’aujourd’hui restent la référence', kube('get', 'namespace', space, '-o', 'jsonpath={.metadata.annotations.canevif/donnees}') === 'canevif' && !version());
       const cutting = play(current, ['-Retour'], 'OUI\n');
       await until('ancienne version posée de nouveau', () => quiet('-n', space, 'get', 'deployment', sealedName, '--ignore-not-found', '-o', 'name'), 1200);
@@ -194,7 +194,7 @@ try {
       const former = [...kept.slice(0, 2), await board('Dans l’ancienne, après la coupure')];
       for (const args of [[], ['-Retour']]) {
         const unsure = await play(current, args, '\n');
-        check(`sans réponse${args.length ? ', -Retour' : ''} : rien ne change`, unsure.status === 1 && unsure.text.includes('Taper ANCIENNE ou NOUVELLE') && unsure.text.includes('Rien n\'a changé'), unsure.text);
+        check(`sans réponse${args.length ? ', -Retour' : ''} : rien ne change`, unsure.status === 1 && unsure.text.includes('Type OLD or NEW') && unsure.text.includes('Nothing changed'), unsure.text);
       }
       await whole('ancienne version, toujours en service', former, { given });
       const chosen = await play(current, ['-Retour'], 'ANCIENNE\n');
@@ -226,7 +226,7 @@ patches:
       list.push(...during);
     };
     const [failed] = await Promise.all([pass(['passer', overlay]), writing(kept)]);
-    check('échec dit, retour avec ce qui a été écrit', failed.status === 1 && failed.text.includes('sa base a changé depuis la copie'), failed.text);
+    check('échec dit, retour avec ce qui a été écrit', failed.status === 1 && failed.text.includes('its database changed since the copy'), failed.text);
     await whole('ancienne version après l’échec', kept, { given });
     // Comme le script le demande, avant un nouveau passage : la personne efface elle-même les nouveaux volumes.
     kube('-n', space, 'delete', 'pvc', ...volumes().split(' ').map(one => one.split('=')[0]).filter(name => name.startsWith('canevif')));
@@ -239,7 +239,7 @@ patches:
       return list;
     };
     const [silent, unheard] = await Promise.all([pass(['passer', overlay]), mute()]);
-    check('base muette : arrêté, et le script dit les deux issues', silent.status === 1 && silent.text.includes('quelqu’un a pu y écrire') && silent.text.includes('--donnees-du-passage'), silent.text);
+    check('base muette : arrêté, et le script dit les deux issues', silent.status === 1 && silent.text.includes('someone may have written in it') && silent.text.includes('--data-from-move'), silent.text);
     check('rien ne sert sans choix', quiet('-n', space, 'get', 'pods', '-l', `app.kubernetes.io/name in (canevif,${sealedName})`, '-o', 'name') === '');
     // La base réparée, « revenir » rapporte aussi ce qui avait été confirmé.
     kube('-n', space, 'scale', `statefulset/${pg}`, '--replicas=0');

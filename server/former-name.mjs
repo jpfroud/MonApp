@@ -52,7 +52,7 @@ export function formerSettingRefusal(environment) {
   const unread = Object.entries(environment).flatMap(([name, value]) => /^CANEVIF_ANCIENS/u.test(name) ? value.split(/\s+/u) : []);
   const found = renamedSettings().filter(name => Object.hasOwn(environment, `MONAPP_${name}`) || unread.includes(`MONAPP_${name}`));
   if (!found.length) return undefined;
-  return ['Canevif ne démarre pas : ces réglages portent leur ancien nom. Leur donner le nouveau, avec la même valeur :',
+  return ['Canevif does not start: these settings have their former name. Give them the new one, with the same value:',
     ...found.map(name => `  MONAPP_${name} → CANEVIF_${name}`)].join('\n');
 }
 

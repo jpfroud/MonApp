@@ -80,8 +80,8 @@ beforeEach(() => {
 
 test('installation neuve, réglages gardés, fichier abîmé refusé, sauvegarde', async () => {
   const output = await succeeds('aaaaaaa');
-  assert.match(output, /Canevif aaaaaaa est prêt : https:\/\/localhost:8443/u, 'accents lus');
-  assert.match(output, /Personne n'a été désigné/u);
+  assert.match(output, /Canevif aaaaaaa is ready: https:\/\/localhost:8443/u, 'lu');
+  assert.match(output, /No one was named/u);
   assert.equal(fake().canevif.acces.ecoute, '127.0.0.1');
   const key = join(root, 'aaaaaaa', 'clé $IA.txt');
   writeFileSync(key, 'essai');
@@ -92,13 +92,13 @@ test('installation neuve, réglages gardés, fichier abîmé refusé, sauvegarde
   assert.equal(montages.length, 1);
   assert.ok(montages[0].source.endsWith('clé $$IA.txt') && montages[0].read_only === true, JSON.stringify(montages));
   rmSync(key);
-  assert.match(await fails('bbbbbbb'), /-SansIa/u);
+  assert.match(await fails('bbbbbbb'), /-NoAi/u);
   assert.equal(serves(), 'bbbbbbb', 'signalé avant tout arrêt');
   await succeeds('bbbbbbb', ['-SansIa']);
   assert.deepEqual(fake().canevif.montages, []);
   const compose = join(root, 'bbbbbbb', 'compose.yaml'), good = readFileSync(compose);
   writeFileSync(compose, `${good}# changé\n`);
-  assert.match(await fails('bbbbbbb'), /a changé/u);
+  assert.match(await fails('bbbbbbb'), /has changed/u);
   writeFileSync(compose, good);
   const before = readdirSync(join(home(), 'copies')).length;
   await succeeds('bbbbbbb', ['-Sauvegarder']);
@@ -108,10 +108,31 @@ test('installation neuve, réglages gardés, fichier abîmé refusé, sauvegarde
   assert.equal(fake().administre, 'personne@example.test');
 });
 
+test('les options et les réponses anglaises font la même chose que les françaises', async () => {
+  const key = join(root, 'aaaaaaa', 'key.txt');
+  writeFileSync(key, 'essai');
+  await succeeds('aaaaaaa', ['-AiAddress', 'https://ai.example.test/v1', '-AiModel', 'm', '-AiKey', 'key.txt', '-Registration', 'closed', '-Network', 'pc-essai', '-Email', 'one@example.test']);
+  const { environnement, acces } = fake().canevif;
+  assert.deepEqual([environnement.CANEVIF_AI_MODEL, environnement.CANEVIF_PASSWORD_REGISTRATION, acces.ecoute, fake().administre], ['m', '0', '127.0.0.1', 'one@example.test']);
+  await succeeds('bbbbbbb', ['-NoAi', '-Registration', 'open', '-Network', 'pc-essai']);
+  assert.deepEqual([fake().canevif.montages, fake().canevif.environnement.CANEVIF_PASSWORD_REGISTRATION, fake().canevif.acces.ecoute], [[], '1', '0.0.0.0']);
+  await fails('bbbbbbb', ['-Rollback']);
+  await succeeds('bbbbbbb', ['-Rollback', '-Reopen']);
+  assert.equal(serves(), 'aaaaaaa');
+  await succeeds('aaaaaaa', ['-Backup']);
+  await succeeds('aaaaaaa', ['-Admin', '-Email', 'two@example.test']);
+  assert.equal(fake().administre, 'two@example.test');
+  const folder = join(home(), 'copies', readdirSync(join(home(), 'copies')).find(name => name.startsWith('canevif-sauvegarde-')));
+  assert.match(await fails('aaaaaaa', ['-Restore', folder], 'no\n'), /Nothing was changed/u);
+  await succeeds('aaaaaaa', ['-Restore', folder], 'yes\n');
+  await succeeds('aaaaaaa', ['-Restore', folder, '-Yes']);
+  assert.match(await succeeds('aaaaaaa', ['-EraseOldName']), /nothing to erase/u);
+});
+
 test('depuis l’ancienne version : accord, retour, reprise, conteneur supprimé', async () => {
   change({ ancien: { sert: true, environnement: [`${formerName.toUpperCase()}_VISITOR_LINKS=0`, 'AUTRE=1'], montages: ['certificats:/certs'] } });
   const refused = await fails('aaaaaaa', [], 'non\n');
-  assert.match(refused, /base VIDE/u);
+  assert.match(refused, /EMPTY database/u);
   assert.match(refused, /AUTRE, volume certificats/u);
   assert.equal(serves(), 'ancien');
   await succeeds('aaaaaaa', [], 'OUI\n\n');
@@ -119,7 +140,7 @@ test('depuis l’ancienne version : accord, retour, reprise, conteneur supprimé
   assert.equal(fake().canevif.environnement.CANEVIF_VISITOR_LINKS, '0');
   write('PostgreSQL');
   await succeeds('bbbbbbb');
-  await succeeds('bbbbbbb', ['-Retour', '-AvantPostgreSQL'], 'OUI\n');
+  await succeeds('bbbbbbb', ['-Rollback', '-BeforePostgreSQL'], 'YES\n');
   assert.equal(serves(), 'ancien');
   await succeeds('bbbbbbb', ['-Retour']);
   assert.equal(serves(), 'bbbbbbb');
@@ -153,7 +174,7 @@ test('une version qui change la base puis ne démarre pas : la copie revient, sa
   assert.ok(state().encours && state().archive, JSON.stringify(state()));
   write('après');
   change({ sauvegardeRatee: true });
-  assert.match(await fails('bbbbbbb', [], 'non\n'), /prise avant l'essai/u);
+  assert.match(await fails('bbbbbbb', [], 'non\n'), /taken before the attempt/u);
   assert.deepEqual(fake().base.ecrits, ['avant', 'après'], 'rien ne se remplace sans accord');
   change({ sauvegardeRatee: false });
   await succeeds('bbbbbbb');
@@ -174,7 +195,7 @@ test('coupure puis relance refusée, état perdu, état vidé', async () => {
   await succeeds('bbbbbbb');
   assert.equal(fake().canevif.environnement.CANEVIF_PASSWORD_REGISTRATION, '0', 'réglages retrouvés par Docker');
   writeFileSync(join(home(), 'etat.json'), '');
-  assert.match(await fails('bbbbbbb'), /illisible/u);
+  assert.match(await fails('bbbbbbb'), /cannot be read/u);
   assert.equal(serves(), 'bbbbbbb');
 });
 
@@ -183,7 +204,7 @@ test('un retour qui remettrait une IA retirée la nomme et demande un accord', a
   writeFileSync(key, 'essai');
   await succeeds('aaaaaaa', ['-IaAdresse', 'https://ia.example.test/v1', '-IaModele', 'modele', '-IaCle', 'cle.txt']);
   await succeeds('bbbbbbb', ['-SansIa']);
-  assert.match(await fails('bbbbbbb', ['-Retour']), /valeur d'avant : CANEVIF_AI_BASE_URL, CANEVIF_AI_KEY_FILE, CANEVIF_AI_MODEL/u);
+  assert.match(await fails('bbbbbbb', ['-Retour']), /previous value: CANEVIF_AI_BASE_URL, CANEVIF_AI_KEY_FILE, CANEVIF_AI_MODEL/u);
   assert.equal(serves(), 'bbbbbbb');
   await succeeds('bbbbbbb', ['-Retour', '-Rouvrir']);
   assert.equal(serves(), 'aaaaaaa');
@@ -237,7 +258,7 @@ test('à l’ancien nom : retour refusé s’il rouvre l’inscription, version 
   assert.notEqual((await play('bbbbbbb')).code, 0);
   await succeeds('bbbbbbb', ['-Inscription', 'fermee']);
   assert.deepEqual([serves(), fake().volumes['canevif-data']], ['bbbbbbb', ['clé des liens']]);
-  assert.match(await fails('bbbbbbb', ['-Retour']), /laisse chacun créer un compte/u);
+  assert.match(await fails('bbbbbbb', ['-Retour']), /lets anyone create an account/u);
   assert.equal(serves(), 'bbbbbbb');
 });
 
@@ -246,24 +267,24 @@ test('après le passage, seuls deux petits volumes gardent l’ancien nom ; -Eff
   const refuses = async (reason, input = 'EFFACER\n') => {
     const said = await fails('bbbbbbb', ['-EffacerAncienNom'], input);
     assert.match(said, reason);
-    assert.match(said, /Rien n'a été effacé/u);
+    assert.match(said, /Nothing was erased/u);
     assert.deepEqual(old(), both);
     assert.ok(!calls().some(call => /\bvolume rm\b/u.test(call)));
     return said;
   };
   await succeeds('aaaaaaa', ['-Inscription', 'fermee']);
-  assert.match(await succeeds('aaaaaaa', ['-EffacerAncienNom']), /rien à effacer/u);
+  assert.match(await succeeds('aaaaaaa', ['-EffacerAncienNom']), /nothing to erase/u);
   age();
-  await refuses(/ancienne version qui sert/u);
-  assert.match(await succeeds('bbbbbbb'), /conteneur canevif-app-\S+-1[^]*-EffacerAncienNom/u);
+  await refuses(/former version is running/u);
+  assert.match(await succeeds('bbbbbbb'), /container canevif-app-\S+-1[^]*-EraseOldName/u);
   assert.deepEqual([fake().arrete, old()], ['', both], 'le conteneur arrêté part seul, les volumes restent');
   await succeeds('bbbbbbb', ['-Retour']);
   assert.deepEqual([serves(), fake().canevif.service], ['aaaaaaa', formerName]);
-  await refuses(/ancienne version qui sert/u);
+  await refuses(/former version is running/u);
   await succeeds('bbbbbbb', ['-Retour']);
   assert.deepEqual([serves(), fake().arrete, old()], ['bbbbbbb', '', both]);
 
-  for (const [values, reason] of [[{ muet: true }, /ne répond pas/u], [{ sansEtiquette: both[0] }, /ne porte pas l'étiquette de Canevif/u], [{ tient: both[1] }, /conteneur se sert encore/u], [{ comptes: '' }, /base ne répond pas/u], [{ comptes: '0|0' }, /aucun compte/u], [{ sauvegardeRatee: true }, /disque plein/u]]) {
+  for (const [values, reason] of [[{ muet: true }, /does not answer/u], [{ sansEtiquette: both[0] }, /does not carry the Canevif label/u], [{ tient: both[1] }, /container still uses/u], [{ comptes: '' }, /database does not answer/u], [{ comptes: '0|0' }, /no account/u], [{ sauvegardeRatee: true }, /disque plein/u]]) {
     change(values);
     const said = await play('bbbbbbb', ['-EffacerAncienNom'], 'EFFACER\n');
     assert.equal(said.code, 1, said.output);
@@ -273,20 +294,20 @@ test('après le passage, seuls deux petits volumes gardent l’ancien nom ; -Eff
   }
   const { volumes } = fake();
   change({ volumes: { ...volumes, [both[1]]: [...volumes[both[1]], 'autre pièce'] } });
-  await refuses(/manque : autre pièce/u);
+  await refuses(/missing: autre pièce/u);
   change({ volumes });
-  for (const answer of ['', '\n', 'oui\n', 'effacer\n']) assert.match(await refuses(/À LIRE/u, answer), /2 compte\(s\) et 5 tableau\(x\)/u);
+  for (const answer of ['', '\n', 'oui\n', 'effacer\n']) assert.match(await refuses(/READ THIS/u, answer), /2 account\(s\) and 5 board\(s\)/u);
   assert.equal(state().avant.startsWith('aaaaaaa'), true, 'un refus garde le retour');
 
   const said = await succeeds('bbbbbbb', ['-EffacerAncienNom'], 'EFFACER\n');
-  assert.match(said, /changement de nom ne sera plus possible[^]*Effacé/u);
+  assert.match(said, /change of name will no longer be possible[^]*Erased/u);
   assert.deepEqual([old(), Object.keys(fake().volumes).sort(), serves()], [[], ['canevif-cles', 'canevif-data'], 'bbbbbbb']);
   assert.deepEqual(calls().filter(call => call.startsWith('volume rm')), [`volume rm canevif-app_${both[1]} canevif-app_${both[0]}`]);
   assert.ok(!calls().some(call => /\bvolume prune|down\b|--force/u.test(call)));
   await fails('bbbbbbb', ['-Retour']);
   assert.equal(serves(), 'bbbbbbb');
   await succeeds('bbbbbbb');
-  assert.match(await succeeds('bbbbbbb', ['-EffacerAncienNom']), /rien à effacer/u);
+  assert.match(await succeeds('bbbbbbb', ['-EffacerAncienNom']), /nothing to erase/u);
 });
 
 const copies = () => readdirSync(join(home(), 'copies')).sort();
@@ -303,7 +324,7 @@ test('port pris : refusé avant tout, sauf s’il est tenu par ce Canevif', asyn
   await once(holder, 'listening');
   const port = String(holder.address().port);
   try {
-    assert.match(await fails('aaaaaaa', ['-Port', port]), new RegExp(`port ${port} est déjà pris[^]*-Port ${Number(port) + 1}`, 'u'));
+    assert.match(await fails('aaaaaaa', ['-Port', port]), new RegExp(`[Pp]ort ${port} is already in use[^]*-Port ${Number(port) + 1}`, 'u'));
     assert.ok(!loaded(), 'rien n’est chargé ni lancé');
     change({ tientPort: 'canevif-app-canevif-1' });
     await succeeds('aaaaaaa', ['-Port', port]);
@@ -311,23 +332,23 @@ test('port pris : refusé avant tout, sauf s’il est tenu par ce Canevif', asyn
 });
 
 test('volumes disparus, réseau ou clé d’IA faux, inscription fermée d’emblée : rien ne se tait', async () => {
-  for (const wrong of ['192.168.1.300', '10.0.0', '1.2.3.4.5']) assert.match(await fails('aaaaaaa', ['-Reseau', wrong]), /n'est pas une adresse IPv4/u);
+  for (const wrong of ['192.168.1.300', '10.0.0', '1.2.3.4.5']) assert.match(await fails('aaaaaaa', ['-Reseau', wrong]), /is not an IPv4 address/u);
   assert.match(await fails('aaaaaaa', ['-Reseau', 'PC_MARIE']), /ipconfig/u);
   writeFileSync(join(root, 'aaaaaaa', 'vide.txt'), ' \n');
-  assert.match(await fails('aaaaaaa', ['-IaAdresse', 'https://ia.example.test/v1', '-IaModele', 'm', '-IaCle', 'vide.txt']), /est vide/u);
-  assert.match(await succeeds('aaaaaaa', ['-Inscription', 'fermee']), /aucun compte[^]*canevif\.ps1" -Inscription ouverte/u);
+  assert.match(await fails('aaaaaaa', ['-IaAdresse', 'https://ia.example.test/v1', '-IaModele', 'm', '-IaCle', 'vide.txt']), /is empty/u);
+  assert.match(await succeeds('aaaaaaa', ['-Inscription', 'fermee']), /no account[^]*canevif\.ps1" -Registration open/u);
   await succeeds('aaaaaaa', ['-Reseau', '192.168.1.20']);
   write('avant');
   change({ base: null, volumes: {} });
-  assert.match(await fails('bbbbbbb', ['-Sauvegarder']), /n'est pas dans ce Docker/u);
+  assert.match(await fails('bbbbbbb', ['-Sauvegarder']), /is not in this Docker/u);
   assert.equal(fake().base, null, 'aucune base vide créée pour la copier');
-  assert.match(await fails('bbbbbbb', ['-Retour']), /n'est pas dans ce Docker|Aucune version/u);
+  assert.match(await fails('bbbbbbb', ['-Retour']), /is not in this Docker|No previous version/u);
   assert.equal(fake().base, null);
   // Ni installation, ni retour, même avec -Oui : la base est peut-être dans un autre Docker.
   const folder = join(home(), state().actuelle);
   for (const options of [[], ['-Oui'], ['-Inscription', 'ouverte']]) {
     const refused = await fails('bbbbbbb', options, 'OUI\n');
-    assert.match(refused, /n'est pas dans ce Docker[^]*docker context ls[^]*renommer le dossier/u);
+    assert.match(refused, /is not in this Docker[^]*docker context ls[^]*rename the folder/u);
     assert.deepEqual([fake().base, existsSync(folder), calls().some(call => /\bup\b|\bload\b/u.test(call))], [null, true, false]);
   }
   // Une opération coupée avant : la remise en place ne sert pas une base vide non plus.
@@ -350,7 +371,7 @@ test('image d’avant effacée par un nettoyage : la mise à jour passe ; les im
   await succeeds('bbbbbbb');
   assert.deepEqual([serves(), fake().base.ecrits], ['bbbbbbb', ['avant']]);
   assert.deepEqual(fake().images, [...others, 'canevif:bbbbbbb'], 'ce que ce script n’a pas posé reste');
-  assert.match(await fails('bbbbbbb', ['-Retour']), /n'est plus dans Docker/u);
+  assert.match(await fails('bbbbbbb', ['-Retour']), /is no longer in Docker/u);
   await succeeds('1.0.0');
   assert.deepEqual(fake().images, [...others, 'canevif:bbbbbbb', 'canevif:1.0.0'], 'celle du retour reste');
   await succeeds('1.0.1');
@@ -374,12 +395,12 @@ test('disque plein pendant la copie, clé illisible : ni archive trompeuse, ni r
   await succeeds('aaaaaaa');
   write('un');
   change({ disquePlein: true });
-  assert.match(await fails('aaaaaaa', ['-Sauvegarder']), /place sur le disque/u);
+  assert.match(await fails('aaaaaaa', ['-Sauvegarder']), /disk space/u);
   assert.deepEqual([copies(), fake().copies], [[], {}]);
   change({ disquePlein: false, cleIllisible: true });
-  assert.match(await fails('aaaaaaa', ['-Sauvegarder']), /clé des liens visiteurs n'a pas pu/u);
+  assert.match(await fails('aaaaaaa', ['-Sauvegarder']), /key of the visitor links could not/u);
   change({ cleIllisible: false });
-  assert.match(await succeeds('aaaaaaa', ['-Sauvegarder']), /pas de clé à copier/u);
+  assert.match(await succeeds('aaaaaaa', ['-Sauvegarder']), /no key to copy/u);
   rmSync(join(home(), 'copies'), { recursive: true });
   change({ volumes: { ...fake().volumes, 'canevif-data': ['clé une'] } });
   await succeeds('aaaaaaa', ['-Sauvegarder']);
@@ -387,7 +408,7 @@ test('disque plein pendant la copie, clé illisible : ni archive trompeuse, ni r
   assert.equal(readFileSync(join(folder, 'visitor-link-key'), 'utf8'), 'clé une');
   write('deux');
   change({ volumes: { ...fake().volumes, 'canevif-data': ['clé deux'] } });
-  assert.match(await fails('aaaaaaa', ['-Restaurer', join(home(), 'absent')]), /Donner le dossier d'une copie/u);
+  assert.match(await fails('aaaaaaa', ['-Restaurer', join(home(), 'absent')]), /Give the folder of a copy/u);
   await fails('aaaaaaa', ['-Restaurer', folder], 'non\n');
   assert.deepEqual(fake().base.ecrits, ['un', 'deux']);
   const homonym = readdirSync(folder).find(name => name.endsWith('.dump'));
@@ -404,7 +425,7 @@ test('disque plein pendant la copie, clé illisible : ni archive trompeuse, ni r
   mkdirSync(newer, { recursive: true });
   writeFileSync(join(newer, 'canevif-20260101-000099.dump'), JSON.stringify({ etapes: ['1.0.1'], ecrits: ['plus récent'] }));
   change({ base: { etapes: [], ecrits: ['un'] } });
-  assert.match(await fails('bbbbbbb', ['-Restaurer', newer, '-Oui']), /sert de nouveau vos données d'avant/u);
+  assert.match(await fails('bbbbbbb', ['-Restaurer', newer, '-Oui']), /running again on your former data/u);
   assert.deepEqual([serves(), fake().base.ecrits], ['bbbbbbb', ['un']]);
 });
 
@@ -415,7 +436,7 @@ test('écrit pendant l’essai raté, ou compteur muet : la copie ne remplace ri
     await succeeds('aaaaaaa');
     write('avant');
     change({ etape: 'bbbbbbb', abimee: 'bbbbbbb', ...doubt });
-    assert.match(await fails('bbbbbbb', [], 'non\n'), /n'a pas été remise/u);
+    assert.match(await fails('bbbbbbb', [], 'non\n'), /was not restored/u);
     assert.deepEqual(fake().base.etapes, ['bbbbbbb'], 'la base reste');
     assert.ok(state().archive && Object.keys(fake().copies).length, 'la copie aussi');
   }
@@ -431,10 +452,10 @@ test('-Restaurer coupé ou raté pendant l’échange : rien n’est annoncé ni
     change(trouble);
     const stopped = await play('aaaaaaa', ['-Restaurer', folder, '-Oui']);
     assert.notEqual(stopped.code, 0);
-    assert.doesNotMatch(stopped.output, /vos données d'avant|Copie remise/u);
+    assert.doesNotMatch(stopped.output, /your former data|Copy restored/u);
     assert.equal(serves(), '');
     change({ restaurationRatee: false });
-    for (const options of [[], ['-Sauvegarder'], ['-Retour']]) assert.match(await fails('aaaaaaa', options), /remise d'une copie a été coupée/u);
+    for (const options of [[], ['-Sauvegarder'], ['-Retour']]) assert.match(await fails('aaaaaaa', options), /Restoring a copy was interrupted/u);
     assert.equal(serves(), '');
     await succeeds('aaaaaaa', ['-Restaurer', folder, '-Oui']);
     assert.deepEqual([serves(), fake().base.ecrits, state().restauration], ['aaaaaaa', ['un'], '']);
@@ -450,25 +471,25 @@ test('-Restaurer : copie tronquée ou d’une autre application, disque plein av
   mkdirSync(wrong, { recursive: true });
   for (const spoiled of [{ tronquee: true }, { etrangere: true }]) {
     writeFileSync(join(wrong, 'canevif-20260101-000098.dump'), JSON.stringify({ etapes: [], ecrits: [], ...spoiled }));
-    assert.match(await fails('aaaaaaa', ['-Restaurer', wrong, '-Oui']), /ne peut pas être remise[^]*La base n'a pas changé/u);
+    assert.match(await fails('aaaaaaa', ['-Restaurer', wrong, '-Oui']), /cannot be restored[^]*The database did not change/u);
     assert.ok(!calls().some(call => / stop\b|restaurer\.sh/u.test(call)), 'Canevif n’est pas arrêté');
     assert.deepEqual([serves(), fake().base.ecrits, state().restauration, fake().copies], ['aaaaaaa', ['depuis'], '', {}]);
   }
   // PostgreSQL repart, disque plein : il répond après un moment.
   change({ restaurationRatee: 'avant', repriseLongue: 3 });
-  assert.match(await fails('aaaaaaa', ['-Restaurer', good, '-Oui']), /sert de nouveau vos données d'avant/u);
+  assert.match(await fails('aaaaaaa', ['-Restaurer', good, '-Oui']), /running again on your former data/u);
   assert.deepEqual([serves(), fake().base.ecrits, state().restauration, fake().copies], ['aaaaaaa', ['depuis'], '', {}]);
   // Après une coupure, la base peut déjà être celle de la copie : une mauvaise copie ne remet rien en service.
   // Tué pendant la copie préalable : la commande qui suit dit que Canevif est arrêté, et comment le relancer.
   change({ restaurationRatee: '', couper: 'sauvegarder.sh' });
   await play('aaaaaaa', ['-Restaurer', good, '-Oui']);
   assert.deepEqual([serves(), state().restauration], ['', '']);
-  assert.match(await fails('aaaaaaa', ['-Restaurer', wrong, '-Oui']), /Canevif est arrêté ; pour le relancer/u);
+  assert.match(await fails('aaaaaaa', ['-Restaurer', wrong, '-Oui']), /Canevif is stopped; to start it again/u);
   await succeeds('aaaaaaa');
   assert.deepEqual([serves(), fake().base.ecrits], ['aaaaaaa', ['depuis']]);
   change({ copies: {}, couper: 'restaurer.sh' });
   await play('aaaaaaa', ['-Restaurer', good, '-Oui']);
-  assert.match(await fails('aaaaaaa', ['-Restaurer', wrong, '-Oui']), /reste arrêté[^]*canevif-avant-restauration/u);
+  assert.match(await fails('aaaaaaa', ['-Restaurer', wrong, '-Oui']), /stays stopped[^]*canevif-avant-restauration/u);
   assert.equal(serves(), '');
   await succeeds('aaaaaaa', ['-Restaurer', good, '-Oui']);
   assert.equal(serves(), 'aaaaaaa');
@@ -484,7 +505,7 @@ test('un autre Docker, avec son propre Canevif : aucune commande n’y fait rien
   const acts = call => /^(load|create|cp|run|start|stop|rm|exec|volume (create|rm)|image rm)|^compose (?!version)/u.test(call);
   const refused = async label => {
     for (const options of every) {
-      assert.match(await fails('bbbbbbb', options, 'OUI\n'), /dans un autre Docker/u, `${label} ${options[0]}`);
+      assert.match(await fails('bbbbbbb', options, 'OUI\n'), /in another Docker/u, `${label} ${options[0]}`);
       assert.deepEqual(calls().filter(acts), [], `${label} ${options[0]}`);
     }
   };
@@ -519,7 +540,7 @@ test('première installation coupée pendant la création de la base : la relanc
   }
   // Le script n’efface jamais une base : il donne la commande.
   for (const answer of ['', 'EFFACER\n']) {
-    assert.match(await fails('aaaaaaa', [], answer), /Rien n'a été effacé[^]*docker volume rm canevif-app_postgres-data/u);
+    assert.match(await fails('aaaaaaa', [], answer), /Nothing was erased[^]*docker volume rm canevif-app_postgres-data/u);
     assert.ok(!calls().some(call => /\bvolume rm\b/u.test(call)) && fake().base);
   }
   change({ base: null, postgres: null, vierge: '' });
@@ -543,7 +564,7 @@ test('après un retour, un réglage seul ne remet pas la version quittée sans a
   await succeeds('1.0.0');
   await succeeds('1.0.1');
   await succeeds('1.0.1', ['-Retour']);
-  assert.match(await fails('1.0.1', ['-Inscription', 'fermee'], 'non\n'), /1\.0\.0 est en service depuis un retour/u);
+  assert.match(await fails('1.0.1', ['-Inscription', 'fermee'], 'non\n'), /1\.0\.0 has been running since a rollback/u);
   assert.equal(serves(), '1.0.0');
   await succeeds('1.0.1', ['-Inscription', 'fermee'], 'OUI\n');
   assert.equal(serves(), '1.0.1');
@@ -568,7 +589,7 @@ test('-MettreAJour : somme fausse ou absente, redirection étrangère, réseau c
   publishBoth();
   const none = await play('1.0.0', update);
   assert.equal(none.code, 3, 'rien à mettre à jour');
-  assert.match(none.output, /n'est pas installé/u);
+  assert.match(none.output, /is not installed/u);
   await succeeds('1.0.0');
   const zip = 'v1.0.1/canevif-1.0.1.zip', sums = 'v1.0.1/SHA256SUMS.txt';
   const { [zip]: data, [sums]: sum } = publication.files;
@@ -578,27 +599,27 @@ test('-MettreAJour : somme fausse ou absente, redirection étrangère, réseau c
     assert.deepEqual([serves(), beside()], ['1.0.0', []]);
   };
   publication.files[zip] = Buffer.concat([data, Buffer.from('ajout')]);
-  await stops(/sa somme diffère/u);
+  await stops(/its checksum differs/u);
   publication.files[zip] = data;
   publication.files[sums] = sum.replace('1.0.1', '1.0.0');
-  await stops(/n'est pas publiée/u);
+  await stops(/is not published/u);
   delete publication.files[sums];
   await stops(/404/u);
   publication.files[sums] = sum;
   publication.elsewhere = 'http://203.0.113.7/ailleurs';
-  await stops(/Adresse refusée : http:\/\/203\.0\.113\.7/u);
+  await stops(/Address refused: http:\/\/203\.0\.113\.7/u);
   publication.elsewhere = '';
   // Sans la marque d’une version contrôlée, page vide comprise, rien n’est pris.
   const { releases } = publication;
   for (const body of ['', null, 'Version.']) {
     publication.releases = releases.map(release => ({ ...release, body }));
-    await stops(/Aucune version contrôlée/u);
+    await stops(/No checked version/u);
   }
   publication.releases = releases;
   // Réseau coupé : plus personne n’écoute à cette adresse.
   const script = join(root, '1.0.0', 'mise-a-jour.ps1'), good = readFileSync(script);
   writeFileSync(script, good.toString().replaceAll(new URL(publication.base).port, '1'));
-  await stops(/Vérifier l'accès à Internet/u);
+  await stops(/Check your Internet access/u);
   writeFileSync(script, good);
 });
 
@@ -610,10 +631,10 @@ test('une version d’avant le renommage du dépôt se met à jour par la redire
   writeFileSync(script, old);
   await succeeds('1.0.0');
   publication.movedTo = 'http://203.0.113.7';
-  assert.match(await fails('1.0.0', update), /Adresse refusée : http:\/\/203\.0\.113\.7/u);
+  assert.match(await fails('1.0.0', update), /Address refused: http:\/\/203\.0\.113\.7/u);
   assert.deepEqual([serves(), beside()], ['1.0.0', []]);
   publication.movedTo = '';
-  assert.match(await succeeds('1.0.0', update), /1\.0\.1 est publiée[^]*Canevif 1\.0\.1 est prêt/u);
+  assert.match(await succeeds('1.0.0', update), /1\.0\.1 is published[^]*Canevif 1\.0\.1 is ready/u);
   assert.ok(publication.asked.includes('/repositories/42/releases'));
   assert.ok(publication.asked.includes(`/${formerDepot}/releases/download/v1.0.1/canevif-1.0.1.zip`));
   writeFileSync(script, today);
@@ -626,13 +647,13 @@ test('-MettreAJour installe la dernière contrôlée avec les mêmes réglages, 
   mkdirSync(join(root, 'canevif-1.0.1'));
   writeFileSync(join(root, 'canevif-1.0.1', 'cle-ia.txt'), 'essai');
   const output = await succeeds('1.0.0', update);
-  assert.match(output, /1\.0\.0 est installée ; 1\.0\.1 est publiée[^]*Canevif 1\.0\.1 est prêt : https:\/\/localhost:9443/u);
+  assert.match(output, /1\.0\.0 is installed; 1\.0\.1 is published[^]*Canevif 1\.0\.1 is ready: https:\/\/localhost:9443/u);
   assert.equal(fake().canevif.environnement.CANEVIF_PASSWORD_REGISTRATION, '0');
   assert.deepEqual(beside(), ['canevif-1.0.1', 'canevif-1.0.1-2'], 'ZIP effacé, dossiers gardés');
   assert.deepEqual(readdirSync(join(root, 'canevif-1.0.1')), ['cle-ia.txt']);
 
   publication.asked = [];
-  assert.match(await succeeds('1.0.0', update), /déjà à jour : 1\.0\.1/u);
+  assert.match(await succeeds('1.0.0', update), /already up to date: 1\.0\.1/u);
   assert.ok(!loaded());
   assert.equal(publication.asked.length, 1, 'rien n’est téléchargé');
 
@@ -643,7 +664,7 @@ test('-MettreAJour installe la dernière contrôlée avec les mêmes réglages, 
   assert.deepEqual([serves(), beside()], ['1.0.1', ['canevif-1.0.1', 'canevif-1.0.1-2']]);
   // Plus ancienne, mais mise en ligne après : elle ne remplace pas celle en place.
   publication.releases.find(({ tag_name: tag }) => tag === 'v1.0.1').body = '**Version non contrôlée**';
-  assert.match(await succeeds('1.0.0', update), /plus récente que la dernière/u);
+  assert.match(await succeeds('1.0.0', update), /newer than the latest/u);
   assert.ok(!loaded());
   assert.equal(serves(), '1.0.1');
 
@@ -680,7 +701,7 @@ test('-MettreAJour range les numéros comme des nombres, après toute version d�
   // La 1.0.10 vient après la 1.0.9, et toutes deux après la 1.0.1.
   for (const version of ['1.0.9', '1.0.10', '1.0.2']) publication.publish(version, '2026-12-20T10:00:00Z');
   await succeeds('aaaaaaa');
-  assert.match(await fails('aaaaaaa', update), /aaaaaaa est installée ; 1\.0\.10 est publiée/u);
+  assert.match(await fails('aaaaaaa', update), /aaaaaaa is installed; 1\.0\.10 is published/u);
   assert.equal(serves(), 'aaaaaaa');
   publishBoth();
   await succeeds('aaaaaaa', update);
@@ -693,11 +714,11 @@ test('un processeur trop ancien pour PostgreSQL : dit avant tout arrêt, et rien
   await succeeds('aaaaaaa');
   const before = state();
   change({ processeur: 'Fatal glibc error: CPU does not support x86-64-v3' });
-  assert.match(await fails('1.0.0'), /processeur de ce PC est trop ancien[^]*AVX2[^]*Rien n'a changé/u);
+  assert.match(await fails('1.0.0'), /processor of this PC is too old[^]*AVX2[^]*Nothing changed/u);
   assert.deepEqual([serves(), state()], ['aaaaaaa', before]);
   assert.ok(!calls().some(call => /\bstop\b|\bup\b/u.test(call)), 'la version en place n’a pas été arrêtée');
   change({ processeur: 'autre panne' });
-  assert.match(await fails('1.0.0'), /ne se lance pas sur ce PC[^]*autre panne/u);
+  assert.match(await fails('1.0.0'), /does not start on this PC[^]*autre panne/u);
   change({ processeur: '' });
   await succeeds('1.0.0');
   assert.equal(serves(), '1.0.0');
@@ -716,13 +737,13 @@ test('la commande à coller vérifie, reconnaît l’installation en place, ou p
   publication.files[sums] = good.replace(/^./u, digit => (digit === '0' ? '1' : '0'));
   const refused = await paste('');
   assert.notEqual(refused.code, 0);
-  assert.match(refused.output, /Somme absente ou fausse/u);
+  assert.match(refused.output, /Checksum missing or wrong/u);
   // Une redirection vers un autre protocole que celui de l’adresse n’est pas suivie.
   const installer = publication.files['v1.0.1/installer.ps1'];
   publication.files['v1.0.1/SHA256SUMS.txt'] = good;
   assert.ok(installer.includes("'--proto-redir', '=http'"));
   delete publication.files['v1.0.1/canevif-1.0.1.zip'];
-  assert.match((await paste('')).output, /rien n a ete lance/u);
+  assert.match((await paste('')).output, /nothing was started/u);
   assert.equal(serves(), 'aaaaaaa');
   assert.ok(!existsSync(place));
   ready();
@@ -736,11 +757,11 @@ test('la commande à coller vérifie, reconnaît l’installation en place, ou p
   writeFileSync(join(root, '1.0.1', 'coller.ps1'), `\uFEFF${pastedCommand(repository, publication).replace(currentDepot, formerDepot)}\n`);
   const again = await paste('');
   assert.ok(publication.asked.includes(`/${formerDepot}/releases/latest/download/installer.ps1`));
-  assert.match(again.output, /déjà à jour : 1\.0\.1/u);
+  assert.match(again.output, /already up to date: 1\.0\.1/u);
   assert.deepEqual(readdirSync(join(place, 'Canevif')), ['canevif-1.0.1']);
   const first = join(place, 'Canevif', 'canevif-1.0.1', 'compose.yaml');
   writeFileSync(first, `${readFileSync(first)}# à moi\n`);
-  assert.match((await paste('')).output, /déjà à jour : 1\.0\.1/u);
+  assert.match((await paste('')).output, /already up to date: 1\.0\.1/u);
   assert.deepEqual(readdirSync(join(place, 'Canevif')).sort(), ['canevif-1.0.1', 'canevif-1.0.1-2']);
   assert.match(readFileSync(first, 'utf8'), /# à moi/u);
 
@@ -749,7 +770,7 @@ test('la commande à coller vérifie, reconnaît l’installation en place, ou p
   change({ volumes: {}, base: null, copies: {}, canevif: null, postgres: null });
   const asked = await paste('\n');
   assert.notEqual(asked.code, 0);
-  assert.match(asked.output, /Aucun Canevif à mettre à jour[^]*1\. Avec Docker[^]*3\. [^]*plusieurs pods[^]*Rien n'a été fait/u);
+  assert.match(asked.output, /No Canevif to update[^]*1\. With Docker[^]*3\. [^]*several pods[^]*Nothing was done/u);
   assert.equal(serves(), '');
   // Un premier essai raté laisse un état vide : la même ligne propose encore d’installer.
   change({ abimee: '1.0.1' });
@@ -763,7 +784,7 @@ test('la commande à coller vérifie, reconnaît l’installation en place, ou p
 });
 
 // Les essais qui suivent rejouent le refus vu chez une personne avec la 1.0.9 : un autre programme tient un fichier à peine décompressé.
-const flag = join(root, 'tenu'), provisional = /^canevif-1\.0\.1\.neuf-\d+$/u, waiting = /Windows refuse encore/u;
+const flag = join(root, 'tenu'), provisional = /^canevif-1\.0\.1\.neuf-\d+$/u, waiting = /Windows still refuses/u;
 /** Une version assez lourde pour que sa décompression dure : l’essai a le temps d’y prendre un fichier, ou de la couper. */
 function heavyVersion() {
   const folder = join(root, 'lourde'), name = 'zz-lourd.bin';
@@ -820,7 +841,7 @@ test('la commande à coller : un fichier tenu jusqu’au bout, l’installation 
   const gone = ['canevif-1.0.9.neuf-999999999', 'canevif-1.0.1-2.neuf-999999999'], kept = [`canevif-1.0.1.neuf-${process.pid}`, 'canevif-1.0.1.neuf-essai'];
   for (const name of [...gone, ...kept]) { mkdirSync(join(at, name)); writeFileSync(join(at, name, 'x'), 'x'); }
   publication.asked = [];
-  assert.match((await paste()).output, /déjà à jour : 1\.0\.1/u);
+  assert.match((await paste()).output, /already up to date: 1\.0\.1/u);
   assert.deepEqual(folders(), ['canevif-1.0.1', ...kept].sort());
   assert.ok(!publication.asked.some(path => path.endsWith('.zip')), 'le dossier ressert');
 });
@@ -859,7 +880,7 @@ test('la commande à coller, deux fois dans la même fenêtre : le reste du prem
   publication.files[key] = publication.files[key].replace(own, () => '');
   const direct = await paste();
   assert.equal(direct.code, 0, direct.output);
-  assert.match(direct.output, /Decompression directement/u);
+  assert.match(direct.output, /Unpacking straight/u);
   assert.deepEqual(folders(), ['canevif-1.0.1']);
   assert.ok(marked(join(at, 'canevif-1.0.1')) && !existsSync(join(at, 'canevif-1.0.1', '.en-cours')));
 });
@@ -873,7 +894,7 @@ test('la commande à coller : le dossier qu’une autre fenêtre vient de poser 
     try {
       const { code, output } = await paste();
       assert.notEqual(code, 0);
-      assert.match(output.replace(/\s+/gu, ' '), /Coller de nouveau la meme ligne/u);
+      assert.match(output.replace(/\s+/gu, ' '), /Paste the same line again/u);
       assert.doesNotMatch(output, /place sur le disque/u);
     } finally { await hold.release(); }
     assert.ok(folders().includes('canevif-1.0.1'));
@@ -884,7 +905,7 @@ test('la commande à coller : le dossier qu’une autre fenêtre vient de poser 
 test('la commande à coller : un accès refusé ne se dit pas manque de place, et inversement', async () => {
   const extract = '& $decompresser $essai';
   const failing = code => text => { assert.equal(text.split(extract).length, 2); return text.replace(extract, () => `throw (New-Object System.IO.IOException 'panne', ${code})`); };
-  for (const [name, code, says, never] of [['refus', -2147024891, /refuse l acces[^]*Attendre[^]*la meme ligne/u, /place sur le disque/u], ['plein', -2147024784, /place sur le disque/u, /refuse l acces/u]]) {
+  for (const [name, code, says, never] of [['refus', -2147024891, /refuses access[^]*Wait[^]*the same line/u, /disk space/u], ['plein', -2147024784, /disk space/u, /refuses access/u]]) {
     const { folders, paste } = pasteFrom(name, failing(code)), { output, code: exit } = await paste();
     const said = output.replace(/\s+/gu, ' ');
     assert.notEqual(exit, 0);
@@ -933,7 +954,7 @@ test('copie des données et état de l’installation : un fichier tenu un insta
     try {
       const said = await fails('aaaaaaa', ['-Sauvegarder']);
       assert.ok(hold.held);
-      assert.match(said, /refuse l'accès/u);
+      assert.match(said, /refuses access/u);
       assert.doesNotMatch(said, /place sur le disque/u);
     } finally { await hold.release(); }
     assert.deepEqual([serves(), copies().filter(name => !incomplete.test(name)).length, fake().copies], ['aaaaaaa', 1, {}]);

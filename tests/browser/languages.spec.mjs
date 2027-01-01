@@ -6,9 +6,9 @@ import { createBoardByApi, facilitateByApi, grantByApi, registerByApi } from './
 for (const width of [1440, 390]) test.describe(`${width} px`, () => {
   test.use({ viewport: { width, height: width === 390 ? 844 : 900 } });
 
-  test('an English browser opens every page in English, any other one keeps French', async ({ browser }) => {
+  test('a French browser opens every page in French, any other one in English', async ({ browser }) => {
     for (const [locale, language, heading, label] of [['en-US', 'en', 'Create an account', 'Language'], ['en-IE', 'en', 'Create an account', 'Language'],
-      ['fr-CA', 'fr', 'Créer un compte', 'Langue (Language)'], ['de-DE', 'fr', 'Créer un compte', 'Langue (Language)']]) {
+      ['fr-CA', 'fr', 'Créer un compte', 'Langue (Language)'], ['de-DE', 'en', 'Create an account', 'Language'], ['ja-JP', 'en', 'Create an account', 'Language']]) {
       const context = await browser.newContext({ locale });
       const page = await context.newPage();
       await page.goto('/');
@@ -143,6 +143,49 @@ test('in one room each person reads Canevif in their own language, and the board
   await expect(other.getByRole('group', { name: 'Présence : 2 personnes' })).toBeVisible();
   await expect(page.getByText('Idées à trier').first()).toBeVisible();
   await context.close();
+});
+
+test('the fallback set by operations wins over English, and the saved choice over both', async ({ browser }) => {
+  const context = await browser.newContext({ locale: 'de-DE' });
+  const page = await context.newPage();
+  const { origin } = new URL(test.info().project.use.baseURL);
+  const opened = async cookies => {
+    await context.clearCookies();
+    await context.addCookies(Object.entries(cookies).map(([name, value]) => ({ name, value, url: origin })));
+    await page.goto('/');
+    await expect(button(page, { fr: 'Créer un compte', en: 'Create an account' }[cookies.canevif_language ?? cookies.canevif_fallback_language ?? 'en'])).toBeVisible();
+  };
+  await opened({});
+  await opened({ canevif_language: 'fr' });
+  await opened({ canevif_language: 'en' });
+  // Le serveur d’essai n’a pas de réglage et retire ce cookie en donnant la page : il se pose juste après, comme le ferait un serveur réglé.
+  await page.addInitScript(() => { document.cookie = 'canevif_fallback_language=fr; Path=/'; });
+  await opened({ canevif_fallback_language: 'fr' });
+  await opened({ canevif_language: 'en', canevif_fallback_language: 'fr' });
+  await context.close();
+});
+
+test('without its English texts, the page asks again, then opens in French and says why in English', async ({ browser }) => {
+  // Une fenêtre neuve à chaque fois : un fichier déjà reçu viendrait du cache.
+  for (const lost of [1, 1000]) {
+    const context = await browser.newContext({ locale: 'en-US', serviceWorkers: 'block' });
+    const page = await context.newPage();
+    let asked = 0, back = false;
+    await page.route(url => /^\/assets\/admin-[^/]+\.js$/u.test(url.pathname), route => { asked += 1; return asked <= lost && !back ? route.abort('connectionreset') : route.continue(); });
+    const notice = page.getByRole('status').filter({ hasText: 'could not load its English texts' });
+    await page.goto('/');
+    if (lost > 1) {
+      await expect(notice).toBeVisible();
+      await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
+      await expect(button(page, 'Créer un compte')).toBeVisible();
+      back = true;
+      await button(notice, 'Reload').click();
+    }
+    await expect(button(page, 'Create an account')).toBeVisible();
+    await expect(notice).toHaveCount(0);
+    expect(asked).toBeGreaterThan(1);
+    await context.close();
+  }
 });
 
 test('a refusal of the server reads in the language of the page', async ({ page }) => {

@@ -2,6 +2,6 @@
 export function sharedLimit(name, standard, largest, env = process.env) {
   const raw = env[name];
   if (raw === undefined || raw === '') return standard;
-  if (!/^[1-9]\d{0,5}$/u.test(raw) || Number(raw) > largest) throw new Error(`${name} doit être un nombre entier, de 1 à ${largest}.`);
+  if (!/^[1-9]\d{0,5}$/u.test(raw) || Number(raw) > largest) throw new Error(`${name} must be a whole number, from 1 to ${largest}.`);
   return Number(raw);
 }

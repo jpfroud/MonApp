@@ -100,7 +100,7 @@ function requireMember(store, { userId, sessionHash }) {
 export const deskWork = {
   group: (store, boardId, requests) => requests.length ? store.withinBoard(boardId, () => store.commitCanvasOperations(requests)) : [],
   command(store, boardId, name, ...args) {
-    if (!commands.has(name)) throw new Error(`Écriture inconnue d’un poste : ${name}`);
+    if (!commands.has(name)) throw new Error(`Write unknown to a desk: ${name}`);
     return store.withinBoard(boardId, () => store[name](boardId, ...args));
   },
   /** La même écriture, faite par sa page pendant une manche privée. */
@@ -108,7 +108,7 @@ export const deskWork = {
   /** La même, avec ce que voyait son auteur (seen-writes.mjs). */
   seenCommand: (store, boardId, seen, fromPrivateRound, ...given) => store.withSeen(seen, () => deskWork[fromPrivateRound ? 'privateCommand' : 'command'](store, boardId, ...given)),
   request(store, boardId, name, member, ...args) {
-    if (!Object.hasOwn(requests, name)) throw new Error(`Demande inconnue d’un poste : ${name}`);
+    if (!Object.hasOwn(requests, name)) throw new Error(`Request unknown to a desk: ${name}`);
     requireMember(store, member);
     const work = () => requests[name](store, boardId, member.userId, ...args);
     try { return askedBy(member, () => withPageLanguage(member.language, () => personal.has(name) ? work() : store.withinBoard(boardId, work))); }
@@ -119,13 +119,13 @@ export const deskWork = {
     }
   },
   create(store, _line, name, member, parts, ...args) {
-    if (!Object.hasOwn(creations, name)) throw new Error(`Création inconnue d’un poste : ${name}`);
+    if (!Object.hasOwn(creations, name)) throw new Error(`Creation unknown to a desk: ${name}`);
     requireMember(store, member);
     return askedBy(member, () => withPageLanguage(member.language, () => creations[name](store, member.userId, parts, ...args)));
   },
   /** Sans poste, le tableau de la visite n’est pas toujours connu d’avance : l’écriture le trouve elle-même. */
   visit(store, boardId, name, ...input) {
-    if (!Object.hasOwn(visits, name)) throw new Error(`Demande de visiteur inconnue d’un poste : ${name}`);
+    if (!Object.hasOwn(visits, name)) throw new Error(`Visitor request unknown to a desk: ${name}`);
     const work = () => visits[name](store, ...input);
     return boardId ? store.withinBoard(boardId, work) : work();
   },
@@ -142,12 +142,12 @@ export const deskWork = {
   }))),
   /** Des participations arrivées ensemble : un refus ne retient pas les autres. */
   audience: (store, _line, asked) => store.commitActivityRequests(asked.map(([name, input]) => () => {
-    if (!Object.hasOwn(audiences, name)) throw new Error(`Participation inconnue d’un poste : ${name}`);
+    if (!Object.hasOwn(audiences, name)) throw new Error(`Participation unknown to a desk: ${name}`);
     return audiences[name](store, ...input);
   })),
   /** Un post-it créé, changé ou retiré avec un jeton : le jeton et le tableau se relisent dans la transaction. */
   tokenNote(store, boardId, action, ...input) {
-    if (action !== 'create' && action !== 'change') throw new Error(`Demande par jeton inconnue d’un poste : ${action}`);
+    if (action !== 'create' && action !== 'change') throw new Error(`Token request unknown to a desk: ${action}`);
     const [token, ...rest] = input;
     return store.withinBoard(boardId, () => store.boardNoteGrants[action](token, boardId, ...rest));
   },
@@ -199,5 +199,5 @@ export function hearNews(store, events) {
   }
 }
 
-export const lostWith = reason => Object.assign(new Error(`Poste du serveur arrêté : ${reason}`), { code: databaseLinkLost });
+export const lostWith = reason => Object.assign(new Error(`Server desk stopped: ${reason}`), { code: databaseLinkLost });
 export const isLost = error => error?.code === databaseLinkLost || error?.code === databaseTaken;

@@ -79,7 +79,7 @@ const definitions = Object.fromEntries(Object.entries(schemas).map(([contract, s
   }),
 ]));
 const claimTrigger = 'facilitator_lock_claim_checked';
-const invalidRegistry = () => Object.assign(new Error('Registre des verrous d’animation non reconnu.'), { code: 'unknown_facilitator_lock_state' });
+const invalidRegistry = () => Object.assign(new Error('The register of facilitation locks is not recognized.'), { code: 'unknown_facilitator_lock_state' });
 const validTarget = contract => `(CASE WHEN json_valid(object.payload) THEN ${facilitatorLockTargetSql('object.payload', contract)} ELSE 0 END) IS 1`;
 const lockTargetRows = `FROM board_facilitator_locks AS lock
   LEFT JOIN board_objects AS object ON object.board_id = lock.board_id AND object.id = lock.object_id`;
@@ -274,7 +274,7 @@ export function createFacilitatorLocks(db) {
       if (!hold) return;
       holds.release(boardId, objectId);
       const { payload, created_revision: generation } = objectAt.get(boardId, objectId);
-      if (!saved && contentDigest(payload) !== hold.digest) throw new Error('Un objet réservé aux animateurs est revenu changé.');
+      if (!saved && contentDigest(payload) !== hold.digest) throw new Error('An object reserved for facilitators came back changed.');
       place(boardId, objectId, generation);
     },
   };

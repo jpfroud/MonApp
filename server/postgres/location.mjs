@@ -12,22 +12,22 @@ import { isAbsolute, join } from 'node:path';
  * — files : dossier de l’application où vit ce qui n’entre pas dans la base, comme la clé des liens visiteurs.
  */
 const known = new Set(['passwordFile', 'ca', 'tls', 'socket', 'files']);
-const wrong = message => Object.assign(new Error(`CANEVIF_DB : ${message}`), { code: 'postgres_location_invalid' });
+const wrong = message => Object.assign(new Error(`CANEVIF_DB: ${message}`), { code: 'postgres_location_invalid' });
 
 export function postgresLocation(address) {
   let url;
   try { url = new URL(address); } catch { /* Un chemin, souvent. */ }
-  if (!/^postgres(?:ql)?:$/u.test(url?.protocol ?? '')) throw wrong('adresse postgres://… attendue. Canevif n’ouvre plus de fichier SQLite.');
-  if (url.password) throw wrong('le mot de passe se lit dans un fichier (passwordFile), jamais dans l’adresse.');
+  if (!/^postgres(?:ql)?:$/u.test(url?.protocol ?? '')) throw wrong('a postgres://... address is expected. Canevif no longer opens SQLite files.');
+  if (url.password) throw wrong('the password is read from a file (passwordFile), never from the address.');
   const options = Object.fromEntries(url.searchParams);
-  for (const name of Object.keys(options)) if (!known.has(name)) throw wrong(`réglage inconnu « ${name} ».`);
-  for (const name of ['passwordFile', 'ca', 'socket', 'files']) if (options[name] !== undefined && !isAbsolute(options[name])) throw wrong(`${name} doit être un chemin absolu.`);
-  if (options.tls !== undefined && options.tls !== 'off') throw wrong('tls n’accepte que « off » ; sans ce réglage, la liaison est chiffrée et vérifiée.');
-  if (options.tls === 'off' && options.ca) throw wrong('ca et tls=off se contredisent.');
+  for (const name of Object.keys(options)) if (!known.has(name)) throw wrong(`unknown setting "${name}".`);
+  for (const name of ['passwordFile', 'ca', 'socket', 'files']) if (options[name] !== undefined && !isAbsolute(options[name])) throw wrong(`${name} must be an absolute path.`);
+  if (options.tls !== undefined && options.tls !== 'off') throw wrong('tls only accepts "off"; without this setting, the connection is encrypted and checked.');
+  if (options.tls === 'off' && options.ca) throw wrong('ca and tls=off contradict each other.');
   let user, database;
-  try { [user, database] = [url.username, url.pathname.slice(1)].map(decodeURIComponent); } catch { throw wrong('un « % » de l’adresse ne code aucun caractère. Écrire « %25 » pour un vrai %.'); }
-  if (!user || !database || database.includes('/')) throw wrong('compte et base attendus : postgres://compte@hôte:5432/base.');
-  if (!url.hostname && !options.socket) throw wrong('hôte attendu.');
+  try { [user, database] = [url.username, url.pathname.slice(1)].map(decodeURIComponent); } catch { throw wrong('a "%" in the address encodes no character. Write "%25" for a real %.'); }
+  if (!user || !database || database.includes('/')) throw wrong('an account and a database are expected: postgres://account@host:5432/database.');
+  if (!url.hostname && !options.socket) throw wrong('a host is expected.');
   return {
     user, database, host: options.socket ?? url.hostname.replace(/^\[|\]$/gu, ''), port: Number(url.port || 5432),
     passwordFile: options.passwordFile, ca: options.ca, encrypted: !options.socket && options.tls !== 'off', files: options.files,
@@ -36,6 +36,6 @@ export function postgresLocation(address) {
 
 export function fileBeside(address, name) {
   const { files } = postgresLocation(address);
-  if (!files || !existsSync(files)) throw wrong('files doit désigner un dossier existant et privé de l’application.');
+  if (!files || !existsSync(files)) throw wrong('files must be an existing folder, private to the application.');
   return join(files, name);
 }

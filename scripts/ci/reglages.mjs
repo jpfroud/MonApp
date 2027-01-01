@@ -12,17 +12,17 @@ export function settings(read = api) {
   const state = name => (security?.[name] ? security[name].status === 'enabled' : null);
   const alerts = security ? { true: true, false: false }[read('vulnerability-alerts', { missing: false, denied: 'inconnu' }) ?? true] ?? null : null;
   return [
-    ['La branche de référence est main', repo.default_branch === 'main', `${site}/branches`],
-    ['« CI Success » est exigé, sur une branche à jour', rules && protectedByGate(rules), `${site}/settings/rules`],
-    ['La branche de référence ne peut être ni effacée ni réécrite', rules && has('deletion') && has('non_fast_forward'), `${site}/settings/rules`],
-    ['Signalement privé d’une faille', read('private-vulnerability-reporting', { missing: null, denied: null })?.enabled ?? null, `${site}/settings/security_analysis`],
-    ['Alertes sur les dépendances', alerts, `${site}/settings/security_analysis`],
-    ['Correctifs de sécurité automatiques', state('dependabot_security_updates'), `${site}/settings/security_analysis`],
-    ['Détection de secrets', state('secret_scanning'), `${site}/settings/security_analysis`],
-    ['Blocage d’un secret avant son envoi', state('secret_scanning_push_protection'), `${site}/settings/security_analysis`],
+    ['The default branch is main', repo.default_branch === 'main', `${site}/branches`],
+    ['"CI Success" is required, on an up-to-date branch', rules && protectedByGate(rules), `${site}/settings/rules`],
+    ['The default branch can be neither deleted nor rewritten', rules && has('deletion') && has('non_fast_forward'), `${site}/settings/rules`],
+    ['Private vulnerability reporting', read('private-vulnerability-reporting', { missing: null, denied: null })?.enabled ?? null, `${site}/settings/security_analysis`],
+    ['Dependency alerts', alerts, `${site}/settings/security_analysis`],
+    ['Automatic security fixes', state('dependabot_security_updates'), `${site}/settings/security_analysis`],
+    ['Secret scanning', state('secret_scanning'), `${site}/settings/security_analysis`],
+    ['Blocking a secret before it is pushed', state('secret_scanning_push_protection'), `${site}/settings/security_analysis`],
   ].map(([nom, ok, lien]) => ({ nom, etat: ok === null ? 'illisible' : ok ? 'en place' : 'à faire', lien }));
 }
-export const settingsTable = list => ['| Réglage GitHub | État |', '|---|---|', ...list.map(({ nom, etat, lien }) => `| [${nom}](${lien}) | ${etat} |`)].join('\n');
+export const settingsTable = list => ['| GitHub setting | State |', '|---|---|', ...list.map(({ nom, etat, lien }) => `| [${nom}](${lien}) | ${etat} |`)].join('\n');
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const list = settings();

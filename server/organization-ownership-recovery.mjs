@@ -4,6 +4,7 @@ import { createAdministratorRegister } from './organization-administrators.mjs';
 import { organizationSsoOwnerReady } from './organization-sso-runtime.mjs';
 import { organizationLimits } from './organizations.mjs';
 import { inspectWorkspaceAdministrationObjects, workspaceAdministrationContract } from './workspace-administration-schema.mjs';
+import { inEnglish } from './english.mjs';
 import { phrase } from './phrase.mjs';
 
 /** Auteur écrit dans le journal : aucun compte n’a décidé, et aucun identifiant de compte ne peut valoir ce mot. */
@@ -15,7 +16,7 @@ export const operatorActor = 'exploitation';
  */
 export function createOwnershipRecovery(db, { transaction }) {
   const contract = inspectWorkspaceAdministrationObjects(db);
-  if (contract === 'invalid') throw new Error('Le contrat d’administration de cette base est incomplet ou modifié. Rien n’a été changé.');
+  if (contract === 'invalid') throw new Error('The administration contract of this database is incomplete or modified. Nothing was changed.');
   const installed = contract === workspaceAdministrationContract;
   const administrators = createAdministratorRegister(db, () => installed);
   const audit = createOrganizationAudit(db, { transaction, administrators });
@@ -25,7 +26,7 @@ export function createOwnershipRecovery(db, { transaction }) {
       (SELECT count(*) FROM organization_members o WHERE o.user_id = u.id AND o.role = 'owner') AS owned
     FROM organization_members m JOIN users u ON u.id = m.user_id WHERE m.organization_id = ? ORDER BY m.role <> 'owner', u.name COLLATE NOCASE, u.id`);
   const applicationContract = inspectApplicationAdministrationObjects(db);
-  if (applicationContract === 'invalid') throw new Error('Le contrat d’administration générale de cette base est incomplet ou modifié. Rien n’a été changé.');
+  if (applicationContract === 'invalid') throw new Error('The general administration contract of this database is incomplete or modified. Nothing was changed.');
   const applicationSuspended = applicationContract !== 'absent' && db.prepare('SELECT 1 FROM application_account_suspensions WHERE user_id = ?');
   const guest = installed && db.prepare('SELECT 1 FROM organization_guests WHERE organization_id = ? AND user_id = ?');
 
@@ -39,9 +40,9 @@ export function createOwnershipRecovery(db, { transaction }) {
 
   function inspect(organizationId) {
     const organization = db.prepare('SELECT id, name FROM organizations WHERE id = ?').get(organizationId);
-    if (!organization) throw new Error('Aucun espace n’a cet identifiant.');
+    if (!organization) throw new Error('No workspace has this identifier.');
     const [owner, ...others] = people.all(organizationId);
-    if (owner?.role !== 'owner') throw new Error('Cet espace n’a pas de propriétaire. Restaurer une sauvegarde saine.');
+    if (owner?.role !== 'owner') throw new Error('This workspace has no owner. Restore a sound backup.');
     return { organization, owner, candidates: others.map(person => ({ ...person,
       role: administrators.roleOf(organizationId, person.id, person.role), obstacle: obstacle(organizationId, person) })) };
   }
@@ -52,10 +53,10 @@ export function createOwnershipRecovery(db, { transaction }) {
     assign(organizationId, { from, to, actorId = operatorActor }) {
       return transaction(() => {
         const { organization, owner, candidates } = inspect(organizationId);
-        if (owner.id !== from) throw new Error('Le propriétaire de cet espace n’est pas celui que vous indiquez. Relire la liste.');
+        if (owner.id !== from) throw new Error('The owner of this workspace is not the one you gave. Read the list again.');
         const heir = candidates.find(({ id }) => id === to);
-        if (!heir) throw new Error('La personne choisie n’est pas un membre actif de cet espace.');
-        if (heir.obstacle) throw new Error(`La personne choisie ne peut pas recevoir l’espace : ${heir.obstacle}.`);
+        if (!heir) throw new Error('The chosen person is not an active member of this workspace.');
+        if (heir.obstacle) throw new Error(`The chosen person cannot receive the workspace: ${inEnglish(heir.obstacle)}.`);
         if (installed) {
           db.prepare('DELETE FROM organization_ownership_offers WHERE organization_id = ?').run(organizationId);
           db.prepare('DELETE FROM organization_admins WHERE organization_id = ? AND user_id = ?').run(organizationId, to);

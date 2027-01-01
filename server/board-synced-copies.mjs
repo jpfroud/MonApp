@@ -571,7 +571,7 @@ export function createBoardSyncedCopies(db) {
     find(boardId, id) { return receipt.get(boardId, id); },
     tableEditReceipt(userId, id) { return tableEditReceipt.get(userId, id); },
     recordTableEdit(userId, id, boardId, copyId, digest, revision) {
-      if (!db.isTransaction) throw new Error('Une édition de grille liée exige une transaction SQLite.');
+      if (!db.isTransaction) throw new Error('Editing a linked grid requires a SQLite transaction.');
       saveTableEditReceipt.run(userId, id, boardId, copyId, digest, revision);
     },
     adoptByOrganization(boardId, organizationId) { adopt.run(organizationId, boardId); },
@@ -585,7 +585,7 @@ export function createBoardSyncedCopies(db) {
     isLinked(boardId, id, generation) { return match.get(boardId, id, generation) !== undefined; },
     isActiveOrigin(boardId, id, generation) { return copied.get(boardId, id, generation) !== undefined && activeOrigin.get(boardId, id, generation) !== undefined; },
     add({ boardId, id, revision, sourceBoardId, sourceObjectId, sourceGeneration, organizationId = null, personalOwnerId = null, actorId, digest }) {
-      if (!db.isTransaction) throw new Error('Une copie liée exige une transaction SQLite.');
+      if (!db.isTransaction) throw new Error('A linked copy requires a SQLite transaction.');
       insert.run(boardId, id, revision, sourceBoardId, sourceObjectId, sourceGeneration, organizationId, personalOwnerId, actorId, digest);
     },
     rows(boardId, userId) { return activeRows.all({ boardId, userId }); },

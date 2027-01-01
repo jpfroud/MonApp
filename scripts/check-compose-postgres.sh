@@ -24,19 +24,19 @@ expect 'un compte se crée' "$(post /api/auth/register)" 201
 expect 'la liaison est chiffrée' "$(sql canevif -c "SELECT DISTINCT ssl FROM pg_stat_ssl JOIN pg_stat_activity USING (pid) WHERE usename = 'canevif'")" t
 expect 'le compte du service ne crée rien' "$(sql canevif -c "SELECT has_schema_privilege('canevif', 'public', 'CREATE'), rolsuper OR rolcreatedb OR rolcreaterole FROM pg_roles WHERE rolname = 'canevif'")" 'f|f'
 second=$(compose run --rm --no-deps -T -v /var/lib/canevif canevif 2>&1 || true)
-expect 'un second service refuse de servir, en le disant' "$(grep -c 'refuse de servir' <<<"$second")" 1
+expect 'un second service refuse de servir, en le disant' "$(grep -c 'refuses to serve' <<<"$second")" 1
 
 compose restart --timeout 30 postgres >/dev/null 2>&1
 for _ in $(seq 30); do code=$(post /api/auth/login || true); [ "$code" = 200 ] && break; sleep 1; done
 expect 'le service reprend seul après un redémarrage de la base' "$code" 200
 
 # Les commandes de docs/operations/postgresql.md : archive prise en service, sortie sur le poste, puis rendue depuis le poste.
-expect 'une sauvegarde se vérifie' "$(compose exec -T postgres bash /outils/sauvegarder.sh | grep -c '^Sauvegarde vérifiée : canevif-')" 1
+expect 'une sauvegarde se vérifie' "$(compose exec -T postgres bash /outils/sauvegarder.sh | grep -c '^Backup checked: canevif-')" 1
 mkdir "$work/sauvegardes"
 compose cp postgres:/sauvegardes/. "$work/sauvegardes/" >/dev/null 2>&1
 archive=$(basename "$work"/sauvegardes/canevif-*.dump)
-expect 'une restauration refuse une base en service' "$(compose exec -T postgres bash /outils/restaurer.sh "$archive" 2>&1 | grep -c 'sert encore cette base' || true)" 1
-expect 'une archive inconnue est refusée' "$(compose exec -T postgres bash /outils/restaurer.sh ../run/canevif-postgres 2>&1 | grep -c 'Donner le nom' || true)" 1
+expect 'une restauration refuse une base en service' "$(compose exec -T postgres bash /outils/restaurer.sh "$archive" 2>&1 | grep -c 'still uses this database' || true)" 1
+expect 'une archive inconnue est refusée' "$(compose exec -T postgres bash /outils/restaurer.sh ../run/canevif-postgres 2>&1 | grep -c 'Give the name' || true)" 1
 expect 'un compte se crée après la sauvegarde' "$(person=${person/essai@/tard@} post /api/auth/register)" 201
 compose stop canevif >/dev/null 2>&1
 compose exec -T postgres rm "/sauvegardes/$archive"
@@ -48,8 +48,8 @@ compose exec -T --privileged --user 0 postgres chown 26:0 /sauvegardes/abimee.du
 compose exec -T postgres bash /outils/restaurer.sh abimee.dump >/dev/null 2>&1 && { echo 'ÉCHEC : une archive abîmée a été acceptée'; exit 1; }
 expect 'une archive abîmée ne change rien' "$(sql postgres -c "SELECT string_agg(datname, ' ' ORDER BY datname) FROM pg_database WHERE datname LIKE 'canevif%'")" canevif
 compose exec -T postgres bash /outils/restaurer.sh "$archive" > "$work/restauration.txt"
-expect 'la sauvegarde se rend' "$(grep -c '^Sauvegarde rendue' "$work/restauration.txt")" 1
-expect 'la fermeture des accès s’annonce avant, et se compte après' "$(sed -n '1p' "$work/restauration.txt" | grep -c 'fermera les sessions')$(grep -c '^Fermés : sessions : [1-9]' "$work/restauration.txt")" 11
+expect 'la sauvegarde se rend' "$(grep -c '^Backup restored' "$work/restauration.txt")" 1
+expect 'la fermeture des accès s’annonce avant, et se compte après' "$(sed -n '1p' "$work/restauration.txt" | grep -c 'will close the sessions')$(grep -c '^Closed: sessions: [1-9]' "$work/restauration.txt")" 11
 expect 'aucune session de la sauvegarde ne se rouvre' "$(sql canevif -c 'SELECT count(*) FROM sessions')" 0
 former=$(sql postgres -c "SELECT datname FROM pg_database WHERE datname LIKE 'canevif_avant_%'")
 sql postgres -c 'ALTER DATABASE canevif RENAME TO canevif_refusee' -c "ALTER DATABASE $former RENAME TO canevif" >/dev/null
@@ -69,7 +69,7 @@ export CANEVIF_PUBLIC_ORIGIN=https://canevif.example.test CANEVIF_OIDC_ISSUER=ht
 layers+=(-f compose.ai.yaml -f compose.oidc.yaml)
 up
 expect 'le SSO est réglé' "$(curl --silent --max-time 20 -H 'Host: canevif.example.test' "$site/api/auth/oidc/config" | grep -c '"enabled":true')" 1
-expect 'l’IA est réglée, son serveur manque' "$(compose exec -T canevif node server/ai/check.mjs 2>&1 | grep -c 'L’IA n’est pas utilisable' || true)" 1
+expect 'l’IA est réglée, son serveur manque' "$(compose exec -T canevif node server/ai/check.mjs 2>&1 | grep -c 'AI cannot be used' || true)" 1
 sql canevif >/dev/null <<SQL
 INSERT INTO organizations (id, name) VALUES ('espace-essai', 'Essai');
 INSERT INTO organization_members (organization_id, user_id, role) SELECT 'espace-essai', id, 'owner' FROM users;

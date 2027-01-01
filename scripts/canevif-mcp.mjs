@@ -17,7 +17,7 @@ async function* frames(input) {
     while (start < chunk.length) {
       const newline = chunk.indexOf(10, start);
       const end = newline < 0 ? chunk.length : newline;
-      if (length + end - start > frameLimit) throw new Error('Trame MCP trop longue.');
+      if (length + end - start > frameLimit) throw new Error('MCP frame too long.');
       chunk.copy(buffer, length, start, end);
       length += end - start;
       if (newline < 0) break;
@@ -26,7 +26,7 @@ async function* frames(input) {
       start = end + 1;
     }
   }
-  if (length) throw new Error('Trame MCP incomplète.');
+  if (length) throw new Error('Incomplete MCP frame.');
 }
 
 const toolError = text => ({ content: [{ type: 'text', text }], isError: true });
@@ -100,7 +100,7 @@ async function run(input, config) {
         const data = await reader.read(name, args, controller.signal);
         result = { structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }] };
       } catch (failure) {
-        result = toolError(failure instanceof BoardToolError ? failure.message : 'La lecture Canevif a échoué ou a expiré.');
+        result = toolError(failure instanceof BoardToolError ? failure.message : 'The Canevif read failed or timed out.');
       }
       if (!controller.signal.aborted) await send({ id, result });
     })().finally(() => pending.delete(id));
@@ -118,40 +118,40 @@ async function run(input, config) {
     const id = isRecord(message) && validId(message.id) ? message.id : undefined;
     if (!isRecord(message) || message.jsonrpc !== '2.0' || typeof message.method !== 'string'
       || has(message, 'result') || has(message, 'error') || (has(message, 'id') && id === undefined)) {
-      await error(id, -32600, 'Message MCP invalide.');
+      await error(id, -32600, 'Invalid MCP message.');
       return;
     }
     const { method, params } = message;
     if (id === undefined) { notify(message); return; }
-    if (pending.has(id)) { await error(id, -32600, 'Identifiant de requête déjà en cours.'); return; }
-    if (params !== undefined && !isRecord(params)) { await error(id, -32602, 'Paramètres MCP invalides.'); return; }
+    if (pending.has(id)) { await error(id, -32600, 'Request identifier already in progress.'); return; }
+    if (params !== undefined && !isRecord(params)) { await error(id, -32602, 'Invalid MCP parameters.'); return; }
 
     if (method === 'ping') { await send({ id, result: {} }); return; }
     if (method === 'initialize') {
       if (phase !== 'new' || typeof params?.protocolVersion !== 'string' || !isRecord(params.capabilities)
         || !validClient(params.clientInfo)) {
-        await error(id, -32602, 'Initialisation MCP invalide.');
+        await error(id, -32602, 'Invalid MCP initialization.');
         return;
       }
       phase = 'starting';
       await send({ id, result: { protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'canevif-board-reader', version: '1.0.0' } } });
       return;
     }
-    if (phase !== 'ready') { await error(id, -32002, 'Initialisez la connexion MCP.'); return; }
+    if (phase !== 'ready') { await error(id, -32002, 'Initialize the MCP connection.'); return; }
     if (method === 'tools/list') {
-      if (params?.cursor !== undefined) { await error(id, -32602, 'Curseur des outils invalide.'); return; }
+      if (params?.cursor !== undefined) { await error(id, -32602, 'Invalid tools cursor.'); return; }
       await send({ id, result: { tools: reader.tools } });
       return;
     }
-    if (method !== 'tools/call') { await error(id, -32601, 'Méthode MCP inconnue.'); return; }
+    if (method !== 'tools/call') { await error(id, -32601, 'Unknown MCP method.'); return; }
 
     const { name, arguments: args = {} } = params ?? {};
     if (!knownTools.has(name) || !isRecord(args)) {
-      await error(id, -32602, 'Outil ou paramètres MCP invalides.');
+      await error(id, -32602, 'Invalid MCP tool or parameters.');
       return;
     }
     if (pending.size >= mcpCallLimit) {
-      await send({ id, result: toolError('Limite d’appels simultanés atteinte. Réessayez plus tard.') });
+      await send({ id, result: toolError('Limit of simultaneous calls reached. Try again later.') });
       return;
     }
     requestTool(id, name, args);
@@ -161,7 +161,7 @@ async function run(input, config) {
     for await (const line of frames(input)) {
       let message;
       try { message = JSON.parse(utf8.decode(line)); }
-      catch { await error(undefined, -32700, 'Trame JSON MCP invalide.'); continue; }
+      catch { await error(undefined, -32700, 'Invalid MCP JSON frame.'); continue; }
       await accept(message);
     }
   } finally {
@@ -177,6 +177,6 @@ stopOnFormerSettings();
 try {
   await run(process.stdin, boardReaderConfig(process.env));
 } catch {
-  process.stderr.write('Passerelle MCP Canevif arrêtée. Vérifiez la configuration ou le flux stdio.\n');
+  process.stderr.write('Canevif MCP gateway stopped. Check the configuration or the stdio stream.\n');
   process.exitCode = 1;
 }

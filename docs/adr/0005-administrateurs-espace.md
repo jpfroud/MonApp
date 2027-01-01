@@ -1,33 +1,33 @@
-# ADR-0005 — Plusieurs administrateurs pour un espace de travail
+# ADR-0005 — Several administrators for one workspace
 
-Statut : proposé, appliqué sur la branche `codex/canevif-suite-v3`, éteint par défaut, à valider par le propriétaire
-Date : 2026-12-23 ; auteur : agent de développement ; validateur : à compléter
+Status: proposed, applied on the `codex/canevif-suite-v3` branch, off by default, to be validated by the owner
+Date: 2026-12-23; author: development agent; approver: to be filled in
 
-## Contexte et contraintes
+## Context and constraints
 
-Seul le propriétaire administre un espace. Mural permet d’en charger plusieurs personnes. Les versions déjà publiées comptent sur un propriétaire unique (index `organization_owner`), et `organization_members.role` n’accepte que `owner` et `member`. La bascule roulante compare le schéma exact.
+Only the owner administers a workspace. Mural allows several people to be put in charge of it. The versions already published rely on a single owner (index `organization_owner`), and `organization_members.role` accepts only `owner` and `member`. The rolling update compares the exact schema.
 
-## Options et compromis
+## Options and trade-offs
 
-- **Plusieurs propriétaires** : casse l’index et la règle des versions publiées.
-- **Troisième valeur de rôle dans la table existante** : table à reconstruire, retour en arrière impossible sans migration.
-- **Table à part, dans un contrat facultatif** : rien d’existant ne change, et une ancienne image voit un simple membre. Il faut une seule fonction qui réunit les deux sources.
+- **Several owners**: breaks the index and the rule of the published versions.
+- **A third role value in the existing table**: a table to rebuild, and rollback impossible without a migration.
+- **A separate table, in an optional contract**: nothing existing changes, and an old image sees a plain member. It needs a single function that brings the two sources together.
 
-## Décision
+## Decision
 
-1. Le propriétaire reste unique. `organization_admins` nomme les administrateurs, 20 au plus, et s’efface avec l’appartenance.
-2. `createAdministratorRegister` est seul à répondre à « cette personne administre-t-elle cet espace ? ». Un essai statique refuse une autre comparaison dans les fichiers des espaces.
-3. Restent au propriétaire : lever une conservation, ouvrir l’espace aux visiteurs et aux activités, lever la restriction de copie d’un niveau, céder l’espace.
-4. **Un administrateur ne s’avantage pas** : ni rôle dans un salon, ni groupe dont il fait partie, ni contenus transmis, ni salon vidé vers un salon où il a un accès. Réponse 403.
-5. Céder l’espace demande l’accord de la personne choisie, sous sept jours. Tout est revérifié à l’acceptation ; l’ancien propriétaire devient administrateur.
-6. Le contrat regroupe d’emblée les tables des points 5, 6, 7, 9 et 10 du lot 18, pour une seule activation.
+1. The owner remains unique. `organization_admins` names the administrators, 20 at most, and is erased along with the membership.
+2. `createAdministratorRegister` is the only one to answer “does this person administer this workspace?”. A static test refuses any other comparison in the workspace files.
+3. Reserved for the owner: lifting a retention hold, opening the workspace to visitors and to activities, lifting a level’s copy restriction, handing over the workspace.
+4. **Administrators do not give themselves an advantage**: no role in a room, no group they belong to, no transferred content, no room emptied into a room where they have access. 403 response.
+5. Handing over the workspace requires the agreement of the chosen person, within seven days. Everything is checked again on acceptance; the former owner becomes an administrator.
+6. The contract groups from the start the tables for points 5, 6, 7, 9 and 10 of batch 18, for a single activation.
 
-## Conséquences et risques qui restent
+## Consequences and remaining risks
 
-- La règle 4 empêche un geste direct, pas une entente : un administrateur peut inviter un second compte à lui, lui donner un accès ou le nommer administrateur. Le journal garde chaque geste, dans une réserve que les autres gestes ne vident pas.
-- Si la connexion obligatoire est active, un propriétaire suspendu par l’annuaire ferme son espace à la relance suivante. Le reste de l’installation est servi.
-- Une image antérieure refuse la base en mode roulant.
+- Rule 4 prevents a direct action, not collusion: an administrator can invite a second account of their own, give it access or appoint it administrator. The log keeps each action, in a reserve that other actions do not empty.
+- If required sign-in is active, an owner suspended by the directory closes their workspace at the next restart. The rest of the installation is served.
+- An earlier image refuses the database in rolling mode.
 
-## Validation et retour arrière
+## Validation and rollback
 
-Deux versions publiées, `21e63d8` et `e45dd7c`, exécutées sur une base avec et sans le contrat ; voir la [fiche du lot 18](../../specs/018-experience-mural/lots/18-administration-avancee.md) et le [guide d’exploitation](../operations/administration-avancee.md).
+Two published versions, `21e63d8` and `e45dd7c`, run on a database with and without the contract; see the [sheet for batch 18](../../specs/018-experience-mural/lots/18-administration-avancee.md) and the [operations guide](../operations/administration-avancee.md).

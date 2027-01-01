@@ -1,6 +1,6 @@
 # Lot 44, étape D2 · Secrets et limites communs à tous les pods
 
-[Étape D](44-d-plusieurs-pods.md) · [ADR-0007](../../../docs/adr/0007-postgresql-et-plusieurs-pods.md) · T59. Pour l’exploitation : [les clés communes](../../../docs/operations/postgresql.md#les-clés-communes).
+[Étape D](44-d-plusieurs-pods.md) · [ADR-0007](../../../docs/adr/0007-postgresql-et-plusieurs-pods.md) · T59. Pour l’exploitation : [les clés communes](../../../docs/operations/postgresql.md#shared-keys).
 
 ## Résultat
 

@@ -29,7 +29,7 @@ function callHttp(url, actor, path, { method = 'GET', body, mode, frames, rich, 
   const payload = body === undefined ? undefined : JSON.stringify(body);
   return new Promise((resolve, reject) => {
     const outgoing = httpRequest(url + path, { method, signal: AbortSignal.timeout(6_000), headers: {
-      Cookie: actor.cookie, 'X-Canevif-Account': pin, ...(method !== 'GET' && { Origin: url }),
+      'X-Canevif-Language': 'fr', Cookie: actor.cookie, 'X-Canevif-Account': pin, ...(method !== 'GET' && { Origin: url }),
       ...(mode !== undefined && { 'X-Canevif-Projection': mode }),
       ...(frames !== undefined && { 'X-Canevif-Frame-Projection': frames }), ...(tag && { 'If-None-Match': tag }),
       ...(rich !== undefined && { 'X-Canevif-Synced-Text-Formats': rich }),

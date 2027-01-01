@@ -241,7 +241,7 @@ function validCapture(result, automatic) {
 
 export function createBoardVersionCaptureExecutor(databasePath) {
   if (typeof databasePath !== 'string' || !databasePath || databasePath === ':memory:') {
-    throw new TypeError('La capture de version en parallèle exige une base persistante.');
+    throw new TypeError('Parallel version capture requires a persistent database.');
   }
   const queue = [];
   let reader;

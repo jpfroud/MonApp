@@ -74,7 +74,7 @@ export const liveBoardEmbedSchema = `
 export function liveBoardEmbedOrigin(env, secureCookies) {
   if (env.CANEVIF_LIVE_BOARD_EMBEDS !== '1') return null;
   const origin = embedParentOrigin(env.CANEVIF_PUBLIC_ORIGIN);
-  if (!secureCookies || !origin) throw new Error('CANEVIF_LIVE_BOARD_EMBEDS demande CANEVIF_PUBLIC_ORIGIN en https:// et CANEVIF_SECURE_COOKIES=1.');
+  if (!secureCookies || !origin) throw new Error('CANEVIF_LIVE_BOARD_EMBEDS needs CANEVIF_PUBLIC_ORIGIN in https:// and CANEVIF_SECURE_COOKIES=1.');
   return origin;
 }
 

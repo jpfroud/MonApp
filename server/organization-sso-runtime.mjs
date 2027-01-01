@@ -62,15 +62,15 @@ export function requireOrganizationSsoRuntimeRegistry(db, registry, profile) {
 }
 
 const ownerProblems = {
-  owner_suspended: 'son propriétaire est suspendu par l’annuaire. Le réactiver dans l’annuaire',
-  owner_unlinked: 'son propriétaire n’est pas lié au fournisseur d’identité. Rétablir cette association',
-  owner_missing: 'il n’a pas de propriétaire. Restaurer cette donnée',
+  owner_suspended: 'its owner is suspended by the directory. Reactivate them in the directory',
+  owner_unlinked: 'its owner is not linked to the identity provider. Restore this link',
+  owner_missing: 'it has no owner. Restore this data',
 };
 
 /** Une ligne par espace resté fermé, pour le journal du serveur : un identifiant, jamais un nom. */
 export function closedOrganizationReport({ organizationId, reason }) {
-  return `Canevif organization SSO: organization_sso_${reason} · espace ${organizationId} fermé à tous ses membres : ${ownerProblems[reason]}. `
-    + 'L’espace rouvrira alors sans redémarrage. Les autres espaces sont servis.';
+  return `Canevif organization SSO: organization_sso_${reason} · workspace ${organizationId} closed to all its members: ${ownerProblems[reason]}. `
+    + 'The workspace will then open again without a restart. The other workspaces are served.';
 }
 
 /** La même exigence qu’au démarrage, avant de changer de propriétaire : sans elle, l’espace resterait fermé à la prochaine relance. */

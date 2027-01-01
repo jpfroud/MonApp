@@ -9,10 +9,10 @@ import { api, branchPath, pages, repository } from './github.mjs';
 import { settings } from './reglages.mjs';
 
 export const controls = {
-  dependances: 'Dépendances du code', secrets: 'Secrets dans l’historique', statique: 'Analyse du code', image: 'Image reconstruite aujourd’hui',
-  publiee: 'Dernière version publiée', appels: 'Relais d’appels, facultatif', postgresql: 'Base de données', outils: 'Outils de la CI',
+  dependances: 'Code dependencies', secrets: 'Secrets in the history', statique: 'Code analysis', image: 'Image rebuilt today',
+  publiee: 'Latest published version', appels: 'Call relay, optional', postgresql: 'Database', outils: 'CI tools',
 };
-const marker = '<!-- canevif:surveillance -->', title = 'Surveillance : des points demandent une action';
+const marker = '<!-- canevif:surveillance -->', title = 'Daily watch: some points need action';
 const hidden = ['secrets', 'statique'];
 const clean = (value, limit = 60) => String(value ?? '').replace(/[^\p{L}\p{N} .,:+~/@=()-]/gu, '').replaceAll('@', '@\u200b').slice(0, limit);
 const code = value => (clean(value) ? `\`${clean(value)}\`` : '–');
@@ -40,36 +40,36 @@ export function passState(runs, tip) {
 export function report(list, { complete, todo, run, site = `https://github.com/${repository}` }) {
   const points = [], parts = [];
   for (const { name, reading } of list) {
-    if (!reading) { points.push(`${name}:non-joue`); parts.push(`### ${controls[name]}\n\n**Contrôle non joué** : rien ne prouve que tout va bien. La passe donne la raison.`); continue; }
+    if (!reading) { points.push(`${name}:non-joue`); parts.push(`### ${controls[name]}\n\n**Check not run**: nothing proves that all is well. The run gives the reason.`); continue; }
     const rows = [], { alertes, entretien = [] } = reading;
     if (hidden.includes(name) && alertes.length) {
-      if (!points.includes('interne')) { points.push('interne'); parts.push('### Contrôle interne\n\nUn contrôle interne demande une lecture par la personne qui maintient Canevif. Ce ticket est public : il n’en dit pas plus.'); }
+      if (!points.includes('interne')) { points.push('interne'); parts.push('### Internal check\n\nAn internal check needs to be read by the person who maintains Canevif. This issue is public: it says no more.'); }
       continue;
     } else if (alertes.length) {
       points.push(...alertes.map(({ id, composant }) => `${name}:${clean(id)}:${clean(composant)}`));
-      const table = list => ['| Faille | Gravité | Composant | Corrigée dans |\n|---|---|---|---|', ...list.slice(0, 60).map(({ id, gravite, composant, version, corrige }) =>
-        `| ${/^[A-Z]{3,5}-[\w-]{4,30}$/u.test(id) ? id : 'voir la passe'} | ${gravite === 'CRITICAL' ? '**critique**' : 'haute'} | ${code(`${composant} ${version ?? ''}`.trim())} | ${corrige ? code(corrige) : 'pas encore'} |`), ...(list.length > 60 ? [`\nEt ${list.length - 60} autres, dans le relevé de la passe.`] : [])];
+      const table = list => ['| Vulnerability | Severity | Component | Fixed in |\n|---|---|---|---|', ...list.slice(0, 60).map(({ id, gravite, composant, version, corrige }) =>
+        `| ${/^[A-Z]{3,5}-[\w-]{4,30}$/u.test(id) ? id : 'see the run'} | ${gravite === 'CRITICAL' ? '**critical**' : 'high'} | ${code(`${composant} ${version ?? ''}`.trim())} | ${corrige ? code(corrige) : 'not yet'} |`), ...(list.length > 60 ? [`\nAnd ${list.length - 60} more, in the report of the run.`] : [])];
       const fresh = alertes.filter(({ etudiee }) => etudiee !== true), studied = alertes.filter(({ etudiee }) => etudiee === true);
       if (fresh.length) rows.push(...table(fresh));
       // Étudiée ne veut pas dire acceptée : le ticket reste ouvert.
-      if (studied.length) rows.push(`${fresh.length ? '\n' : ''}**${studied.length} déjà étudiées par un agent**, sans chemin trouvé à travers Canevif. Aucun accord ne les couvre ici : elles restent ici jusqu’à une image corrigée ou un accord écrit.\n`, ...table(studied));
+      if (studied.length) rows.push(`${fresh.length ? '\n' : ''}**${studied.length} already studied by an agent**, no path found through Canevif. No exception covers them here: they stay until a fixed image or a written exception.\n`, ...table(studied));
     }
     const open = entretien.filter(({ ouvre }) => ouvre);
     points.push(...open.map(({ composant, propose }) => `${name}:retard:${clean(composant)}:${clean(propose)}`));
     if (alertes.length || open.length) {
-      if (entretien.length) rows.push(`${rows.length ? '\n' : ''}${entretien.map(({ composant, version, propose, ecarte }) => (ecarte ? `- ${clean(composant)} : mises à jour écartées dans dependabot.yml, à réexaminer depuis le ${clean(propose)}` : `- ${clean(composant)} : ${code(version)}, ${code(propose)} est paru`)).join('\n')}`);
+      if (entretien.length) rows.push(`${rows.length ? '\n' : ''}${entretien.map(({ composant, version, propose, ecarte }) => (ecarte ? `- ${clean(composant)}: updates ignored in dependabot.yml, to be reviewed since ${clean(propose)}` : `- ${clean(composant)}: ${code(version)}, ${code(propose)} is out`)).join('\n')}`);
       parts.push(`### ${controls[name]}${reading.objet ? ` · ${clean(reading.objet)}` : ''}\n\n${rows.join('\n')}`);
     }
   }
   if (complete !== 'verte') {
     points.push(`passe-complete:${complete}`);
-    parts.push(`### Passe complète de la branche de référence\n\n${{ rouge: 'La dernière n’est pas verte : quelque chose s’est cassé.', absente: 'Aucune passe terminée pour le moment. Elle se joue le samedi et après chaque fusion.', ancienne: 'Le dernier état de la branche n’a pas été contrôlé.' }[complete]} [Voir les passes](${site}/actions/workflows/product.yml).`);
+    parts.push(`### Full run of the default branch\n\n${{ rouge: 'The latest one is not green: something broke.', absente: 'No finished run yet. It runs on Saturdays and after each merge.', ancienne: 'The latest state of the branch was not checked.' }[complete]} [See the runs](${site}/actions/workflows/product.yml).`);
   }
   if (todo.length) {
     points.push(...todo.map(({ nom }) => `reglage:${nom}`));
-    parts.push(`### Réglages GitHub à faire\n\n${todo.map(({ nom, lien }) => `- [${nom}](${lien})`).join('\n')}\n\nPas à pas : [réglages GitHub](${site}/blob/HEAD/docs/operations/reglages-github.md).`);
+    parts.push(`### GitHub settings to change\n\n${todo.map(({ nom, lien }) => `- [${nom}](${lien})`).join('\n')}\n\nStep by step: [GitHub settings](${site}/blob/HEAD/docs/operations/reglages-github.md).`);
   }
-  const body = `${marker}\n<!-- points:${Buffer.from(JSON.stringify(points.sort())).toString('base64')} -->\nCe ticket s’écrit seul chaque jour et se ferme quand tout est réglé. Seules les failles hautes et critiques y sont.\n\n${parts.join('\n\n')}\n\n---\n[Passe du jour](${site}/actions/runs/${Number(run)}) · [Règles](${site}/blob/HEAD/docs/operations/mises-a-jour.md)\n`;
+  const body = `${marker}\n<!-- points:${Buffer.from(JSON.stringify(points.sort())).toString('base64')} -->\nThis issue writes itself every day and closes once everything is settled. It only lists high and critical vulnerabilities.\n\n${parts.join('\n\n')}\n\n---\n[Today's run](${site}/actions/runs/${Number(run)}) · [Rules](${site}/blob/HEAD/docs/operations/mises-a-jour.md)\n`;
   return { points, body };
 }
 export const pointsOf = body => {
@@ -86,7 +86,7 @@ export function settle({ points, body }, call = api, list = pages) {
   const lock = number => call(`issues/${number}/lock`, { method: 'PUT', body: { lock_reason: 'resolved' } });
   if (!points.length) {
     for (const { number } of ours) {
-      call(`issues/${number}/comments`, { method: 'POST', body: { body: 'Tout est réglé : les contrôles du jour ont tous été joués et ne trouvent plus rien. Les réglages de sécurité de GitHub, que ce contrôle ne peut pas lire, sont à regarder à part.' } });
+      call(`issues/${number}/comments`, { method: 'POST', body: { body: 'Everything is settled: today all the checks ran and found nothing more. The security settings of GitHub, which this check cannot read, have to be looked at separately.' } });
       call(`issues/${number}`, { method: 'PATCH', body: { state: 'closed', state_reason: 'completed' } });
     }
     return issue ? 'fermé' : 'rien à signaler';
@@ -99,7 +99,7 @@ export function settle({ points, body }, call = api, list = pages) {
   if (issue.locked !== true) lock(issue.number);
   const known = new Set(pointsOf(issue.body)), added = points.filter(point => !known.has(point));
   if (body !== issue.body) call(`issues/${issue.number}`, { method: 'PATCH', body: { title, body } });
-  if (added.length) call(`issues/${issue.number}/comments`, { method: 'POST', body: { body: `${added.length} point(s) nouveau(x) aujourd’hui. La liste ci-dessus est à jour.` } });
+  if (added.length) call(`issues/${issue.number}/comments`, { method: 'POST', body: { body: `${added.length} new point(s) today. The list above is up to date.` } });
   return added.length ? 'complété' : 'mis à jour';
 }
 
@@ -111,5 +111,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const runs = ['schedule', 'push', 'workflow_dispatch'].flatMap(event => api(`actions/workflows/product.yml/runs?branch=${branchPath(branch)}&event=${event}&per_page=10`).workflow_runs);
   const complete = passState(runs, api(`git/ref/heads/${branchPath(branch)}`).object.sha);
   const result = report(readings(folder, day), { complete, todo: settings().filter(({ etat }) => etat === 'à faire'), run: process.env.GITHUB_RUN_ID ?? 0 });
-  console.log(dry === '--a-blanc' ? (result.points.length ? result.body : 'Rien à signaler.') : `Ticket : ${settle(result)}, ${result.points.length} point(s).`);
+  console.log(dry === '--a-blanc' ? (result.points.length ? result.body : 'Nothing to report.') : `Ticket : ${settle(result)}, ${result.points.length} point(s).`);
 }

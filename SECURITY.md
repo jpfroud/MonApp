@@ -1,29 +1,21 @@
-# Sécurité
+# Security
 
-[English](#english)
+## Report a vulnerability
 
-## Signaler une faille
+**Do not open a public issue.** Use [GitHub private reporting](https://github.com/jpfroud/canevif/security/advisories/new): only the people who maintain Canevif read it.
 
-**N’ouvrez pas de ticket public.** Utilisez le [signalement privé de GitHub](https://github.com/jpfroud/canevif/security/advisories/new) : seules les personnes qui maintiennent Canevif le lisent.
+If that page does not open, open an issue that only asks for a private contact, with no detail about the vulnerability.
 
-Si cette page ne s’ouvre pas, ouvrez un ticket qui demande seulement un contact privé, sans aucun détail sur la faille.
+Give the version or commit, what a malicious person would gain, and the steps to reproduce it. Try it on your own installation, with made-up data.
 
-Indiquez la version ou le commit, ce qu’une personne malveillante obtiendrait, et les étapes pour le reproduire. Essayez sur votre propre installation, avec des données inventées.
+The project has no on-call team and promises no response time.
 
-Le projet n’a pas d’équipe d’astreinte et ne promet pas de délai de réponse.
+## Fixed versions
 
-## Versions corrigées
+Fixes go to the latest [published release](https://github.com/jpfroud/canevif/releases). Older ones get none.
 
-Les correctifs vont à la dernière [version publiée](https://github.com/jpfroud/canevif/releases). Les plus anciennes n’en reçoivent pas.
+## What is in place
 
-## Ce qui est en place
+[Threat model](docs/security/threat-model.md) · [Controls, evidence and dated exceptions](docs/security/controls.md) · [Policy](docs/security/policy.md) · [Fixed weaknesses, in plain words](docs/security/corrigees.md)
 
-[Modèle de menaces](docs/security/threat-model.md) · [Contrôles, preuves et exceptions datées](docs/security/controls.md) · [Politique](docs/security/policy.md) · [Faiblesses corrigées, en clair](docs/security/corrigees.md)
-
-Aucune personne n’a encore relu la sécurité de Canevif : les relectures ont été faites par des agents d’IA. Faites la vôtre avant un usage réel.
-
-## English
-
-**Do not open a public issue.** Use [GitHub private reporting](https://github.com/jpfroud/canevif/security/advisories/new). If that page does not open, open an issue that only asks for a private contact, with no detail about the vulnerability.
-
-Include the version or commit, the impact and the steps to reproduce, tested on your own installation with made-up data. There is no on-call team and no promised response time. Fixes go to the latest release only. No person has reviewed Canevif’s security yet, only AI agents.
+No person has reviewed Canevif’s security yet: the reviews were done by AI agents. Do your own before real use.

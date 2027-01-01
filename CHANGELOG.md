@@ -1,642 +1,659 @@
-# Nouveautés
+# What’s new
 
-Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
+What changes for people who use or operate Canevif. Versions follow [semantic versioning](https://semver.org/).
 
-## 1.0.11 · 31 décembre 2026
+## 1.0.12 · 1 January 2027
 
-**En bref**
+**In short**
 
-- **Venir de Mural, sans administrateur** : exportez votre tableau en PDF, déposez-le dans Canevif, et retrouvez des objets modifiables.
-- **118 modèles au lieu de 28**, en français et en anglais : réunions, bilans, idées, stratégie, projets, produit, usagers, décisions, processus, équipes, formation et schémas.
+- **English wherever only one language is possible**: installation scripts, server logs, administration commands, the board-reading connector for AI tools, documentation. The app itself stays in English and in French.
+- **A browser set to neither French nor English now opens Canevif in English**, no longer in French. A browser set to French keeps French, and the language someone chose is kept.
 
-**À savoir avant de mettre à jour** : la base ne change pas.
+**Good to know before updating**: the database does not change. To keep French for browsers set to another language, set `CANEVIF_DEFAULT_LANGUAGE=fr`.
 
-### Nouveau
+### New
 
-- **« Venir de Mural »**, sur l’accueil : trois étapes, un aperçu avant de créer, puis un compte rendu de ce qui est modifiable, simplifié ou manquant. Post-it, formes, textes, flèches, tracés et zones redeviennent des objets ; le reste garde sa place en image. Dix fichiers au plus à la fois. Essayé sur un seul vrai export de Mural, sans image, flèche ni objet tourné : comparez le résultat à l’original.
-- **Votre fichier Mural se lit dans votre navigateur** : seul le tableau obtenu s’enregistre dans Canevif.
-- **90 modèles de plus**, prêts à remplir : jardin de l’équipe, matrice de décision, carte des récits utilisateur, pré-mortem, organigramme, logigramme, séance de formation… Tout s’y modifie.
-- **Durée et nombre de personnes** sur chaque modèle et sous sa vignette.
-- **Trois catégories de plus** : Produit, Organisation des équipes, Schémas. « Résolution de problèmes » s’appelle maintenant « Amélioration et processus ». Chaque catégorie dit combien de modèles elle contient.
-- **Recherche de modèles** : ceux dont le nom répond viennent d’abord, que vous l’écriviez en français ou en anglais.
+- **English names for the script options**: `-Update`, `-Rollback`, `-MultiplePods`… The French names still work, and so do the former answers (`OUI`, `EFFACER`). [Old and new text of each message](docs/engineering/langues-messages.md).
+- **A program that calls the API** without giving its language gets its refusals in English. With `Accept-Language: fr`, it gets them in French.
+- **Waiting page and offline page** in English, with French below.
+- **If the English texts cannot be downloaded**, the page asks for them again. If that fails too, it opens in French and says why in English.
+- **Documentation in English**, with the presentation, the user guide and the installation guide in French too.
 
-### Corrigé
+## 1.0.11 · 31 December 2026
 
-- **Lettres tapées pendant que s’ouvre la fenêtre d’un texte rendu** : elles ne se perdent plus. La fenêtre laisse finir, ou les ajoute à ce qu’elle montre.
-- **Parcourir vite tous les modèles** n’atteint plus la limite de lectures par minute.
-- **Modèles, avec une police un peu large** : la fin de quelques textes ne se perd plus à l’écran ni à l’export.
+**In short**
 
-## 1.0.10 · 31 décembre 2026
+- **Move from Mural, without an administrator**: export your board as PDF, drop it into Canevif, and get editable objects back.
+- **118 templates instead of 28**, in French and in English: meetings, retrospectives, ideas, strategy, projects, product, users, decisions, processes, teams, training and diagrams.
 
-**En bref**
+**Good to know before updating**: the database does not change.
 
-- **Installation et mise à jour sous Windows** : un antivirus qui examine encore les fichiers ne les arrête plus.
+### New
 
-**À savoir avant de mettre à jour** : la base ne change pas, et Canevif lui-même non plus.
+- **“Move from Mural”**, on the home page: three steps, a preview before creating, then a report of what is editable, simplified or missing. Sticky notes, shapes, texts, arrows, drawings and areas become objects again; the rest keeps its place as an image. Ten files at most at a time. Tried on a single real Mural export, with no image, arrow or rotated object: compare the result with the original.
+- **Your Mural file is read in your browser**: only the resulting board is saved in Canevif.
+- **90 more templates**, ready to fill in: team garden, decision matrix, user story map, pre-mortem, org chart, flowchart, training session… Everything in them can be edited.
+- **Duration and number of people** on each template and under its thumbnail.
+- **Three more categories**: Product, Team organization, Diagrams. “Problem solving” is now called “Improvement and processes”. Each category says how many templates it contains.
+- **Template search**: those whose name matches come first, whether you type it in French or in English.
 
-### Corrigé
+### Fixed
 
-- **« Decompression ratee… Access to the path… is denied »**, avec la ligne à coller : Windows refusait de renommer un dossier dont un fichier était encore tenu, et l’installation s’arrêtait. Elle attend 20 secondes au plus, puis finit autrement. Un dossier incomplet ne sert toujours jamais. `-MettreAJour` fait de même.
-- **Copie des données et réglages de l’installation**, sous Windows : même attente avant d’abandonner.
-- **Message juste** : un accès refusé ne se dit plus manque de place. Le message dit quoi faire, et l’antivirus reste en marche.
-- **Restes d’un essai interrompu** : la ligne à coller efface les dossiers provisoires des fois précédentes.
+- **Letters typed while the window for a returned text opens**: they are no longer lost. The window lets you finish, or adds them to what it shows.
+- **Browsing quickly through all the templates** no longer reaches the limit on reads per minute.
+- **Templates, with a slightly wide font**: the end of some texts is no longer lost on screen or in exports.
 
-## 1.0.9 · 30 décembre 2026
+## 1.0.10 · 31 December 2026
 
-**En bref**
+**In short**
 
-- **« PowerPoint modifiable »** garde les cartes mentales, les groupes, les dessins et les objets tournés.
-- **Hors connexion** : une zone étirée prend ses objets au retour, et une archive garde les masques du plan.
+- **Installation and update on Windows**: an antivirus that is still examining the files no longer stops them.
 
-**À savoir avant de mettre à jour** : la base ne change pas.
+**Good to know before updating**: the database does not change, and neither does Canevif itself.
 
-### Nouveau
+### Fixed
 
-- **« PowerPoint modifiable »** accepte les cartes mentales avec leurs liaisons, les groupes, les dessins, les post-it dessinés, les rectangles arrondis et les objets tournés. Le contour tireté d’une colonne le reste.
-- **Classification** : quand un niveau plus sensible permet ce qu’un niveau moins sensible interdit, la page du catalogue le signale. Le réglage de l’IA aussi.
+- **« Decompression ratee… Access to the path… is denied »** (“Unpacking failed…”), with the line to paste: Windows refused to rename a folder while one of its files was still held, and the installation stopped. It now waits 20 seconds at most, then finishes another way. An incomplete folder is still never used. `-MettreAJour` does the same.
+- **Copy of the installation’s data and settings**, on Windows: same wait before giving up.
+- **Accurate message**: a denied access is no longer reported as a lack of space. The message says what to do, and the antivirus stays on.
+- **Leftovers from an interrupted attempt**: the line to paste deletes the temporary folders from previous times.
 
-### Corrigé
+## 1.0.9 · 30 December 2026
 
-- **Zone étirée pendant une coupure** : au retour de « En direct », elle prend les objets qu’elle couvre et rend les autres.
-- **Archive JSON faite sans connexion** : elle garde les masques du plan.
-- **Assistant IA au téléphone** : une correction faite après avoir rouvert une proposition se garde, même si l’on ferme par la croix.
-- **Stockage du navigateur bloqué** : un message dit pourquoi le tableau reste en lecture.
-- **Mode privé** : contrôles renforcés ([ce que la 1.0.8 laissait faire](docs/security/corrigees.md#corrigées-par-la-109)).
-- **Texte supprimé puis rendu** : importé trop bas pour son contenu, il garde sa hauteur au lieu de revenir agrandi.
+**In short**
 
-### Documentation
+- **“Editable PowerPoint”** keeps mind maps, groups, drawings and rotated objects.
+- **Offline**: a stretched area takes in its objects when the connection returns, and an archive keeps the outline’s hidden steps.
 
-- **[Faiblesses corrigées, en clair](docs/security/corrigees.md)** : ce que la 1.0.7 laissait faire.
+**Good to know before updating**: the database does not change.
 
-## 1.0.8 · 30 décembre 2026
+### New
 
-**En bref**
+- **“Editable PowerPoint”** accepts mind maps with their connections, groups, drawings, sticky notes with drawings, rounded rectangles and rotated objects. A column’s dashed outline stays dashed.
+- **Classification**: when a more sensitive level allows what a less sensitive level forbids, the catalog page points it out. So does the AI setting.
 
-- **Des gestes plus proches de ceux que vous connaissez** : clic droit, texte, étiquettes, planificateur, infobulles.
-- **« PowerPoint modifiable »** garde les images, les icônes, les lignes et les connecteurs.
-- **Textes et annulation** : une étiquette tapée pendant une coupure revient à son auteur ; vider un post-it s’annule toujours.
+### Fixed
 
-**À savoir avant de mettre à jour** : la base ne change pas.
-
-### Nouveau
-
-- **Images, icônes et connecteurs dans « PowerPoint modifiable »** : une image reste une image, avec sa légende ; un connecteur droit ou coudé reste attaché à ses objets. Une courbe garde son dessin. Une carte mentale, un groupe ou un post-it dessiné fait encore refuser l’export.
-- **Poser un objet au clavier** : l’outil choisi, une zone, une forme ou un tableau par exemple, se pose avec `Entrée` au milieu de la vue.
-- **« Titre et colonnes »**, dans la barre d’un planificateur : le volet de tous ses noms.
-
-### Changé
-
-- **Planificateur** : le poser n’ouvre plus aucun volet.
-- **Outil Texte (`T`)** : il pose un paragraphe à la même taille que le panneau et que `Ctrl` + `Alt` + `T`. Avant, le texte était deux fois plus petit.
-- **Panneau Texte au clavier** : `T` puis `Entrée` pose un paragraphe, comme un clic. Le titre est à une flèche.
-- **Étiquette d’un post-it** : seule, elle prend la largeur de son nom au lieu de toute la note, aussi dans les exports.
-- **Clic droit** : plus aucune ligne encadrée d’avance. Au clavier, rien ne change.
-- **Dupliquer (`Ctrl` + `D`)** : la copie ne se pose plus sur un objet voisin. Elle va un peu plus loin à droite, ou dessous.
-- **Texte collé** : il a la taille d’un paragraphe du panneau. Les textes déjà posés ne changent pas.
-- **Vote** : l’invitation dit qui le lance, quand vous voyez déjà cette personne parmi les présents.
-- **Point de connexion** : un clic crée l’objet suivant et place aussitôt le curseur dedans.
-
-### Corrigé
-
-- **Volet « Propriétés »** : il ne couvre plus l’objet choisi. La vue glisse juste ce qu’il faut, et revient quand il se ferme.
-- **Paragraphe ajouté depuis le panneau** : il ne s’écrit plus par-dessus le titre voisin.
-- **Infobulles** : entières sous la barre du haut ; sur une fenêtre étroite, elles ne couvrent plus les outils voisins.
-- **Tableau vide ouvert à plusieurs** : le premier post-it de quelqu’un ne déplace plus la vue des autres quand ils le voient déjà.
-- **Présenter** : un message affiché juste avant ne reste plus sur la première étape.
-- **Ligne ou connecteur ajouté au clavier** : il ne se colle plus au trait d’avant.
-- **« Vider le contenu » d’un post-it** : vider, changer un style, puis annuler les deux rend bien le texte. Avant, la seconde annulation était refusée.
-- **Mode privé** : contrôles renforcés ([ce que la 1.0.7 laissait faire](docs/security/corrigees.md#corrigées-par-la-108)).
-- **Associer votre identité d’organisation** : refusée, la page dit enfin pourquoi, et à qui demander l’autorisation ou la réactivation.
-- **Changer de compte pendant l’administration** : l’accueil s’ouvre toujours sur « Accueil ».
-- **Lecteur d’écran** : la description demandée juste après un déplacement n’est plus remplacée par lui.
-- **Modèles** : contrôles renforcés ([ce que la 1.0.7 laissait faire](docs/security/corrigees.md#corrigées-par-la-108)) ; l’administration d’un espace peut retirer un modèle suspendu, sans voir ce qu’il contient.
-- **Étiquette d’une liaison de carte mentale** : tapée quand la liaison réseau tombe, elle revient à son auteur au lieu de se perdre.
+- **Area stretched during an outage**: when “Live” returns, it takes the objects it covers and gives back the others.
+- **JSON archive made without a connection**: it keeps the outline’s hidden steps.
+- **AI assistant on a phone**: a correction made after reopening a suggestion is kept, even if you close with the cross.
+- **Browser storage blocked**: a message says why the board stays read-only.
+- **Private mode**: strengthened checks ([what 1.0.8 allowed](docs/security/corrigees.md#fixed-by-109)).
+- **Text deleted then restored**: if it was imported too short for its content, it keeps its height instead of coming back enlarged.
 
 ### Documentation
 
-- **[Faiblesses corrigées, en clair](docs/security/corrigees.md)** : ce que les versions 1.0.5 et 1.0.6 laissaient faire, qui pouvait en profiter, et quoi vérifier chez vous.
-
-## 1.0.7 · 30 décembre 2026
-
-**En bref**
-
-- **Écrire à deux dans le même texte ou la même cellule** : les deux textes se réunissent, chacun garde son style.
-- **Copier jusqu’à 600 objets**, même avec une grille, un tableau ou des mots mis en forme, en une seule annulation.
-- **« PowerPoint modifiable »** : les tableaux de cellules deviennent de vrais tableaux.
-- **Journal d’un espace** : une restriction levée sur un tableau a sa ligne, avec l’avant et l’après.
-
-**À savoir avant de mettre à jour** : la base ne change pas, et depuis la 1.0.4 personne ne se reconnecte. Le retour à la 1.0.6 reste possible.
-
-### Nouveau
-
-- **Tableaux dans « PowerPoint modifiable »** : un tableau de cellules devient un vrai tableau PowerPoint, avec ses couleurs, ses cellules fusionnées, ses mots mis en forme et ses liens. Les lignes et les colonnes masquées n’y sont pas. Une image, une icône ou un connecteur dans la zone fait encore refuser l’export.
-- **Fenêtre « Actions »** : « tableau dynamique », « planificateur » et « émoji » s’y trouvent, et bien d’autres mots courants y mènent : dessin, sondage, imprimer, calendrier, fond, « suivez-moi ».
-- **Copier jusqu’à 600 objets avec une grille, un tableau ou une mise en forme** : doubler ou coller, en une seule annulation. Au-delà de 200 objets, la copie réunit jusqu’à 60 zones, tableaux, cartes, images et autres objets particuliers. Couper garde ses limites.
-- **Journal d’un espace : « Restriction levée sur un tableau »**, avec le niveau d’avant et celui d’après. Si le tableau part ensuite de l’espace, la ligne de son départ le rappelle, avec la date et la personne. Sur un tableau que vous n’ouvrez pas, un niveau posé par l’analyse automatique n’est pas nommé.
-- **« Grouper » au clic droit** : proposé jusqu’à 600 objets, comme le raccourci.
-- **Déplacer un tableau vers un autre espace** : si votre espace le conserve, la fenêtre le dit d’emblée, sans attendre la confirmation.
-- **Journal d’un espace, règles des membres** : chaque règle changée a sa ligne, avec son sens : invitations par les éditeurs, création de salons.
-
-### Changé
-
-- **Annuler une copie de plusieurs objets** : si quelqu’un en a changé un depuis, il reste avec ce qui en dépend, et les autres partent. Avant, toute l’étape se perdait.
-- **Fichier CSV du journal** : une dernière colonne, `board_withheld`, marque les lignes dont le tableau vous est tu, comme à l’écran. Avec le détail des classifications, trois colonnes disent ce qui a été levé, quand et par qui.
-
-### Corrigé
-
-- **Écrire à deux dans un texte mis en forme** : les deux textes se réunissent, avec leurs styles, comme pour un texte simple. Si vous récrivez tous deux le même mot, le vôtre reste affiché, à copier.
-- **Écrire à deux dans la même cellule** : les deux ajouts se réunissent. Une date, un nombre ou un choix ne se mélange jamais.
-- **Copie d’un tableau de cellules, supprimée puis remise** : la duplication s’annule encore.
-- **Tableau dynamique qui demande « Que voulez-vous suivre ici ? »** : un double-clic puis la frappe ne changent plus d’outil.
-- **Session finie pendant qu’on écrit dans une cellule** : le texte se perdait. Il attend maintenant sur l’écran de connexion.
-- **Date d’un tableau dynamique dont un mot est mis en forme** : elle s’affiche comme les autres dates.
-- **Étiquettes et noms de tableau en arabe ou en hébreu, export SVG** : la ponctuation est à sa place.
-- **Commentaires** : modifier, déplacer, résoudre ou supprimer est refusé si un autre compte est entré dans le même navigateur.
-- **Liens d’invitation copiés à la main** : fermer la fenêtre ne demande plus rien. Une fois les liens prêts, le clavier est toujours sur « Copier le lien ».
-- **Rétablir un contenu retiré** : 180 objets reviennent trois fois plus vite, et les autres attendent moins.
-- **Grands gestes et regroupements de post-it** : le service répond mieux quand plusieurs personnes en font en même temps.
-- **Étapes masquées, classification automatique** : plusieurs contrôles renforcés. [Ce que la 1.0.6 laissait faire](docs/security/corrigees.md#corrigées-par-la-107).
-- **Fichiers du tableau** : quand quelqu’un ajoute ou change un fichier, vos boutons ne bougent plus sous la souris.
-- **Windows** : fenêtre fermée pendant une copie, le lancement suivant range le conteneur resté là.
-
-## 1.0.6 · 29 décembre 2026
-
-**En bref**
-
-- **Un gros geste ne fait plus attendre les autres** : grande copie, tableau archivé rouvert, contenu posé, commentaire suivi par toute une salle.
-- **Beaucoup de visiteurs à la fois** : leurs gestes s’enregistrent bien plus vite.
-- **Kubernetes à un seul pod** : une demande partie pendant un redémarrage ne reste plus sans réponse jusqu’à deux minutes.
-- **Chacun invite et crée ses salons** : un éditeur invite sur son tableau, tout membre crée un salon, **dès la mise à jour**. Pour réserver ces droits à l’administration : « Administration de l’espace », « Partage et visiteurs », « Ce que les membres peuvent faire ».
-- **Changer un tableau d’espace** : un aperçu dit d’abord qui gagne et qui perd l’accès.
-- **Textes** : l’arabe et l’hébreu se lisent et s’écrivent dans le bon sens, et un texte commencé se perd moins facilement.
-
-**À savoir avant de mettre à jour** : sur Kubernetes à un seul pod, chaque redémarrage coupe environ trois secondes de plus. La première mise à jour depuis la 1.0.5 peut encore laisser une demande sans réponse : c’est l’ancienne version qui s’arrête. Une étape s’ajoute à la base pendant le service ; le retour à la 1.0.5 reste possible, et les réglages neufs se retrouvent à la mise à jour suivante.
-
-**À faire avant de mettre à jour, si l’IA est réglée avec `CANEVIF_AI_PERSONAL_BOARDS=0`** : nommer les espaces autorisés dans `CANEVIF_AI_SPACES`. Sans cette liste, l’IA se ferme dans tous les espaces, et Canevif le dit à son démarrage. Avant, chacun la rouvrait en créant son propre espace. [Réglages de l’IA](docs/operations/ia-installation.md#limites).
-
-### Nouveau
-
-- **Inviter en tant qu’éditeur**, au plus avec son propre droit. Ses liens se ferment dès qu’il perd ce droit ; le propriétaire voit qui a créé chacun, et peut l’interdire dans les réglages du tableau.
-- **Créer un salon sans administrer l’espace**, jusqu’à cinq par jour. Qui crée un salon en devient éditeur, administration comprise.
-- **Déplacer un tableau vers un salon d’un autre de ses espaces.** Les droits venus de l’ancien espace, les invitations, le lien visiteur et les intégrations s’arrêtent.
-- **Montrer les animateurs aux visiteurs en lecture** : réglage du tableau, éteint au départ. Ils voient leur nom, eux seuls, et peuvent suivre leur vue.
-- **Suivi des fils** : qui ouvre un fil de commentaires le suit d’office et peut arrêter.
-- **Tableau dynamique, colonnes** : nouveaux types Nombre, Paragraphe, Choix multiple et Adresse web. Changer de type ne modifie aucune valeur.
-- **Tableau dynamique, choix** : les choix d’une colonne s’ajoutent, se renomment, se colorent, se rangent et se suppriment. Un choix encore utilisé dit à quelles lignes.
-- **Tableau dynamique, vues** : plusieurs vues « Tableau » et « Colonnes », chacune avec son regroupement, son tri, ses filtres et ses colonnes masquées.
-- **Mots d’une cellule** : gras, italique, code, couleur et lien sur les mots choisis ; « * » puis une espace commence une liste.
-- **Arabe et hébreu** : les textes se lisent, s’écrivent et s’exportent de droite à gauche, mêlés ou non de mots latins et de chiffres.
-- **Salon** : « Archivés » montre vos tableaux archivés depuis ce salon et les rend. Sa tuile a le menu … de sa page.
-- **Recherche de l’accueil** : les résultats se resserrent sur un espace de travail ou sur un propriétaire. Changer d’espace garde la recherche.
-- **Nom d’un espace de travail** : il se change dans « Administration de l’espace », « Vue d’ensemble ».
-- **Inviter dans un espace** : plusieurs adresses à la fois, un lien pour chacune, à copier d’un coup ou à envoyer de votre messagerie.
-- **Visiteur en lecture** : « Demander à modifier », en haut du tableau, prévient le propriétaire.
-
-### Changé
-
-- **Étapes masquées du plan** : elles restent masquées dans une copie, une archive JSON ou une version rouverte. Qui ne peut pas les révéler reçoit l’archive sans elles ; la fenêtre le dit avant, et l’archive de plusieurs tableaux dit combien manquent.
-- **Mode privé** : pas de réactions pendant une manche ; un visiteur y relit les totaux d’un vote terminé.
-- **Confidentialité et comptes d’un espace** : plusieurs contrôles renforcés, dont l’association d’une identité d’organisation. [Ce que la 1.0.5 laissait faire](docs/security/corrigees.md#corrigées-par-la-106).
-
-### Corrigé
-
-- **Post-it écrit hors ligne avant une manche anonyme manquée** : il revient à son auteur au lieu de paraître sous son nom.
-- **Tableau dynamique** : les dates suivent la langue de la personne, dans ses vues ajoutées aussi.
-- **Mots mis en forme dans un tableau** : ils se voient aussi sur le tableau blanc et dans les images, PDF, SVG et PowerPoint en image, et non plus dans les seules propriétés.
-- **Atelier avec une centaine de visiteurs** : quand tous écrivent, un geste s’enregistre le plus souvent en moins d’une seconde, au lieu de cinq.
-- **Commentaires suivis par beaucoup de personnes** : une rafale de commentaires ne bloque plus le service.
-- **Dupliquer un tableau de plus de 10 000 objets, ou avec une vidéo**, et **rouvrir un grand tableau archivé** : les autres continuent de travailler pendant ce temps.
-- **Poser ou retirer un contenu de la bibliothèque, ranger des post-it en grille, mettre un tableau en favori** : le reste du service répond pendant le geste.
-- **Page restée sans réponse** : après cinq secondes de silence, une lecture, ou la création d’un tableau ou d’un commentaire, repart seule, sans doublon.
-- **Kubernetes à un seul pod** : éteint, Canevif refuse aussitôt les nouvelles demandes pendant trois secondes, le temps que Kubernetes cesse de lui en envoyer.
-- **Texte mis en gras sans connexion** : il n’empêche plus d’écrire ailleurs et part seul au retour. Refusé, il vous revient.
-- **Légende, étiquette ou lien refusés** : votre texte revient dans « Texte non ajouté ».
-- **Tableau protégé par votre organisation** : un texte commencé quand votre identité est à revérifier attend dans l’onglet, sans s’afficher, puis vous revient.
-- **Texte plus long que son objet** : la ligne où vous écrivez reste visible.
-- **Texte refermé vide, ou vidé** : il ne reste plus sur le tableau. « Annuler » rend celui qui avait un texte.
-- **Gras, italique ou couleur sur plusieurs textes** : les mots déjà mis en forme suivent.
-- **« Appliquer le style »** : la police, le souligné et le barré suivent aussi.
-- **Lignes collées en mode privé** : chacune devient un post-it privé.
-- **PowerPoint modifiable** : les étiquettes et les liens des objets suivent.
-- **Safari et clavier japonais** : valider un mot ne ferme plus le champ.
-- **Journal** : télécharger le fichier d’un tableau, seul, dans un lot ou en PowerPoint modifiable, y laisse une ligne par personne, tableau et jour.
-- **Lien visiteur avec phrase** : une salle entière entre avec la bonne phrase. Seules les phrases fausses comptent.
-- **Déconnexion** : ce navigateur oublie vos tableaux récents, vos dernières vues et vos lectures. Un travail pas encore envoyé vous attend, chiffré.
-- **Tableau gelé** : les sous-titres d’une vidéo ne se retirent plus et ne se remplacent plus.
-- **Exports par zone et d’une partie choisie** : ils s’arrêtent aux limites du canevas.
-- **Étapes masquées** : un export en image, PDF, PowerPoint ou CSV ne contient leur contenu que pour qui peut les révéler. Les autres obtiennent un cadre « Étape masquée » ; un export JSON part sans elles. La fenêtre d’export le dit avant.
-- **Tableaux intégrés à un site** : beaucoup de lecteurs à la fois ne ralentissent plus Canevif.
-- **Gros tableaux** : les ouvrir à plusieurs, en enregistrer une version ou les exporter en PowerPoint modifiable ne fait plus attendre les autres.
-- **Première installation** : importer ou dupliquer un gros tableau prend quelques secondes, au lieu de vingt et plus.
-- **Invitations** : une personne retirée d’un espace ne peut plus y revenir avec l’invitation d’un autre, gardée de son administration. Après une connexion d’entreprise manuelle, vous revenez à votre invitation. Un message vous dit que votre propre lien, essayé, reste valable.
-- **Jetons de lecture sans HTTPS** : la fenêtre dit ce qui manque et avec quels réglages.
-- **Serveur sans place** : la page le dit, au lieu d’une erreur sans cause.
-- **Exploitation** : réglage faux au démarrage dit en français ; jeton d’annuaire expiré et appels de groupe perdus écrits au journal, avec quoi faire.
-- **Windows, Kubernetes** : une mise à jour efface l’image de la version qui ne sert plus au retour, et elle seule.
-- **Documents joints au ZIP** : plus de lien cassé.
-- **Guide à plusieurs pods** : quoi faire quand le nœud de PostgreSQL est perdu.
-- **Planificateur** : son volet règle le titre, les noms, l’ordre et l’ajout des colonnes. Il s’ouvre à la pose, sauf sur un petit écran.
-- **Plus de 200 objets choisis** : copier, couper et doubler vont jusqu’à 2 000 objets simples, en une seule annulation. Avec une grille, un tableau, un croquis ou un texte mis en forme, la limite reste de 200.
-- **Grouper et dissocier** : jusqu’à 600 objets d’un seul geste, au lieu de 200. Un groupe fait au même moment par une autre personne n’est plus remplacé : Canevif vous le dit.
-- **Cartes mentales** : un nœud suit la taille de son texte et écarte ses voisins ; verrouiller une carte verrouille sa branche repliée ; deux ajouts au même instant ne se recouvrent plus.
-- **Zones** : « Zone seule » accepte un objet verrouillé ; plusieurs post-it entrent ensemble dans une grille ; une zone rangée dans une autre s’ajoute au plan, sous celle qui la tient.
-- **Flèche dont l’objet part avec sa zone** : elle reste où on la voyait, et l’annulation la rend.
-- **Recherche** : « Tout sélectionner » ouvre les branches repliées, « suivant » continue après une suppression, et un tableau montre la cellule trouvée.
-- **Pendant une saisie** : le bouton du milieu déplace la vue sans fermer le texte, et la barre ne couvre plus le champ.
-- **Annuler sur un texte importé** : il retrouve sa hauteur.
-- **Bout d’une flèche accrochée à un tableau** : le tirer déplace la flèche, et ne change plus la taille du tableau.
-- **Double-clic rapide au bord d’un tableau** : la cellule s’ouvre.
-- **« Fermer la visite »** vaut pour tous les onglets du lien, et s’affiche toujours comme un départ.
-- **Texte commencé quand la session finit** : il attend votre retour dans l’onglet.
-- **« Précédent » à l’accueil** revient à la page d’avant au lieu de quitter Canevif, et la liste reprend sa hauteur au retour d’un tableau.
-- **« Réessayer » après une étoile refusée** refait le geste.
-- **Lien visiteur ouvert avec un compte sans accès** : votre nom est déjà rempli, et la page ne vous envoie plus vers « Tableau introuvable ». « Précédent » n’annonce plus un lien expiré.
-- **Compte désactivé dans un espace** : la page d’un tableau introuvable le dit et permet de demander votre réactivation.
-- **Écrire au bord de l’écran ou sous un volet** : la vue glisse pour montrer ce que vous tapez.
-- **Rechercher en mode privé** trouve aussi vos propres objets.
-- **Changer de nom pendant une présentation** : les autres voient aussitôt le nouveau.
-- **Commentaires résolus** : un vieux fil jamais ouvert ne paraît plus « Non lu » après la mise à jour ; une réponse neuve, si.
-- **Commentaire d’un visiteur** : si le post-it disparaît ou si le lien est retiré pendant la frappe, la phrase entière lui revient, et rien ne se pose sur le tableau. Commencer un autre commentaire n’efface plus le premier.
-
-### Exploiter
-
-- **Inscriptions par mot de passe** : 300 par adresse réseau en cinq minutes, de quoi inscrire une salle entière. `CANEVIF_REGISTRATIONS_PER_NETWORK` change ce nombre.
-
-## 1.0.5 · 29 décembre 2026
-
-**En bref**
-
-- **Votre texte et ceux des autres** : objet verrouillé, supprimé ou changé pendant que vous écrivez, coupure, second onglet, mode privé : le texte revient ou se réunit, au lieu de se perdre.
-- **Annuler et rétablir** : un geste arrêté par un verrou ou par une autre personne ne bloque plus les précédents.
-- **Flèches** : plus de crochet entre objets proches ; l’aller et le retour s’écartent.
-- **Tableaux de cellules** : taper dans une ligne ou une colonne neuve, coller une plage et travailler à deux sans erreur.
-- **Ateliers** : une coupure brève n’arrête plus la présentation ; vote, minuteur et mode privé reprennent où ils en étaient.
-- **Téléphone et clavier** : pincer agrandit partout, et le clavier reste où vous étiez.
-- **Installation** : `-Restaurer` sous Windows, un script de mise à jour sous Linux, et des arrêts qui disent quoi faire.
-
-**À savoir avant de mettre à jour** : personne n’a à se reconnecter depuis la 1.0.4. Une étape s’ajoute à la base pendant le service, et le retour à la version d’avant reste possible.
-
-### Nouveau
-
-- **Windows, remettre une copie** : `canevif.ps1 -Restaurer`, suivi du dossier de la copie, rend vos comptes et vos tableaux. Les données d’aujourd’hui sont copiées d’abord. Comme toute restauration, elle ferme les liens et les sessions de la copie.
-- **Linux, mise à jour et retour** : un script garde tous les réglages de Canevif en marche, sauvegarde la base et construit la nouvelle version avant d’arrêter l’ancienne. Employer la nouvelle ligne du [guide](docs/operations/installation.md#linux-avec-docker).
-- **Kubernetes sur un PC** : `-Sauvegarder` copie la base à la demande. La sauvegarde de nuit se rattrape si le PC était éteint.
-- **Base PostgreSQL de votre organisation avec plusieurs pods** : une pièce toute prête.
-- **PDF et PowerPoint par zone** : les pages suivent vraiment l’ordre du plan, post-it et textes compris ; les zones absentes du plan viennent ensuite.
-- **Export CSV** : couleur et taille de chaque objet, et une partie du tableau à cadrer.
-- **PowerPoint avec un graphique** : il s’importe. Le graphique n’est pas repris, et l’aperçu le dit.
-
-### Corrigé
-
-**Écrire, coller et étiqueter**
-
-- **Objet verrouillé ou supprimé pendant que vous écrivez** : votre texte vous revient aussitôt, avec la fin de votre phrase.
-- **Ctrl+Z dans un texte** : il défait un mot, plus une lettre. Les raccourcis marchent aussi avec un clavier russe ou grec.
-- **Taper juste après Tab** : le second texte n’est plus perdu si vous le terminez avant que le post-it suivant s’ouvre.
-- **Mots coupés** : le texte rétrécit avant de couper un mot courant. Les guillemets restent avec leur mot.
-- **Long document** : au-delà de cent paragraphes, il se colle en plusieurs textes, et un seul Ctrl+Z les retire.
-- **Listes** : une liste décalée se colle, et Retour arrière ôte une puce.
-- **Étiquettes** : chacune a sa puce tant que la place suffit. Choisir une couleur pour un nom connu la change sur tout le tableau.
-- **« Ranger en grille »** : une rangée posée à la main garde son ordre.
-- **Visiteur qui colle un texte avec un lien** : le texte se pose, sans l’adresse.
-
-**Choisir, déplacer et travailler à plusieurs onglets**
-
-- **Même note écrite hors connexion dans deux onglets** : les deux textes sont gardés, sans doublon. S’ils ne peuvent pas se réunir, le vôtre revient dans « Texte non ajouté ».
-- **Supprimer une zone ou un tableau avec son contenu** : si un objet y arrive pendant la question, rien n’est supprimé et la page le dit.
-- **Planificateur verrouillé** : une colonne ne s’y ajoute ni ne s’en retire plus. La page demande de le déverrouiller d’abord.
-- **Fond verrouillé** : `Maj` et glisser depuis une forme ou une image verrouillée trace un cadre de sélection.
-- **`Ctrl+Alt+N`, `M`, `X` et `L`** répétés posent côte à côte, plus l’un sur l’autre.
-- **Poignées** : cliquer sur une poignée ne change plus la taille. Un petit objet vu de loin suit le bon coin, et un objet réduit au minimum garde son bord opposé en place.
-- **Position et taille dans les Propriétés** : Entrée valide, et une valeur impossible rend la vraie. Un objet placé hors de sa zone la quitte.
-- **Aligner des zones** emmène leur contenu, et chacune garde le sien.
-- **Gomme** : un dessin choisi garde tous ses morceaux choisis après une coupe.
-- **Connecteurs** : reposer un bout au même endroit n’ajoute plus d’étape à annuler.
-- **Clavier** : après Échap, `Alt+H` entre de nouveau dans le groupe choisi.
-- **Chat du curseur** : la bulle ne se cache plus sous la barre d’outils.
-- **Kanban au téléphone** : les dates s’affichent en entier.
-
-**Annuler et rétablir**
-
-- **Geste arrêté par un verrou** : il attend, et les plus anciens s’annulent. Le verrou levé, il s’annule à son tour.
-- **Plusieurs objets changés ensemble, l’un supprimé par quelqu’un** : le changement s’annule sur les autres.
-- **Objet sorti d’une zone, verrouillée ensuite** : il reprend sa place, et la page dit qu’il n’est plus dans la zone.
-- **Objet remis** : il reprend son rang, entre ce qu’il couvrait et ce qui le couvrait. Les copies aussi gardent leur ordre.
-- **`Ctrl+Z`** marche aussi depuis un curseur de réglage.
-- **Clic simple dans une sélection de plusieurs objets** : il ne garde que l’objet cliqué. Glisser emporte toujours tout.
-
-**Tableaux et cellules**
-
-- **« + » d’une ligne ou d’une colonne** : le nom se tape aussitôt dans la cellule neuve, au lieu de choisir un outil.
-- **À deux dans un tableau** : plus d’erreur quand tout est enregistré, et chacun annule sa saisie sans toucher aux cellules de l’autre.
-- **Colonne d’un tableau dynamique** : un clic sur son nom montre ses commandes. Un type que ses valeurs ne permettent pas est grisé.
-- **Coller des cellules** : le tableau montre tout le texte, et peut arriver en tableau dynamique. Une colonne copiée se recolle en colonne.
-- **Case décochée, puis texte tapé aussitôt** : le texte s’enregistre.
-- **Double-clic près d’un trait** : la cellule voisine s’ouvre. La barre d’objet ne cache plus les poignées des colonnes.
-- **Très grands tableaux** : le zoom saccade moins.
-
-**Grands tableaux et travaux longs**
-
-- **Importer, dupliquer ou rouvrir un grand tableau** : les autres personnes ne sentent plus d’arrêt pendant ce temps. Le nouveau tableau paraît d’un coup, une fois complet.
-- **Copie relancée après une coupure** : elle rend celle qui est déjà faite, au lieu d’en créer une deuxième.
-- **Import par lot, mots clés et transcription** : chaque compte a son tour ; un compte très actif ne prend plus toutes les places.
-- **Flèches entre objets proches** : plus de crochet. Le coude se place au milieu, et deux objets presque alignés se relient d’un trait droit. Les tracés faits à la main ne changent pas.
-- **Aller et retour entre deux objets** : les deux flèches s’écartent, leurs textes aussi.
-- **Texte d’une flèche** : il passe à la ligne, puis rapetisse, avant d’être coupé.
-- **Plusieurs flèches choisies** : style, bouts et trajet changent ensemble.
-- **Deux objets créés du même côté** : le second se range à côté du premier, au lieu de le cacher.
-- **Flèche copiée seule** : elle garde sa longueur et son chemin. `Maj` redresse aussi un connecteur tracé dans le vide.
-- **Objet relié supprimé** : la flèche reste où on la voyait, et l’annulation la rattache.
-- **Branches repliées d’une carte mentale** : elles se copient, s’agrandissent, se cherchent et se remplacent avec la carte.
-- **Aligner et ranger** : une idée emmène sa branche, et un objet tourné compte comme on le voit.
-- **Zone pleine** : le post-it suivant se pose entièrement dehors, plus à cheval sur le bord.
-- **Zone en grille** : même contour gris que les autres zones, sauf couleur choisie.
-
-**Téléphone, clavier et affichage**
-
-- **Pincer à deux doigts** sur une carte, une note privée, une cellule, un commentaire ou un recadrage agrandit le tableau, au lieu de déplacer ou de modifier l’objet. Pendant qu’on écrit, la page ne grossit plus.
-- **Clavier** : après un bouton qui s’éteint ou disparaît, on reste au même endroit au lieu de repartir du haut de la page. Dans ce cas, `Suppr` attend votre geste suivant.
-- **Volets** : Commentaires et Question à choix prennent le clavier quand on les ouvre avec lui. Échap ferme aussi le Journal d’activité, la Discussion et la Question à choix.
-- **Clavier suisse ou allemand** : `Ctrl+-` réduit de nouveau la page au lieu d’ouvrir « Actions ».
-- **Téléphone couché** : la barre d’outils, les panneaux d’outils et les réglages restent entiers et défilent.
-- **Stylet** : il déplace un objet même paume posée, et son bouton ouvre le menu.
-- **Au doigt** : les champs des fenêtres et des volets s’écrivent en plus grand.
-- **Contraste élevé et fonds foncés** : les couleurs, l’outil choisi et les numéros de ligne se voient.
-- **Tableau dynamique** : le « + » ne passe plus par-dessus une liste ouverte, et le tableau blanc ne glisse plus quand on parcourt les colonnes au clavier.
-- **Consigne de la carte mentale** : visible sur ordinateur.
-
-**Exports, fichiers reçus et versions**
-
-- **Fond d’un texte** : gardé dans l’export JSON, dans une version enregistrée, dans le tableau créé depuis elle et dans ce que vous y récupérez. Les versions déjà enregistrées ne l’ont pas. Une version plus ancienne de Canevif refuse un fichier JSON qui contient de tels fonds, sans rien créer.
-- **Versions** : elles gardent le fond du tableau, et les jalons aussi pour les versions automatiques.
-- **Dupliquer un tableau** : la vue de départ, la taille du canevas et la couverture suivent. Réessayer après une coupure ne fait plus deux copies, ni deux versions.
-- **SVG** : mots mis en forme dans les formes, espaces, transparences et adresses des cellules.
-- **PowerPoint modifiable et Visio** : textes centrés dans leur forme ; branches des cartes mentales dans Visio.
-- **Images reçues** : une photo incomplète est refusée au lieu d’être posée à moitié. Dessins SVG en em, en rem ou avec d’anciens accents. Image copiée depuis un document.
-- **PDF reçus** : réponses des formulaires visibles, pages numérisées à 600 points par pouce.
-- **CSV et Excel** : « 2,5 » reste entier dans un fichier à points-virgules ; une petite feuille s’importe à côté d’une longue.
-- **Coupures** : le choix de collage et la fenêtre d’import Word restent ouverts ; un recadrage dont la réponse s’est perdue peut s’annuler. L’export et l’import JSON laissent le temps à une liaison lente.
-- **Objet verrouillé par quelqu’un** : l’adresse que vous tapiez dans ses propriétés vous est rendue.
-- **Ctrl+P** : le tableau garde ses proportions, sans l’interface.
-
-**Données et copies**
-
-- **Données absentes de Docker ou du cluster** : le script le dit au lieu de partir en silence d’une base vide.
-- **Docker réglé sur un autre contexte** : le script Windows s’arrête sans rien toucher à l’autre Canevif, et dit comment revenir au bon.
-- **Disque plein pendant une copie** : plus d’archive incomplète qui ressemble à une bonne.
-- **Clé des liens visiteurs** : copiée même si le conteneur de Canevif a été supprimé.
-- **Guide de restauration** : commandes corrigées pour Kubernetes et OpenShift, à un ou plusieurs pods.
-
-**Installations et mises à jour bloquées**
-
-- **Windows** : la mise à jour passe même si l’image d’avant a été effacée de Docker. Un port déjà pris est annoncé avant tout changement. Une première installation coupée se reprend ; si sa base est inutilisable, le script dit comment la refaire.
-- **Ligne à coller** : elle réemploie le dossier déjà téléchargé, ne laisse plus de dossier incomplet et s’arrête si le réseau se fige. Elle accepte un proxy avec mot de passe.
-- **Kubernetes** : Canevif démarre même si le DNS extérieur ne répond pas.
-- **Certificat de la base** fabriqué un jour où l’horloge avançait : il se refait seul avec Compose et sous Windows.
-
-**Commentaires, partage et recherche**
-
-- **« Partager mon curseur »** décoché le reste, après un rechargement et dans tous vos onglets du même navigateur.
-- **Long fil** : la réponse d’une autre personne ne vous ramène plus en bas. Les réponses ont le même ordre pour tous, et « Non lu » suit entre vos onglets.
-- **Fil résolu** : une réponse écrite après sa résolution s’y signale « Non lu ».
-- **Mentionner souvent la même personne** : au-delà de dix fois en dix minutes, le commentaire part quand même, sans nouvel avis pour elle.
-- **« Activité »** reste dépliée quand elle s’actualise.
-- **Suivre au doigt** : toucher un avatar ouvre son menu, la vue ne saute plus. « Rassembler » marche juste après « Demander à être suivi ».
-- **Recherche** : « l'école » trouve « l’école », « coeur » trouve « cœur », et les espaces insécables ne gênent plus. Les descriptions, étiquettes et libellés de branche se trouvent dans tous les modes.
-- **« Tout afficher »** montre un contenu très étendu et les étapes masquées. **100 %** garde le centre de votre vue. `Ctrl` et la molette sur une barre agrandissent le tableau, pas la page.
-- **Onglet du navigateur** : il porte le nom du tableau ou de la page.
-- **Lien d’invitation** : l’ouvrir vous-même pour l’essayer ne le détruit plus, si le tableau est à vous ou si vous administrez l’espace.
-- **Espace ou salon** : réessayer après une réponse perdue n’en crée plus un second.
-- **Créer un compte** : l’adresse déjà tapée reste. Le menu d’un tableau défile dans une fenêtre basse.
-
-**Présenter, voter et animer**
-
-- **Présentation** : une coupure brève ne l’arrête plus pour tout le monde, la place attend trente secondes. Échap ferme d’abord les notes. Sa fin se dit aux membres, et chacun retrouve sa vue d’avant. Qui ne l’a pas rejointe range et supprime de nouveau dans les zones. La bande d’un vote ne cache plus le titre présenté.
-- **Vote** : une voix posée sur un objet masqué ensuite se reprend. Un texte privé à reprendre ne cache plus le vote suivant. Le réglage en cours reste si le rôle d’animation est retiré. Le texte d’une étape masquée ou d’une copie liée n’apparaît jamais dans les résultats, même une fois l’objet supprimé.
-- **Activités** : les choix d’un sondage à plusieurs réponses se lisent, et les longues réponses posées en grille ne sont plus coupées.
-- **Minuteur** : il continue pendant une coupure, et changer le son n’efface plus « Temps écoulé ».
-- **Mode privé** : un collage trop long dit ce qui a été coupé. Supprimer une note depuis un autre onglet, ou révéler pendant une saisie, rend le texte commencé. Un tracé interrompu par un droit retiré se dit.
-- **Liens visiteurs** : prolonger un lien prolonge les visites ouvertes, sept jours au plus après sa création. Une visite fermée dit pourquoi. Le minuteur ne passe plus sous la bande du vote.
-- **`H` maintenu** donne le laser même depuis un bouton de la barre.
-
-### Amélioré
-
-- **Place sur le disque** : sous Windows avec Docker, l’image d’une version qui ne sert plus au retour part à la mise à jour suivante.
-- **Plusieurs pods** : ils se répartissent sur des nœuds différents quand c’est possible, même sans étiquette de zone.
-- **Messages** : adresse réseau impossible, clé d’IA vide, volume manquant, pod sans place et certificat expiré sont nommés.
-- **Pour qui anime** : `Ctrl+Maj+clic` sur un objet verrouillé permet de le déplacer, et `Ctrl+X` le coupe. Les autres restent devant le verrou.
-- **Post-it dessiné** : sa barre ouvre le croquis, avec le crayon et la gomme.
-- **Plan de présentation** : une étape se glisse à la souris par toute sa ligne ou sa tuile.
-
-### Changé
-
-- **Activité ouverte** : un bandeau « Répondre » l’annonce à chacun.
-- **Mode privé** : « Tout révéler » devient « Terminer », à droite, comme pour un vote. Qui le lance en lit aussi l’explication.
-- **Vote** : les types d’objets se choisissent aussi pour une sélection ou une partie du tableau. Supprimer un vote demande une confirmation claire.
-- **Présentation** : le plein écran revient dans la barre.
-
-## 1.0.4 · 28 décembre 2026
-
-**À savoir avant de mettre à jour** : en HTTPS, chacun se reconnecte une fois. À plusieurs pods, cela peut arriver deux fois pendant la mise à jour, le temps que le dernier pod soit remplacé, et une connexion par l’organisation commencée à ce moment peut être à refaire. Ce que vous avez fait pendant l’arrêt s’enregistre après votre reconnexion.
-
-### Corrigé
-
-- **`Suppr` et `Retour arrière`** n’effacent un objet que depuis le tableau, jamais depuis un bouton, un volet, un menu ou un champ. Même règle pour `Ctrl+X` et `Ctrl+D`, et pour les visiteurs.
-- **Cellules choisies** : `Suppr` les vide, au lieu de supprimer tout le tableau après le menu d’une cellule.
-- **Hauteur dans les Propriétés** : la corriger ne supprime plus le post-it.
-- **Fenêtres** : Échap, la croix ou un clic à côté ne jettent plus une longue saisie ; la page demande d’abord. Un clic à côté ne jette plus non plus un nom commencé.
-- **Texte rendu** : si une autre personne supprime l’objet, retire votre accès ou lance un mode privé pendant que vous écrivez, votre texte revient dans « Texte non ajouté ». De même si le serveur le refuse après coup ou si la session se termine.
-- **Propriétés et description du tableau** : elles n’écrasent plus ce qu’une autre personne vient d’écrire.
-- **Commentaires** : la suite se tape sans attendre la réponse du serveur, et une réponse revient si son fil est supprimé.
-- **Archiver pendant un mode privé** : la fenêtre dit combien d’objets privés seront perdus et le fait confirmer.
-- **Photos** : ajoutées pendant que vous écrivez, présentez ou perdez la liaison, elles se posent ensuite. Si votre droit de modifier est retiré, la page le dit.
-- **Recadrage** : il reste ouvert si quelqu’un déplace l’image, et dit pourquoi il se ferme.
-- **Export JSON** : plus léger, donc moins souvent refusé à l’import. Il prévient s’il dépasse 15 Mo et compte les fichiers qu’il n’emporte pas.
-- **Tableaux** : dates triées dans le temps, « 1 200 » compté dans les sommes, année « 27 » lue 2027. Cocher n’efface plus un texte.
-- **Import Excel et CSV** : codes postaux, téléphones et pourcentages comme dans le classeur. Lignes, colonnes, feuilles, diapositives et objets masqués : laissés de côté et comptés.
-- **Cellule avec un mot en gras** : s’écrit, se fusionne, se double et se supprime comme les autres, et garde son gras.
-- **Plusieurs cellules** : `Ctrl+C`, `Ctrl+X` et `Ctrl+V` y marchent. Une plage d’Excel avec un guillemet n’est plus refusée. Un collage trop long dit ce qui a été coupé.
-- **Écrire aussitôt après un double-clic dans une grille** : les premières lettres ne se perdent plus.
-- **Zones** : `Ctrl+X` coupe un planificateur ; un texte s’y agrandit, une icône y change de couleur ; ce qu’on aligne ou relie hors d’une zone ne part plus avec elle.
-- **Dessin** : un long trait ne s’arrête plus en route. Une flèche tenue s’annule d’un coup.
-- **Mode privé** : une série de cent post-it s’enregistre en quelques secondes et ne se perd plus à la révélation.
-- **Après une coupure** : supprimer un objet n’efface plus ce qu’une autre personne y a écrit ou verrouillé entre-temps. Il reste, et la page le dit. Même règle pour les visiteurs.
-- **Écrire à deux dans le même post-it juste après l’avoir déplacé** : vos deux textes sont réunis, au lieu d’un brouillon refusé.
-- **`Ctrl+Z` plusieurs fois de suite, pendant un enregistrement** : les derniers gestes s’annulent dans l’ordre, sans en oublier un.
-- **Liaison coupée ou droit retiré au milieu d’un mot** : le mot entier s’enregistre au retour, ou vous revient.
-- **Page rechargée au moment où un texte est refusé** : le texte ne disparaît plus avec elle.
-- **« Texte non ajouté »** : cette fenêtre attend que vous ayez fini votre phrase avant de s’ouvrir.
-- **Annuler, rétablir, ou supprimer une ligne de tableau avec son contenu** : ce qu’une autre personne vient d’y changer reste aussi.
-- **Connexion renouvelée pendant que vous remplissez les Propriétés** : le brouillon d’une grille ou d’une description d’image reste sous vos yeux.
-- **Page fermée avec des modifications en attente** : un autre de vos onglets sur ce tableau les enregistre aussitôt, sans passer sur un travail plus récent.
-- **Droit de modifier retiré pendant l’envoi** : toute modification perdue se dit, même un simple déplacement.
-- **Grandes sélections** : déplacer 1 000 objets s’enregistre en 3 secondes environ, au lieu de 15. Au-delà de 600 objets avec une zone, la page dit pourquoi rien ne bouge.
-- **`Tab` sans liaison** : il ouvre le post-it suivant, comme en ligne.
-
-### Changé
-
-- **Rechercher** : `Suppr` n’efface plus l’objet depuis un résultat. Revenez d’abord au tableau, d’un clic ou avec `Alt+=`.
-
-### Amélioré
-
-**Comptes et connexions**
-
-- **Mon compte** montre l’identité d’organisation associée et permet de la retirer. Une association récente se signale sur l’accueil. Changer de mot de passe propose aussi ce retrait, coché d’avance.
-- **Connexion** : plusieurs personnes d’une même salle entrent ensemble, y compris par un lien protégé par une phrase. Un appareil déjà utilisé garde sa propre part d’essais.
-
-### Exploiter
-
-- **Mot de passe provisoire** (`manage-accounts.mjs password`) : il retire aussi l’identité associée. `--keep-identity` la garde.
-- **Nouvelles commandes** `identity` et `address` : voir ou retirer une identité associée, lister et libérer une adresse que rien ne prouve. [Guide](docs/operations/sso-installation.md).
-- **Annuaire Microsoft Entra** : une suspension envoyée en texte est acceptée.
-- **Restauration** : les sessions, liens de visite, intégrations, jetons, invitations et accès général par lien de la sauvegarde sont fermés, même en changeant seulement de machine. La commande l’annonce, puis les compte. Recréer les liens utiles.
-- **Plusieurs pods** : sur une machine très chargée, les pages reviennent plus vite quand un pod est remplacé.
-- **API par jeton et participation aux activités** : chaque réseau a sa propre part de demandes.
-- **Installation sous Windows** : le mot de passe d’un proxy ne s’affiche plus dans la fenêtre.
-
-## 1.0.3 · 28 décembre 2026
-
-Corrections de la 1.0.2. **Mise à jour conseillée à tous** : un croquis ou un texte de cellule ne se perd plus. PostgreSQL ne change pas.
-
-### Corrigé
-
-**Dessins et textes perdus**
-
-- **Croquis de post-it** : si une manche privée commence, vos traits deviennent des dessins privés. Si la liaison tombe, ou si le post-it change, même à l’instant où votre doigt se lève, la page les garde et propose **Poser mon dessin**. Quitter le tableau avec un croquis ouvert prévient d’abord.
-- **Tableau de cellules** : plusieurs cellules refusées à la suite reviennent toutes, dans une fenêtre à copier.
-- **Dessin privé pas encore enregistré** à la fin de la manche : la page vous le rend.
-- **Annuler et rétablir à plusieurs** : ce qu’une autre personne a changé depuis reste, même après une coupure, et la page le dit.
-- **Cellules écrites hors ligne, puis page fermée** : si elles sont refusées au retour, leur texte revient à copier.
-- **Fin du mode privé pendant que vous écrivez ou dessinez** : la phrase entière, l’objet en cours, une image ou un CSV encore en chargement vous reviennent, au lieu de partir sur le tableau.
-- **Commentaire, note ou champ fermé par quelqu’un d’autre** pendant que vous écrivez, par exemple par « Faire suivre » : la suite de votre frappe n’agit plus sur le tableau. La fin d’un commentaire rejoint son brouillon.
-- **« Texte non ajouté »** : cette fenêtre ne se ferme plus que par un bouton, pas par Échap ni par un clic à côté.
-- **Droit de modifier retiré pendant une coupure** : la page dit aussi que des dessins ou des images n’ont pas été enregistrés.
-- **Date d’une carte tapée au clavier** : elle s’enregistre entière, en sortant du champ ou avec Entrée. Avant, l’an 2 ou une date vide partait pour tout le monde.
-- **Fond d’un texte** : gardé en copiant le texte et en dupliquant le tableau. L’archive JSON ne le contient pas encore.
-- **Note ouverte pendant un enregistrement** : l’espace du début n’est plus avalée.
-
-**Mode privé sans auteurs**
-
-- Un texte ou un croquis repris au début de la manche prend un papier, une encre et une épaisseur ordinaires, pour ne pas désigner son auteur.
-
-**Gestes**
-
-- **Rétablir** : une copie dont on a changé le type revient dans ce type. Le raccourci marche aussi dans une cellule où rien n’est écrit.
-- **Tout annuler, puis tout rétablir** : après une copie mise en forme, le texte d’un post-it ne manque plus. Un nœud de carte mentale et un tableau rangé dans une cellule retrouvent leur taille.
-- **Outil glissé depuis la barre** : il pose toujours son objet, même si le tableau reprend le curseur pendant le geste.
-- **Molette** : elle avance aussi sur la ligne entre deux rangées d’un tableau de cellules.
-- **Texte écrit par quelqu’un d’autre** : il ne disparaît plus un instant quand il s’enregistre.
-- **Neige** qui n’a pas pu se charger : redemandée d’elle-même.
-
-### Amélioré
-
-- **Serveur** : une page qui ne lit plus ses réponses ne garde plus de mémoire.
-- **Page qui n’a pas pu s’ouvrir** : elle s’ouvre seule dès que le serveur répond, à la même adresse.
-- **Mots** : « post-it » partout en français, « sticky note » partout en anglais.
-- **Lecteur d’écran** : « Objet relié créé » est aussi dit à un visiteur.
-- **En anglais**, « Étape masquée » est traduit sur la petite image d’un tableau.
-
-## 1.0.2 · 27 décembre 2026
-
-Corrections de la 1.0.1. **Mise à jour conseillée à tous** : elle évite plusieurs pertes de texte et resserre la sécurité. PostgreSQL ne change pas.
-
-### Corrigé
-
-**Textes et gestes perdus**
-
-- **Visiteur** : ce qu’il tape pendant une coupure n’est plus perdu. Une liaison lente ne le met plus dehors avec « Ce lien a expiré ».
-- **Mode privé** : un texte refusé par la manche revient à son auteur, même si quelqu’un a supprimé la note entre-temps. L’étiquette d’une liaison qu’il écrivait au lancement lui revient aussi.
-- **Coupure pendant un geste** : un objet déplacé, une zone étirée ou une flèche en cours restent où vous les avez lâchés, et s’enregistrent au retour.
-- **Vote arrivé après la fin** : la page le dit, au lieu de laisser croire qu’il a compté.
-
-**Écrire à la suite avec Tab**
-
-- Visiteur, dans une zone en grille : `Tab` ouvre le post-it suivant, au lieu de perdre ce qui est tapé.
-- Dans un modèle, `Tab` passe au post-it vide suivant. Dans une zone pleine, la note suivante se pose dessous, sans en sortir.
-
-**Annuler et rétablir**
-
-- Une forme écrite, annulée puis rétablie, retrouve son texte.
-- Un objet supprimé puis remis garde ses étapes d’avant : place, taille, mise en forme.
-- La copie d’un tableau de cellules s’annule de nouveau après avoir été modifiée.
-- Le choix de qui peut déverrouiller n’est plus perdu si l’on quitte l’objet aussitôt.
-
-**Ouvrir Canevif**
-
-- Si le serveur manque ou tarde, la page l’attend, au lieu de montrer la connexion ou de rester blanche.
-- Une session fermée ailleurs ramène à la connexion.
-- Une invitation déjà acceptée ramène où elle menait. Un espace complet le dit avant l’envoi de l’invitation.
-
-**Sécurité**
-
-- Un droit retiré pendant la préparation d’une réponse est vérifié de nouveau avant l’envoi.
-- Le serveur referme ses fichiers dès qu’un envoi s’interrompt.
-
-### Amélioré
-
-- **Neige** : elle se pose sur le bord haut des post-it. Toujours éteinte par défaut, et pour soi seul.
-- **Modèles** : ce que l’on ajoute se pose devant, et les textes se lisent sur le fond « Nuit ». Les tableaux déjà créés ne changent pas.
-- **Fichiers** : un CSV d’Excel s’importe avec ses accents ; une zone colorée s’exporte en PowerPoint modifiable.
-- **Textes de l’écran** : « Post-it » partout, petits textes gris plus lisibles.
-- **Recherche** : « coeur » trouve « cœur », et l’inverse.
-- **Textes très longs et contours en tirets** : affichés plus vite.
-- **Accueil et administration** : noms longs, arabes ou hébreux bien coupés, membres d’un salon comptés, panneaux ouverts à l’écran.
-
-### Exploiter
-
-- Un réglage faux au démarrage se lit en une phrase ; un interrupteur mal écrit est annoncé.
-- Le journal dit pourquoi une connexion d’entreprise est refusée, sans donnée personnelle. L’écran donne un code qui retrouve la ligne.
-- Une panne de PostgreSQL, disque plein compris, est nommée dans le journal.
-
-## 1.0.1 · 27 décembre 2026
-
-Corrections de la 1.0.0. **Mise à jour conseillée à tous** : dans la 1.0.0, un clic droit pouvait figer la page. PostgreSQL ne change pas.
-
-### Corrigé
-
-- **Page figée par un clic droit**, ou en choisissant plusieurs objets. Cela arrivait à de rares places, après un déplacement ou un dessin à un zoom autre que 100 %. Ce qui était enregistré n’était pas touché.
-- **Mode privé** : un texte écrit pendant la manche mais reçu après sa fin ne se montre plus à tout le monde. Il revient à son auteur, qui choisit de le montrer ou non.
-- **Texte refusé en mode privé** : il n’est plus renvoyé tout seul après la fin, et le corriger n’affiche plus « modifiée par quelqu’un d’autre » à tort.
-- **Objet lâché ou texte écrit par une autre personne** : il ne repasse plus un instant par son ancienne place ou son ancien contenu quand le réseau ou le serveur est lent.
-- **Serveur figé quelques secondes** : les personnes actives ne sont plus déconnectées à son réveil.
-- **Stockage du navigateur bloqué** : vos modifications partent quand même après trois secondes, avec un avertissement.
-
-### Amélioré
-
-- **Neige** : de vrais flocons, qui tombent dans le tableau et le suivent quand on se déplace. Elle reste éteinte par défaut, et pour soi seul.
-
-### Exploiter
-
-- L’effacement des volumes de l’ancien nom vérifie mieux qu’ils sont bien ceux de Canevif, et que les clés ont été copiées.
-- `jose`, la bibliothèque de connexion d’entreprise, passe à la version 6.3.1.
-
-## 1.0.0 · 26 décembre 2026
-
-Première version numérotée.
-
-### Utiliser
-
-- Un tableau sans bord : post-it, texte, formes, flèches, dessin, images, icônes, zones, tableaux, cartes mentales et 28 modèles.
-- À plusieurs : curseurs et frappe en direct, suivi d’une personne, commentaires, mentions et réactions.
-- Ateliers : minuteur, votes, mode privé, sondages et quiz, présentation commune.
-- Partage par personne, par lien, ou avec des visiteurs sans compte.
-- Imports PDF, Excel, CSV, Word, PowerPoint, Visio, Draw.io et Mermaid. Exports PNG, PDF, SVG, PowerPoint, CSV et JSON.
-- Interface en français et en anglais, utilisable au clavier et sur téléphone.
-
-### Exploiter
-
-- **Une seule ligne à coller sous Windows**, pour installer ou mettre à jour, avec Docker ou Kubernetes. Sinon, Docker Compose, ou Kustomize sur Kubernetes et OpenShift.
-- **`-MettreAJour` suit les versions numérotées**, publiées et contrôlées. Celui d’une version d’avant ne voit pas la 1.0.0 : prendre la ligne à coller.
-- PostgreSQL 16.16 est la seule base. Un ou plusieurs pods.
-- **Un processeur x86-64-v3, avec AVX2, est nécessaire** : les scripts Windows le vérifient avant d’arrêter la version en place. [Le vérifier ailleurs](docs/operations/postgresql.md#processeur-nécessaire).
+- **[Fixed weaknesses, in plain words](docs/security/corrigees.md)**: what 1.0.7 allowed.
+
+## 1.0.8 · 30 December 2026
+
+**In short**
+
+- **Gestures closer to the ones you know**: right-click, text, tags, planner, tooltips.
+- **“Editable PowerPoint”** keeps images, icons, lines and connectors.
+- **Texts and undo**: a label typed during an outage comes back to its author; clearing a sticky note can always be undone.
+
+**Good to know before updating**: the database does not change.
+
+### New
+
+- **Images, icons and connectors in “Editable PowerPoint”**: an image stays an image, with its caption; a straight or elbow connector stays attached to its objects. A curve keeps its drawing. A mind map, a group or a sticky note with a drawing still causes the export to be refused.
+- **Place an object with the keyboard**: the chosen tool, for example an area, a shape or a table, is placed with `Enter` in the middle of the view.
+- **“Title and columns”**, in a planner’s toolbar: the panel with all its names.
+
+### Changed
+
+- **Planner**: placing it no longer opens any panel.
+- **Text tool (`T`)**: it places a paragraph at the same size as the panel and as `Ctrl` + `Alt` + `T`. Before, the text was half the size.
+- **Text panel with the keyboard**: `T` then `Enter` places a paragraph, like a click. The title is one arrow key away.
+- **Tag on a sticky note**: on its own, it takes the width of its name instead of the whole note, in exports too.
+- **Right-click**: no row is outlined in advance any more. With the keyboard, nothing changes.
+- **Duplicate (`Ctrl` + `D`)**: the copy no longer lands on a neighboring object. It goes a little further to the right, or below.
+- **Pasted text**: it has the size of a paragraph from the panel. Texts already placed do not change.
+- **Voting session**: the invitation says who is starting it, when you already see that person among those present.
+- **Connection point**: a click creates the next object and places the cursor in it right away.
+
+### Fixed
+
+- **“Properties” panel**: it no longer covers the selected object. The view slides just as far as needed, and returns when the panel closes.
+- **Paragraph added from the panel**: it is no longer written over the neighboring title.
+- **Tooltips**: shown in full under the top bar; in a narrow window, they no longer cover the neighboring tools.
+- **Empty board opened by several people**: someone’s first sticky note no longer moves the others’ view when they can already see it.
+- **Present**: a message shown just before no longer stays on the first step.
+- **Line or connector added with the keyboard**: it no longer sticks to the previous line.
+- **“Clear content” on a sticky note**: clearing, changing a style, then undoing both does bring the text back. Before, the second undo was refused.
+- **Private mode**: strengthened checks ([what 1.0.7 allowed](docs/security/corrigees.md#fixed-by-108)).
+- **Linking your organization identity**: when it is refused, the page finally says why, and whom to ask for authorization or reactivation.
+- **Changing accounts during administration**: the home page always opens on “Home”.
+- **Screen reader**: the description requested right after a move is no longer replaced by the move.
+- **Templates**: strengthened checks ([what 1.0.7 allowed](docs/security/corrigees.md#fixed-by-108)); a workspace’s administration can remove a suspended template, without seeing what it contains.
+- **Label of a mind map connection**: typed when the network connection drops, it comes back to its author instead of being lost.
+
+### Documentation
+
+- **[Fixed weaknesses, in plain words](docs/security/corrigees.md)**: what versions 1.0.5 and 1.0.6 allowed, who could take advantage of it, and what to check on your side.
+
+## 1.0.7 · 30 December 2026
+
+**In short**
+
+- **Two people writing in the same text or the same cell**: the two texts are merged, and each keeps its style.
+- **Copy up to 600 objects**, even with a grid, a table or formatted words, with a single undo.
+- **“Editable PowerPoint”**: tables become real tables.
+- **A workspace’s log**: a restriction lifted on a board has its own row, with the before and the after.
+
+**Good to know before updating**: the database does not change, and since 1.0.4 nobody has to sign in again. Rolling back to 1.0.6 remains possible.
+
+### New
+
+- **Tables in “Editable PowerPoint”**: a table becomes a real PowerPoint table, with its colors, merged cells, formatted words and links. Hidden rows and columns are not in it. An image, an icon or a connector in the area still causes the export to be refused.
+- **“Actions” window**: “dynamic table”, “planner” and “emoji” are in it, and many other everyday words lead there: drawing, poll, print, calendar, background, “follow me”.
+- **Copy up to 600 objects with a grid, a table or formatting**: duplicate or paste, with a single undo. Beyond 200 objects, the copy can include up to 60 areas, tables, cards, images and other special objects. Cutting keeps its limits.
+- **A workspace’s log: “Restriction lifted on a board”**, with the level before and the level after. If the board then leaves the workspace, the row for its departure repeats it, with the date and the person. On a board you cannot open, a level set by automatic analysis is not named.
+- **“Group” on right-click**: offered for up to 600 objects, like the shortcut.
+- **Move a board to another workspace**: if your workspace retains it, the window says so from the start, without waiting for the confirmation.
+- **A workspace’s log, member rules**: each changed rule has its row, with its direction: invitations by editors, room creation.
+
+### Changed
+
+- **Undo a copy of several objects**: if someone has changed one of them since, it stays with whatever depends on it, and the others go. Before, the whole step was lost.
+- **CSV file of the log**: a last column, `board_withheld`, marks the rows whose board is withheld from you, as on screen. With classification details, three columns say what was lifted, when and by whom.
+
+### Fixed
+
+- **Two people writing in a formatted text**: the two texts are merged, with their styles, as for plain text. If you both rewrite the same word, yours stays displayed, ready to copy.
+- **Two people writing in the same cell**: the two additions are merged. A date, a number or a choice is never mixed.
+- **Copy of a table, deleted then restored**: the duplication can still be undone.
+- **Dynamic table that asks “What do you want to track here?”**: a double-click followed by typing no longer changes tools.
+- **Session ended while writing in a cell**: the text was lost. It now waits on the sign-in screen.
+- **Date in a dynamic table with a formatted word in it**: it is displayed like the other dates.
+- **Tags and board names in Arabic or Hebrew, SVG export**: punctuation is in the right place.
+- **Comments**: editing, moving, resolving or deleting is refused if another account has signed in in the same browser.
+- **Invitation links copied by hand**: closing the window no longer asks anything. Once the links are ready, the keyboard is always on “Copy link”.
+- **Restoring removed content**: 180 objects come back three times faster, and the others wait less.
+- **Large gestures and grouping of sticky notes**: the service responds better when several people do them at the same time.
+- **Hidden steps, automatic classification**: several strengthened checks. [What 1.0.6 allowed](docs/security/corrigees.md#fixed-by-107).
+- **Board files**: when someone adds or changes a file, your buttons no longer move under the mouse.
+- **Windows**: if the window was closed during a copy, the next launch cleans up the container left behind.
+
+## 1.0.6 · 29 December 2026
+
+**In short**
+
+- **One large gesture no longer makes the others wait**: a large copy, an archived board reopened, content placed, a comment followed by a whole room.
+- **Many visitors at once**: their gestures are saved much faster.
+- **Kubernetes with a single pod**: a request sent during a restart no longer stays unanswered for up to two minutes.
+- **Everyone can invite and create rooms**: an editor invites people to their board, any member creates a room, **as soon as you update**. To reserve these permissions for administration: “Workspace administration”, “Sharing and visitors”, “What members can do”.
+- **Move a board to another workspace**: a preview first says who gains and who loses access.
+- **Texts**: Arabic and Hebrew are read and written in the right direction, and a text in progress is less easily lost.
+
+**Good to know before updating**: on Kubernetes with a single pod, each restart causes an interruption about three seconds longer. The first update from 1.0.5 can still leave a request unanswered: it is the old version that is stopping. A step is added to the database while the service runs; rolling back to 1.0.5 remains possible, and the new settings are found again at the next update.
+
+**To do before updating, if AI is configured with `CANEVIF_AI_PERSONAL_BOARDS=0`**: name the allowed workspaces in `CANEVIF_AI_SPACES`. Without this list, AI is turned off in all workspaces, and Canevif says so at startup. Before, anyone could turn it back on by creating their own workspace. [AI settings](docs/operations/ia-installation.md#limits).
+
+### New
+
+- **Invite as an editor**, with your own permission at most. Your links close as soon as you lose that permission; the owner sees who created each one, and can forbid it in the board settings.
+- **Create a room without administering the workspace**, up to five a day. Whoever creates a room becomes its editor, administration included.
+- **Move a board to a room in another of your workspaces.** Permissions from the old workspace, invitations, the visitor link and embeds stop.
+- **Show facilitators to view-only visitors**: a board setting, off at first. Visitors see the facilitators’ names, and only theirs, and can follow their view.
+- **Following threads**: whoever opens a comment thread follows it automatically and can stop.
+- **Dynamic table, columns**: new types Number, Paragraph, Multiple choice and Web address. Changing the type does not change any value.
+- **Dynamic table, choices**: a column’s choices can be added, renamed, colored, reordered and deleted. A choice still in use says in which rows.
+- **Dynamic table, views**: several “Table” and “Columns” views, each with its own grouping, sorting, filters and hidden columns.
+- **Words in a cell**: bold, italic, code, color and link on the selected words; “*” then a space starts a list.
+- **Arabic and Hebrew**: texts are read, written and exported from right to left, whether or not they are mixed with Latin words and digits.
+- **Room**: “Archived” shows the boards you archived from this room and restores them. Its tile has the … menu of its page.
+- **Home page search**: results can be narrowed to a workspace or an owner. Changing workspace keeps the search.
+- **Workspace name**: it can be changed in “Workspace administration”, “Overview”.
+- **Invite to a workspace**: several addresses at once, one link for each, to copy all together or send from your email app.
+- **View-only visitor**: “Request to edit”, at the top of the board, notifies the owner.
+
+### Changed
+
+- **Hidden steps of the outline**: they stay hidden in a copy, a JSON archive or a reopened version. People who cannot reveal them receive the archive without them; the window says so beforehand, and an archive of several boards says how many are missing.
+- **Private mode**: no reactions during a round; in it, a visitor can reread the totals of a finished voting session.
+- **Privacy and accounts of a workspace**: several strengthened checks, including for linking an organization identity. [What 1.0.5 allowed](docs/security/corrigees.md#fixed-by-106).
+
+### Fixed
+
+- **Sticky note written offline before a missed anonymous round**: it comes back to its author instead of appearing under their name.
+- **Dynamic table**: dates follow the person’s language, in added views too.
+- **Formatted words in a table**: they also show on the whiteboard and in images, PDF, SVG and image PowerPoint, and no longer only in the properties.
+- **Workshop with about a hundred visitors**: when everyone is writing, a gesture is most often saved in less than a second, instead of five.
+- **Comments followed by many people**: a burst of comments no longer blocks the service.
+- **Duplicating a board with more than 10,000 objects, or with a video**, and **reopening a large archived board**: the others keep working in the meantime.
+- **Placing or removing library content, arranging sticky notes in a grid, adding a board to favorites**: the rest of the service responds during the gesture.
+- **Page left without a response**: after five seconds of silence, a read, or the creation of a board or a comment, is sent again on its own, without a duplicate.
+- **Kubernetes with a single pod**: when shut down, Canevif immediately refuses new requests for three seconds, until Kubernetes stops sending it any.
+- **Text made bold without a connection**: it no longer prevents writing elsewhere and is sent on its own when the connection returns. If refused, it comes back to you.
+- **Caption, label or link refused**: your text comes back in “Text not added”.
+- **Board protected by your organization**: a text in progress when your identity has to be verified again waits in the tab, without being displayed, then comes back to you.
+- **Text longer than its object**: the line you are writing on stays visible.
+- **Text closed empty, or cleared**: it no longer stays on the board. “Undo” brings back one that had text.
+- **Bold, italic or color on several texts**: words that are already formatted follow.
+- **“Apply style”**: the font, underline and strikethrough follow too.
+- **Lines pasted in private mode**: each becomes a private sticky note.
+- **Editable PowerPoint**: objects’ tags and links follow.
+- **Safari and Japanese keyboard**: confirming a word no longer closes the field.
+- **Log**: downloading a board’s file, alone, in a batch or as editable PowerPoint, leaves one row per person, board and day.
+- **Visitor link with a passphrase**: a whole room gets in with the right passphrase. Only wrong passphrases count.
+- **Signing out**: this browser forgets your recent boards, your last views and what you have read. Work not yet sent waits for you, encrypted.
+- **Frozen board**: a video’s subtitles can no longer be removed or replaced.
+- **Exports by area and of a selected part**: they stop at the limits of the canvas.
+- **Hidden steps**: an export as image, PDF, PowerPoint or CSV contains their content only for those who can reveal them. The others get a “Hidden step” frame; a JSON export leaves without them. The export window says so beforehand.
+- **Boards embedded in a site**: many readers at once no longer slow Canevif down.
+- **Large boards**: opening them with several people, saving a version of them or exporting them as editable PowerPoint no longer makes the others wait.
+- **First installation**: importing or duplicating a large board takes a few seconds, instead of twenty or more.
+- **Invitations**: a person removed from a workspace can no longer come back with someone else’s invitation, kept from when they administered it. After a manual single sign-on, you return to your invitation. A message tells you that your own link, tried out, remains valid.
+- **Read tokens without HTTPS**: the window says what is missing and with which settings.
+- **Server out of space**: the page says so, instead of an error with no cause.
+- **Operations**: a wrong setting is reported in French at startup; an expired directory token and lost group calls are written to the log, with what to do.
+- **Windows, Kubernetes**: an update deletes the image of the version that is no longer used for rollback, and only that one.
+- **Documents attached to the ZIP**: no more broken links.
+- **Guide for several pods**: what to do when the PostgreSQL node is lost.
+- **Planner**: its panel sets the title, names, order and addition of columns. It opens when the planner is placed, except on a small screen.
+- **More than 200 selected objects**: copying, cutting and duplicating go up to 2,000 simple objects, with a single undo. With a grid, a table, a sketch or a formatted text, the limit remains 200.
+- **Group and ungroup**: up to 600 objects in a single gesture, instead of 200. A group made at the same moment by another person is no longer replaced: Canevif tells you.
+- **Mind maps**: a node follows the size of its text and pushes its neighbors away; locking a card locks its collapsed branch; two additions at the same instant no longer overlap.
+- **Areas**: “Area only” accepts a locked object; several sticky notes go into a grid together; an area placed inside another is added to the outline, under the one that holds it.
+- **Arrow whose object leaves with its area**: it stays where you saw it, and undoing brings it back.
+- **Search**: “Select all” opens collapsed branches, “next” continues after a deletion, and a table shows the cell that was found.
+- **While typing**: the middle button moves the view without closing the text, and the toolbar no longer covers the field.
+- **Undo on an imported text**: it gets its height back.
+- **End of an arrow attached to a table**: dragging it moves the arrow, and no longer changes the size of the table.
+- **Fast double-click at the edge of a table**: the cell opens.
+- **“End visit”** applies to all the link’s tabs, and is always shown as a departure.
+- **Text in progress when the session ends**: it waits for your return in the tab.
+- **“Back” on the home page** returns to the previous page instead of leaving Canevif, and the list returns to its scroll position when you come back from a board.
+- **“Try again” after a refused star** repeats the gesture.
+- **Visitor link opened with an account without access**: your name is already filled in, and the page no longer sends you to “Board not found”. “Back” no longer announces an expired link.
+- **Account deactivated in a workspace**: the page for a board that cannot be found says so and lets you request your reactivation.
+- **Writing at the edge of the screen or under a panel**: the view slides to show what you type.
+- **Searching in private mode** also finds your own objects.
+- **Changing your name during a presentation**: the others see the new one right away.
+- **Resolved comments**: an old thread never opened no longer appears as “Unread” after the update; a new reply does.
+- **A visitor’s comment**: if the sticky note disappears or the link is removed while they are typing, the whole sentence comes back to them, and nothing is placed on the board. Starting another comment no longer erases the first one.
+
+### Operations
+
+- **Password sign-ups**: 300 per network address in five minutes, enough to sign up a whole room. `CANEVIF_REGISTRATIONS_PER_NETWORK` changes this number.
+
+## 1.0.5 · 29 December 2026
+
+**In short**
+
+- **Your text and other people’s**: object locked, deleted or changed while you write, outage, second tab, private mode: the text comes back or is merged, instead of being lost.
+- **Undo and redo**: a gesture stopped by a lock or by another person no longer blocks the earlier ones.
+- **Arrows**: no more hooks between nearby objects; the outgoing and return arrows move apart.
+- **Tables**: typing in a new row or column, pasting a range and working as a pair without errors.
+- **Workshops**: a brief outage no longer stops the presentation; voting, timer and private mode pick up where they were.
+- **Phone and keyboard**: pinching zooms everywhere, and the keyboard stays where you were.
+- **Installation**: `-Restaurer` on Windows, an update script on Linux, and stops that say what to do.
+
+**Good to know before updating**: nobody has to sign in again since 1.0.4. A step is added to the database while the service runs, and rolling back to the previous version remains possible.
+
+### New
+
+- **Windows, restoring a copy**: `canevif.ps1 -Restaurer`, followed by the copy’s folder, brings back your accounts and boards. Today’s data is copied first. Like any restore, it closes the links and sessions of the copy.
+- **Linux, update and rollback**: a script keeps all the settings of the running Canevif, backs up the database and builds the new version before stopping the old one. Use the new line from the [guide](docs/operations/installation.md#linux-with-docker).
+- **Kubernetes on a PC**: `-Sauvegarder` copies the database on demand. The nightly backup catches up if the PC was off.
+- **Your organization’s PostgreSQL database with several pods**: a ready-made component.
+- **PDF and PowerPoint by area**: the pages really follow the order of the outline, sticky notes and texts included; areas that are not in the outline come next.
+- **CSV export**: color and size of each object, and a part of the board to frame.
+- **PowerPoint with a chart**: it can be imported. The chart is not carried over, and the preview says so.
+
+### Fixed
+
+**Write, paste and tag**
+
+- **Object locked or deleted while you write**: your text comes back to you right away, with the end of your sentence.
+- **Ctrl+Z in a text**: it undoes a word, no longer a letter. Shortcuts also work with a Russian or Greek keyboard.
+- **Typing right after Tab**: the second text is no longer lost if you finish it before the next sticky note opens.
+- **Broken words**: the text shrinks before breaking an ordinary word. Quotation marks stay with their word.
+- **Long document**: beyond a hundred paragraphs, it is pasted as several texts, and a single Ctrl+Z removes them.
+- **Lists**: an indented list can be pasted, and Backspace removes a bullet.
+- **Tags**: each has its own chip as long as there is room. Choosing a color for a known name changes it across the whole board.
+- **“Arrange in a grid”**: a row placed by hand keeps its order.
+- **Visitor pasting a text with a link**: the text is placed, without the address.
+
+**Select, move and work in several tabs**
+
+- **Same note written offline in two tabs**: both texts are kept, without a duplicate. If they cannot be merged, yours comes back in “Text not added”.
+- **Deleting an area or a table with its content**: if an object arrives in it while the question is open, nothing is deleted and the page says so.
+- **Locked planner**: a column can no longer be added to it or removed from it. The page asks you to unlock it first.
+- **Locked background**: `Shift` and dragging from a locked shape or image draws a selection frame.
+- **`Ctrl+Alt+N`, `M`, `X` and `L`** repeated place objects side by side, no longer on top of each other.
+- **Handles**: clicking a handle no longer changes the size. A small object seen from afar follows the right corner, and an object reduced to the minimum keeps its opposite edge in place.
+- **Position and size in Properties**: Enter confirms, and an impossible value brings back the real one. An object placed outside its area leaves it.
+- **Aligning areas** takes their content along, and each keeps its own.
+- **Eraser**: a selected drawing keeps all its pieces selected after a cut.
+- **Connectors**: putting an end back in the same place no longer adds a step to undo.
+- **Keyboard**: after Esc, `Alt+H` enters the selected group again.
+- **Cursor chat**: the bubble no longer hides under the toolbar.
+- **Kanban on a phone**: dates are shown in full.
+
+**Undo and redo**
+
+- **Gesture stopped by a lock**: it waits, and the older ones are undone. Once the lock is lifted, it is undone in turn.
+- **Several objects changed together, one of them deleted by someone**: the change is undone on the others.
+- **Object taken out of an area that is then locked**: it returns to its place, and the page says that it is no longer in the area.
+- **Restored object**: it returns to its rank, between what it covered and what covered it. Copies keep their order too.
+- **`Ctrl+Z`** also works from a settings slider.
+- **Single click in a selection of several objects**: it keeps only the clicked object. Dragging still takes everything.
+
+**Tables and cells**
+
+- **“+” of a row or a column**: the name is typed right away in the new cell, instead of choosing a tool.
+- **Two people in a table**: no more errors when everything is saved, and each undoes their own typing without touching the other’s cells.
+- **Column of a dynamic table**: a click on its name shows its commands. A type that its values do not allow is grayed out.
+- **Pasting cells**: the table shows all the text, and can arrive as a dynamic table. A copied column is pasted back as a column.
+- **Checkbox cleared, then text typed right away**: the text is saved.
+- **Double-click near a line**: the neighboring cell opens. The object toolbar no longer hides the column handles.
+- **Very large tables**: zooming is less jerky.
+
+**Large boards and long tasks**
+
+- **Importing, duplicating or reopening a large board**: other people no longer feel a pause in the meantime. The new board appears all at once, when complete.
+- **Copy restarted after an outage**: it returns the one already made, instead of creating a second.
+- **Batch import, keywords and transcription**: each account has its turn; a very active account no longer takes all the slots.
+- **Arrows between nearby objects**: no more hooks. The bend is placed in the middle, and two nearly aligned objects are connected by a straight line. Paths made by hand do not change.
+- **Outgoing and return arrows between two objects**: the two arrows move apart, and so do their texts.
+- **Text of an arrow**: it wraps, then shrinks, before being cut off.
+- **Several selected arrows**: style, ends and path change together.
+- **Two objects created on the same side**: the second is placed next to the first, instead of hiding it.
+- **Arrow copied on its own**: it keeps its length and its path. `Shift` also straightens a connector drawn in empty space.
+- **Connected object deleted**: the arrow stays where you saw it, and undoing reattaches it.
+- **Collapsed branches of a mind map**: they are copied, resized, searched and replaced with the map.
+- **Align and arrange**: an idea takes its branch along, and a rotated object counts as it is seen.
+- **Full area**: the next sticky note is placed entirely outside, no longer straddling the edge.
+- **Grid area**: same gray outline as other areas, unless a color is chosen.
+
+**Phone, keyboard and display**
+
+- **Pinching with two fingers** on a card, a private note, a cell, a comment or a crop zooms the board, instead of moving or changing the object. While you write, the page no longer grows.
+- **Keyboard**: after a button that turns off or disappears, you stay in the same place instead of starting again from the top of the page. In that case, `Delete` waits for your next gesture.
+- **Panels**: Comments and Multiple-choice poll take the keyboard when they are opened with it. Esc also closes the Activity log, the Chat and the Multiple-choice poll.
+- **Swiss or German keyboard**: `Ctrl+-` shrinks the page again instead of opening “Actions”.
+- **Phone in landscape**: the toolbar, the tool panels and the settings stay whole and scroll.
+- **Stylus**: it moves an object even with the palm resting, and its button opens the menu.
+- **With a finger**: the fields of windows and panels use larger text.
+- **High contrast and dark backgrounds**: colors, the selected tool and row numbers are visible.
+- **Dynamic table**: the “+” no longer passes over an open list, and the whiteboard no longer slides when you go through the columns with the keyboard.
+- **Mind map instructions**: visible on a computer.
+
+**Exports, received files and versions**
+
+- **Background of a text**: kept in the JSON export, in a saved version, in the board created from it and in what you recover from it. Versions already saved do not have it. An older version of Canevif refuses a JSON file that contains such backgrounds, without creating anything.
+- **Versions**: they keep the board’s background, and the milestones too for automatic versions.
+- **Duplicating a board**: the starting view, the canvas size and the cover follow. Trying again after an outage no longer makes two copies, or two versions.
+- **SVG**: formatted words in shapes, spaces, transparency and cell addresses.
+- **Editable PowerPoint and Visio**: texts centered in their shape; mind map branches in Visio.
+- **Received images**: an incomplete photo is refused instead of being half placed. SVG drawings in em, in rem or with old accents. Image copied from a document.
+- **Received PDFs**: form answers visible, pages scanned at 600 dots per inch.
+- **CSV and Excel**: “2,5” stays whole in a semicolon-separated file; a small sheet is imported next to a long one.
+- **Outages**: the paste choice and the Word import window stay open; a crop whose response was lost can be undone. JSON export and import leave time for a slow connection.
+- **Object locked by someone**: the address you were typing in its properties is given back to you.
+- **Ctrl+P**: the board keeps its proportions, without the interface.
+
+**Data and copies**
+
+- **Data missing from Docker or the cluster**: the script says so instead of silently starting from an empty database.
+- **Docker set to another context**: the Windows script stops without touching the other Canevif, and says how to return to the right one.
+- **Disk full during a copy**: no more incomplete archive that looks like a good one.
+- **Visitor link key**: copied even if the Canevif container has been deleted.
+- **Restore guide**: corrected commands for Kubernetes and OpenShift, with one or several pods.
+
+**Blocked installations and updates**
+
+- **Windows**: the update goes through even if the previous image was deleted from Docker. A port already in use is announced before any change. An interrupted first installation resumes; if its database is unusable, the script says how to recreate it.
+- **Line to paste**: it reuses the folder already downloaded, no longer leaves an incomplete folder and stops if the network freezes. It accepts a proxy with a password.
+- **Kubernetes**: Canevif starts even if the external DNS does not respond.
+- **Database certificate** made on a day when the clock was ahead: it is remade on its own with Compose and on Windows.
+
+**Comments, sharing and search**
+
+- **“Share my cursor”** stays off once unticked, after a reload and in all your tabs of the same browser.
+- **Long thread**: another person’s reply no longer takes you back to the bottom. Replies have the same order for everyone, and “Unread” follows across your tabs.
+- **Resolved thread**: a reply written after it was resolved is marked “Unread” there.
+- **Mentioning the same person often**: beyond ten times in ten minutes, the comment is still sent, without a new notification for them.
+- **“Activity”** stays expanded when it refreshes.
+- **Following with a finger**: touching an avatar opens its menu, and the view no longer jumps. “Summon everyone” works right after “Ask others to follow you”.
+- **Search**: « l'école » finds « l’école », « coeur » finds « cœur », and non-breaking spaces no longer get in the way. Descriptions, tags and branch labels are found in all modes.
+- **“Show everything”** shows very spread-out content and hidden steps. **100%** keeps the center of your view. `Ctrl` and the wheel over a toolbar zoom the board, not the page.
+- **Browser tab**: it has the name of the board or the page.
+- **Invitation link**: opening it yourself to try it no longer destroys it, if the board is yours or if you administer the workspace.
+- **Workspace or room**: trying again after a lost response no longer creates a second one.
+- **Creating an account**: the address already typed stays. A board’s menu scrolls in a short window.
+
+**Present, vote and facilitate**
+
+- **Presentation**: a brief outage no longer stops it for everyone; the place is held for thirty seconds. Esc closes the notes first. Members are told when it ends, and everyone returns to their earlier view. People who have not joined it can again arrange and delete in the areas. A voting session’s bar no longer hides the presented title.
+- **Voting session**: a vote placed on an object that is then hidden can be taken back. A private text to recover no longer hides the next voting session. The setup in progress stays if the facilitator role is removed. The text of a hidden step or a linked copy never appears in the results, even once the object is deleted.
+- **Activities**: the choices of a poll with several answers are readable, and long answers placed in a grid are no longer cut off.
+- **Timer**: it continues during an outage, and changing the sound no longer erases “Time’s up”.
+- **Private mode**: a paste that is too long says what was cut. Deleting a note from another tab, or revealing while someone is typing, gives back the text in progress. A drawing interrupted by a removed permission is reported.
+- **Visitor links**: extending a link extends the open visits, up to seven days after it was created. A closed visit says why. The timer no longer passes under the voting bar.
+- **`H` held down** gives the laser even from a toolbar button.
+
+### Improved
+
+- **Disk space**: on Windows with Docker, the image of a version no longer used for rollback goes at the next update.
+- **Several pods**: they spread across different nodes when possible, even without a zone label.
+- **Messages**: impossible network address, empty AI key, missing volume, pod without room and expired certificate are named.
+- **For facilitators**: `Ctrl+Shift+click` on a locked object lets you move it, and `Ctrl+X` cuts it. The others are still held by the lock.
+- **Sticky note with a drawing**: its toolbar opens the sketch, with the pencil and the eraser.
+- **Outline**: a step can be dragged with the mouse by its whole row or tile.
+
+### Changed
+
+- **Open activity**: a “Reply” banner announces it to everyone.
+- **Private mode**: “Reveal all” becomes “End”, on the right, as for a voting session. Whoever starts it also reads its explanation.
+- **Voting session**: object types can also be chosen for a selection or a part of the board. Deleting a voting session asks for a clear confirmation.
+- **Presentation**: full screen returns to the toolbar.
+
+## 1.0.4 · 28 December 2026
+
+**Good to know before updating**: over HTTPS, everyone signs in again once. With several pods, this can happen twice during the update, until the last pod is replaced, and a sign-in through the organization started at that moment may have to be done again. What you did during the downtime is saved after you sign in again.
+
+### Fixed
+
+- **`Delete` and `Backspace`** delete an object only from the board, never from a button, a panel, a menu or a field. Same rule for `Ctrl+X` and `Ctrl+D`, and for visitors.
+- **Selected cells**: `Delete` clears them, instead of deleting the whole table after a cell’s menu.
+- **Height in Properties**: correcting it no longer deletes the sticky note.
+- **Windows**: Esc, the cross or a click outside no longer discard a long entry; the page asks first. A click outside no longer discards a name in progress either.
+- **Returned text**: if another person deletes the object, removes your access or starts a private mode while you write, your text comes back in “Text not added”. The same applies if the server refuses it afterwards or if the session ends.
+- **Board properties and description**: they no longer overwrite what another person has just written.
+- **Comments**: you can keep typing without waiting for the server’s response, and a reply comes back if its thread is deleted.
+- **Archiving during a private mode**: the window says how many private objects will be lost and asks you to confirm.
+- **Photos**: added while you write, present or lose the connection, they are placed afterwards. If your permission to edit is removed, the page says so.
+- **Cropping**: it stays open if someone moves the image, and says why it closes.
+- **JSON export**: lighter, so refused less often on import. It warns if it exceeds 15 MB and counts the files it does not take along.
+- **Tables**: dates sorted by time, “1 200” counted in sums, year “27” read as 2027. Ticking no longer erases a text.
+- **Excel and CSV import**: postal codes, phone numbers and percentages as in the workbook. Hidden rows, columns, sheets, slides and objects: left out and counted.
+- **Cell with a word in bold**: can be written, merged, duplicated and deleted like the others, and keeps its bold.
+- **Several cells**: `Ctrl+C`, `Ctrl+X` and `Ctrl+V` work there. An Excel range with a quotation mark is no longer refused. A paste that is too long says what was cut.
+- **Writing right after a double-click in a grid**: the first letters are no longer lost.
+- **Areas**: `Ctrl+X` cuts a planner; a text can be enlarged there, an icon can change color there; what you align or connect outside an area no longer leaves with it.
+- **Drawing**: a long stroke no longer stops partway. A held arrow is undone in one go.
+- **Private mode**: a series of a hundred sticky notes is saved in a few seconds and is no longer lost at the reveal.
+- **After an outage**: deleting an object no longer erases what another person wrote or locked in it in the meantime. It stays, and the page says so. Same rule for visitors.
+- **Two people writing in the same sticky note right after moving it**: your two texts are merged, instead of a refused draft.
+- **`Ctrl+Z` several times in a row, during a save**: the latest gestures are undone in order, without missing one.
+- **Connection lost or permission removed in the middle of a word**: the whole word is saved when the connection returns, or comes back to you.
+- **Page reloaded at the moment a text is refused**: the text no longer disappears with it.
+- **“Text not added”**: this window waits until you have finished your sentence before opening.
+- **Undoing, redoing, or deleting a table row with its content**: what another person has just changed there stays too.
+- **Sign-in renewed while you fill in Properties**: the draft of a grid or an image description stays in front of you.
+- **Page closed with changes pending**: another of your tabs on this board saves them right away, without overwriting more recent work.
+- **Permission to edit removed during sending**: every lost change is reported, even a simple move.
+- **Large selections**: moving 1,000 objects is saved in about 3 seconds, instead of 15. Beyond 600 objects with an area, the page says why nothing moves.
+- **`Tab` without a connection**: it opens the next sticky note, as when online.
+
+### Changed
+
+- **Search**: `Delete` no longer deletes the object from a result. Return to the board first, with a click or with `Alt+=`.
+
+### Improved
+
+**Accounts and sign-ins**
+
+- **My account** shows the linked organization identity and lets you remove it. A recent link is flagged on the home page. Changing your password also offers this removal, ticked in advance.
+- **Sign-in**: several people in the same room get in together, including through a link protected by a passphrase. A device already used keeps its own share of attempts.
+
+### Operations
+
+- **Temporary password** (`manage-accounts.mjs password`): it also removes the linked identity. `--keep-identity` keeps it.
+- **New commands** `identity` and `address`: view or remove a linked identity, list and release an address that nothing proves. [Guide](docs/operations/sso-installation.md).
+- **Microsoft Entra directory**: a suspension sent as text is accepted.
+- **Restore**: the backup’s sessions, visit links, embeds, tokens, invitations and general access by link are closed, even when only changing machines. The command announces it, then counts them. Recreate the links you need.
+- **Several pods**: on a very busy machine, pages come back faster when a pod is replaced.
+- **Token API and participation in activities**: each network has its own share of requests.
+- **Installation on Windows**: a proxy’s password is no longer displayed in the window.
+
+## 1.0.3 · 28 December 2026
+
+Fixes for 1.0.2. **Update recommended for everyone**: a sketch or a cell’s text is no longer lost. PostgreSQL does not change.
+
+### Fixed
+
+**Lost drawings and texts**
+
+- **Sticky note sketch**: if a private round starts, your strokes become private drawings. If the connection drops, or if the sticky note changes, even at the instant your finger lifts, the page keeps them and offers **Place my drawing**. Leaving the board with a sketch open warns you first.
+- **Table**: several cells refused in a row all come back, in a window to copy from.
+- **Private drawing not yet saved** at the end of the round: the page gives it back to you.
+- **Undo and redo with several people**: what another person has changed since stays, even after an outage, and the page says so.
+- **Cells written offline, then page closed**: if they are refused when the connection returns, their text comes back to copy.
+- **End of private mode while you write or draw**: the whole sentence, the object in progress, an image or a CSV still loading come back to you, instead of going onto the board.
+- **Comment, note or field closed by someone else** while you write, for example by “Ask others to follow”: the rest of your typing no longer acts on the board. The end of a comment joins its draft.
+- **“Text not added”**: this window now closes only with a button, not with Esc or a click outside.
+- **Permission to edit removed during an outage**: the page also says that drawings or images were not saved.
+- **A card’s date typed with the keyboard**: it is saved whole, when leaving the field or with Enter. Before, year 2 or an empty date was sent to everyone.
+- **Background of a text**: kept when copying the text and when duplicating the board. The JSON archive does not contain it yet.
+- **Note opened during a save**: the space at the start is no longer swallowed.
+
+**Private mode without authors**
+
+- A text or a sketch carried over at the start of the round takes ordinary paper, ink and thickness, so as not to point to its author.
+
+**Gestures**
+
+- **Redo**: a copy whose type was changed comes back in that type. The shortcut also works in a cell where nothing is written.
+- **Undo everything, then redo everything**: after a formatted copy, a sticky note’s text is no longer missing. A mind map node and a table placed in a cell get their size back.
+- **Tool dragged from the toolbar**: it always places its object, even if the board takes back the cursor during the gesture.
+- **Wheel**: it also scrolls over the line between two rows of a table.
+- **Text written by someone else**: it no longer disappears for a moment when it is saved.
+- **Snow** that could not load: requested again on its own.
+
+### Improved
+
+- **Server**: a page that no longer reads its responses no longer holds memory.
+- **Page that could not open**: it opens on its own as soon as the server responds, at the same address.
+- **Words**: “post-it” everywhere in French, “sticky note” everywhere in English.
+- **Screen reader**: “Connected object created” is also announced to a visitor.
+- **In English**, « Étape masquée » is translated on a board’s small picture.
+
+## 1.0.2 · 27 December 2026
+
+Fixes for 1.0.1. **Update recommended for everyone**: it prevents several losses of text and tightens security. PostgreSQL does not change.
+
+### Fixed
+
+**Lost texts and gestures**
+
+- **Visitor**: what they type during an outage is no longer lost. A slow connection no longer puts them out with “This link has expired”.
+- **Private mode**: a text refused by the round comes back to its author, even if someone has deleted the note in the meantime. The label of a connection they were writing at the start comes back to them too.
+- **Outage during a gesture**: a moved object, a stretched area or an arrow in progress stay where you released them, and are saved when the connection returns.
+- **Vote that arrived after the end**: the page says so, instead of letting you believe that it counted.
+
+**Writing one after another with Tab**
+
+- Visitor, in a grid area: `Tab` opens the next sticky note, instead of losing what is typed.
+- In a template, `Tab` moves to the next empty sticky note. In a full area, the next note is placed below, without leaving it.
+
+**Undo and redo**
+
+- A shape written in, undone then redone, gets its text back.
+- An object deleted then restored keeps its earlier steps: position, size, formatting.
+- The copy of a table can again be undone after it has been edited.
+- The choice of who can unlock is no longer lost if you leave the object right away.
+
+**Opening Canevif**
+
+- If the server is missing or slow, the page waits for it, instead of showing the sign-in or staying blank.
+- A session closed elsewhere leads back to the sign-in.
+- An invitation already accepted leads back to where it led. A full workspace says so before the invitation is sent.
+
+**Security**
+
+- A permission removed while a response is being prepared is checked again before sending.
+- The server closes its files as soon as a transfer is interrupted.
+
+### Improved
+
+- **Snow**: it settles on the top edge of sticky notes. Still off by default, and only for yourself.
+- **Templates**: what you add is placed in front, and texts are readable on the “Night” background. Boards already created do not change.
+- **Files**: a CSV from Excel is imported with its accents; a colored area is exported to editable PowerPoint.
+- **On-screen texts**: “Post-it” everywhere, more readable small gray texts.
+- **Search**: « coeur » finds « cœur », and the other way round.
+- **Very long texts and dashed outlines**: displayed faster.
+- **Home page and administration**: long, Arabic or Hebrew names properly cut, members of a room counted, panels opened on screen.
+
+### Operations
+
+- A wrong setting at startup is reported in one sentence; a misspelled switch is announced.
+- The log says why a single sign-on is refused, without personal data. The screen gives a code that finds the line.
+- A PostgreSQL failure, including a full disk, is named in the log.
+
+## 1.0.1 · 27 December 2026
+
+Fixes for 1.0.0. **Update recommended for everyone**: in 1.0.0, a right-click could freeze the page. PostgreSQL does not change.
+
+### Fixed
+
+- **Page frozen by a right-click**, or when selecting several objects. It happened in rare places, after a move or a drawing at a zoom other than 100%. What was saved was not affected.
+- **Private mode**: a text written during the round but received after its end is no longer shown to everyone. It comes back to its author, who chooses whether to show it.
+- **Text refused in private mode**: it is no longer sent again on its own after the end, and correcting it no longer wrongly displays “changed by someone else”.
+- **Object released or text written by another person**: it no longer goes back for a moment to its old place or old content when the network or the server is slow.
+- **Server frozen for a few seconds**: active people are no longer disconnected when it wakes up.
+- **Browser storage blocked**: your changes are still sent after three seconds, with a warning.
+
+### Improved
+
+- **Snow**: real flakes, which fall in the board and follow it when you move around. It stays off by default, and only for yourself.
+
+### Operations
+
+- Deleting the volumes of the old name better checks that they really are Canevif’s, and that the keys have been copied.
+- `jose`, the single sign-on library, moves to version 6.3.1.
+
+## 1.0.0 · 26 December 2026
+
+First numbered version.
+
+### Using it
+
+- A boundless board: sticky notes, text, shapes, arrows, drawing, images, icons, areas, tables, mind maps and 28 templates.
+- Together: live cursors and typing, following a person, comments, mentions and reactions.
+- Workshops: timer, voting sessions, private mode, polls and quizzes, shared presentation.
+- Sharing by person, by link, or with visitors without an account.
+- Imports from PDF, Excel, CSV, Word, PowerPoint, Visio, Draw.io and Mermaid. Exports to PNG, PDF, SVG, PowerPoint, CSV and JSON.
+- Interface in French and in English, usable with the keyboard and on a phone.
+
+### Operations
+
+- **A single line to paste on Windows**, to install or update, with Docker or Kubernetes. Otherwise, Docker Compose, or Kustomize on Kubernetes and OpenShift.
+- **`-MettreAJour` follows the numbered versions**, published and checked. The one from an earlier version does not see 1.0.0: use the line to paste.
+- PostgreSQL 16.16 is the only database. One or several pods.
+- **An x86-64-v3 processor, with AVX2, is required**: the Windows scripts check it before stopping the version in place. [Check it elsewhere](docs/operations/postgresql.md#required-processor).
 - Node.js 24.24.0.
-- Une mise à jour retire seule les restes de l’ancien nom. `-EffacerAncienNom` efface aussi, sur demande, les anciens volumes.
-- Arrêt mesuré pour la mise à jour de PostgreSQL : environ 15 secondes avec Docker, 25 à un pod, 7 à 8 à plusieurs pods.
-- Connexion d’entreprise OpenID Connect, annuaire SCIM, journal d’audit, administration générale.
-- IA compatible OpenAI, absente tant qu’elle n’est pas réglée.
+- An update removes the leftovers of the old name on its own. `-EffacerAncienNom` also deletes, on request, the old volumes.
+- Downtime measured for the PostgreSQL update: about 15 seconds with Docker, 25 with one pod, 7 to 8 with several pods.
+- OpenID Connect single sign-on, SCIM directory, audit log, general administration.
+- OpenAI-compatible AI, absent until it is configured.
 
-### Licence
+### License
 
-- Canevif est placé dans le domaine public, par The Unlicense.
+- Canevif is placed in the public domain, by The Unlicense.
 
-Ce qui n’a pas été essayé est dans les [limites connues](README.md#limites-connues-et-environnements-vérifiés). Les versions d’essai d’avant la 1.0.0 restent sur la [page des versions](https://github.com/jpfroud/canevif/releases).
+What has not been tried is in the [known limits](README.md#known-limits-and-verified-environments). The trial versions from before 1.0.0 remain on the [releases page](https://github.com/jpfroud/canevif/releases).

@@ -1,34 +1,34 @@
-# ADR-0001 — Adoption du profil Entreprise
+# ADR-0001 — Adopting the Enterprise profile
 
-Le changement de profil a été accepté à la demande de l’utilisateur le 2026-11-29.
+The change of profile was accepted at the user’s request on 2026-11-29.
 
-## Contexte et contraintes
+## Context and constraints
 
-Canevif a été généré avec le profil Production pour Codex. Le projet est au stade du cadrage.
-Le starter enregistre un changement de profil dans un ADR et applique les règles du profil actif.
+Canevif was generated with the Production profile for Codex. The project is at the scoping stage.
+The starter records a change of profile in an ADR and applies the rules of the active profile.
 
-## Options et compromis
+## Options and trade-offs
 
-- Production applique les formalités Entreprise lorsque le risque le justifie.
-- Entreprise impose dès le cadrage le cycle de spécification et de traçabilité complet, le
-  registre des contrôles, les objectifs de service et de reprise et une revue de sécurité dédiée
-  aux changements sensibles. Ces exigences ajoutent du travail de validation et d’exploitation.
+- Production applies the Enterprise formalities when the risk justifies them.
+- Enterprise requires, from the scoping stage, the complete specification and traceability cycle, the
+  register of controls, service and recovery objectives, and a dedicated security review
+  for sensitive changes. These requirements add validation and operations work.
 
-## Décision et raisons
+## Decision and reasons
 
-Adopter Entreprise pour Canevif à la demande de l’utilisateur. Le profil actif est enregistré
-dans `starter.project.json` et la constitution Spec Kit reprend les exigences correspondantes.
+Adopt Enterprise for Canevif at the user’s request. The active profile is recorded
+in `starter.project.json`, and the Spec Kit constitution includes the matching requirements.
 
-## Conséquences, risques et mesures compensatoires
+## Consequences, risks and compensating measures
 
-Le routage GStack dans Codex sous Windows natif reste consultatif. Le cadrage peut avancer.
-Avant le développement métier, le responsable doit accepter explicitement cette limite.
-La CI, le sandbox et les droits du dépôt distant devront être vérifiés séparément.
+GStack routing in Codex on native Windows remains advisory. Scoping can move forward.
+Before business development starts, the person responsible must explicitly accept this limit.
+CI, the sandbox and the permissions of the remote repository will have to be checked separately.
 
-## Validation et retour arrière
+## Validation and rollback
 
-Le contrôle de structure vérifie la cohérence entre la configuration et le profil actif.
-Un retour à Production exige une décision approuvée et l’alignement de la constitution et du
-profil sur cette décision. Les protections exigées par le risque continuent de s’appliquer.
+The structure check verifies that the configuration and the active profile are consistent.
+Going back to Production requires an approved decision, and the constitution and the
+profile must be aligned with that decision. The protections required by the risk continue to apply.
 
-[Profils du starter](../engineering/profiles.md) · [Intégration Codex](../engineering/codex.md)
+[Starter profiles](../engineering/profiles.md) · [Codex integration](../engineering/codex.md)

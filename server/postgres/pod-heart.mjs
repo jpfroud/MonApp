@@ -93,7 +93,7 @@ async function enroll() {
   const asked = clock();
   const [found] = await pulse.query('SELECT given::text, place FROM cv_enter($1, $2, $3, $4, $5)', [name, address, door, life, most]);
   if (!found) return false;
-  if (found.given === null) throw Object.assign(new Error(`${most} pods servent déjà cette base : c’est la limite réglée (CANEVIF_PODS_MAX). Avant de la relever, vérifier les connexions de PostgreSQL.`), { code: 'pods_full' });
+  if (found.given === null) throw Object.assign(new Error(`${most} pods already use this database: this is the limit that was set (CANEVIF_PODS_MAX). Before raising it, check the PostgreSQL connections.`), { code: 'pods_full' });
   // La première lecture vient avant tout le reste : ce pod ne relit ses droits qu’ensuite, donc aucun changement ne passe entre les deux.
   try { await reader.read((...values) => mail.query(...values), found.given); }
   catch (error) { former = found.given; reader.restart(); throw error; }
@@ -235,7 +235,7 @@ async function run() {
         if (await enroll()) refused = 0;
         else if (!refused) refused = started;
         // Le bail d’un ancien porteur de ce nom finit en `life` : au-delà, il vit.
-        else if (started - refused > 3 * life) throw Object.assign(new Error(`Un autre pod en service porte déjà le nom ${name}.`), { code: 'pod_name_taken' });
+        else if (started - refused > 3 * life) throw Object.assign(new Error(`Another running pod already has the name ${name}.`), { code: 'pod_name_taken' });
       } else await renew();
       if (pod !== undefined && started >= nextNews) { nextNews = started + newsRelay - 100; void readNews(); }
       if (started >= nextPrune) { nextPrune = started + 60_000; prune().catch(report); }

@@ -122,9 +122,9 @@ describe('étape de schéma pendant le service', { concurrency: 4 }, () => {
     const service = await writing(t, former, base.address());
     const served = await epoch(base);
     const [first, second] = await Promise.all([base.manage('migrate'), base.manage('migrate')]);
-    assert.deepEqual([first, second].map(({ stdout }) => stdout.split('\n')[0]).toSorted(), ['Schéma déjà à jour.', `Étapes installées : ${additive.join(', ')}.`].toSorted(), 'une seule migration à la fois');
+    assert.deepEqual([first, second].map(({ stdout }) => stdout.split('\n')[0]).toSorted(), ['Schema already up to date.', `Steps installed: ${additive.join(', ')}.`].toSorted(), 'une seule migration à la fois');
     await service.more(40);
-    assert.match((await base.manage('migrate')).stdout, /^Schéma déjà à jour/u, 'rejouable');
+    assert.match((await base.manage('migrate')).stdout, /^Schema already up to date/u, 'rejouable');
     const { board, confirmed, refused, slowest } = await service.stop();
     assert.deepEqual(refused, []);
     assert.equal(await notes(base, board), confirmed);
@@ -141,10 +141,10 @@ describe('étape de schéma pendant le service', { concurrency: 4 }, () => {
   test('une étape qui n’est pas additive est refusée pendant le service, et rien ne change', options, async t => {
     const base = await formerBase(t);
     const service = await writing(t, former, base.address());
-    await assert.rejects(base.manage('migrate', '--contract', 'visitor-options'), { code: 1, stderr: /ne s’installe que service arrêté.*rien n’a changé/u });
+    await assert.rejects(base.manage('migrate', '--contract', 'visitor-options'), { code: 1, stderr: /can only be installed while the service is stopped.*nothing changed/u });
     assert.equal(await has(base, 'cv_steps'), false, 'pas même l’étape additive demandée avec elle');
     assert.deepEqual((await service.stop()).refused, []);
-    assert.match((await base.manage('migrate', '--contract', 'visitor-options')).stdout, /^Étapes installées : 0002-pods, .*visitor-options/u);
+    assert.match((await base.manage('migrate', '--contract', 'visitor-options')).stdout, /^Steps installed: 0002-pods, .*visitor-options/u);
   });
 
   test('une étape qui échoue ne laisse rien ; des droits de trop sont repris pendant le service', options, async t => {
@@ -160,7 +160,7 @@ describe('étape de schéma pendant le service', { concurrency: 4 }, () => {
     assert.deepEqual(await rights(base), right);
     await query(base.name, 'GRANT INSERT ON cv_steps TO service_canevif; GRANT UPDATE ON SEQUENCE cv_numbers TO service_canevif; GRANT SELECT ON users TO PUBLIC; REVOKE DELETE ON boards FROM service_canevif');
     assert.notDeepEqual(await rights(base), right);
-    assert.match((await base.manage('migrate')).stdout, /^Schéma déjà à jour/u);
+    assert.match((await base.manage('migrate')).stdout, /^Schema already up to date/u);
     assert.deepEqual(await rights(base), right);
     await service.more(20);
     assert.deepEqual((await service.stop()).refused, []);
@@ -187,7 +187,7 @@ describe('étape de schéma pendant le service', { concurrency: 4 }, () => {
     await service.more(10);
     assert.equal(await has(base, 'essais'), false);
     await reader.query('COMMIT');
-    assert.match((await migrating).stdout, /^Étapes installées : 9999-essai/u);
+    assert.match((await migrating).stdout, /^Steps installed: 9999-essai/u);
     const { board, confirmed, refused, slowest } = await service.stop();
     assert.deepEqual(refused, []);
     assert.equal(await notes(base, board), confirmed);
@@ -205,7 +205,7 @@ describe('étape de schéma pendant le service', { concurrency: 4 }, () => {
     const hammering = boards.map(({ one, id, scope }) => one.run('hammer', id, user, scope, 6000));
     await until(() => boards.every(({ one }) => one.heard('written').length > 20));
     const served = await epoch(base);
-    assert.match((await migrate()).stdout, /^Étapes installées : 9999-essai/u);
+    assert.match((await migrate()).stdout, /^Steps installed: 9999-essai/u);
     assert.deepEqual(await finished(base), { rules: 2, indexes: 2 });
     const at = boards.map(({ one }) => one.heard('written').length);
     for (const [rank, { done, refused }] of (await Promise.all(hammering)).entries()) {
@@ -221,7 +221,7 @@ describe('étape de schéma pendant le service', { concurrency: 4 }, () => {
     await a.run('close');
     const again = await pod(t, base.address(), 'pod-a');
     assert.deepEqual((await again.run('list', user)).map(({ role }) => role), ['owner', 'owner', 'owner'], 'redémarrée, elle lit encore les bons rôles');
-    assert.match((await migrate()).stdout, /^Schéma déjà à jour/u);
+    assert.match((await migrate()).stdout, /^Schema already up to date/u);
   });
 
   test('une version qui lit « * » : aucune colonne ne s’ajoute pendant qu’elle sert, et elle refuse la base ensuite', options, async t => {
@@ -229,18 +229,18 @@ describe('étape de schéma pendant le service', { concurrency: 4 }, () => {
     const service = await writing(t, former, base.address());
     await base.manage('migrate');
     const migrate = await widening(t, base);
-    await assert.rejects(migrate(), { code: 1, stderr: /ne supporte pas une colonne de plus.*Cette étape n’a rien changé/u });
+    await assert.rejects(migrate(), { code: 1, stderr: /does not support an extra column.*This step changed nothing/u });
     assert.equal((await columns(base, 'boards')).includes('genre'), false);
     assert.deepEqual((await service.stop()).refused, []);
     // Une ancienne version qui attend son tour a déjà lu les étapes : elle compte aussi.
     const waiting = new pg.Client({ host: folder, user: 'canevif', database: base.name, application_name: 'canevif' });
     await waiting.connect();
-    await assert.rejects(migrate(), { code: 1, stderr: /ne supporte pas une colonne de plus/u });
-    await assert.rejects(migrate('--contract', 'visitor-options'), { code: 1, stderr: /ne supporte pas une colonne de plus/u });
+    await assert.rejects(migrate(), { code: 1, stderr: /does not support an extra column/u });
+    await assert.rejects(migrate('--contract', 'visitor-options'), { code: 1, stderr: /does not support an extra column/u });
     assert.equal((await columns(base, 'boards')).includes('genre'), false);
     await waiting.end();
-    assert.match((await migrate()).stdout, /^Étapes installées : (?:.*, )?9999-essai/u);
-    await assert.rejects(writing(t, former, base.address()), /« colonnes-nommees », inconnue de cette version/u);
+    assert.match((await migrate()).stdout, /^Steps installed: (?:.*, )?9999-essai/u);
+    await assert.rejects(writing(t, former, base.address()), /"colonnes-nommees", unknown to this version|« colonnes-nommees », inconnue de cette version/u);
     assert.deepEqual((await (await writing(t, root, base.address())).stop()).refused, []);
   });
 
@@ -253,7 +253,7 @@ describe('étape de schéma pendant le service', { concurrency: 4 }, () => {
     assert.equal((await query(base.name, "SELECT 1 FROM cv_schema WHERE name = 'colonnes-nommees'")).length, 0);
     await (await widening(t, base))();
     await query(base.name, 'ALTER TABLE board_objects DROP COLUMN poids');
-    await assert.rejects((await widening(t, base))(), { code: 1, stderr: /colonne board_objects\.poids/u });
+    await assert.rejects((await widening(t, base))(), { code: 1, stderr: /column board_objects\.poids/u });
   });
 
   test('deux étapes d’un coup sur la même table ; à l’arrêt, une règle peut porter sur une colonne existante', options, async t => {
@@ -261,12 +261,12 @@ describe('étape de schéma pendant le service', { concurrency: 4 }, () => {
     const add = name => ({ sql: `ALTER TABLE boards ADD COLUMN ${name} bigint;\nALTER TABLE boards ADD CONSTRAINT cv_9999_${name} CHECK (${name} IS NULL OR ${name} > 0) NOT VALID;\n`, statements: [`ALTER TABLE boards ADD COLUMN ${name} INTEGER`] });
     const [one, two] = [add('premiere'), add('seconde')];
     const service = await writing(t, root, base.address());
-    assert.match((await (await following(t, base, one.sql, one.statements, { then: two }))()).stdout, /^Étapes installées : 9999-essai, 9999-suite/u);
+    assert.match((await (await following(t, base, one.sql, one.statements, { then: two }))()).stdout, /^Steps installed: 9999-essai, 9999-suite/u);
     assert.deepEqual((await service.stop()).refused, []);
     assert.equal((await finished(base)).rules, 2);
     const still = await serviceBase(t);
     const heavy = await following(t, still, "ALTER TABLE boards ADD COLUMN premiere bigint;\nALTER TABLE boards ADD CONSTRAINT cv_9999_nom CHECK (name <> '') NOT VALID;\n", one.statements, { listed: false });
-    assert.match((await heavy()).stdout, /^Étapes installées : 9999-essai/u);
+    assert.match((await heavy()).stdout, /^Steps installed: 9999-essai/u);
     assert.equal((await finished(still)).rules, 1);
   });
 
@@ -279,7 +279,7 @@ describe('étape de schéma pendant le service', { concurrency: 4 }, () => {
     t.after(() => adding.end().catch(() => {}));
     // Ce que fait requireNamedColumns, arrêté juste avant la fin de sa transaction.
     await adding.query("BEGIN; LOCK TABLE cv_schema IN ACCESS EXCLUSIVE MODE; INSERT INTO cv_schema (name, digest) VALUES ('colonnes-nommees', 'colonnes-nommees')");
-    const refused = assert.rejects(writing(t, former, base.address()), /« colonnes-nommees », inconnue de cette version/u);
+    const refused = assert.rejects(writing(t, former, base.address()), /"colonnes-nommees", unknown to this version|« colonnes-nommees », inconnue de cette version/u);
     await until(async () => (await query(base.name, "SELECT 1 FROM pg_locks WHERE relation = 'cv_schema'::regclass AND NOT granted")).length);
     await adding.query('COMMIT');
     await refused;
@@ -293,7 +293,7 @@ describe('étape de schéma pendant le service', { concurrency: 4 }, () => {
       ALTER TABLE boards ADD CONSTRAINT cv_9999_genre CHECK (genre IN ('libre', 'atelier')) NOT VALID; UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'board_objects_poids'::regclass`);
     assert.deepEqual(await finished(base), { rules: 1, indexes: 0 });
     const service = await writing(t, root, base.address());
-    assert.match((await migrate()).stdout, /^Schéma déjà à jour/u);
+    assert.match((await migrate()).stdout, /^Schema already up to date/u);
     assert.deepEqual(await finished(base), { rules: 2, indexes: 2 });
     assert.deepEqual((await service.stop()).refused, []);
   });
@@ -316,7 +316,7 @@ describe('étape de schéma pendant le service', { concurrency: 4 }, () => {
     await holder.query("INSERT INTO cv_schema (name, digest) VALUES ('organization-sso', $1)", [digest]);
     await holder.query('SELECT pg_advisory_unlock(2)');
     assert.equal((await stopped)[0], 1);
-    assert.match(said, /Le schéma de la base a changé pendant ce démarrage/u);
+    assert.match(said, /The database schema changed during this startup/u);
   });
 
   test('l’étape suivante se pose pendant que des pods de cette version servent', options, async t => {
@@ -328,7 +328,7 @@ describe('étape de schéma pendant le service', { concurrency: 4 }, () => {
     const migrate = await following(t, base, 'CREATE TABLE essais (id text PRIMARY KEY);\n');
     const hammering = boards.map(({ one, id, scope }) => one.run('hammer', id, user, scope, 6000));
     await until(() => boards.every(({ one }) => one.heard('written').length > 20));
-    assert.match((await migrate()).stdout, /^Étapes installées : 9999-essai/u);
+    assert.match((await migrate()).stdout, /^Steps installed: 9999-essai/u);
     const at = boards.map(({ one }) => one.heard('written').length);
     for (const [rank, { done, refused }] of (await Promise.all(hammering)).entries()) {
       assert.deepEqual(refused, {});

@@ -100,7 +100,7 @@ export function examine(number, { read = api, list = (path, pick) => pages(path,
     refuse(!integrity || integrity !== after.lock.packages[`${name}@${version}`].resolution.integrity, `${name} ${version} : empreinte différente de celle du registre`);
     refuse(!(age >= minimumAge), `${name} ${version} : publié depuis moins de ${minimumAge} jours, ou date inconnue`);
   }
-  return { reasons, sha, branch, changes: [...changes(before, after), `Paquets du verrou : ${arrivals(before, after).map(([name, version]) => `${name} ${version}`).join(', ')}`] };
+  return { reasons, sha, branch, changes: [...changes(before, after), `Lockfile packages: ${arrivals(before, after).map(([name, version]) => `${name} ${version}`).join(', ')}`] };
 }
 const attempt = (number, options) => { try { return examine(number, options); } catch (error) { return { reasons: [`examen impossible : ${error.message}`] }; } };
 
@@ -119,7 +119,7 @@ export function merge(number, sha, { write = api, ...options } = {}) {
   if (verdict.sha !== sha) verdict.reasons.push('la PR a changé depuis le choix');
   if (verdict.reasons.length) return { merged: false, reasons: verdict.reasons };
   // « sha » : GitHub refuse si la PR a reçu un autre commit. La protection de la branche s’applique ici comme à une personne.
-  const answer = write(`pulls/${number}/merge`, { method: 'PUT', body: { sha, merge_method: 'squash', commit_title: `Correctifs automatiques (#${number})`, commit_message: verdict.changes.join('\n') } });
+  const answer = write(`pulls/${number}/merge`, { method: 'PUT', body: { sha, merge_method: 'squash', commit_title: `Automatic fixes (#${number})`, commit_message: verdict.changes.join('\n') } });
   if (answer?.merged !== true) return { merged: false, reasons: ['GitHub n’a pas fusionné'] };
   // Une fusion faite par ce jeton ne lance aucune passe ; cet appel, si. Le ticket de surveillance signale son échec.
   write('actions/workflows/product.yml/dispatches', { method: 'POST', body: { ref: verdict.branch } });

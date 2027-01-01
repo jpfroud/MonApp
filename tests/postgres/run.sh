@@ -22,7 +22,9 @@ bridge="--import=file://$PWD/tests/postgres/register.mjs?$folder --disable-warni
 printf '%s\0' "$@" | xargs -0 -P "${PARTS:-4}" -I{} sh -c '
   # Les essais du service entrent par CANEVIF_DB, sans le pont.
   case "$1" in tests/postgres/service/*) ;; *) export NODE_OPTIONS="$3" ;; esac
+  # Deux essais de dossiers différents peuvent porter le même nom : sans cela, le second résultat effacerait le premier.
   name="$2/$(basename "$1" .test.mjs)"
+  case "$1" in *postgres/service/*) name="$2/service-$(basename "$1" .test.mjs)" ;; esac
   measure=
   [ -z "${COVERAGE:-}" ] || measure="--experimental-test-coverage --test-coverage-include=server/** --test-reporter=lcov --test-reporter-destination=$name.lcov"
   set -f

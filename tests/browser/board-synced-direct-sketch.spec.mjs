@@ -101,7 +101,7 @@ test('a directly linked sticky sketch updates in Canvas and disappears when sour
       await json(await owner.request.put(targetPath + '/start-view', { data: { x: 0, y: 0, zoom: 1 } }));
       const { draftScope } = await json(await owner.request.get(targetPath));
       const { copyId } = await json(await owner.request.post(copiesPath, {
-        headers: { 'X-Canevif-Account': user.id },
+        headers: { 'X-Canevif-Account': user.id, 'X-Canevif-Language': 'fr' },
         data: { id: randomUUID(), sourceBoardId: source.id, sourceObjectId: original.id, draftScope, x: -70, y: -160 },
       }), 201);
       const persisted = await json(await reader.request.get(targetPath));

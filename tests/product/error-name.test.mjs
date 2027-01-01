@@ -6,7 +6,7 @@ import { translated } from '../../server/postgres/refusals.mjs';
 
 test('the log names what the operator can fix, and never the sentence of the database', () => {
   const full = translated({ code: '53100', message: 'could not extend file for personne@example.test: No space left on device' }, 'INSERT INTO users');
-  assert.equal(errorName(full), 'ERR_SQLITE_ERROR PostgreSQL 53100 (disque plein)');
+  assert.equal(errorName(full), 'ERR_SQLITE_ERROR PostgreSQL 53100 (disk full)');
   // Un poste rend la même panne à travers son fil.
   assert.equal(errorName(receivedError(structuredClone(sentError(full)))), errorName(full));
   assert.equal(errorName(translated({ code: '42804', message: 'column "x"' })), 'ERR_SQLITE_ERROR PostgreSQL 42804');

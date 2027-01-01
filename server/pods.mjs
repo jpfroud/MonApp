@@ -39,11 +39,11 @@ export function podSettings(env) {
   if (env.CANEVIF_POD_PORT === undefined || env.CANEVIF_POD_PORT === '') return undefined;
   const wrong = message => Object.assign(new Error(message), { code: 'pods_refused' });
   const port = /^\d{4,5}$/u.test(env.CANEVIF_POD_PORT) ? Number(env.CANEVIF_POD_PORT) : 0;
-  if (port < 1024 || port > 65_535 || port === Number(env.PORT ?? 4173)) throw wrong('CANEVIF_POD_PORT attend un port de 1024 à 65535, autre que PORT.');
-  if (!podName.test(env.CANEVIF_POD_NAME ?? '')) throw wrong('CANEVIF_POD_NAME doit donner le nom du pod.');
-  if (!isIP(env.CANEVIF_POD_IP ?? '') || /^[0:.]+$/u.test(env.CANEVIF_POD_IP)) throw wrong('CANEVIF_POD_IP doit donner l’adresse IP du pod, celle où les autres le joignent.');
+  if (port < 1024 || port > 65_535 || port === Number(env.PORT ?? 4173)) throw wrong('CANEVIF_POD_PORT must be a port from 1024 to 65535, other than PORT.');
+  if (!podName.test(env.CANEVIF_POD_NAME ?? '')) throw wrong('CANEVIF_POD_NAME must give the name of the pod.');
+  if (!isIP(env.CANEVIF_POD_IP ?? '') || /^[0:.]+$/u.test(env.CANEVIF_POD_IP)) throw wrong('CANEVIF_POD_IP must give the IP address of the pod, the one where the others reach it.');
   const most = env.CANEVIF_PODS_MAX || String(testedPods);
-  if (!/^\d{1,2}$/u.test(most) || Number(most) < 2 || Number(most) > 64) throw wrong('CANEVIF_PODS_MAX attend un nombre de 2 à 64 ; 16 sans réglage.');
+  if (!/^\d{1,2}$/u.test(most) || Number(most) < 2 || Number(most) > 64) throw wrong('CANEVIF_PODS_MAX must be a number from 2 to 64; 16 when not set.');
   return { most: Number(most), name: env.CANEVIF_POD_NAME, address: env.CANEVIF_POD_IP, port };
 }
 
@@ -220,10 +220,10 @@ export function openPods(database, { name, address, port, most = testedPods }, {
     if (message?.failed || !message && performance.now() >= limit) {
       clearInterval(pulse);
       void worker.terminate();
-      const { code = 'postgres_unreachable', message: text = 'PostgreSQL ne répond pas : ce pod ne peut pas entrer.' } = message?.failed ?? {};
+      const { code = 'postgres_unreachable', message: text = 'PostgreSQL does not answer: this pod cannot join.' } = message?.failed ?? {};
       throw ['42883', '42P01'].includes(code)
-        ? Object.assign(new Error('Cette base PostgreSQL ne porte pas encore les étapes des pods. Lancer d’abord : node server/postgres/manage.mjs migrate.'), { code: 'postgres_schema_incompatible' })
-        : code === '42501' ? Object.assign(new Error('PostgreSQL répond, mais ce compte n’a pas ses droits sur la base, sans doute restaurée. Relancer le Job canevif-schema, puis les pods : docs/operations/postgresql.md, « Restaurer ».'), { code })
+        ? Object.assign(new Error('This PostgreSQL database does not have the steps for several pods yet. First run: node server/postgres/manage.mjs migrate.'), { code: 'postgres_schema_incompatible' })
+        : code === '42501' ? Object.assign(new Error('PostgreSQL answers, but this account does not have its rights on the database, which was probably restored. Run the canevif-schema Job again, then the pods: docs/operations/postgresql.md.'), { code })
         : Object.assign(new Error(text), { code });
     }
     if (message) { hear(message); if (pod !== undefined) break; continue; }

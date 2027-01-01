@@ -22,7 +22,7 @@ test('les réglages de tableau venus d’un visiteur avant la mise à jour se li
   const base = await serviceBase(t, { migrated: false });
   await exec(process.execPath, ['server/postgres/manage.mjs', 'migrate', '--database', base.owner, '--account', 'service_canevif'], { cwd: former, env: process.env });
   const review = async (...options) => (await exec(process.execPath, ['server/review-tables.mjs', ...options], { cwd: root, env: { ...process.env, CANEVIF_DB: base.address(), NODE_NO_WARNINGS: '1' } })).stdout.trim().split('\n');
-  await assert.rejects(review(), /n’est pas à jour|pas encore reçu/u);
+  await assert.rejects(review(), /is not up to date|not received/u);
 
   const server = await visitorServer(t, { launch: async () => {
     const { url, child } = await serve(t, base.address(), undefined, { code: former, CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_VISITOR_LINKS: '1', CANEVIF_VISITOR_CONTRIBUTION: '1', CANEVIF_SECURE_COOKIES: '1' });
@@ -51,13 +51,13 @@ test('les réglages de tableau venus d’un visiteur avant la mise à jour se li
   const state = () => query(base.name, 'SELECT id, payload, deleted FROM board_objects ORDER BY id');
   const before = await state();
   const [line, total, ...more] = await review();
-  assert.match(line, new RegExp(`^${boardId}\t${linked.id}\t\\d{4}-\\d\\d-\\d\\dT[^\t]+\tinchangé\tavec un lien$`, 'u'));
-  assert.deepEqual([total, more], ['Tableaux de cellules à relire : 1.', []]);
+  assert.match(line, new RegExp(`^${boardId}\t${linked.id}\t\\d{4}-\\d\\d-\\d\\dT[^\t]+\tunchanged\twith a link$`, 'u'));
+  assert.deepEqual([total, more], ['Cell tables to review: 1.', []]);
   assert.deepEqual(await state(), before);
 
   // L’ancienne version sert encore un moment après l’étape.
   await write(styled.id, [fill, ...settings], [fill]);
   assert.equal((await review()).length, 2);
-  assert.equal((await review('--jusqu-a', new Date(Date.now() + 1000).toISOString())).at(-1), 'Tableaux de cellules à relire : 2.');
-  await assert.rejects(review('--jusqu-a', 'hier'), /attend une date/u);
+  assert.equal((await review('--jusqu-a', new Date(Date.now() + 1000).toISOString())).at(-1), 'Cell tables to review: 2.');
+  await assert.rejects(review('--jusqu-a', 'hier'), /needs a date/u);
 });

@@ -1,6 +1,7 @@
 // Éprouve canevif-kubernetes.ps1 dans un vrai PowerShell 7 sous Linux, sur un cluster kind jetable qui se présente comme celui de Docker Desktop.
 //   KUBECONFIG=… node scripts/agent/essais/script-kubernetes.mjs <dossier des cinq fichiers> <dossier d’une version plus ancienne> [pods]
 // Avant : kind create cluster --name bureau, contexte renommé docker-desktop, image de PostgreSQL copiée dans le nœud ; docker, kubectl et pwsh dans le PATH.
+// Avec le cluster de cluster-k3s.sh : NOEUD=k3s-a et son KUBECONFIG.
 // PAR=mettre-a-jour : depuis la 1.0.0 ou plus, la première mise à jour passe par le -MettreAJour de la version ancienne, au lieu de la ligne à coller.
 // Un pod : version ancienne, mise à jour, retour, désinstallation, reprise. « pods » : la même chose à deux pods, en écrivant pendant les remplacements, puis
 // la démonstration. Ne dit rien de Windows, de Docker Desktop ni de son port, imité ici.
@@ -20,7 +21,7 @@ const [files, oldFiles, mode] = process.argv.slice(2);
 if (!files || !oldFiles) throw new Error('Usage : script-kubernetes.mjs <dossier> <dossier plus ancien> [pods]');
 const several = mode === 'pods', space = several ? 'canevif-pods' : 'canevif', port = several ? 8445 : 8444;
 const kube = (...args) => execFileSync('kubectl', ['--context', 'docker-desktop', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-const node = docker('ps', '--filter', 'label=io.x-k8s.kind.cluster=bureau', '--format', '{{.Names}}');
+const node = process.env.NOEUD || docker('ps', '--filter', 'label=io.x-k8s.kind.cluster=bureau', '--format', '{{.Names}}');
 if (!node) throw new Error('Le cluster jetable « bureau » manque.');
 if (kube('get', 'namespace', space, '--ignore-not-found')) throw new Error(`L’espace ${space} existe déjà : rien n’a été touché.`);
 const check = (label, right, seen = '') => { note(label, right ? 'oui' : `NON ${String(seen).slice(-1500)}`); if (!right) process.exitCode = 1; return right; };
@@ -37,7 +38,7 @@ const renewed = database(current) !== database(older);
 const named = () => passage && !kube('-n', space, 'get', 'deployment', 'canevif', '--ignore-not-found', '-o', 'name') ? sealedName : 'canevif';
 
 // Docker Desktop ouvre le port d’un Service LoadBalancer sur ce PC, tant que ce Service existe.
-const inside = docker('inspect', '-f', '{{.NetworkSettings.Networks.kind.IPAddress}}', node);
+const inside = docker('inspect', '-f', '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}', node);
 let door, doorNode;
 // Sans bloquer ce programme : figé, il ne verrait pas qu’un pod a fermé une connexion au repos, y enverrait la demande suivante, et compterait un faux refus.
 const read = async (...args) => (await promisify(execFile)('kubectl', ['--context', 'docker-desktop', '-n', space, 'get', ...args, '--ignore-not-found'])).stdout.trim();
@@ -73,7 +74,7 @@ const base = `https://localhost:${port}`;
 /** Rien ne sort de ce poste : la commande du guide et -MettreAJour lisent des versions servies d’ici. */
 const site = await publishHere({ files, folder: current, version: short(files), work });
 const own = process.env.PAR === 'mettre-a-jour' && site.own(older, 'canevif-kubernetes.ps1');
-const placed = own ? own.placed : site.placed, refusal = own ? own.refusal : 'Somme absente ou fausse', way = own ? '-MettreAJour de la version ancienne' : 'commande du guide';
+const placed = own ? own.placed : site.placed, refusal = own ? own.refusal : 'Checksum missing or wrong', way = own ? '-MettreAJour de la version ancienne' : 'commande du guide';
 const paste = () => { if (own) return run(older, own.args); writeFileSync(join(work, 'colle.ps1'), site.command); return run(site.home, [join(work, 'colle.ps1')]); };
 const person = { name: 'Camille Essai', email: `camille-${randomUUID()}@example.test`, password: randomUUID() };
 let headers;
@@ -127,7 +128,7 @@ const open = async when => { const seen = []; for (const one of given) seen.push
 
 try {
   const first = await play(older, several ? [] : ['-Port', String(port)]);
-  check('version ancienne installée, base vide', first.status === 0 && first.text.includes('Canevif est prêt') && serves(oldFiles), first.text);
+  check('version ancienne installée, base vide', first.status === 0 && /Canevif (?:est prêt|is ready)/u.test(first.text) && serves(oldFiles), first.text);
   check('compte créé', await enter('/api/auth/register') === 201);
   const kept = [await board('Avant la mise à jour')];
   given.push(await handOut(base, headers, kept[0].id));
@@ -159,11 +160,11 @@ try {
   if (several) {
     const shown = await during(() => play(current, ['-Demonstration'], '\n\n'));
     kept.push(...shown.made);
-    check(`démonstration : pod arrêté net, puis tous remplacés (${shown.said})`, shown.status === 0 && shown.text.includes('Tous les pods sont neufs') && serves(files) && await intact(kept), shown.text);
+    check(`démonstration : pod arrêté net, puis tous remplacés (${shown.said})`, shown.status === 0 && shown.text.includes('Every pod is new') && serves(files) && await intact(kept), shown.text);
   }
   // Comme le dit le guide, depuis le dossier où la commande a décompressé cette version.
   const latest = await play(placed, ['-MettreAJour']);
-  check('-MettreAJour, déjà à jour : rien ne change', latest.status === 0 && latest.text.includes('déjà à jour') && serves(files), latest.text);
+  check('-MettreAJour, déjà à jour : rien ne change', latest.status === 0 && latest.text.includes('already up to date') && serves(files), latest.text);
   site.publishNext();
   // Fabriquer cette version fige ce programme : il voit d’abord les connexions que les pods ont fermées entre-temps, au lieu d’y envoyer sa première demande.
   await delay(2000);

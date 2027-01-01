@@ -24,7 +24,7 @@ test('une restauration ferme les sessions, visites, jetons et invitations de la 
   await client.query(closing);
   const { rows: [{ told }] } = await client.query("SELECT current_setting('canevif.fermes') AS told");
   await client.end();
-  assert.equal(told, 'sessions : 1 · visites : 1 · liens de visite : 1 · accès généraux par lien : 1');
+  assert.equal(told, 'sessions: 1, visits: 1, visitor links: 1, general access by link: 1');
   for (const table of ['sessions', 'session_metadata', 'board_visitor_links', 'board_visitor_sessions']) assert.equal(await count(table), 0, table);
   assert.equal(await count('users'), 1);
   assert.equal(await count('boards'), 1);

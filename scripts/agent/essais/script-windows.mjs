@@ -147,7 +147,7 @@ try {
   if (older) docker('load', '-i', join(older, 'canevif-linux-amd64.tar'));
   if (mode === 'neuf') {
     const fresh = play(current, ['-Adresse', 'personne@example.test'], { AVERTI: 1 });
-    check('neuf : installé, personne de désigné sans compte', fresh.status === 2 && fresh.text.includes('est prêt'), fresh.text);
+    check('neuf : installé, personne de désigné sans compte', fresh.status === 2 && fresh.text.includes('is ready'), fresh.text);
     check('neuf : prêt en HTTPS, sur ce PC seulement', await ready() && port() === '4173/tcp -> 127.0.0.1:8443', port());
     check('neuf : PostgreSQL n’est ouvert à personne', !docker('port', 'canevif-app-postgres-1'));
     const first = await works('Toujours là');
@@ -163,19 +163,19 @@ try {
     const altered = join(current, 'compose.yaml'), whole = readFileSync(altered);
     writeFileSync(altered, `${whole}# changé\n`);
     const refused = play(current, []);
-    check('fichier du ZIP modifié : refusé, rien n’a bougé', refused.status === 1 && refused.text.includes('a changé') && await finds(first), refused.text);
+    check('fichier du ZIP modifié : refusé, rien n’a bougé', refused.status === 1 && refused.text.includes('has changed') && await finds(first), refused.text);
     writeFileSync(altered, whole);
     const again = play(current, []);
-    check('relancé : même tableau, sans redemander qui administre', again.status === 0 && again.text.includes('déjà confiée') && await finds(first) && tidy(), again.text);
+    check('relancé : même tableau, sans redemander qui administre', again.status === 0 && again.text.includes('already given to') && await finds(first) && tidy(), again.text);
     const network = play(current, ['-Reseau', 'pc-essai']);
-    check('ouvert au réseau, et le risque dit', network.status === 0 && port().includes('0.0.0.0:8443') && network.text.includes('Quiconque'), network.text);
+    check('ouvert au réseau, et le risque dit', network.status === 0 && port().includes('0.0.0.0:8443') && network.text.includes('Anyone'), network.text);
     const kept = play(current, []);
     check('mise à jour : l’adresse du réseau est gardée', kept.status === 0 && kept.text.includes('https://pc-essai:8443') && port().includes('0.0.0.0'), kept.text);
     const shut = play(current, ['-Inscription', 'fermee']);
     const pc = await call(secure, 'GET', '/api/auth/oidc/config', { host: 'pc-essai', headers: { Host: 'pc-essai:8443', Origin: 'https://pc-essai:8443' } });
     check('inscription fermée, adresse du réseau gardée', shut.status === 0 && pc.body?.registration === false, `${shut.text}\n${JSON.stringify(pc)}`);
     const partial = play(current, ['-IaModele', 'essai']);
-    check('IA incomplète : refusée avant de toucher à quoi que ce soit', partial.status === 1 && !partial.text.includes('Arrêt de la version'), partial.text);
+    check('IA incomplète : refusée avant de toucher à quoi que ce soit', partial.status === 1 && !partial.text.includes('Stopping the current version'), partial.text);
     writeFileSync(join(current, 'clé $IA.txt'), randomUUID());
     const clever = play(current, ['-IaAdresse', 'http://host.docker.internal:11434/v1', '-IaModele', 'modele-$essai "7b"', '-IaCle', 'clé $IA.txt']);
     const wanted = ['CANEVIF_AI_MODEL=modele-$essai \\"7b\\"', '/run/secrets/canevif-ai-key', 'host.docker.internal', 'CANEVIF_PASSWORD_REGISTRATION=0'];
@@ -186,7 +186,7 @@ try {
     const closed = play(current, ['-Reseau', 'localhost']);
     check('refermé', closed.status === 0 && port() === '4173/tcp -> 127.0.0.1:8443' && await finds(first), closed.text);
     const none = play(current, ['-Retour']);
-    check('aucune version d’avant : le retour le dit', none.status === 1 && none.text.includes('Aucune version d’avant'.replace('’', "'")) && await finds(first), none.text);
+    check('aucune version d’avant : le retour le dit', none.status === 1 && none.text.includes('No previous version') && await finds(first), none.text);
     docker('restart', 'canevif-app-postgres-1');
     rmSync(join(work, 'nouvelle version'), { recursive: true, force: true });
     docker('restart', app);
@@ -195,19 +195,19 @@ try {
     installOld();
     const before = await works('Du temps de SQLite');
     const silent = play(current, [], {}, 'non\n');
-    check('base vide annoncée ; sans « OUI », rien ne change', silent.status === 1 && silent.text.includes('base VIDE') && silent.text.includes('canevif-donnees') && served() === image(older) && await finds(before), silent.text);
+    check('base vide annoncée ; sans « OUI », rien ne change', silent.status === 1 && silent.text.includes('EMPTY database') && silent.text.includes('canevif-donnees') && served() === image(older) && await finds(before), silent.text);
     docker('stop', 'canevif'); const file = untouched(); docker('start', 'canevif');
     const installed = play(current, [], {}, 'OUI\n\n');
     check('installée sur une base vide', installed.status === 0 && served() === image(current) && await ready() && !await finds(before), installed.text);
     check('le fichier SQLite est intact', untouched() === file && file.length > 60, `${file}\n${untouched()}`);
     const after = await works('Du temps de PostgreSQL');
     const back = play(current, ['-Retour'], {}, 'OUI\n');
-    check('retour : l’ancienne version et ses données', back.status === 0 && back.text.includes('n\'y sera pas') && served() === image(older) && await finds(before) && !await finds(after), back.text);
+    check('retour : l’ancienne version et ses données', back.status === 0 && back.text.includes('will not be in it') && served() === image(older) && await finds(before) && !await finds(after), back.text);
     const forth = play(current, ['-Retour']);
     check('et de nouveau PostgreSQL, comme quittée', forth.status === 0 && served() === image(current) && await finds(after), forth.text);
     play(current, ['-Retour', '-Oui']);
     const resumed = play(current, []);
-    check('réinstallée après un retour : la base PostgreSQL reprend, sans question', resumed.status === 0 && await finds(after) && !resumed.text.includes('VIDE'), resumed.text);
+    check('réinstallée après un retour : la base PostgreSQL reprend, sans question', resumed.status === 0 && await finds(after) && !resumed.text.includes('EMPTY'), resumed.text);
     const next = another('1111111');
     const updated = play(next, []);
     check('version suivante : données gardées, copie sortie', updated.status === 0 && served() === image(next) && await finds(after) && copies().some(name => name.startsWith('canevif-avant-mise-a-jour-')) && !docker('exec', 'canevif-app-postgres-1', 'ls', '/sauvegardes') && tidy(), updated.text);
@@ -217,7 +217,7 @@ try {
     for (const [label, env] of [['ne démarre pas', {}], ['change la base puis ne démarre pas', { ETAPE: '2222222' }]]) {
       const bad = existsSync(join(work, '2222222')) ? join(work, '2222222') : another('2222222', true);
       const failed = play(bad, [], env);
-      check(`version suivante qui ${label} : celle en place sert, données comprises`, failed.status === 1 && failed.text.includes(env.ETAPE ? 'canevif_avant_' : 'sert de nouveau') && served() === image(next) && await finds(after) && tidy(), failed.text);
+      check(`version suivante qui ${label} : celle en place sert, données comprises`, failed.status === 1 && failed.text.includes(env.ETAPE ? 'canevif_avant_' : 'running again') && served() === image(next) && await finds(after) && tidy(), failed.text);
       check('  … et se met encore à jour', play(next, []).status === 0 && await finds(after));
     }
     // Une version abîmée a changé la base, puis PowerShell est tué : à la reprise, la copie du premier essai reste la bonne.
@@ -226,13 +226,13 @@ try {
     const last = steps().findIndex(step => step.endsWith('--wait-timeout 240')) + 1;
     play(abime, [], { ETAPE: '2222222', COUPURE: last });
     const saved = play(abime, [], { ETAPE: '2222222' }, 'OUI\n');
-    check('version abîmée, coupure, puis reprise : la copie d’origine est proposée et rend tout', saved.status === 1 && saved.text.includes('prise au premier essai') && served() === image(next) && await finds(after) && tidy(), saved.text);
+    check('version abîmée, coupure, puis reprise : la copie d’origine est proposée et rend tout', saved.status === 1 && saved.text.includes('taken before the attempt') && served() === image(next) && await finds(after) && tidy(), saved.text);
     // L'état ne s'écrit plus alors que la nouvelle version sert déjà : ce qui s'y écrit ne doit pas être remplacé par la copie.
     const stuck = play(current, ['-Retour'], { FIGE: 1 });
     const written = await works('Écrit entre-temps');
     rmSync(join(work, 'profil/Canevif/etat.json.neuf'), { recursive: true });
     const ended = play(next, ['-Retour']);
-    check('état impossible à écrire : rien n’est défait, la même commande termine', stuck.status === 1 && !stuck.text.includes('Remise en place') && ended.status === 0 && served() === image(current) && await finds(written) && await finds(after) && tidy(), `${stuck.text}\n${ended.text}`);
+    check('état impossible à écrire : rien n’est défait, la même commande termine', stuck.status === 1 && !stuck.text.includes('Putting the previous installation back') && ended.status === 0 && served() === image(current) && await finds(written) && await finds(after) && tidy(), `${stuck.text}\n${ended.text}`);
     // La nouvelle version sert sans que l'état le sache, change la forme de la base, puis une relance échoue : la copie ne prend rien sans accord.
     const unknown = play(next, [], { FIGE: 1 });
     const rank = steps().findIndex(step => step.includes('sauvegarder.sh')) + 1;
@@ -243,7 +243,7 @@ try {
     const asked = play(next, [], { PANNE: rank }, 'non\n');
     stage("DELETE FROM cv_schema WHERE name = '0099-essai'");
     const healed = play(next, []);
-    check('nouvelle version déjà en service, relance qui échoue : la copie ne remplace rien sans accord', unknown.status === 1 && asked.status === 1 && asked.text.includes('prise au premier essai') && healed.status === 0 && await finds(served2) && tidy(), `${asked.text}\n${healed.text}`);
+    check('nouvelle version déjà en service, relance qui échoue : la copie ne remplace rien sans accord', unknown.status === 1 && asked.status === 1 && asked.text.includes('taken before the attempt') && healed.status === 0 && await finds(served2) && tidy(), `${asked.text}\n${healed.text}`);
     // Coupé après l'arrêt de la version en place, puis une relance qui s'arrête aussitôt.
     const halt = play(next, []) && steps().findIndex(step => step.includes('sauvegarder.sh')) + 1;
     play(next, [], { COUPURE: halt });
@@ -251,7 +251,7 @@ try {
     writeFileSync(file2, `${good}# changé\n`);
     const early = play(next, []);
     writeFileSync(file2, good);
-    check('coupure, puis relance refusée aussitôt : Canevif sert de nouveau', early.status === 1 && early.text.includes('a changé') && await finds(served2) && tidy(), early.text);
+    check('coupure, puis relance refusée aussitôt : Canevif running again', early.status === 1 && early.text.includes('has changed') && await finds(served2) && tidy(), early.text);
     // L'ancienne version en service, une nouvelle change la base de réserve puis échoue.
     const first1 = play(next, ['-Retour', '-AvantPostgreSQL', '-Oui']);
     check('retour avant PostgreSQL, même après plusieurs mises à jour', first1.status === 0 && served() === image(older) && await finds(before), first1.text);
@@ -279,25 +279,25 @@ try {
     check('état perdu : la base est copiée, puis reprise, réglages compris', lost.status === 0 && more === 1 && home.status === 0 && lost.text.includes('https://pc-essai:8443') && await finds(served2), lost.text);
     writeFileSync(stateFile, '');
     const empty = play(current, []);
-    check('état vidé par une coupure de courant : le script dit quoi faire', empty.status === 1 && empty.text.includes('illisible') && await finds(served2), empty.text);
+    check('état vidé par une coupure de courant : le script dit quoi faire', empty.status === 1 && empty.text.includes('cannot be read') && await finds(served2), empty.text);
     clean();
     // Un retour ne rouvre rien sans le dire.
     installOld();
     play(older, ['-Reseau', 'pc-essai'], {}, '\n');
     const first = play(current, ['-Oui']);
-    check('base neuve : ouverte à ce PC seulement, et la suite dite', port() === '4173/tcp -> 127.0.0.1:8443' && first.text.includes('-Reseau pc-essai'), first.text);
+    check('base neuve : ouverte à ce PC seulement, et la suite dite', port() === '4173/tcp -> 127.0.0.1:8443' && first.text.includes('-Network pc-essai'), first.text);
     play(current, ['-Reseau', 'pc-essai', '-Inscription', 'fermee']);
     const reopening = play(current, ['-Retour', '-Oui']);
-    check('retour qui rouvrirait l’inscription : refusé', reopening.status === 1 && reopening.text.includes('-Rouvrir') && served() === image(current), reopening.text);
+    check('retour qui rouvrirait l’inscription : refusé', reopening.status === 1 && reopening.text.includes('-Reopen') && served() === image(current), reopening.text);
     play(current, ['-Reseau', 'localhost']);
     const wide = play(current, ['-Retour', '-Oui']);
-    check('retour qui rouvrirait au réseau : refusé', wide.status === 1 && wide.text.includes('-Rouvrir') && served() === image(current), wide.text);
+    check('retour qui rouvrirait au réseau : refusé', wide.status === 1 && wide.text.includes('-Reopen') && served() === image(current), wide.text);
     check('retour accepté', play(current, ['-Retour', '-Oui', '-Rouvrir']).status === 0 && served() === image(older));
     clean();
     installOld();
     play(current, ['-Oui', '-Inscription', 'fermee']);
     const local = play(current, ['-Retour', '-Oui']);
-    check('retour qui rouvrirait l’inscription, sur ce PC : refusé aussi', local.status === 1 && local.text.includes('-Rouvrir') && served() === image(current), local.text);
+    check('retour qui rouvrirait l’inscription, sur ce PC : refusé aussi', local.status === 1 && local.text.includes('-Reopen') && served() === image(current), local.text);
   } else if (mode === 'versions') {
     const list = table => docker('exec', 'canevif-app-postgres-1', 'psql', '-qAt', 'canevif', '-c', `SELECT string_agg(name, ' ' ORDER BY name) FROM ${table}`);
     const stages = () => list('cv_schema');
@@ -310,7 +310,7 @@ try {
     const from = stages(), few = added();
     const version = image(current).split(':').at(-1), site = await publishHere({ files, folder: current, version, work });
     const own = process.env.PAR === 'mettre-a-jour' && site.own(older, 'canevif.ps1');
-    const placed = own ? own.placed : site.placed, refusal = own ? own.refusal : 'Somme absente ou fausse', way = own ? '-MettreAJour de la version ancienne' : 'commande du guide';
+    const placed = own ? own.placed : site.placed, refusal = own ? own.refusal : 'Checksum missing or wrong', way = own ? '-MettreAJour de la version ancienne' : 'commande du guide';
     const paste = () => (own ? playHere(older, ...own.args) : playHere(site.home, join(work, 'colle.ps1')));
     writeFileSync(join(work, 'colle.ps1'), site.command);
     site.spoil(true);
@@ -325,14 +325,14 @@ try {
     given.push(await handOut(secure, after.who.headers, after.board));
     const back = play(current, ['-Retour']);
     if (from === to) check('retour, étapes ajoutées comprises : l’ancienne sert, données d’aujourd’hui', back.status === 0 && served() === image(older) && await finds(after), back.text);
-    else check('retour, schéma plus récent : refusé clairement, la nouvelle sert, rien de perdu', back.status === 1 && back.text.includes('inconnue de cette version') && served() === image(current) && await finds(before) && await finds(after) && stages() === to && tidy(), back.text);
+    else check('retour, schéma plus récent : refusé clairement, la nouvelle sert, rien de perdu', back.status === 1 && /unknown to this version|inconnue de cette version/u.test(back.text) && served() === image(current) && await finds(before) && await finds(after) && stages() === to && tidy(), back.text);
     if (from === to) await open('retour');
     const again = play(current, []);
     await open('nouvelle mise à jour');
     check('  … et se met encore à jour', again.status === 0 && await finds(after) && tidy(), again.text);
     // Comme le dit le guide, depuis le dossier où la commande a décompressé cette version.
     const same = await playHere(placed, join(placed, 'canevif.ps1'), '-MettreAJour');
-    check('-MettreAJour, déjà à jour : rien ne change', same.status === 0 && same.text.includes('déjà à jour') && served() === image(current), same.text);
+    check('-MettreAJour, déjà à jour : rien ne change', same.status === 0 && same.text.includes('already up to date') && served() === image(current), same.text);
     site.publishNext();
     const onward = await playHere(placed, join(placed, 'canevif.ps1'), '-MettreAJour');
     check('-MettreAJour vers une version suivante : données gardées', onward.status === 0 && served() === `canevif:${site.next}` && await finds(after) && tidy(), onward.text);
@@ -362,7 +362,7 @@ try {
     only('après un aller-retour : les deux petits volumes, et rien d’autre', two);
     for (const answer of ['', 'effacer\n', 'OUI\n']) {
       const refused = await run(['-EffacerAncienNom'], answer);
-      check(`effacement sans l’accord exact (« ${answer.trim()} ») : refusé`, refused.status === 1 && refused.text.includes('Rien n\'a été effacé') && refused.text.includes(`volume ${two[1]}`), refused.text);
+      check(`effacement sans l’accord exact (« ${answer.trim()} ») : refusé`, refused.status === 1 && refused.text.includes('Nothing was erased') && refused.text.includes(`volume ${two[1]}`), refused.text);
     }
     only('après un refus : tout est là', two);
     const since = steady(), erased = await run(['-EffacerAncienNom'], 'EFFACER\n');
@@ -383,7 +383,7 @@ try {
     for (const [folder, service] of [[older, sealedName], [current, 'canevif']]) writeFileSync(join(folder, 'essai.yaml'), `services: { ${service}: { image: "${image(folder)}", build: !reset null } }\n`);
     const start = (folder, tag) => spoken('env', [`CANEVIF_IMAGE=${tag}`, 'docker', 'compose', ...compose, 'up', '--detach', '--wait'], folder);
     const pass = (action, input) => spoken('env', [`CANEVIF_IMAGE=${image(current)}`, 'SANS_CONSTRUCTION=1', 'bash', 'scripts/passage-ancien-nom.sh', 'docker', action, ...compose], current, input);
-    const refusal = async (label, input = 'EFFACER\n') => { const before = left(), refused = await pass('effacer', input); check(`${label} : effacement refusé, rien ne part`, refused.status === 1 && refused.text.includes('rien n’a été effacé') && left().join() === before.join(), refused.text); };
+    const refusal = async (label, input = 'EFFACER\n') => { const before = left(), refused = await pass('effacer', input); check(`${label} : effacement refusé, rien ne part`, refused.status === 1 && refused.text.includes('nothing was erased') && left().join() === before.join(), refused.text); };
     const old = await start(older, image(older));
     known = await works('De la dixième, avec Compose');
     given = await handOut(secure, known.who.headers, known.board);

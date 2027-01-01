@@ -1,17 +1,17 @@
-## Besoin / spec / critères d'acceptation
+## Need / spec / acceptance criteria
 
-## Changements et risques
+## Changes and risks
 
-## Preuves (commandes réellement exécutées, résultats, liens CI)
+## Evidence (commands actually run, results, CI links)
 
-## Revue et QA
+## Review and QA
 
-## Sécurité, données, migrations et rollback
+## Security, data, migrations and rollback
 
-- [ ] DoD applicable démontrée
-- [ ] Tests des comportements modifiés, y compris E2E si pertinent
-- [ ] Pas d'affaiblissement non approuvé des tests/contrôles
-- [ ] Pas de secrets ou données réelles
-- [ ] Documentation et spec mises à jour
+- [ ] Applicable DoD demonstrated
+- [ ] Tests for the modified behaviors, including E2E where relevant
+- [ ] No unapproved weakening of tests/checks
+- [ ] No secrets or real data
+- [ ] Documentation and spec updated
 
-## Décisions, limites et approbations humaines nécessaires
+## Decisions, limits and human approvals needed

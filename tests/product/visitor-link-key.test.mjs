@@ -109,21 +109,21 @@ test('shared keys come from a mounted folder, are refused clearly, and never sho
   assert.equal(processSecret({}).shared, undefined);
   assert.notDeepEqual(processSecret({}).current, processSecret({}).current);
   assert.throws(() => processSecret({}, { required: true }), { code: 'shared_keys_invalid' });
-  assert.throws(() => processSecret({ CANEVIF_KEYS: 'cles' }), /chemin absolu/u);
-  assert.throws(() => processSecret({ CANEVIF_KEYS: '' }), /chemin absolu/u);
+  assert.throws(() => processSecret({ CANEVIF_KEYS: 'cles' }), /absolute path/u);
+  assert.throws(() => processSecret({ CANEVIF_KEYS: '' }), /absolute path/u);
 
-  refused(/« current » manque/u);
+  refused(/"current" is missing/u);
   const [current, next] = [newKey(), newKey()];
-  for (const wrong of ['', '0'.repeat(64), current.slice(1), `${current}0`, `${current}\n\n`, 'à remplacer']) { await put('current', wrong); refused(/« current »/u, ...wrong.length > 9 ? [wrong] : []); }
+  for (const wrong of ['', '0'.repeat(64), current.slice(1), `${current}0`, `${current}\n\n`, 'à remplacer']) { await put('current', wrong); refused(/"current"/u, ...wrong.length > 9 ? [wrong] : []); }
   await put('current', `${current}\n`);
   assert.deepEqual(processSecret(env, { required: true }), { current: Buffer.from(current, 'hex'), accepted: [], shared: true });
   await put('accepted', current);
-  refused(/« accepted » répète/u, current);
+  refused(/"accepted" repeats/u, current);
   await put('accepted', 'x'.repeat(64));
-  refused(/« accepted »/u, 'x'.repeat(64));
+  refused(/"accepted"/u, 'x'.repeat(64));
   await put('accepted', next);
   await put('visitor-link-key', randomBytes(31));
-  refused(/« visitor-link-key »/u);
+  refused(/"visitor-link-key"/u);
   await put('visitor-link-key');
 
   // Une rotation : chacun relit l’autre, avant et après l’échange ; une clé étrangère ne relit rien.

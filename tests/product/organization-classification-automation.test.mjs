@@ -58,7 +58,7 @@ test('activation is explicitly drafted and published with CAS on policy and all 
   assert.deepEqual(f.automation.read('org-a'), disabled);
   assert.deepEqual(f.automation.read('org-b'), disabled);
   assert.throws(() => f.automation.read('missing-org'), { status: 404, code: 'organization_not_found' });
-  assert.throws(() => f.automation.save('org-a', { expectedVersion: 0, enabled: false }), /transaction SQLite/u);
+  assert.throws(() => f.automation.save('org-a', { expectedVersion: 0, enabled: false }), /SQLite transaction/u);
   assert.throws(() => f.save(0, true), { status: 409, code: 'automation_schedule_required' });
   assert.deepEqual(f.save(0, false), disabled);
   f.schedule(1, true);

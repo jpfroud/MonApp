@@ -41,7 +41,7 @@ Un pod n’entre dans ce calcul qu’après avoir relayé au moins une page : c�
 
 | Étape du calcul | Valeur |
 |---|---|
-| Un pod seul, [mesuré](../../../docs/operations/capacite.md#un-pod-sur-postgresql) | à l’aise à 750 personnes, saturé avant 1 500 |
+| Un pod seul, [mesuré](../../../docs/operations/capacite.md#one-pod-on-postgresql) | à l’aise à 750 personnes, saturé avant 1 500 |
 | Avec le transport des pages des autres | 400 à 500 personnes par pod |
 | Pods utiles sur 16, les autres servant pendant une mise à jour | 11 |
 | Capacité | 4 400 à 5 500 personnes, soit 10 à 12 % de 45 000 |

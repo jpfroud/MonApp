@@ -173,7 +173,7 @@ export function avifPixels(bytes, text) {
         for (const { type, body, end } of boxes(view, text, box.body + 4, box.end)) {
           step();
           if (type !== 'dimg' || body + wide + 2 > end) continue;
-          if (parts.has(id(body))) throw new RangeError('AVIF aux tuiles répétées.');
+          if (parts.has(id(body))) throw new RangeError('AVIF with repeated tiles.');
           const listed = [];
           for (let at = body + wide + 2; at + wide <= end; at += wide) { step(); listed.push(id(at)); }
           parts.set(id(body), listed);
@@ -196,7 +196,7 @@ export function avifPixels(bytes, text) {
     const count = number(version === 2 ? 4 : 2);
     for (let item = 0; item < count && at < places.end; item += 1) {
       const id = number(version === 2 ? 4 : 2);
-      if (seen.has(id)) throw new RangeError('AVIF aux éléments répétés.');
+      if (seen.has(id)) throw new RangeError('AVIF with repeated items.');
       seen.add(id);
       const type = items.get(id);
       const method = version ? number(2) & 15 : 0;
@@ -211,14 +211,14 @@ export function avifPixels(bytes, text) {
         const start = number(sizes[0]) + base + (method === 1 ? inside : 0);
         const piece = bytes.subarray(start, start + (number(sizes[1]) || bytes.length));
         total += piece.length;
-        if (total > bytes.length) throw new RangeError('AVIF aux extraits superposés.');
+        if (total > bytes.length) throw new RangeError('AVIF with overlapping extents.');
         pieces.push(piece);
       }
       if (type !== 'av01' && type !== 'grid') continue;
       let data = pieces[0] ?? new Uint8Array(0);
       if (pieces.length > 1) {
         copied += total;
-        if (copied > 2 * bytes.length) throw new RangeError('AVIF aux extraits superposés.');
+        if (copied > 2 * bytes.length) throw new RangeError('AVIF with overlapping extents.');
         data = new Uint8Array(total);
         let filled = 0;
         for (const piece of pieces) { data.set(piece, filled); filled += piece.length; }
@@ -265,7 +265,7 @@ export function avifPixels(bytes, text) {
       for (let index = 0; index < held && sample < samples && start < bytes.length; index += 1, sample += 1) {
         const place = stsz.body + 12 + sample * 4;
         step();
-        if (!same && place + 4 > stsz.end) throw new RangeError('AVIF tronqué.');
+        if (!same && place + 4 > stsz.end) throw new RangeError('Truncated AVIF.');
         const size = same || view.getUint32(place);
         if (!size) continue;
         found = Math.max(found, stream(start, start + size, bytes, state));

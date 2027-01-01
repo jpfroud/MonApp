@@ -81,9 +81,9 @@ test('enabling enqueues only active scoped boards in the caller transaction and 
   assert.deepEqual(f.queue.read('org-a'), disabled);
   assert.deepEqual(f.save(0, false), { schedule: disabled, changed: false });
   assert.equal(f.queue.claim(), null);
-  assert.throws(() => f.queue.save('org-a', { expectedVersion: 0, enabled: true }), /transaction SQLite/u);
-  assert.throws(() => f.queue.enqueue('board-a', 'org-a'), /transaction SQLite/u);
-  assert.throws(() => f.queue.refresh('org-a'), /transaction SQLite/u);
+  assert.throws(() => f.queue.save('org-a', { expectedVersion: 0, enabled: true }), /SQLite transaction/u);
+  assert.throws(() => f.queue.enqueue('board-a', 'org-a'), /SQLite transaction/u);
+  assert.throws(() => f.queue.refresh('org-a'), /SQLite transaction/u);
   assert.throws(() => f.transaction(() => f.queue.save('org-a', { expectedVersion: 0, enabled: true, scope: 'org-b' })),
     { status: 400, code: 'invalid_request' });
   assert.throws(() => f.transaction(() => {
