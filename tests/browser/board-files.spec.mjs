@@ -136,7 +136,10 @@ test('les pages d’un PDF se posent à droite de sa tuile, s’annulent et se r
   const { x, y } = await centerOf(page, tile);
   await page.mouse.click(x, y);
   await page.keyboard.press('Enter');
-  await button(page.getByRole('dialog', { name: 'Document PDF', exact: true }), 'Extraire les pages').click();
+  const viewer = page.getByRole('dialog', { name: 'Document PDF', exact: true });
+  // La première page pousse les boutons vers le bas en arrivant (T173).
+  await expect(viewer.getByText('Page 1 sur 5')).toBeVisible();
+  await button(viewer, 'Extraire les pages').click();
   const range = page.getByLabel('Pages à placer', { exact: true });
   await expect(range).toHaveValue('1-5');
   await range.fill('2-4');

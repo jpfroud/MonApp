@@ -28,6 +28,10 @@ Two pairs of server tests have the same file name in two folders: `pod-relay` an
 
 A person sees this only if the whole drag over the board lasts less than one screen refresh; otherwise the bar is already hidden. The product is therefore unchanged in this version, and the fix is T172. The test now aims above the bar, with the same checks.
 
+## A button that moves under the pointer
+
+`board-files.spec.mjs:131` failed once in Firefox. The recording shows it: the test aimed at “Extract pages” while the PDF was still opening. The first page then appeared and pushed the button 230 pixels down, so the click fell beside it. The test now waits for the first page. A person who clicks at that very moment also misses the button and has to click again: T173. The product is unchanged in this version.
+
 ## Decisions made autonomously
 
 In the [decision log](../../../docs/interne/decisions.md), A-149.1 to A-149.7.

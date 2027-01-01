@@ -272,6 +272,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T170 [Lot 147](lots/147-venir-de-mural-seul.md) : 1.0.11 : venir de Mural seul, par un PDF ; un seul vrai export essayé, sans image, flèche ni objet tourné
 - [x] T171 [Lot 148](lots/148-lettres-et-essais.md) : 1.0.11 : lettres tapées à l’ouverture d’un texte rendu, essais instables
 - [ ] T172 ([batch 149](lots/149-english-programs.md#a-dragged-tool-that-places-nothing)) A tool dragged from the toolbar places nothing when the drag ends on the selected object’s bar before the preview appears: hide that bar as soon as the drag starts. Real cause of T113; add a test that goes straight to the bar
+- [ ] T173 ([batch 149](lots/149-english-programs.md#a-button-that-moves-under-the-pointer)) Opening a PDF: the first page pushes “Extract pages” and “Download” down when it appears. Keep its place from the start
 
 ## Clôture
 
