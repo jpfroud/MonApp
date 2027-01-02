@@ -936,3 +936,11 @@ Same request, same day, for what the programs say. Choices made autonomously by 
 | A-149.5 | If the English texts cannot be loaded, the page asks once more, then opens in French and says so in English, with a button to reload | Refusing to open, or a page translated in part |
 | A-149.6 | Workflow names are in English. `CI Success` and `Canevif product checks`, which rules refer to, did not change | Renaming everything |
 | A-149.7 | Left in French: instructions given to AI models, labels of the trials, and the logs of our own CI tools (`scripts/ci/surveillance.mjs`, `scripts/ci/fusion.mjs`) | Translating them too, with no effect for people who use Canevif |
+
+## Batch 156 · on the board
+
+| No. | Choice made | Other option |
+|---|---|---|
+| A-156.1 | An object that stuck out of its area when it was deleted returns into it, if it comes back at the same place and still touches that area, which is neither locked nor a grid. An object put elsewhere stays out, as before | Accepting any object that names the area; sending the area and its content back in one batch, which large copies cannot do |
+| A-156.2 | A gesture on a mind map waits for the map to settle after a text change, like a gesture on an object being saved | Moving the neighbours back afterwards, which undo would then not know about |
+| A-156.3 | Content copied without plain text is read from its HTML, leaving out what the page hides. Images in it are used only when there are no words | Refusing it, with a message |

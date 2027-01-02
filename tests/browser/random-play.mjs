@@ -332,6 +332,7 @@ export async function playRandomly(page, { seed, steps, boardId, slow = 1000, ro
     const dialog = page.getByRole('dialog', { name: 'Texte non ajouté', exact: true });
     if (!await dialog.isVisible()) return;
     if (!meet) note('texte non enregistré', (await dialog.innerText()).slice(0, 300));
+    else log(`    texte rendu : ${(await dialog.innerText()).replace(/\s+/gu, ' ').slice(0, 200)}`);
     await dialog.getByRole('button', { name: 'Fermer', exact: true }).last().click({ timeout: 1500 }).catch(() => {});
   };
   const release = async () => { await returned(); await press('Escape'); await discard(); await press('Escape'); await discard(); };

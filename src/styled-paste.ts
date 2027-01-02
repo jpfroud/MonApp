@@ -24,7 +24,8 @@ export const styledHtmlLimit = 2 * 1024 * 1024;
 const elementLimit = 50_000;
 const depthLimit = 200;
 
-const ignored = new Set(['head', 'style', 'script', 'title', 'meta', 'link', 'template', 'noscript', 'object', 'iframe', 'svg', 'math', 'select', 'textarea', 'button', 'audio', 'video', 'canvas', 'img']);
+/** Ce qu’une page ne montre pas comme du texte. */
+export const ignored = new Set(['head', 'style', 'script', 'title', 'meta', 'link', 'template', 'noscript', 'object', 'iframe', 'svg', 'math', 'select', 'textarea', 'button', 'audio', 'video', 'canvas', 'img']);
 const blocks = new Set(['address', 'article', 'aside', 'blockquote', 'body', 'dd', 'details', 'div', 'dl', 'dt', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
   'header', 'hr', 'li', 'main', 'nav', 'ol', 'p', 'pre', 'section', 'summary', 'table', 'tbody', 'tr', 'td', 'th', 'ul']);
 
@@ -111,6 +112,9 @@ function markerText(paragraph: Element) {
 /** Un style se lit comme du texte, jamais appliqué ; au-delà de cette longueur, il ne vient plus d’un traitement de texte. */
 const styleOf = (element: Element) => (element.getAttribute('style') ?? '').slice(0, 4096);
 
+/** Masqué dans la page copiée : la personne ne l’a pas vu. */
+export const unseen = (element: Element) => element.hasAttribute('hidden') || /(?:^|;)\s*display\s*:\s*none/iu.test(styleOf(element));
+
 function inlineStyle(element: Element, name: string, inherited: Style, origin: string): Style {
   const next = { ...inherited };
   const style = styleOf(element);
@@ -177,7 +181,7 @@ export function readStyledHtml(html: string, origin: string): StyledText | undef
     if (context.level > depthLimit) { tooDeep = true; return; }
     const name = node.localName;
     const css = styleOf(node);
-    if (ignored.has(name) || wordMarker(css) || /(?:^|;)\s*display\s*:\s*none/iu.test(css)) return;
+    if (ignored.has(name) || wordMarker(css) || unseen(node)) return;
     if (name === 'br') {
       open();
       line = undefined;
