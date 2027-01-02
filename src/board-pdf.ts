@@ -1,6 +1,7 @@
 import type { BoardObject } from './model';
 import type { PageIcon } from './icon-library/pdf-icons.ts';
-import type { PageText, WideFont } from './pdf-text.ts';
+import type { PageText } from './pdf-text.ts';
+import type { AnyScriptFont } from './pdf-any-script.ts';
 import { areaContentSelection } from './frame-layout.ts';
 import { pageTiles, tileSide, type PageArea } from './pdf-page-tiles.ts';
 import { frameBox } from '../server/frame-appearance.mjs';
@@ -96,7 +97,7 @@ async function encodePages(pages: readonly Page[], pixels: number, progress?: Pd
   const { jsPDF } = await import('jspdf');
   let pdf: InstanceType<typeof jsPDF> | undefined;
   // Un seul essai par fichier : sans réseau, chaque page attendrait.
-  let wide: ReturnType<typeof wideFont> | undefined;
+  let anyScript: AnyScriptFont | undefined;
   let bytes = 0;
   const layouts = pages.map(({ area }) => pageTiles(area, pixels));
   const total = layouts.reduce((count, { tiles }) => count + tiles.length, 0);
@@ -137,9 +138,10 @@ async function encodePages(pages: readonly Page[], pixels: number, progress?: Pd
         place.width * ratio, place.height * ratio, `page-${index}-${position}`, 'NONE');
     }
     if (texts.length) {
-      const { drawPdfTexts, needsWideFont } = await import('./pdf-text.ts');
+      const { drawPdfTexts, needsAnyScript } = await import('./pdf-text.ts');
       const { area } = pages[index];
-      drawPdfTexts(pdf!, texts, area, pdf!.internal.pageSize.getWidth() / area.w, needsWideFont(texts) ? await (wide ??= wideFont()) : undefined);
+      if (needsAnyScript(texts)) anyScript ??= (await import('./pdf-any-script.ts')).anyScriptFont(pdf!);
+      drawPdfTexts(pdf!, texts, area, pdf!.internal.pageSize.getWidth() / area.w, anyScript);
     }
     // Par-dessus toutes les images de la page : une icône peut en chevaucher plusieurs.
     if (icons.size) {
@@ -149,13 +151,4 @@ async function encodePages(pages: readonly Page[], pixels: number, progress?: Pd
     }
   }
   return pdf!.output('blob');
-}
-
-/** Une police de plus seulement quand un texte l’exige. Sans elle, le fichier part quand même : l’image montre tout. */
-async function wideFont(): Promise<WideFont | undefined> {
-  try {
-    const { documentFont, knownCharacter, selectDocumentFont } = await import('./board-document-pdf.ts');
-    const font = await documentFont(AbortSignal.timeout(10_000));
-    return { select: pdf => selectDocumentFont(pdf, font), keeps: knownCharacter };
-  } catch { return undefined; }
 }

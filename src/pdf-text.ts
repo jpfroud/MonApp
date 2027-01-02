@@ -1,4 +1,5 @@
 import type { jsPDF } from 'jspdf';
+import type { AnyScriptFont } from './pdf-any-script.ts';
 import type { BoardObject } from './model';
 
 /** Une ligne écrite sur une page, à sa place dans le tableau : `x` et `y` sont le début de sa ligne d’écriture, `angle` ses degrés. */
@@ -175,13 +176,10 @@ export function hidesTexts(object: BoardObject, outline: Box, budget: { left: nu
 const commonLetters = /^[\u0020-\u007e\u00a0-\u00ff\u0152\u0153\u0160\u0161\u0178\u017d\u017e\u0192\u02c6\u02dc\u2013\u2014\u2018-\u201a\u201c-\u201e\u2020-\u2022\u2026\u2030\u2039\u203a\u20ac\u2122]*$/u;
 /** Espaces insécables et fines : une recherche tapée au clavier les trouve sous une espace ordinaire. */
 const plainSpaces = (text: string) => text.normalize('NFC').replace(/[\u00a0\u2000-\u200a\u202f]/gu, ' ');
-export const needsWideFont = (texts: Iterable<PageText>) => [...texts].some(({ text }) => !commonLetters.test(plainSpaces(text)));
-
-/** Une police qui sait plus d’alphabets ; `keeps` dit quels caractères elle connaît. */
-export type WideFont = { select: (pdf: jsPDF) => void; keeps: (character: string) => boolean };
+export const needsAnyScript = (texts: Iterable<PageText>) => [...texts].some(({ text }) => !commonLetters.test(plainSpaces(text)));
 
 /** Écrit sur la page en cours des textes qui se cherchent et se copient sans se voir : l’image les montre déjà. `scale` : points par unité du tableau. */
-export function drawPdfTexts(pdf: jsPDF, texts: Iterable<PageText>, page: { x: number; y: number; w: number; h: number }, scale: number, wide?: WideFont) {
+export function drawPdfTexts(pdf: jsPDF, texts: Iterable<PageText>, page: { x: number; y: number; w: number; h: number }, scale: number, anyScript?: AnyScriptFont) {
   const area = { x: page.x, y: page.y, width: page.w, height: page.h };
   const placed = new Set<string>();
   for (const written of texts) {
@@ -191,14 +189,12 @@ export function drawPdfTexts(pdf: jsPDF, texts: Iterable<PageText>, page: { x: n
     const key = JSON.stringify([text, ...[x, y, size, angle].map(value => Math.round(value * 10))]);
     if (placed.has(key)) continue;
     placed.add(key);
-    let value = plainSpaces(text);
-    if (commonLetters.test(value)) pdf.setFont('helvetica', 'normal');
-    else {
-      value = [...value].filter(character => wide ? wide.keeps(character) : commonLetters.test(character)).join('');
-      if (!value.trim()) continue;
-      if (wide) wide.select(pdf);
-      else pdf.setFont('helvetica', 'normal');
+    const value = plainSpaces(text);
+    if (!commonLetters.test(value)) {
+      anyScript?.(value, (x - page.x) * scale, (y - page.y) * scale, size * scale, width * scale, -angle);
+      continue;
     }
+    pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(size * scale);
     // jsPDF rapproche certaines lettres quand il mesure, jamais quand il écrit.
     const natural = pdf.getStringUnitWidth(value, { doKerning: false }) * size * scale;
