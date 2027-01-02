@@ -198,3 +198,16 @@ test('production secure cookies without a configured public origin still allow t
   assert.match(registered.headers['set-cookie'][0], /; Secure$/u);
   assert.equal((await readHttp(app, '/api/auth/oidc/config')).data.enabled, false);
 });
+
+test('une sonde qui ne porte pas le nom public se dit une fois dans le journal, sans recopier le nom reçu', async t => {
+  const app = await fixture(t, { CANEVIF_PUBLIC_ORIGIN: canonicalOrigin });
+  const told = t.mock.method(console, 'error', () => {});
+  const lines = () => told.mock.calls.map(({ arguments: [line] }) => String(line)).filter(line => line.includes('health probe'));
+  assert.equal((await readHttp(app, '/api/boards', { headers: { Host: '10.0.0.7:4173' } })).status, 403);
+  assert.deepEqual(lines(), []);
+  for (let turn = 0; turn < 3; turn++) assert.equal((await readHttp(app, '/api/health', { headers: { Host: '10.0.0.7:4173' } })).status, 403);
+  assert.equal(lines().length, 1);
+  assert.match(lines()[0], /boards\.example\.test:8443/u);
+  assert.doesNotMatch(lines()[0], /10\.0\.0\.7/u);
+  assert.equal((await readHttp(app, '/api/health', { headers: { Host: canonicalHost } })).status, 200);
+});

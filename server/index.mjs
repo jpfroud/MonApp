@@ -616,6 +616,7 @@ export function createCanevifServer({
   const readBoard = createBoardReads({ store, desks, epoch: () => podRights?.withdrawn() ?? 0 });
   // Le stockage garde aussi cette borne, mais chaque poste compte pour lui.
   const timerRate = createMutationRate({ limit: 60, window: 10_000, maxUsers: 10_000, message: 'Trop de commandes d’atelier à la suite. Réessayez dans un instant.' });
+  let probeRefused = false;
   let ending = false; // L’arrêt voulu coupe aussi le relais : ce n’est pas une panne.
   groupCallRuntime?.onUnavailable(() => { live.groupRelayUnavailable(); if (!ending) console.error(callsLost(env)); });
   groupCallRuntime?.onAvailable?.(live.groupRelayAvailable);
@@ -951,7 +952,14 @@ export function createCanevifServer({
       response.writeHead(303, { Location: location, 'Cache-Control': 'no-store' });
       return response.end();
     }
-    if (!ingress.allowsOrigin(request)) throw new RequestError(403, 'invalid_origin', 'Origine de requête refusée.');
+    if (!ingress.allowsOrigin(request)) {
+      // Une sonde refusée fait redémarrer le pod sans fin : le journal doit dire pourquoi, une fois.
+      if (!probeRefused && (path === '/api/health' || path === '/api/ready') && !ingress.allowsHost(request)) {
+        probeRefused = true;
+        console.error(`Canevif: a request to ${path} was refused because its Host is not ${ingress.host}, the name in CANEVIF_PUBLIC_ORIGIN. If this is a health probe, give it this Host: on Kubernetes, list components/adresse after the overlay that sets the address.`);
+      }
+      throw new RequestError(403, 'invalid_origin', 'Origine de requête refusée.');
+    }
 
     if (path === '/api/icons') {
       const answer = method === 'GET' && iconPathsAnswer(url);
