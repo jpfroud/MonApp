@@ -9,7 +9,7 @@ import { addressEnd, splitWebAddresses } from './links/web-address.ts';
 
 /**
  * Texte mis en forme venu d’un traitement de texte, d’une page web ou écrit en Markdown.
- * Du HTML, on ne lit qu’une liste fermée de balises et trois réglages (gras, italique, barré) : ni style, ni image, ni adresse chargée.
+ * Du HTML, on ne lit qu’une liste fermée de balises et quatre réglages (gras, italique, souligné, barré) : ni style, ni image, ni adresse chargée.
  */
 type Style = Omit<BoardRichTextRun, 'start' | 'end'>;
 export type StyledLine = { text: string; runs: BoardRichTextRun[]; heading?: 1 | 2 | 3;
@@ -120,18 +120,20 @@ function inlineStyle(element: Element, name: string, inherited: Style, origin: s
   if (name === 'i' || name === 'em' || name === 'cite') next.italic = true;
   if (name === 's' || name === 'strike' || name === 'del' || /(?:^|;)\s*text-decoration(?:-line)?\s*:[^;]*line-through/iu.test(style)) next.strikethrough = true;
   if (name === 'code' || name === 'kbd' || name === 'samp' || name === 'tt') next.family = 'mono';
+  // Un lien se voit déjà : le souligné que les logiciels lui ajoutent n’est pas un choix de la personne.
+  if (!next.link && (name === 'u' || name === 'ins' || /(?:^|;)\s*text-decoration(?:-line)?\s*:[^;]*underline/iu.test(style))) next.underline = true;
   // Google Docs enveloppe tout dans un « b » qui n’est pas gras.
   if (weight) { if (weight === 'bold' || weight === 'bolder' || Number(weight) >= 600) next.bold = true; else delete next.bold; }
   if (slant) { if (slant === 'italic' || slant === 'oblique') next.italic = true; else delete next.italic; }
   if (name === 'a') {
     const link = linkOf(element.getAttribute('href'), origin);
-    if (link) next.link = link;
+    if (link) { next.link = link; delete next.underline; }
   }
   return next;
 }
 
 export function readStyledHtml(html: string, origin: string): StyledText | undefined {
-  if (!html || html.length > styledHtmlLimit || !/<(?:h[1-6]|b|strong|i|em|a|s|del|strike|li|blockquote|code|pre)[\s>]|font-(?:weight|style)|line-through|mso-list/iu.test(html)) return;
+  if (!html || html.length > styledHtmlLimit || !/<(?:h[1-6]|b|strong|i|em|u|ins|a|s|del|strike|li|blockquote|code|pre)[\s>]|font-(?:weight|style)|line-through|underline|mso-list/iu.test(html)) return;
   // Ce document reste inerte : ni script, ni image, ni adresse chargée.
   const { body } = new DOMParser().parseFromString(html, 'text/html');
   // Un tableau garde ses lignes et ses colonnes : le collage ordinaire s’en charge.

@@ -230,9 +230,10 @@ const answerLimit = 20_000;
 
 /**
  * Joue `steps` gestes. `slow` : durée au-delà de laquelle une réponse de la page est un défaut.
+ * `meet(travail)` : à plusieurs sur le même tableau. Attend que tout le monde ait fini son tour, puis fait le travail de chacun l’un après l’autre ; rend les objets que les autres ont nommés depuis le tour d’avant.
  * `pictures` : début du chemin où garder les images différentes. `only` : ne jouer que ces gestes, pour réduire un défaut trouvé. `tools` ajoute les outils glissés depuis la barre. `log` reçoit chaque geste avant qu’il parte.
  */
-export async function playRandomly(page, { seed, steps, boardId, slow = 1000, round = 20, only, tools = false, log = () => {}, start, pictures }) {
+export async function playRandomly(page, { seed, steps, boardId, slow = 1000, round = 20, only, tools = false, log = () => {}, start, pictures, meet }) {
   const problems = [];
   const wire = [];
   let trail;
@@ -240,13 +241,20 @@ export async function playRandomly(page, { seed, steps, boardId, slow = 1000, ro
   // WebKit annonce ainsi une demande que le rechargement de l’essai vient de couper.
   const cut = text => page.context().browser()?.browserType().name() === 'webkit' && /due to access control checks/u.test(text);
   page.on('pageerror', error => cut(error.message) || note('erreur de page', `${error.message}\n${error.stack?.split('\n').slice(0, 6).join('\n')}`));
-  page.on('console', message => { if (message.type() === 'error' && !cut(message.text()) && !/Failed to load resource|status of 4\d\d/u.test(message.text())) note('console', message.text().slice(0, 600)); });
+  page.on('console', message => { if (message.type() === 'error' && !cut(message.text()) && !/Failed to load resource|status of 4\d\d/u.test(message.text()) && !(meet && /WebSocket|establish a connection|ERR_INTERNET_DISCONNECTED|NetworkError/u.test(message.text()))) note('console', message.text().slice(0, 600)); });
   page.on('response', response => { if (response.status() >= 500) note('serveur', `${response.status()} ${response.request().method()} ${new URL(response.url()).pathname}`); });
   page.on('crash', () => note('page plantée', ''));
   // Derniers messages du direct, pour comprendre un écart entre la page et le serveur.
   const keep = way => ({ payload }) => { if (/"type":"(?:op|ops|ack|error|op-[a-z-]+)"/u.test(String(payload))) { wire.push(`${way} ${String(payload).slice(0, 700)}`); if (wire.length > 40) wire.shift(); } };
   page.on('websocket', socket => { socket.on('framesent', keep('→')); socket.on('framereceived', keep('←')); });
   page.on('requestfinished', request => { if (request.method() !== 'GET') keep(request.method())({ payload: `"type":"op" ${new URL(request.url()).pathname} ${request.postData()?.slice(0, 300)}` }); });
+  // À plusieurs : les objets que cette page a nommés dans ses écritures.
+  let named = new Set();
+  const collect = payload => { for (const [id] of String(payload).matchAll(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu)) named.add(id); };
+  if (meet) {
+    page.on('websocket', socket => socket.on('framesent', ({ payload }) => { if (/"type":"(?:op|ops|op-[a-z-]+|batch[a-z-]*)"|"op":|"operations":/u.test(String(payload))) collect(payload); }));
+    page.on('request', request => { if (request.method() !== 'GET') collect(`${request.url()} ${request.postData() ?? ''}`); });
+  }
   await page.reload();
   await page.locator('#connection-status').filter({ hasText: 'En direct' }).waitFor({ timeout: 30_000 });
   const slowest = { time: 0, step: -1, name: '' };
@@ -319,7 +327,14 @@ export async function playRandomly(page, { seed, steps, boardId, slow = 1000, ro
     const question = page.getByRole('dialog', { name: 'Fermer sans enregistrer ?', exact: true }).getByRole('button', { name: 'Fermer sans enregistrer', exact: true });
     if (await question.isVisible()) await question.click();
   };
-  const release = async () => { await press('Escape'); await discard(); await press('Escape'); await discard(); };
+  /** Un texte rendu à la personne n’a pas été enregistré : seule sur son tableau et en ligne, cela n’a pas à arriver. */
+  const returned = async () => {
+    const dialog = page.getByRole('dialog', { name: 'Texte non ajouté', exact: true });
+    if (!await dialog.isVisible()) return;
+    if (!meet) note('texte non enregistré', (await dialog.innerText()).slice(0, 300));
+    await dialog.getByRole('button', { name: 'Fermer', exact: true }).last().click({ timeout: 1500 }).catch(() => {});
+  };
+  const release = async () => { await returned(); await press('Escape'); await discard(); await press('Escape'); await discard(); };
   const actions = {
     'choisir': async roll => { await page.mouse.click(...await aim(roll)); },
     'ajouter au choix': async roll => { await page.keyboard.down('Shift'); await page.mouse.click(...await aim(roll)); await page.keyboard.up('Shift'); },
@@ -453,6 +468,33 @@ export async function playRandomly(page, { seed, steps, boardId, slow = 1000, ro
   let base = start ?? await agree('au départ');
   let opened;
   let done = 0;
+  /** Fin d’un tour à plusieurs : chacun annule puis rétablit ses seules actions pendant que les autres regardent. */
+  const closeTogether = async (from, step) => {
+    await release();
+    await press('Escape');
+    const quiet = async () => { for (let wait = 0; wait < 200 && !/En direct/u.test(await answer(page.locator('#connection-status').textContent(), 'fin de tour')); wait++) await page.waitForTimeout(100); };
+    await quiet();
+    await meet(async others => {
+      // Des gestes annulés au hasard peuvent encore se rétablir : l’état de référence est la fin de l’historique.
+      await walkHistory(redoButton, 'Control+Shift+z');
+      const before = await agree(`à plusieurs, après ${step}`);
+      const mine = new Set(named);
+      const said = [];
+      const undone = await walkHistory(undoButton, 'Control+z', said);
+      const back = await agree(`à plusieurs, tout annulé après ${step}`);
+      const spared = list => list.filter(({ id }) => !mine.has(id));
+      const harmed = differences(spared(before), spared(back).filter(({ id }) => before.some(object => object.id === id) || !named.has(id)));
+      if (harmed.length) note('annuler touche le travail d’un autre', `gestes ${from} à ${step}, ${undone} annulations :\n${harmed.slice(0, 6).join('\n')}\nannoncé : ${said.join(' | ')}`);
+      const redone = await walkHistory(redoButton, 'Control+Shift+z', said);
+      const again = await agree(`à plusieurs, tout rétabli après ${step}`);
+      const own = list => list.filter(({ id }) => !others.has(id));
+      const lost = undone < 45 ? differences(own(before), own(again), { sameIds: false }) : [];
+      if (lost.length) note('rétablir ne revient pas à la fin', `à plusieurs, gestes ${from} à ${step}, ${undone} annulations, ${redone} rétablissements, avant → après :\n${lost.slice(0, 6).join('\n')}\nannoncé : ${said.join(' | ')}`);
+    }, named);
+    await meet(async () => { await agree(`à plusieurs, tout le monde au repos après ${step}`); await page.reload(); await quiet(); await agree(`à plusieurs, rechargé après ${step}`); }, named);
+    named = new Set();
+    await meet(async () => {}, named);
+  };
   /** Fin d’un tour : page et serveur d’accord, tout annuler, tout rétablir, recharger. */
   const closeRound = async (from, step) => {
     await release();
@@ -501,7 +543,7 @@ export async function playRandomly(page, { seed, steps, boardId, slow = 1000, ro
   try {
     for (let step = 0; step < steps; step++) {
       // Un tour finit toujours au même geste, même quand on n’en rejoue qu’une partie.
-      if (opened !== undefined && step >= opened - opened % round + round) { await closeRound(opened, step - 1); opened = undefined; }
+      if (opened !== undefined && step >= opened - opened % round + round) { await (meet ? closeTogether : closeRound)(opened, step - 1); opened = undefined; }
       if (only && !only.has(step)) continue;
       opened ??= step;
       const roll = dice(Math.imul(seed, 7919) + step);
@@ -514,11 +556,12 @@ export async function playRandomly(page, { seed, steps, boardId, slow = 1000, ro
         if (!/Timeout|not attached|not visible|intercepts/u.test(error.message)) throw error;
       }
       const wait = await settle(`${step} ${name}`);
+      await returned();
       if (wait > slowest.time) Object.assign(slowest, { time: wait, step, name });
       if (wait > slow) note('lenteur', `${step} ${name} : ${Math.round(wait)} ms avant de répondre, ${Math.round(performance.now() - started)} ms en tout`);
       done = step + 1;
     }
-    if (opened !== undefined) await closeRound(opened, steps - 1);
+    if (opened !== undefined) await (meet ? closeTogether : closeRound)(opened, steps - 1);
     await release();
     await agree('à la fin');
   } catch (error) {

@@ -50,6 +50,36 @@ export function paints(list: OperatorList, index: number) {
     || fn === O.constructPath && list.argsArray[index]?.[0] !== O.endPath;
 }
 
+const closers = new Map<number, number>([[O.restore, O.save], [O.paintFormXObjectEnd, O.paintFormXObjectBegin], [O.endGroup, O.beginGroup]]);
+const openers = new Set<number>(closers.values());
+/** Fin de chaque bloc « q … Q », par le rang de son début. Un bloc entier rend l’état qu’il a trouvé : sans rien à y dessiner, il se saute. */
+export function wholeBlocks(list: OperatorList): ReadonlyMap<number, number> {
+  const ends = new Map<number, number>(), open: number[] = [];
+  for (let index = 0; index < list.fnArray.length; index += 1) {
+    const fn = list.fnArray[index], opener = closers.get(fn);
+    if (openers.has(fn)) { open.push(index); continue; }
+    if (opener === undefined) continue;
+    const start = open.pop();
+    // Des blocs mal emboîtés : tout se rejoue, comme avant.
+    if (start === undefined || list.fnArray[start] !== opener) return new Map();
+    if (fn === O.restore) ends.set(start, index);
+  }
+  return ends;
+}
+/** Gestes à rejouer pour ne peindre que `needed` : les blocs qui n’en contiennent aucun sont sautés d’un coup. À appeler dans l’ordre. */
+export function onlyBlocksWith(ends: ReadonlyMap<number, number>, needed: Iterable<number>) {
+  const wanted = Float64Array.from(new Set(needed)).sort();
+  let until = -1, next = 0;
+  return (index: number) => {
+    if (index <= until) return false;
+    while (next < wanted.length && wanted[next] < index) next += 1;
+    const end = ends.get(index);
+    if (end === undefined || next < wanted.length && wanted[next] <= end) return true;
+    until = end;
+    return false;
+  };
+}
+
 const identity: Matrix = [1, 0, 0, 1, 0, 0];
 const finite = (values: ArrayLike<number>) => Array.prototype.every.call(values, (value: unknown) => typeof value === 'number' && Number.isFinite(value));
 /** `inner` d’abord, puis `outer`. */
