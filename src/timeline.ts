@@ -40,15 +40,15 @@ function validDay(day: number) {
 }
 
 type WeekInfo = { firstDay?: number };
-/** Premier jour de la semaine de cette région, de 1 (lundi) à 7 (dimanche) ; lundi quand le navigateur ne le sait pas, comme Firefox. */
+/** Premier jour de la semaine de cette région, de 1 (lundi) à 7 (dimanche) ; lundi quand le navigateur ne le sait pas. */
 export function firstWeekday(region: string) {
   try {
     const known = new Intl.Locale(region) as Intl.Locale & { getWeekInfo?: () => WeekInfo; weekInfo?: WeekInfo };
     return (known.getWeekInfo?.() ?? known.weekInfo)?.firstDay ?? 1;
   } catch { return 1; }
 }
-/** La semaine suit le pays de la personne, même si elle lit une autre langue : dimanche au Japon, samedi en Égypte. */
-const weekStart = firstWeekday(typeof document === 'undefined' ? locale : navigator.languages?.find(tag => tag.includes('-')) ?? locale);
+/** La semaine suit le pays de la première langue du navigateur, même si la personne lit Canevif dans une autre : dimanche au Japon, samedi en Égypte. */
+const weekStart = firstWeekday(typeof document === 'undefined' ? locale : navigator.languages?.[0] ?? locale);
 
 /** Jours écoulés depuis le début de la semaine. L’époque d’Unix a commencé un jeudi, le quatrième jour. */
 export function weekOffset(day: number, first = weekStart) {

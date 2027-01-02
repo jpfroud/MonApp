@@ -8028,7 +8028,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }, 'DEFERRED');
     },
     boardRetention,
-    completeSearchForms: limit => librarySearch.completeForms(limit),
+    completeSearchForms: (limit, build) => librarySearch.completeForms(limit, build),
     searchLibrary(userId, query, principal, filter) {
       const shown = results => uncovered(userId, results);
       if (!organizationSsoGate) return librarySearch.search(userId, query, null, shown, filter);

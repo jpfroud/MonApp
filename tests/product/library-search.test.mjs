@@ -426,18 +426,26 @@ test('texts indexed by an earlier version get their new form in the background, 
     assert.deepEqual([await found('记录'), await found('da nang'), await found('重要结论'), await found('会议')], [0, 0, 0, 0]);
 
     const store = () => createLibrarySearch(db, work => { db.exec('BEGIN IMMEDIATE'); try { const result = work(); db.exec('COMMIT'); return result; } catch (error) { db.exec('ROLLBACK'); throw error; } });
-    const reached = () => db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'library_search_forms'").get()?.seq;
-    const first = store().completeForms(2);
+    const reached = () => db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'library_search_forms:a'").get()?.seq;
+    const first = store().completeForms(2, 'a');
     assert.deepEqual([first.done, first.read], [false, 2]);
     // Un autre pod, ou le même après un arrêt, reprend au rang écrit ; un texte écrit entre-temps garde sa dernière forme.
     const next = store();
     let steps = 0;
-    while (!next.completeForms(2).done) assert.ok(++steps < 20);
+    while (!next.completeForms(2, 'a').done) assert.ok(++steps < 20);
     assert.equal(reached(), documents.at(-1).document_id);
     assert.deepEqual([await found('记录'), await found('da nang'), await found('重要结论'), await found('会议'), await found('réunion')], [1, 1, 1, 2, 1]);
     const plain = documents.find(({ source_id: id }) => id === 'table');
     assert.doesNotMatch(body.get(plain.document_id)?.body ?? '', /canevif/u, 'a text that needs nothing is left alone');
-    assert.deepEqual(store().completeForms(50), { done: true, read: 0, written: 0 });
+    assert.deepEqual(store().completeForms(50, 'a'), { done: true, read: 0, written: 0 });
+    // Retour à la version d’avant, une note y change, puis nouvelle version : elle seule se complète, et l’ancien rang s’oublie.
+    const edited = documents.find(({ source_id: id }) => id === 'zh');
+    db.prepare('INSERT OR REPLACE INTO library_search_fts (rowid, body) VALUES (?, ?)').run(edited.document_id, texts.zh);
+    assert.equal(await found('记录'), 0);
+    const later = store();
+    assert.deepEqual([later.completeForms(50, 'b'), later.completeForms(50, 'b').done], [{ done: false, read: documents.length, written: 1 }, true]);
+    assert.equal(await found('记录'), 1);
+    assert.equal(reached(), undefined);
   } finally { db.close(); }
 });
 
@@ -459,4 +467,28 @@ test('the background steps wait for their turn, keep to their time and survive a
   await wait(30);
   work.stop();
   assert.deepEqual(reports, ['busy']);
+});
+
+test('false matches of the former index never hide the right text', async t => {
+  const f = await fixture(t);
+  const owner = await f.account('Ravi');
+  await f.board(owner, 'Plan', [sticky('right', 'दो लोग'), ...Array.from({ length: 320 }, (_, index) => sticky(`wrong-${index}`, `दे ${index}`))]);
+  assert.deepEqual((await f.search(owner, 'दो')).data.results.map(({ sourceId }) => sourceId), ['right']);
+});
+
+test('a server completes the index by itself, under the name of its own version', async t => {
+  const database = await temporaryDatabase();
+  t.after(() => database.close());
+  const app = await startServer(database.path, { searchFormsOptions: { delay: 200, pause: 1 } });
+  const owner = await account(app.url, 'Mei');
+  const created = await request(app.url, '/api/boards/import', { cookie: owner.cookie, method: 'POST', body: { name: '北京会议计划', objects: [sticky('zh', '请把会议记录发给所有人')] } });
+  assert.equal(created.status, 201);
+  const db = new DatabaseSync(database.path);
+  try {
+    const reached = () => db.prepare("SELECT name, seq FROM sqlite_sequence WHERE name LIKE 'library_search_forms:%'").all();
+    for (let tries = 0; tries < 100 && !reached()[0]?.seq; tries += 1) await wait(50);
+    assert.equal(reached().length, 1);
+    assert.match(reached()[0].name, /^library_search_forms:(?:[\da-f]{16})?$/u);
+    assert.equal(reached()[0].seq, db.prepare('SELECT MAX(document_id) AS last FROM library_search_documents').get().last);
+  } finally { db.close(); await app.close(); }
 });

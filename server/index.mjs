@@ -3,7 +3,7 @@ import { sealedName } from './former-name.mjs';
 import { errorName, placeLost } from './error-name.mjs';
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, readFileSync } from 'node:fs';
 import { pipeline } from 'node:stream';
 import { stat } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
@@ -634,7 +634,11 @@ export function createCanevifServer({
     try { store.attachments.pruneExpired(); } catch (error) { console.error('Canevif attachment cleanup:', errorName(error)); }
     try { store.liveWorkshops.sweep(); } catch (error) { console.error('Canevif live workshop cleanup:', errorName(error)); }
   }, 60_000).unref();
-  const searchForms = completeSearchForms(limit => store.completeSearchForms(limit), { tends: () => maintenance && tends(), ...searchFormsOptions });
+  // La page construite change de contenu à chaque version : elle la nomme.
+  let builtPage = '';
+  try { builtPage = createHash('sha256').update(readFileSync(resolve(staticDir, 'index.html'))).digest('hex').slice(0, 16); }
+  catch (error) { if (staticDir && error.code !== 'ENOENT') throw error; }
+  const searchForms = completeSearchForms(limit => store.completeSearchForms(limit, builtPage), { tends: () => maintenance && tends(), ...searchFormsOptions });
   const batchImportLifetime = new AbortController();
   const batchImportCleanup = setInterval(() => {
     if (!maintenance || !tends()) return;

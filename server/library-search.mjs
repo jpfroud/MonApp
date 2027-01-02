@@ -123,12 +123,12 @@ const joined = text => fold(text).replaceAll('oe', 'œ').replaceAll('ae', 'æ');
 /** Mots de toute l’expression, relus dans chaque texte par PostgreSQL : quatre fois une recherche de huit termes au plus. Au-delà, un mot ne se cherche que tel qu’il est écrit. */
 const writtenLimit = 32;
 
-/** Sans parenthèses, que la recherche de PostgreSQL ne lit pas : chaque choix de graphies fait une suite de AND, séparée par OR. */
-export function matchExpression(terms) {
+/** `common` : seulement la forme commune, sans celle des versions d’avant. Sans parenthèses, que la recherche de PostgreSQL ne lit pas : chaque choix de graphies fait une suite de AND, séparée par OR. */
+export function matchExpression(terms, common = false) {
   let choices = [[]];
   for (const term of terms) {
-    const spellings = [...new Set([fold(term), indexed(term), joined(term)])];
-    const written = spellings.length > 1 && choices.length * spellings.length * terms.length <= writtenLimit ? spellings : [unspaced.test(term) ? indexed(term) : term];
+    const spellings = common ? [indexed(term)] : [...new Set([fold(term), indexed(term), joined(term)])];
+    const written = spellings.length > 1 && choices.length * spellings.length * terms.length <= writtenLimit ? spellings : [common || unspaced.test(term) ? indexed(term) : term];
     choices = choices.flatMap(words => written.map(word => [...words, word]));
   }
   return choices.map(words => words.map((word, index) => {
@@ -310,8 +310,8 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
       batch.length = 0;
       bytes = 2;
     }
-    const alone = (id, text) => {
-      if (setDocument(boardId, kind, id, text)) inserted++;
+    const alone = (id, value) => {
+      if (setDocument(boardId, kind, id, value)) inserted++;
     };
     for (const [id, value] of entries) {
       const text = normalizedDocumentText(value);
@@ -319,7 +319,7 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
       // Keep the original SQLite text bind for code units a JSON extraction may handle differently.
       if (text.includes('\0') || !text.isWellFormed()) {
         flush();
-        alone(id, text);
+        alone(id, value);
         continue;
       }
       const row = JSON.stringify([id, text]);
@@ -327,7 +327,7 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
       if (batch.length === objectIndexBatchRows || bytes + rowBytes > objectIndexBatchBytes) flush();
       if (bytes + rowBytes > objectIndexBatchBytes) {
         // Avoid increasing the JSON bound even for a caller outside the HTTP import limit.
-        alone(id, text);
+        alone(id, value);
       } else {
         batch.push(row);
         bytes += rowBytes;
@@ -355,10 +355,13 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
   /** Requêtes de la reprise, préparées à son premier paquet. */
   let forms;
   const formStatements = () => forms ??= Object.fromEntries(Object.entries({
-    // Le rang atteint tient à côté de ceux des tables, comme `notifications_thread_upgrade` : aucune version ne le lit, et le schéma ne change pas.
-    formsReached: "SELECT seq FROM sqlite_sequence WHERE name = 'library_search_forms'",
-    formsStart: "INSERT INTO sqlite_sequence (name, seq) SELECT 'library_search_forms', 0 WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'library_search_forms')",
-    reachForms: "UPDATE sqlite_sequence SET seq = ? WHERE name = 'library_search_forms' AND seq < ?",
+    // Le rang atteint tient à côté de ceux des tables, comme `notifications_thread_upgrade` : aucune version d’avant ne le lit, et le schéma ne change pas.
+    formsReached: 'SELECT seq FROM sqlite_sequence WHERE name = ?',
+    formsStart: 'INSERT INTO sqlite_sequence (name, seq) SELECT ?, 0 WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = ?)',
+    reachForms: 'UPDATE sqlite_sequence SET seq = ? WHERE name = ? AND seq < ?',
+    forgetForms: "DELETE FROM sqlite_sequence WHERE name LIKE 'library_search_forms:%' AND name <> ?",
+    formsKept: `SELECT library_search_fts.rowid AS id FROM library_search_fts
+      WHERE library_search_fts MATCH ? AND library_search_fts.rowid > ? AND library_search_fts.rowid <= ?`,
     formsAfter: `SELECT d.document_id, d.kind, b.name, meta.description, o.payload, c.body
       FROM library_search_documents d JOIN boards b ON b.id = d.board_id
       LEFT JOIN board_details meta ON d.kind = 'board' AND meta.board_id = b.id
@@ -368,31 +371,41 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
   }).map(([key, sql]) => [key, db.prepare(sql)]));
   /** Le rang lu ici, en avance sur celui de la base tant que rien n’est à écrire. */
   let reached, saved;
-  /** `completeForms` : les textes des `limit` documents suivants, et ceux d’entre eux qui ont une forme commune à ranger. */
+  /** Les textes des `limit` documents suivants qui attendent encore leur forme commune. */
   function formsAfter(after, limit) {
-    const rows = formStatements().formsAfter.all(after, limit);
-    return { last: rows.at(-1)?.document_id, count: rows.length,
-      written: rows.flatMap(row => { const text = normalizedDocumentText(rowText(row)); return text?.includes(`\n${nextForm}\n`) ? [[row.document_id, text]] : []; }) };
+    const rows = formStatements().formsAfter.all(after, limit), last = rows.at(-1)?.document_id;
+    const wanted = rows.flatMap(row => {
+      // Un objet illisible ne retient pas la suite.
+      try { const text = normalizedDocumentText(rowText(row)); return text?.includes(`\n${nextForm}\n`) ? [[row.document_id, text]] : []; } catch { return []; }
+    });
+    if (!wanted.length) return { last, count: rows.length, missing: [] };
+    const kept = new Set(formStatements().formsKept.all(`"${nextForm}"`, after, last).map(({ id }) => id));
+    return { last, count: rows.length, missing: wanted.filter(([id]) => !kept.has(id)) };
   }
 
   return {
-    /** Un paquet de la reprise (library-search-completion.mjs). Les textes se relisent sous le verrou qui les range : aucun plus récent ne s’efface. */
-    completeForms(limit) {
-      const stored = formStatements().formsReached.get()?.seq;
+    /**
+     * Un paquet de la reprise (library-search-completion.mjs). Les textes se relisent sous le verrou qui les range : aucun plus récent ne s’efface.
+     * Chaque version, nommée par `build`, refait le tour : des textes écrits par une version d’avant, après un retour, reprennent ainsi leur forme.
+     */
+    completeForms(limit, build = '') {
+      const name = `library_search_forms:${build}`, statements = formStatements();
+      const stored = statements.formsReached.get(name)?.seq;
       const after = Math.max(reached ?? 0, stored ?? 0);
       const found = formsAfter(after, limit);
-      const last = found.last ?? after;
+      const last = found.last ?? after, done = !found.count;
       // Rien à ranger : le rang ne s’écrit que de loin en loin, pour ne pas prendre le verrou de tous à chaque paquet.
-      if (found.written.length || !found.count && (stored ?? -1) < last || last - (saved ?? after) > 20_000) {
+      if (found.missing.length || done || last - (saved ?? after) > 20_000) {
         transaction(() => {
-          if (stored === undefined) formStatements().formsStart.run();
-          if (found.written.length) for (const [id, text] of formsAfter(after, limit).written) statement.setText.run(id, text);
-          formStatements().reachForms.run(last, last);
+          if (stored === undefined) statements.formsStart.run(name, name);
+          if (found.missing.length) for (const [id, text] of formsAfter(after, limit).missing) statement.setText.run(id, text);
+          statements.reachForms.run(last, name, last);
+          if (done) statements.forgetForms.run(name);
         });
         saved = last;
       } else saved ??= after;
       reached = last;
-      return { done: !found.count, read: found.count, written: found.written.length };
+      return { done, read: found.count, written: found.missing.length };
     },
     initialize() {
       if (statement.version.get()?.version === schemaVersion) return;
@@ -443,12 +456,11 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
     search(userId, query, allowedOrganizations = null, shown = results => results, filter = {}) {
       const terms = searchTerms(query);
       if (!terms.length) return [];
-      const expression = matchExpression(terms);
       const account = { userId };
       const scoped = allowedOrganizations !== null;
       const search = searchWith(filter, scoped);
       const values = [...(scoped ? [allowedOrganizations] : []), ...[filter.space, filter.owner, filter.except].filter(Boolean)];
-      const read = limit => search.all(account, expression, ...values, limit);
+      const read = (limit, common) => search.all(account, matchExpression(terms, common), ...values, limit);
       // PostgreSQL ignore les voyelles du hindi et du thaï, et le signe de « バ » : ces mots se relisent dans chaque texte trouvé.
       const exact = terms.filter(term => unspaced.test(term) || /\p{M}/u.test(fold(term))).map(foldText);
       const holds = row => { const text = foldText(rowText(row)); return exact.every(term => text.includes(term)); };
@@ -457,9 +469,15 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
         const kept = new Set(shown(found.map(row => ({ kind: row.kind, boardId: row.board_id, sourceId: row.source_id, row }))).map(({ row }) => row));
         return found.filter(row => kept.has(row));
       };
-      const first = read(resultLimit);
+      // La forme d’avant de ces mots trouve trop : elle ne complète que ce que la forme commune laisse.
+      const common = exact.length > 0;
+      const first = read(resultLimit, common);
       let rows = keep(first);
-      if (first.length === resultLimit && rows.length < first.length) rows = keep(read(widerLimit)).slice(0, resultLimit);
+      if (first.length === resultLimit && rows.length < first.length) rows = keep(read(widerLimit, common)).slice(0, resultLimit);
+      if (common && rows.length < resultLimit) {
+        const known = row => `${row.kind} ${row.board_id} ${row.source_id}`, seen = new Set(rows.map(known));
+        rows = [...rows, ...keep(read(widerLimit, false)).filter(row => !seen.has(known(row)))].slice(0, resultLimit);
+      }
       return rows.flatMap((row) => {
         const text = row.kind === 'board' ? boardExcerpt(row.name, row.description, terms)
           : excerpt(row.kind === 'comment' ? row.body : (objectText(JSON.parse(row.payload)) ?? ''), terms);
