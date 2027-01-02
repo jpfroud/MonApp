@@ -31,7 +31,9 @@ The standard OpenShift template has turned this option on by default since 24 De
 
 The owner can require a passphrase of at least 12 visible characters and at most 256 UTF‑8 bytes. Send the passphrase separately. The server keeps a random salt and a scrypt digest and checks the exact passphrase, spaces included. Two derivations can run at the same time, and attempts are limited per source and per link. Removing and recreating gives a new link and closes the sessions of the old one. A package that predates the protected format serves ordinary links and refuses protected links. Go back to a compatible package to restore these visits. [Scrypt parameters](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#scrypt)
 
-`CANEVIF_FILES_MAX_MIB` sets the space for attached files for the whole installation: a number of MiB from 64 to 1048576, 512 without the setting. They are in the database: plan for it, with its backups. A workspace that is alone, or the only one with files, has all this space; the same goes for an account that is alone. Otherwise, a workspace, or an account outside any workspace, that exceeds a quarter of this space leaves the last quarter to the others. Nothing already uploaded is removed: beyond its share, the number must be raised or files removed in order to add more.
+`CANEVIF_FILES_MAX_MIB` sets the space for attached files for the whole installation: a number of MiB from 64 to 1048576, 512 without the setting. They are in the database: plan for it, with its backups. A workspace that is alone, or the only one with files, has all this space; the same goes for an account that is alone. Otherwise, a workspace, or an account outside any workspace, that exceeds a quarter of this space leaves the last quarter to the others. Nothing already uploaded is removed: beyond its share, the number must be raised or files removed in order to add more. A removed file gives its space back after 15 minutes, about 800 files per minute at most.
+
+`CANEVIF_VERSIONS_MAX_MIB` sets the space for the versions that Canevif keeps on its own, for the whole installation: a number of MiB from 64 to 1048576, 2048 without the setting. PostgreSQL compresses them, about three times in our measurements. **When this space is full, the oldest version goes, even if it is younger than 90 days**; each board keeps its latest one as long as another board can give up an older one. One version of a board with 90 sticky notes takes about 15 KiB: 2 GiB hold some 140,000 of them. Raise the number on an installation where hundreds of boards change every hour. Going back to version 1.0.12 or earlier brings the space down to 4,096 versions and 512 MiB at the first new version.
 
 `CANEVIF_VERSION_EMBEDS=1` turns on publishing a named version of a personal board, with `CANEVIF_PUBLIC_ORIGIN` in HTTPS and `CANEVIF_SECURE_COOKIES=1`. The owner chooses the parent HTTPS origin in the version preview. The proxy preserves the `Content-Security-Policy`, `Cache-Control: no-store` and `Referrer-Policy` policy specific to `/embed/`. Keep `Authorization` headers out of the logs of `/api/embeds/`. Removal invalidates new reads, and the online viewer checks its access every eight seconds. Test the allowed and refused parent sites with the same package before turning the option on in a shared installation. [Framing policy](https://www.w3.org/TR/CSP3/#directive-frame-ancestors)
 
@@ -140,6 +142,10 @@ What grows most is `board_operations`, the log of changes: about 700 bytes per c
 ```sql
 SELECT pg_size_pretty(pg_total_relation_size('board_operations'));
 ```
+
+### When the clock is wrong
+
+`Canevif clock: this server is 40 days ahead of the database…` means that the machine running Canevif and the one running PostgreSQL do not give the same time, by more than five minutes. Sessions and links then expire at the wrong moment. Canevif keeps serving, but stops its background cleanup, which would erase what is still valid. Put both machines back on time (NTP): a line says when cleanup resumes, within a minute.
 
 ### Organization sign-in refused
 

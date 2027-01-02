@@ -3,7 +3,8 @@ import { inspectJpegStructure, isJfifSegment } from './jpeg-structure.mjs';
 import { coordinate, invalid, isRecord, operationInput, RequestError } from './validation.mjs';
 
 export const attachmentPagesBodyLimit = 480 * 1024;
-export const attachmentPageReceiptLimits = Object.freeze({ board: 2_000, service: 100_000 });
+/** Extractions de pages gardées par tableau. Rien pour toute l’installation : une équipe qui importe beaucoup n’en prive pas les autres. */
+export const attachmentPageReceiptLimit = 2_000;
 const maximumPages = 30;
 const maximumRasterSide = 1600;
 const maximumRasterPixels = 40_000_000;

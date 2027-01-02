@@ -212,3 +212,11 @@ test('la place de l’installation se règle, et un compte laisse le dernier qua
   db.prepare('UPDATE board_attachments SET deleted_at = 1, undo_until = 1, blob_id = NULL WHERE id = ?').run(file.id);
   put('board-b', 'owner', 15);
 });
+
+test('cent mille fichiers ajoutés par d’autres ne ferment pas l’ajout à toute l’installation', t => {
+  const { db, put } = fixture(t);
+  db.exec(`INSERT INTO board_attachments (board_id, id, uploader_id, name, media_type, byte_length, digest, created_at, deleted_at, undo_until)
+    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100000)
+    SELECT 'board-b', printf('%036d', i), 'owner', 'Ancien.txt', 'text/plain', 1, '${'0'.repeat(64)}', 1, 2, 3 FROM n`);
+  assert.equal(put(text()).changed, true);
+});

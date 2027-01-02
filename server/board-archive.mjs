@@ -13,11 +13,12 @@ export const boardArchiveSchema = `
   ) STRICT, WITHOUT ROWID;
   CREATE INDEX IF NOT EXISTS board_archive_dates_by_owner
     ON board_archive_dates(owner_id, archived_at DESC, board_id DESC);
-  INSERT INTO board_archive_dates (board_id, owner_id, archived_at)
-    SELECT id, owner_id, CAST(round(unixepoch(updated_at, 'subsec') * 1000) AS INTEGER)
-    FROM boards WHERE archived = 1 AND unixepoch(updated_at, 'subsec') >= 0
-    ON CONFLICT (board_id) DO NOTHING;
 `;
+
+/** Les tableaux archivés avant que leur date ne se garde. */
+export const missingArchiveDates = `SELECT id, owner_id, CAST(round(unixepoch(updated_at, 'subsec') * 1000) AS INTEGER)
+  FROM boards WHERE archived = 1 AND unixepoch(updated_at, 'subsec') >= 0
+  AND NOT EXISTS (SELECT 1 FROM board_archive_dates d WHERE d.board_id = boards.id)`;
 
 export function encodeArchiveCursor({ archived_at, board_id }) {
   return Buffer.from(JSON.stringify([archived_at, board_id])).toString('base64url');
