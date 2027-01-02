@@ -64,6 +64,19 @@ test('a deleted guest selection comes back intact, and a change made by someone 
   assert.notEqual((await guest.read()).contribution.edits.history.undo, mine.history.undo);
 });
 
+test('an object that sticks out of its area returns into it when a guest undoes its deletion, alone or with the area', async t => {
+  const zone = { id: randomUUID(), type: 'frame', x: 0, y: 0, w: 640, h: 400, text: 'Idées' };
+  const over = sticky(600, 60, { frameParentId: zone.id });
+  const { guest, current } = await workshop(t, [zone, over]);
+  const original = await current(over.id);
+  assert.ok(original.x + original.w > zone.w && original.frameParentId === zone.id);
+  for (const gone of [[over], [zone, over]]) {
+    const removed = await accepted(guest.edit(await Promise.all(gone.map(async ({ id }) => ({ kind: 'delete', objectId: id, createdRevision: await guest.generation(id) })))));
+    await accepted(guest.history('undo', removed.history.undo));
+    assert.deepEqual(await current(over.id), original);
+  }
+});
+
 test('an object enters the area that contains it, leaves it, and an area moves only with its whole content', async t => {
   const zone = { id: randomUUID(), type: 'frame', x: 0, y: 0, w: 640, h: 400, text: 'Idées' };
   const { guest, current, update } = await workshop(t, [zone]);

@@ -9627,12 +9627,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     || Array.from(sync.pendingBatches.values()).some(({ connectedShape, richSelection, selects }) => connectedShape || selects || richSelection?.kind === 'create');
   /** Un nœud de la même carte attend la taille de son nouveau texte : ses voisins vont bouger, et un geste d’ici là viserait leur ancienne place. */
   const mapAdjusting = (ids: readonly string[]) => {
-    if (!textFits.current.size) return false;
+    const formatted = sync.richTextWrite?.attempt.op.objectId;
+    if (!textFits.current.size && !formatted) return false;
     const rootOf = (id: string) => {
       const node = getProjectedObject(sync, id);
       return isMindMapNode(node) ? [...mindMapAncestors(node, other => getProjectedObject(sync, other))].at(-1) ?? id : undefined;
     };
-    const roots = new Set([...textFits.current].flatMap(id => rootOf(id) ?? []));
+    const roots = new Set([...textFits.current, ...formatted ? [formatted] : []].flatMap(id => rootOf(id) ?? []));
     return roots.size > 0 && ids.some(id => { const root = rootOf(id); return root !== undefined && roots.has(root); });
   };
   /** Hors ligne, chaque commande répond elle-même. */
@@ -9680,7 +9681,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (!canSendNow()) return true;
         if (lockSettling() || unlockAwaited(ids) || grid && !gridSettled.current) return false;
         const arranged = arrangedPlaces.current;
-        if (!sync.pending.size && !arranged) return true;
+        if (!sync.pending.size && !arranged && !sync.richTextWrite && !textFits.current.size) return true;
         const objects = touched();
         if (arranged && objects.some(id => arranged.has(id))) return false;
         if (!typed && mapAdjusting(objects)) return false;
@@ -17215,7 +17216,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const text = plain.trim() || data.files.length ? plain : textOfHtml(data.getData('text/html'));
     const safeText = withoutSecretLinks(text, window.location.origin);
     // Copiée depuis un document, une image n’arrive parfois que dans son HTML.
-    if (!plain.trim() && !data.files.length) {
+    if (!text.trim() && !data.files.length) {
       const embedded = embeddedImages(data.getData('text/html'));
       if (embedded.files.length) { pasteImages(embedded.files, point); return true; }
       if (embedded.linked) { setNotice(t('Cette image n’est qu’un lien vers un autre site. Enregistrez-la sur votre appareil, puis ajoutez le fichier.')); return true; }
@@ -21607,7 +21608,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     if (!stillCurrent()) return;
     // Dans une cellule, le texte s’y écrit ; une image s’y pose comme n’importe quel objet.
-    const text = data.getData('text/plain');
+    const plain = data.getData('text/plain');
+    const text = plain.trim() || data.files.length ? plain : textOfHtml(data.getData('text/html'));
     if (cell && isWordlessSelection(data)) { setNotice(wordlessPaste); return; }
     if (cell && text) {
       const safe = withoutSecretLinks(text, window.location.origin);

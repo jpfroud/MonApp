@@ -219,6 +219,16 @@ test('removed areas and objects find their place again whatever the order of the
   assert.equal((await single(create(inside))).frameParentId, zone.id, 'an area restored later takes its object back');
   const moved = { ...far, x: 5000 };
   assert.equal(await single(create(moved)), 'frame_parent_unavailable', 'an object it no longer surrounds is not forced into it');
+
+  // Un objet qui dépassait de sa zone, comme un texte qui a grandi, revient aussi dedans ; posé ailleurs, non.
+  const overhang = note('overhang', { x: 560, y: 60, frameParentId: zone.id });
+  assert.ok(overhang.x < zone.x + zone.w && overhang.x + overhang.w > zone.x + zone.w);
+  assert.equal((await single(create(overhang))).frameParentId, zone.id);
+  const again = async () => { for (const op of [remove(overhang), ...[...(await scene()).values()].filter(object => object.frameParentId === zone.id && object.id !== overhang.id).map(remove), remove(zone), create(zone)]) await single(op); };
+  await again();
+  assert.equal((await single(create(overhang))).frameParentId, zone.id, 'an object that stuck out of its area returns into it');
+  await again();
+  assert.equal(await single(create({ ...overhang, x: overhang.x + 20 })), 'frame_parent_unavailable', 'the same object put elsewhere does not');
 });
 
 test('an area leaves and returns with all its content in one batch, or not at all', { timeout: 25_000 }, async t => {

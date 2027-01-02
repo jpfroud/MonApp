@@ -50,18 +50,20 @@ export function paints(list: OperatorList, index: number) {
     || fn === O.constructPath && list.argsArray[index]?.[0] !== O.endPath;
 }
 
-const closers = new Map<number, number>([[O.restore, O.save], [O.paintFormXObjectEnd, O.paintFormXObjectBegin], [O.endGroup, O.beginGroup]]);
-const openers = new Set<number>(closers.values());
+// Un calque masqué est un contenu marqué : sauter son début sans sa fin, ou l’inverse, cacherait ce qui suit.
+const closers = new Map<number, readonly number[]>([[O.restore, [O.save]], [O.paintFormXObjectEnd, [O.paintFormXObjectBegin]], [O.endGroup, [O.beginGroup]],
+  [O.endMarkedContent, [O.beginMarkedContent, O.beginMarkedContentProps]]]);
+const openers = new Set<number>([...closers.values()].flat());
 /** Fin de chaque bloc « q … Q », par le rang de son début. Un bloc entier rend l’état qu’il a trouvé : sans rien à y dessiner, il se saute. */
 export function wholeBlocks(list: OperatorList): ReadonlyMap<number, number> {
   const ends = new Map<number, number>(), open: number[] = [];
   for (let index = 0; index < list.fnArray.length; index += 1) {
-    const fn = list.fnArray[index], opener = closers.get(fn);
+    const fn = list.fnArray[index], opening = closers.get(fn);
     if (openers.has(fn)) { open.push(index); continue; }
-    if (opener === undefined) continue;
+    if (!opening) continue;
     const start = open.pop();
     // Des blocs mal emboîtés : tout se rejoue, comme avant.
-    if (start === undefined || list.fnArray[start] !== opener) return new Map();
+    if (start === undefined || !opening.includes(list.fnArray[start])) return new Map();
     if (fn === O.restore) ends.set(start, index);
   }
   return ends;

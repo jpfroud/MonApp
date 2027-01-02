@@ -505,6 +505,12 @@ test('une image ne rejoue que les blocs qui la dessinent ou la découpent', () =
   const played = needed => { const useful = onlyBlocksWith(wholeBlocks(list), needed); return list.fnArray.flatMap((_, index) => useful(index) ? [index] : []); };
   assert.deepEqual(played([7]), [0, 5, 6, 7, 8, 9, 10, 14]);
   assert.deepEqual(played([3, 12]), [0, 1, 2, 3, 4, 11, 12, 13, 14]);
+  // Un calque ouvert dans un bloc et fermé dehors cacherait la suite si l’un des deux était sauté ; deux lectures du même rang ne changent rien.
+  const { beginMarkedContentProps: BDC, endMarkedContent: EMC } = pdfOps;
+  assert.equal(wholeBlocks(listOf([BDC, q, EMC, Q, Do])).size, 0);
+  assert.deepEqual([...wholeBlocks(listOf([q, BDC, EMC, Q, Do]))], [[0, 3]]);
+  const twice = onlyBlocksWith(wholeBlocks(list), [7]);
+  assert.deepEqual([0, 1, 1, 2, 5, 5, 6].map(twice), [true, false, false, false, true, true, true]);
   // Des blocs mal emboîtés ne disent plus ce qu’ils rendent : tout se rejoue.
   assert.equal(wholeBlocks(listOf([q, beginGroup, Q, endGroup])).size, 0);
 });

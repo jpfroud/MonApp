@@ -396,6 +396,19 @@ test('content pasted while a tool is hidden only offers the forms that remain, a
   });
 });
 
+test('a guest’s paste with no plain text uses the words shown, and says when there is nothing to paste', async ({ browser }) => {
+  await visit(browser, {}, async ({ guest, objects, stage }) => {
+    const before = (await objects()).length;
+    await stage.click(0, 0);
+    await pasteExternal(guest, '', '<p>Mots <span style="display:none">cachés</span>visibles</p><img src="https://site.test/logo.png">');
+    await expect.poll(async () => (await objects()).map(({ text }) => text)).toContain('Mots visibles');
+    await stage.click(420, 260);
+    await pasteExternal(guest, '', '<span data-meta="contenu-d-un-autre-logiciel"></span>');
+    await expect(guest.getByText('ne contient ni texte ni image')).toBeVisible();
+    expect(await objects()).toHaveLength(before + 1);
+  });
+});
+
 test('images come from a file and stay within the limits; tools closed by the member disappear', async ({ browser }) => {
   await visit(browser, {}, async ({ board, guest, objects, panel, writes }) => {
     // L’écoute reste ouverte d’un choix à l’autre : installée juste avant le clic, Firefox peut l’appliquer après lui.

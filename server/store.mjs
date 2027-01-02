@@ -1745,7 +1745,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const deletionRevision = deletedObjects.latestRevision(boardId, object.id);
           // Une zone recréée après coup, ou une suppression sortie du journal : elle ne reprend que l’objet qu’elle entoure.
           const sameArea = parent && deletionRevision !== undefined && parent.created_revision < deletionRevision;
-          if (!sameArea && !settledGrids?.has(object.frameParentId) && !areaHolds(boardId, object.frameParentId, object)) {
+          if (!sameArea && !settledGrids?.has(object.frameParentId) && !areaTakesBack(boardId, object.frameParentId, object)) {
             throw frameHierarchyRejection('frame_parent_unavailable');
           }
         }
@@ -2207,6 +2207,18 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function areaHolds(boardId, areaId, object) {
     const area = areaAround(boardId, areaId, object);
     return Boolean(area && !area.locked && !area.gridArea);
+  }
+
+  /** Cette zone l’entoure, ou il a été retiré alors qu’il était dans cette zone et en dépassait, comme un texte qui a grandi : revenue, elle le reprend s’il y touche encore. */
+  function areaTakesBack(boardId, areaId, object) {
+    if (areaHolds(boardId, areaId, object)) return true;
+    const row = statement.objectById.get(boardId, areaId), deletionRevision = deletedObjects.latestRevision(boardId, object.id);
+    const area = row && !row.deleted ? JSON.parse(row.payload) : undefined;
+    if (area?.type !== 'frame' || area.locked || area.gridArea || deletionRevision === undefined) return false;
+    const saved = deletedObjects.find(boardId, deletionRevision), former = saved && JSON.parse(saved.payload);
+    if (former?.frameParentId !== area.id || ['x', 'y', 'w', 'h'].some(side => former[side] !== object[side])) return false;
+    const { x, y, w, h } = rotatedShapeBounds(object);
+    return x < area.x + area.w && y < area.y + area.h && x + w > area.x && y + h > area.y;
   }
 
   // Une copie posée hors de la zone d’origine n’en fait plus partie ; une sélection reste entière.
@@ -5870,7 +5882,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     isLinkedStep,
     hasCellRules: (boardId, { id, text }, generation) => tableFields.read(boardId, id, generation, text).fields !== null
       || Boolean(boardRichCells.read(boardId, id, generation)),
-    areaAround, areaHolds, managedByGrid: inGrid, gridAreaManaged, plannerManaged: (boardId, operation) => plannerWrites.refusesVisitor(boardId, operation), objectReplaced, syncedCopyReadOnly, gridPermitRequired: gridAreaPermitRequired,
+    areaAround, areaHolds, areaTakesBack, managedByGrid: inGrid, gridAreaManaged, plannerManaged: (boardId, operation) => plannerWrites.refusesVisitor(boardId, operation), objectReplaced, syncedCopyReadOnly, gridPermitRequired: gridAreaPermitRequired,
     withGridPermits: (...writes) => gridAreas.withPermits(...writes),
     coverGuard: presentationOutline.coverGuard,
     requireCovered: (boardId, saved, object, cutoff) => presentationOutline.requireRecoverable(boardId, null, saved, object, beforeRemoval(boardId, cutoff)),
@@ -9925,7 +9937,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const { gridArea, w } = parent ? JSON.parse(parent.payload) : {};
           // Même identifiant : une zone revenue après ce retrait reprend son contenu, en grille ou là où elle l’entoure encore.
           const remains = parent && !parent.deleted && (parent.created_revision < deletionRevision || gridArea
-            || areaHolds(boardId, object.frameParentId, object));
+            || areaTakesBack(boardId, object.frameParentId, object));
           let returns = remains && !(gridArea && (object.type === 'sticky' ? !fitsGrid(object) || gridArea.noteIds.length >= gridAreaLimit : !fitsUnderGrid(object)));
           if (returns) {
             try { frameHierarchy.assign(boardId, object, object.frameParentId); }

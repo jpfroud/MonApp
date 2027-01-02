@@ -948,3 +948,11 @@ Owner’s request, 2 January 2027. Choices made autonomously by an agent. **To b
 | A-153.3 | The invisible text of a PDF uses a font without drawings, made by Canevif | Embedding a font for each script, several megabytes each |
 | A-153.4 | A CSV that is not in UTF-8 is read in the Windows encoding of the browser’s languages, if its letters really form words of that script | Asking the person for the encoding |
 | A-153.5 | The page turns over for a right-to-left language, but none is offered: the rest is estimated in the sheet | Adding Arabic now |
+
+## Batch 156 · on the board
+
+| No. | Choice made | Other option |
+|---|---|---|
+| A-156.1 | An object that stuck out of its area when it was deleted returns into it, if it comes back at the same place and still touches that area, which is neither locked nor a grid. An object put elsewhere stays out, as before | Accepting any object that names the area; sending the area and its content back in one batch, which large copies cannot do |
+| A-156.2 | A gesture on a mind map waits for the map to settle after a text change, like a gesture on an object being saved | Moving the neighbours back afterwards, which undo would then not know about |
+| A-156.3 | Content copied without plain text is read from its HTML, leaving out what the page hides. Images in it are used only when there are no words | Refusing it, with a message |
