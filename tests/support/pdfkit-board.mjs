@@ -231,6 +231,7 @@ export function mixedBoard() {
   return board;
 }
 
+const keepGlyph = (board, letter) => board.used.set(glyph(letter), letter);
 /** Ce qu’un second atelier ajoute : formes peintes deux fois, rangée d’icônes et leurs libellés, titres voisins, liens partiels, lignes centrées décalées. */
 export function iconsBoard() {
   const board = new PdfkitBoard(4200, 2200), yellow = { fill: '#ffe27a', radius: 8 }, green = { fill: '#a9e8c1', radius: 8 };
@@ -247,6 +248,14 @@ export function iconsBoard() {
     board.label(x, 570, word, { size: 20 });
     x += wide + 2;
   }
+  // Le corps d’abord, le disque ensuite, chacun dans son bloc, sous une même découpe ; puis une forme seule sous la sienne.
+  const inked = (path, color) => ['q', '1 0 0 1 0 0 cm', `/DeviceRGB cs ${color} scn`, '/Gs100 gs', path, 'f', 'Q'];
+  const disc = '12 8 m 12 12.4 8.4 16 4 16 c -0.4 16 -4 12.4 -4 8 c -4 3.6 -0.4 0 4 0 c 8.4 0 12 3.6 12 8 c h';
+  for (let index = 0; index < 4; index += 1) {
+    board.write('q', `1 0 0 1 ${700 + index * 60} 500 cm`, 'q', '0.8 0 0 0.8 0 0 cm', 'q', '-10 -2 36 54 re W n', '1.1 0 0 1.1 0 0 cm', 'q',
+      ...inked('-8 40 m -8 26 -2 18 4 18 c 10 18 16 26 16 40 c 9 34 1 46 -8 40 c h', '0.2 0.3 0.8'), ...inked(disc, '0.9 0.5 0.1'), 'Q', 'Q', 'Q', 'Q');
+  }
+  board.write('q', '1 0 0 1 1000 500 cm', 'q', '-10 -2 36 54 re W n', ...inked('0 0 m 24 0 l 24 30 l 0 30 l h', '0.2 0.6 0.4'), 'Q', 'Q');
   // Une zone dont le grand titre est un peu plus bas que le petit titre d’un rectangle posé dedans.
   board.object(100, 700, area => {
     area.outline(1600, 1200, { fill: '#eef3ff' }).outline(1597, 1197, { stroke: '#5b7cfa', width: 3, at: 1.5 });
@@ -257,6 +266,27 @@ export function iconsBoard() {
   // Un lien sur la première ligne seulement, dans un post-it ; un autre sur tout un texte.
   board.shape(1900, 700, 288, 168, yellow, ['Voir le guide', 'avant lundi'], { size: 24, border: 0 }).address(1900 + (288 - measure('Voir le guide', 24)) / 2, 754, measure('Voir le guide', 24), 30, 'https://exemple.test/guide');
   board.words(1900, 1000, 500, 40, ['Tout mène au site'], { size: 24 }).address(1900, 1000, 300, 36, 'https://exemple.test/site');
+  // Le lien de la première ligne est écrit deux fois : sans encre à sa place, puis pour de vrai après les autres lignes, dans un sous-bloc décalé.
+  board.object(2300, 700, note => {
+    const size = 22, word = 'Le guide', dash = ' - à lire', left = (288 - measure(word + dash, size)) / 2, blue = '#1a56db';
+    note.outline(288, 168, yellow).write('q', '0 0 288 168 re W n', '1 0 0 1 0 30 cm');
+    const run = (text, x, y, { color = '#1a1a1a', alpha = 100 } = {}) => {
+      for (const letter of text) keepGlyph(note, letter);
+      note.write('q', `/DeviceRGB cs ${rgb(color)} scn`, `/Gs${alpha} gs`, `1 0 0 -1 0 ${n(note.h)} cm`, 'BT', `1 0 0 1 ${n(x)} ${n(note.h - y)} Tm`, `/F1 ${size} Tf`, `[<${[...text].map(letter => hex4(glyph(letter))).join('')}>] TJ`, 'ET', 'Q');
+    };
+    run(word, left, 24, { alpha: 0 });
+    run(dash, left + measure(word, size), 24);
+    run('avant la réunion', (288 - measure('avant la réunion', size)) / 2, 52);
+    run('de jeudi', (288 - measure('de jeudi', size)) / 2, 80);
+    note.write('q', `1 0 0 1 ${n(left)} 0 cm`, 'q').outline(measure(word, size), 28, { stroke: '#000000', strokeAlpha: 0, radius: 4 });
+    run(word, 0, 24, { color: blue });
+    note.write('q', `0 27 m ${n(measure(word, size))} 27 l`, '1 w', `/DeviceRGB CS ${rgb(blue)} SCN`, '/Gt100 gs', 'S', 'Q', 'Q', 'Q', 'Q');
+  }).address(2300 + (288 - measure('Le guide - à lire', 22)) / 2, 734, measure('Le guide', 22), 26, 'https://exemple.test/lire');
+  // Plusieurs lignes entières dans un cadre transparent, dont la plus longue le remplit presque.
+  const verses = ['Premier point, avec une explication qui occupe presque toute la largeur', 'Deuxième point plus court', 'Troisième point'], full = measure(verses[0], 24) + 20;
+  board.object(2700, 700, card => card.outline(full, 320, { fill: '#ffffff', fillAlpha: 0, stroke: '#333333', width: 2 }).words(4, 10, full - 8, 110, verses, { size: 24 }));
+  // Les mêmes, écrites ligne à ligne sans boîte de découpe.
+  board.object(2700, 1100, card => { card.outline(full, 320, { fill: '#ffffff', fillAlpha: 0, stroke: '#333333', width: 2 }); verses.forEach((line, index) => card.label(10, 30 + index * 29, line.replace('point', 'vers'), { size: 24 })); });
   // Centré, sauf que la première ligne finit par une espace et un tiret.
   const first = 'Alpha beta ', size = 24;
   board.object(1900, 1200, card => {

@@ -17,7 +17,9 @@ Each was reproduced first. Each test fails without its fix.
 | PDF from Mural with hundreds of images | The whole page was replayed for each image | Only the useful parts are: twice as many images read in the same time | `mural-pdf` |
 | PDF from Mural: a shape painted twice in a row | Two objects, one hiding the other | One. Two notes that someone really stacked stay two, if they differ or something lies between them | `mural-pdf`, `mural-start` |
 | PDF: short labels side by side | Joined into one text | One text each | `mural-pdf` |
-| PDF: an icon made of a disc and a body | An ellipse and a separate picture | One picture | `mural-pdf`, `mural-start` |
+| PDF: an icon made of several shapes, in any order | An ellipse and a separate picture | One picture | `mural-pdf`, `mural-start` |
+| PDF: a link painted after the lines that follow it | The note came empty, with its words as two texts on top | The words stay in the note, in reading order | `mural-pdf` |
+| PDF: several lines in a transparent frame | Spilled out on the right | They end where they ended, with letters up to 20% smaller | `mural-start` |
 | PDF: title of an area | Taken from a small title in a rectangle inside it | The largest text near the corner, never that of an inner rectangle | `mural-pdf` |
 | PDF: a link on part of a text | Lost, or on the whole note, whose badge hid the last words | Stays on its words. A shape with words no longer carries a badge | `mural-pdf`, `mural-start` |
 | PDF: centred lines, the first ending with a dash | Aligned to the right | Centred | `mural-pdf` |

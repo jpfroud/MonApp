@@ -20,6 +20,18 @@ export const onBoard = (u: number, v: number, angle: number) => {
 const sameAngle = (a: number, b: number) => Math.abs(((a - b + 180) % 360 + 360) % 360 - 180) < 1;
 export const lineText = ({ pieces }: TextLine) => pieces.map(({ text }) => text).join('');
 
+/** Morceaux rangés comme on les lit, ligne après ligne : un PDF les peint parfois dans un autre ordre. */
+export function inReadingOrder(marks: readonly TextMark[]): TextMark[] {
+  const rows: { v: number; size: number; angle: number; items: { u: number; mark: TextMark }[] }[] = [];
+  const placed = marks.map(mark => ({ mark, ...local(mark.x, mark.y, mark.angle) })).sort((a, b) => a.v - b.v);
+  for (const { mark, u, v } of placed) {
+    const row = rows.at(-1);
+    if (row && sameAngle(row.angle, mark.angle) && v - row.v < 0.3 * Math.max(row.size, mark.size)) row.items.push({ u, mark });
+    else rows.push({ v, size: mark.size, angle: mark.angle, items: [{ u, mark }] });
+  }
+  return rows.flatMap(({ items }) => items.sort((a, b) => a.u - b.u).map(({ mark }) => mark));
+}
+
 /** Réunit les morceaux d’une même ligne, qu’un générateur écrit mot à mot ou lettre à lettre. */
 export function joinLines(marks: readonly TextMark[], decorated: (mark: TextMark) => TextMark[] | undefined, looks: (mark: TextMark) => Pick<Piece, 'underline' | 'strike' | 'link'> = () => ({}), /** Chaque texte a son repère : deux voisins ne se réunissent pas. */ homes = false, recall = 16): TextLine[] {
   const lines: TextLine[] = [];

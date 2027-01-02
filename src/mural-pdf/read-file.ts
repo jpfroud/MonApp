@@ -115,7 +115,7 @@ async function readPdf(file: File, signal: AbortSignal, progress?: ReadingProgre
     const { objects: placed, textFormats, baselines } = sceneOf(scenes, number => t('Page {number}', { number }));
     // Trop lourd : inutile de mettre en page des milliers de textes pour l’apprendre.
     if (sceneProblem(placed, textFormats)) throw new Error(t('Ce tableau est trop lourd. Dans Mural, choisissez « Selection » pour l’exporter en plusieurs morceaux.'));
-    const { objects, smaller, cut } = await fitTexts(placed, textFormats, new Set(scenes.flatMap(({ unwrapped }) => unwrapped)), baselines, breather(work), new Set(scenes.flatMap(({ bounded = [] }) => bounded)));
+    const { objects, smaller, cut } = await fitTexts(placed, textFormats, new Set(scenes.flatMap(({ unwrapped }) => unwrapped)), baselines, breather(work), new Map(scenes.flatMap(({ bounded = [] }) => bounded)));
     counts.smaller = smaller;
     counts.cutText += cut;
     work.throwIfAborted();

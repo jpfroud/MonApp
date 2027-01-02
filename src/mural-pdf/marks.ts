@@ -9,7 +9,7 @@ export type Subpath = { x: number; y: number; segments: Segment[]; closed: boole
 /** `op` : rang du geste, qui est aussi l’ordre des plans. `odd` : masque, motif ou fusion, que seule une image rend. */
 type Common = { op: number; box: Box; alpha: number; odd: boolean; hollow?: boolean; /** Fusion avec ce qui est dessous, comme un surligneur. */ blend: boolean; /** Coupé par le bord d’un cadre. */ cut: boolean;
   /** Dernière forme peinte dans un bloc qui contient celui-ci : certains PDF gardent ainsi l’arbre des objets. */ within?: number;
-  /** Rang du « q » qui ouvre son bloc. */ block?: number };
+  /** Rang du « q » qui ouvre son bloc. */ block?: number; /** Rang de la découpe où il est peint. */ window?: number };
 export type PathMark = Common & { kind: 'path'; subpaths: Subpath[]; fill?: string; stroke?: string; lineWidth: number; dash: number[]; /** Opacité du trait ; `alpha` est celle du fond. */ strokeAlpha: number };
 export type TextMark = Common & { kind: 'text'; text: string; /** Début de la ligne d’écriture. */ x: number; y: number; angle: number; size: number; width: number;
   color: string; bold: boolean; italic: boolean; /** Du début au premier espace. */ word: number; /** Aucun espace : le mot continue peut-être. */ open: boolean;
@@ -154,7 +154,7 @@ function cutOf(paths: readonly Subpath[], evenOdd: boolean): Cut | null | undefi
   return straight ? undefined : { contours, evenOdd, size: contours.reduce((sum, { length }) => sum + length, 0) };
 }
 
-type State = { ctm: Matrix; clip: Box; fill: string; stroke: string; oddFill: boolean; oddStroke: boolean; fillAlpha: number; strokeAlpha: number; lineWidth: number; cap: number; dash: number[];
+type State = { /** Rang de la dernière découpe. */ window?: number; ctm: Matrix; clip: Box; fill: string; stroke: string; oddFill: boolean; oddStroke: boolean; fillAlpha: number; strokeAlpha: number; lineWidth: number; cap: number; dash: number[];
   mask: boolean; groupMask: boolean; blend: boolean; /** Découpes qui ne sont pas un rectangle droit ; `null` : découpe par des lettres, impossible à suivre. */ cuts: readonly (Cut | null)[]; groupAlpha: number; hollow: boolean; font?: PdfFont; size: number; charSpacing: number; wordSpacing: number; scale: number; rise: number; leading: number; mode: number;
   text: Matrix; x: number; y: number; lineX: number; lineY: number };
 
@@ -248,7 +248,7 @@ export function readMarks(list: OperatorList, { width, height, transform, font, 
   };
   const add = (mark: Mark) => {
     if (marks.length >= limits.marks) throw new TooComplexPage();
-    marks.push({ ...mark, ...(blocks.length && { block: blocks.at(-1) }), ...(state.hollow && { hollow: true }) });
+    marks.push({ ...mark, ...(blocks.length && { block: blocks.at(-1) }), ...(state.window !== undefined && { window: state.window }), ...(state.hollow && { hollow: true }) });
   };
   /** Ce qui se voit d’un cadre ; rien s’il est hors de la page ou de sa découpe. */
   const shown = (box: Box) => {
@@ -457,6 +457,7 @@ export function readMarks(list: OperatorList, { width, height, transform, font, 
           if (filled || stroked) clippers.add(op);
           const cut = cutOf(subpaths, evenOdd);
           state.clip = intersect(state.clip, outline);
+          state.window = op;
           if (cut !== undefined) state.cuts = [...state.cuts.slice(-8), state.cuts.length > 8 ? null : cut];
         }
         break;

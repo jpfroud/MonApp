@@ -5,7 +5,7 @@ import type { Counts, RebuiltObject } from './rebuild.ts';
 
 /** Réunit les pages lues en un seul tableau, à une taille où un post-it se lit. Module pur. */
 export const sceneLimits = Object.freeze({ objects: 10_000, bytes: 6 * 1024 * 1024, pictures: 4 * 1024 * 1024, picture: 750_000 });
-export type PageScene = { width: number; height: number; objects: RebuiltObject[]; formats: { objectId: string; format: BoardLabelTextFormat }[]; counts: Counts; unwrapped: string[]; bounded?: string[]; baselines: [id: string, down: number][]; pictureBytes: number; missing: number };
+export type PageScene = { width: number; height: number; objects: RebuiltObject[]; formats: { objectId: string; format: BoardLabelTextFormat }[]; counts: Counts; unwrapped: string[]; bounded?: [id: string, share: number][]; baselines: [id: string, down: number][]; pictureBytes: number; missing: number };
 
 const median = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1];
 const between = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));

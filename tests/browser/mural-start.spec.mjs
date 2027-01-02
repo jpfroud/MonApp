@@ -374,7 +374,11 @@ test('tableau large et dense : aucun texte coupé, aucun mot brisé, un nom prop
   // Les mêmes mots reviennent à plusieurs largeurs : le dessin et le tableau se comparent dans leur ordre.
   const quoted = lines => /^[«“"]/u.test(plain(lines)), quotes = written.filter(({ text }) => quoted(text)), quoteLines = drawn.filter(lines => quoted(lines.join(' ')));
   expect([quotes.length, quoteLines.length]).toEqual([12, 12]);
-  for (const [index, { text, h }] of quotes.entries()) expect(h, text).toBeGreaterThanOrEqual(quoteLines[index].length * 30 * 1.35);
+  for (const [index, { text, h, fontSize }] of quotes.entries()) {
+    expect(h, text).toBeGreaterThanOrEqual(Math.floor(quoteLines[index].length * fontSize * 1.35));
+    // Plus petites de 20 % au plus, pour s’arrêter où elles s’arrêtaient.
+    expect(fontSize, text).toBeGreaterThanOrEqual(24);
+  }
   // Un chiffre qui remplissait son post-it le remplit encore.
   for (const [index, size] of [82, 90, 100, 100, 130].entries()) {
     const digit = objects.find(({ text, type }) => type === 'sticky' && text === String(index + 1)).fontSize ?? 0;
@@ -423,7 +427,13 @@ test('icônes, notes peintes deux fois et liens partiels : un objet chacun, et u
   await button(start(page), 'Créer mon tableau').click();
   await expect(start(page)).toContainText('Tableau créé');
   const [{ id }] = await boards(page), objects = await scene(page, id);
-  expect(objects.filter(({ type }) => type === 'image')).toHaveLength(3);
+  expect(objects.filter(({ type }) => type === 'image')).toHaveLength(7);
+  // Un texte de plusieurs lignes ne sort pas de son cadre transparent.
+  for (const [word, y] of [['point', 700], ['vers', 1100]]) {
+    const verse = objects.find(({ type, text }) => type === 'text' && text?.startsWith(`Premier ${word}`)), card = objects.find(({ type, x, y: top }) => type === 'rect' && x === 2700 && top === y);
+    expect(verse.x + verse.w).toBeLessThanOrEqual(card.x + card.w + 1);
+    expect(verse.fontSize).toBeGreaterThanOrEqual(19);
+  }
   expect(objects.filter(({ text }) => /^Note \d$/u.test(text ?? ''))).toHaveLength(6);
   expect(objects.filter(({ type, text }) => type === 'sticky' && !text)).toHaveLength(2);
   const long = objects.find(({ text }) => text?.startsWith('Une longue phrase'));

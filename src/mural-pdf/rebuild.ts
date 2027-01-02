@@ -3,7 +3,7 @@ import { normalizeBoardTextFormat, type BoardLabelTextFormat } from '../../serve
 import type { BoardObject } from '../model';
 import { boxOf, isEmpty, TooComplexPage, type Box, type ImageMark, type Mark, type PageMarks, type PathMark, type Subpath, type TextMark } from './marks.ts';
 import { flatten, outlineOf, ringOf, turn, type Outline } from './shapes.ts';
-import { joinBlocks, joinLines, lineText, most, onBoard, writeBlock, type TextLine, type Written } from './text-lines.ts';
+import { inReadingOrder, joinBlocks, joinLines, lineText, most, onBoard, writeBlock, type TextLine, type Written } from './text-lines.ts';
 
 /**
  * Des marques d’une page vers des objets modifiables. Module pur. Rien ne disparaît en silence : une marque devient un objet,
@@ -13,7 +13,7 @@ export type Leftover = { ops: number[]; box: Box; /** Rang de la dernière marqu
 export type RebuiltObject = BoardObject & { op: number };
 export type Rebuilt = { objects: RebuiltObject[]; formats: { objectId: string; format: BoardLabelTextFormat }[]; leftovers: Leftover[]; counts: Counts;
   /** Textes libres dont chaque ligne est entière : rien ne doit y passer à la ligne. */ unwrapped: string[];
-  /** Parmi eux, ceux que le PDF écrit dans une boîte à eux : ils n’en sortent pas. */ bounded: string[];
+  /** Parmi eux, ceux que le PDF écrit dans une boîte à eux : ils n’en sortent pas. */ bounded: [id: string, share: number][];
   /** Distance du haut de chaque texte libre droit à sa première ligne d’écriture. */ baselines: [id: string, down: number][] };
 export type Counts = { sticky: number; shape: number; text: number; line: number; area: number; picture: number; frozen: number; shadow: number; unseen: number; simplified: number; cutText: number;
   /** Textes où une lettre illisible manque. */ illegible: number; /** Textes de la couleur de leur fond. */ faint: number; /** Textes écrits plus petit pour tenir dans leur forme. */ smaller: number; /** Notes et tampons ajoutés au PDF, non repris. */ notes: number };
@@ -99,26 +99,38 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, links = [
 
   const budget = { left: comparisons };
   // Une icône faite d’un disque et d’un dessin, dans un même bloc : une seule image, et non une ellipse et un reste séparés.
-  const drawings = new Set<number>();
+  const drawings = new Map<number, number>(), painted = merged(page.marks);
   if (blocks) {
-    const inside = new Map<number, Mark[]>();
-    for (const mark of page.marks) if (mark.block !== undefined) { const list = inside.get(mark.block); if (list) list.push(mark); else inside.set(mark.block, [mark]); }
+    const gathered = (key: (mark: Mark) => number | undefined) => {
+      const groups = new Map<number, Mark[]>();
+      for (const mark of painted) { const at = key(mark); if (at === undefined) continue; const list = groups.get(at); if (list) list.push(mark); else groups.set(at, [mark]); }
+      return groups;
+    };
+    // Tous les tracés d’une même petite découpe, chacun dans son bloc, si aucun texte n’y est écrit.
+    for (const [window, list] of gathered(({ window }) => window)) {
+      if (list.length < 2 || list.length > 64 || !list.every(({ kind }) => kind === 'path')) continue;
+      const box = boxOf(list.flatMap(({ box: { x0, y0, x1, y1 } }) => [x0, y0, x1, y1]));
+      if (longSide(box) > 400 || (budget.left -= page.marks.length) < 0) continue;
+      const written = page.marks.some(({ kind, op, box: seen }) => { const [x, y] = middle(seen); return kind === 'text' && op > list[0].op && contains(box, { x0: x, y0: y, x1: x, y1: y }); });
+      if (!written) for (const { op } of list) drawings.set(op, window);
+    }
+    const inside = gathered(({ block }) => block);
     const holders = new Set(page.marks.map(mark => mark.within));
     for (const [block, list] of inside) {
       // Une forme qui porte un texte ou d’autres objets n’est pas une icône.
       if (list.some(({ op }) => holders.has(op)) || list.length < 2 || list.length > 64 || !list.every(mark => mark.kind === 'path' && mark.fill && !mark.cut)) continue;
       const box = boxOf(list.flatMap(({ box: { x0, y0, x1, y1 } }) => [x0, y0, x1, y1]));
-      if (longSide(box) <= 400 && list.some(mark => mark.kind === 'path' && !ringOf(mark) && (mark.subpaths.length > 1 || !outlineOf(mark.subpaths[0])))) drawings.add(block);
+      if (longSide(box) <= 400 && list.some(mark => mark.kind === 'path' && !ringOf(mark) && (mark.subpaths.length > 1 || !outlineOf(mark.subpaths[0])))) for (const { op } of list) if (!drawings.has(op)) drawings.set(op, block);
     }
   }
 
   // 1. Reconnaître chaque tracé.
-  for (const seen of merged(page.marks)) {
+  for (const seen of painted) {
     // Un surligneur se mêle à ce qu’il couvre ; ici, rien ne se mêle : à demi transparent, il laisse encore lire.
     const mark = seen.kind === 'path' && seen.blend ? { ...seen, blend: false, alpha: seen.alpha * 0.5, strokeAlpha: seen.strokeAlpha * 0.5 } : seen;
     if (seen.blend) counts.simplified += 1;
     if (mark.kind === 'text') { texts.push(mark); continue; }
-    if (mark.kind !== 'path' || mark.odd || drawings.has(mark.block!)) { rest.push(mark); continue; }
+    if (mark.kind !== 'path' || mark.odd || drawings.has(mark.op)) { rest.push(mark); continue; }
     readPath(mark);
   }
 
@@ -476,8 +488,8 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, links = [
   }
   for (const [shape, marks] of byHolder) {
     if (!shape || shape.area) { release(marks); continue; }
-    const joined = joinLines(marks, parted, underlined, blocks);
-    if (neighbours(joined)) { release(marks); continue; }
+    // Dans une forme, tout ce qui s’y écrit est à elle, et se lit selon sa place : un lien est parfois peint après les lignes qui le suivent.
+    const joined = joinLines(blocks ? inReadingOrder(marks) : marks, parted, underlined);
     const flat = joined.every(({ angle }) => Math.abs(((angle - shape.angle) % 360 + 540) % 360 - 180) < 1.5);
     const height = joined.reduce((sum, { size }) => sum + size * 1.6, 0), spread = most(joined.map(({ v }) => v)) + most(joined.map(({ v }) => -v));
     const sizes = most(joined.map(({ size }) => size)) / -most(joined.map(({ size }) => -size));
@@ -526,7 +538,7 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, links = [
   for (const { used, mark, points, op } of heads) if (!used) { if (mark.fill) kept.push(mark); else lines.push({ mark, points, curved: false, start: false, end: false, op }); }
 
   // 8. Objets.
-  const objects: RebuiltObject[] = [], formats: Rebuilt['formats'] = [], unwrapped: string[] = [], bounded: string[] = [], baselines: Rebuilt['baselines'] = [];
+  const objects: RebuiltObject[] = [], formats: Rebuilt['formats'] = [], unwrapped: string[] = [], bounded: Rebuilt['bounded'] = [], baselines: Rebuilt['baselines'] = [];
   const faded = (color: string, value: number) => value < 0.99 ? color + Math.round(value * 255).toString(16).padStart(2, '0') : color;
   const link = (box: Box) => links.length ? addresses.at(...middle(box)).sort((a, b) => a.op - b.op)[0]?.url : undefined;
   const opacity = (value: number) => value < 0.99 ? { opacity: Math.round(value * 100) / 100 } : {};
@@ -647,9 +659,12 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, links = [
     const objectId = id(), top = known[0].v - size * 1.05;
     baselines.push([objectId, known[0].v - top]);
     objects.push({ id: objectId, op: most(known.map(({ op }) => op)), ...opacity(known[0].alpha), type: 'text', x: frame.x0, y: top, w: width, h: known.at(-1)!.v - top + size * 0.45, ...wholeLink(written), ...wording(objectId, written), textAlign });
-    if (written.text.split('\n').filter(Boolean).length === known.length) { unwrapped.push(objectId); bounded.push(objectId); }
+    if (written.text.split('\n').filter(Boolean).length === known.length) unwrapped.push(objectId);
+    bounded.push([objectId, known.length > 1 && known.length === written.text.split('\n').filter(Boolean).length ? reached(known, width) : 1]);
     counts.text += 1;
   }
+  /** Part de la boîte que la plus longue ligne occupe dans le PDF, avec un peu d’air. */
+  function reached(lines: readonly TextLine[], width: number) { return Math.min(1, (most(lines.map(({ u0, u1 }) => u1 - u0)) + 0.25 * lines[0].size) / width); }
   for (const block of joinBlocks(free.sort((a, b) => a.op - b.op))) {
     const written = writeBlock(block.lines), { angle, size, lines: written0 } = block;
     checkInk(written0);
@@ -662,6 +677,7 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, links = [
     objects.push({ id: objectId, op: most(written0.map(line => line.op)), ...opacity(written0[0].alpha), type: 'text', x: centre.x - w / 2, y: centre.y - h / 2, w, h, ...wholeLink(written), ...wording(objectId, written), textAlign: written.align,
       ...(Math.abs(rotation) > 0.5 && { rotation, rotationActive: true }) });
     if (written.text.split('\n').filter(Boolean).length === written0.length) unwrapped.push(objectId);
+    if (written0.length > 1) bounded.push([objectId, reached(written0, w)]);
     counts.text += 1;
   }
 
@@ -737,8 +753,8 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, links = [
 }
 
 /** Restes à rendre en images : une seule par dessin, et jamais plus que la limite. */
-function gather(marks: readonly Mark[], drawings: ReadonlySet<number>, objects: readonly RebuiltObject[], between: Grid<Placed>): Leftover[] {
-  const sorted = [...marks].sort((a, b) => a.op - b.op), drawingOf = ({ block }: Mark) => block !== undefined && drawings.has(block) ? block : undefined;
+function gather(marks: readonly Mark[], drawings: ReadonlyMap<number, number>, objects: readonly RebuiltObject[], between: Grid<Placed>): Leftover[] {
+  const sorted = [...marks].sort((a, b) => a.op - b.op), drawingOf = ({ op }: Mark) => drawings.get(op);
   let slack = 4, clusters: Leftover[] = [];
   for (const { x, y, w, h, op } of objects) between.add({ box: { x0: x, y0: y, x1: x + w, y1: y + h }, op });
   // Un autre reste posé entre deux dessins compte aussi : réunis, ils passeraient par-dessus.

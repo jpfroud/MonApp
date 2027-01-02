@@ -525,8 +525,9 @@ test('formes peintes deux fois, icônes, libellés voisins, titres, liens partie
   assert.equal(page.objects.filter(({ x, y }) => x === 2100 && y === 100).length, 1);
   assert.deepEqual([only('Dessous').x, only('Dessus').x, page.objects.filter(({ type, x }) => type === 'sticky' && x === 2900).length], [2600, 2600, 2]);
   assert.equal(page.counts.unseen, 0);
-  // Une icône, une image ; son libellé à part.
-  assert.deepEqual(page.leftovers.map(({ ops }) => ops.length), [2, 2, 2]);
+  // Une icône, une image, que ses tracés partagent un bloc ou une découpe, et dans tout ordre ; son libellé à part. Une forme seule sous sa découpe reste modifiable.
+  assert.deepEqual(page.leftovers.map(({ ops }) => ops.length), [2, 2, 2, 2, 2, 2, 2]);
+  assert.equal(page.objects.filter(({ type, x, w, h }) => type === 'rect' && x === 1000 && w === 24 && h === 30).length, 1);
   assert.equal(page.objects.some(({ type }) => type === 'ellipse'), false);
   for (const word of ['Nord', 'Sud', 'Est']) assert.equal(only(word).type, 'text');
   assert.deepEqual(page.objects.filter(({ type }) => type === 'frame').map(({ text }) => text), ['Grand titre', 'Petit titre']);
@@ -534,6 +535,10 @@ test('formes peintes deux fois, icônes, libellés voisins, titres, liens partie
   const note = only('Voir le guide\navant lundi');
   assert.equal(note.linkUrl, undefined);
   assert.deepEqual(page.formats.find(({ objectId }) => objectId === note.id).format.label.runs, [{ start: 0, end: 13, link: 'https://exemple.test/guide' }]);
+  // Peint après les autres lignes, dans un sous-bloc, le lien reprend sa place au début du post-it.
+  const late = only('Le guide - à lire\navant la réunion\nde jeudi');
+  assert.equal(late.type, 'sticky');
+  assert.ok(page.formats.find(({ objectId }) => objectId === late.id).format.label.runs.some(run => run.start === 0 && run.end === 8 && run.link === 'https://exemple.test/lire'));
   assert.equal(only('Tout mène au site').linkUrl, 'https://exemple.test/site');
   assert.equal(only('Alpha beta -\ngamma delta epsilon\nzeta').textAlign, 'center');
 });
