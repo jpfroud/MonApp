@@ -9,7 +9,7 @@ import { joinBlocks, joinLines, lineText, most, onBoard, writeBlock, type TextLi
  * Des marques d’une page vers des objets modifiables. Module pur. Rien ne disparaît en silence : une marque devient un objet,
  * le détail d’un objet (ombre, contour, pointe), ou rejoint un « reste », que l’appelant dessine en image à la même place.
  */
-export type Leftover = { ops: number[]; box: Box; /** Rang de la dernière marque : sa couche. */ op: number; picture: boolean; /** Son image montrerait ce que la page cache : un cadre vide. */ hollow?: boolean; /** Zone qui le contient. */ parent?: string; link?: string };
+export type Leftover = { ops: number[]; box: Box; /** Rang de la dernière marque : sa couche. */ op: number; picture: boolean; /** Bloc d’une icône : ses dessins restent ensemble, et à part des voisines. */ drawing?: number; /** Son image montrerait ce que la page cache : un cadre vide. */ hollow?: boolean; /** Zone qui le contient. */ parent?: string; link?: string };
 export type RebuiltObject = BoardObject & { op: number };
 export type Rebuilt = { objects: RebuiltObject[]; formats: { objectId: string; format: BoardLabelTextFormat }[]; leftovers: Leftover[]; counts: Counts;
   /** Textes libres dont chaque ligne est entière : rien ne doit y passer à la ligne. */ unwrapped: string[];
@@ -84,10 +84,11 @@ const inside = ({ x, y, w, h, angle }: Outline, px: number, py: number) => {
 const lineBox = ({ u0, u1, v, size, angle }: TextLine) => boxOf([[u0, v - size * 0.8], [u1, v - size * 0.8], [u0, v + size * 0.2], [u1, v + size * 0.2]]
   .flatMap(([u, across]) => { const { x, y } = onBoard(u, across, angle); return [x, y]; }));
 
-export function rebuild(page: PageMarks, { id, isShadow = () => false, links = [], comparisons = rebuildLimits.comparisons }: {
+export function rebuild(page: PageMarks, { id, isShadow = () => false, links = [], comparisons = rebuildLimits.comparisons, blocks = false }: {
   /** Identifiant d’un objet neuf. */ id: () => string;
   /** Vrai si les points de cette image sont ceux d’une ombre : gris, à demi transparents. */ isShadow?: (mark: ImageMark) => boolean;
   /** Adresses que le PDF pose sur la page. */ links?: readonly { box: Box; url: string }[];
+  /** Vrai si le générateur donne à chaque objet son bloc « q … Q » et à chaque texte son repère, comme PDFKit. */ blocks?: boolean;
   /** Comparaisons permises : moins pour une analyse que personne n’a demandée. */ comparisons?: number;
 }): Rebuilt {
   const counts: Counts = { sticky: 0, shape: 0, text: 0, line: 0, area: 0, picture: 0, frozen: 0, shadow: 0, unseen: page.unseen, simplified: 0, cutText: 0, illegible: page.illegible, faint: 0, smaller: 0, notes: 0 };
@@ -96,15 +97,50 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, links = [
   const strokesUnder: { box: Box; op: number; mark: PathMark; used: boolean }[] = [];
 
   const budget = { left: comparisons };
+  // Une icône faite d’un disque et d’un dessin, dans un même bloc : une seule image, et non une ellipse et un reste séparés.
+  const drawings = new Set<number>();
+  if (blocks) {
+    const inside = new Map<number, Mark[]>();
+    for (const mark of page.marks) if (mark.block !== undefined) { const list = inside.get(mark.block); if (list) list.push(mark); else inside.set(mark.block, [mark]); }
+    const holders = new Set(page.marks.map(mark => mark.within));
+    for (const [block, list] of inside) {
+      // Une forme qui porte un texte ou d’autres objets n’est pas une icône.
+      if (list.some(({ op }) => holders.has(op)) || list.length < 2 || list.length > 64 || !list.every(mark => mark.kind === 'path' && mark.fill && !mark.cut)) continue;
+      const box = boxOf(list.flatMap(({ box: { x0, y0, x1, y1 } }) => [x0, y0, x1, y1]));
+      if (longSide(box) <= 400 && list.some(mark => mark.kind === 'path' && !ringOf(mark) && (mark.subpaths.length > 1 || !outlineOf(mark.subpaths[0])))) drawings.add(block);
+    }
+  }
 
   // 1. Reconnaître chaque tracé.
-  for (const seen of page.marks) {
+  for (const seen of merged(page.marks)) {
     // Un surligneur se mêle à ce qu’il couvre ; ici, rien ne se mêle : à demi transparent, il laisse encore lire.
     const mark = seen.kind === 'path' && seen.blend ? { ...seen, blend: false, alpha: seen.alpha * 0.5, strokeAlpha: seen.strokeAlpha * 0.5 } : seen;
     if (seen.blend) counts.simplified += 1;
     if (mark.kind === 'text') { texts.push(mark); continue; }
-    if (mark.kind !== 'path' || mark.odd) { rest.push(mark); continue; }
+    if (mark.kind !== 'path' || mark.odd || drawings.has(mark.block!)) { rest.push(mark); continue; }
     readPath(mark);
+  }
+
+  /** Le même dessin opaque peint deux fois de suite n’est qu’un objet ; le second passage est celui qui porte le texte. */
+  function merged(marks: readonly Mark[]) {
+    const kept: Mark[] = [], renamed = new Map<number, number>();
+    for (const mark of marks) {
+      const last = kept.at(-1);
+      if (last && mark.kind === 'path' && last.kind === 'path' && twin(last, mark)) { renamed.set(last.op, mark.op); kept[kept.length - 1] = mark; } else kept.push(mark);
+    }
+    if (!renamed.size) return kept;
+    const final = (op: number) => { let next = op; while (renamed.has(next)) next = renamed.get(next)!; return next; };
+    return kept.map(mark => mark.within !== undefined && renamed.has(mark.within) ? { ...mark, within: final(mark.within) } : mark);
+  }
+  function twin(a: PathMark, b: PathMark) {
+    const near = (one: number, two: number) => Math.abs(one - two) < 0.05;
+    return Boolean(a.fill) && a.fill === b.fill && a.stroke === b.stroke && a.alpha >= 0.99 && b.alpha >= 0.99 && (!a.stroke || a.strokeAlpha >= 0.99 && b.strokeAlpha >= 0.99 && near(a.lineWidth, b.lineWidth))
+      && !a.odd && !b.odd && !a.blend && !b.blend && !a.hollow && !b.hollow && a.cut === b.cut && near(a.box.x0, b.box.x0) && near(a.box.y0, b.box.y0) && near(a.box.x1, b.box.x1) && near(a.box.y1, b.box.y1) && a.subpaths.length === b.subpaths.length
+      && a.subpaths.every((path, index) => {
+        const other = b.subpaths[index];
+        return near(path.x, other.x) && near(path.y, other.y) && path.segments.length === other.segments.length
+          && path.segments.every(({ to }, at) => to.length === other.segments[at].to.length && to.every((value, rank) => near(value, other.segments[at].to[rank])));
+      });
   }
 
   function lineOf(mark: PathMark, path: Subpath) {
@@ -313,6 +349,8 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, links = [
     return top?.shape;
   }
 
+  const addresses = grid<Placed & { url: string }>();
+  for (const [op, { box, url }] of links.entries()) addresses.add({ box, op, url });
   const markBox = (mark: TextMark) => {
     const turnBy = mark.angle, [dx, dy] = turn([mark.width, 0], turnBy), [ux, uy] = turn([0, -mark.size * 0.7], turnBy);
     return boxOf([mark.x, mark.y, mark.x + dx, mark.y + dy, mark.x + ux, mark.y + uy, mark.x + dx + ux, mark.y + dy + uy]);
@@ -321,7 +359,7 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, links = [
   for (const item of strokesUnder) lowest.add({ box: grown(item.box, 0.5), op: item.op, item });
   /** Un trait fin sous des mots, ou à travers eux, est leur mise en forme. Il se compare à la ligne entière : un PDF écrit parfois lettre à lettre. */
   const decorations = new Map<typeof strokesUnder[number], 'underline' | 'strike'>();
-  if (strokesUnder.length) for (const line of joinLines(texts, () => undefined)) {
+  if (strokesUnder.length) for (const line of joinLines(texts, () => undefined, undefined, blocks)) {
     if (Math.abs(line.angle) > 0.5) continue;
     for (const { item } of lowest.near({ x0: line.u0, y0: line.v - line.size * 0.5, x1: line.u1, y1: line.v + line.size * 0.35 })) {
       const { box } = item, down = (box.y0 - line.v) / line.size;
@@ -357,7 +395,7 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, links = [
     });
   }
   function underlined(mark: TextMark) {
-    const found: { underline?: boolean; strike?: boolean } = {};
+    const url = links.length ? addresses.at(...middle(markBox(mark))).sort((a, b) => a.op - b.op)[0]?.url : undefined, found: { underline?: boolean; strike?: boolean; link?: string } = { ...(url && { link: url }) };
     if (Math.abs(mark.angle) > 0.5) return found;
     const x = mark.x + mark.width / 2;
     for (const { item } of lowest.near({ x0: x, y0: mark.y - mark.size * 0.5, x1: x, y1: mark.y + mark.size * 0.35 })) {
@@ -411,6 +449,8 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, links = [
   // 6. Textes : dans leur forme, ou libres.
   const free: TextLine[] = [], framed: { lines: TextLine[]; frame: Box }[] = [];
   const across = (a: TextLine, b: TextLine) => Math.abs(a.v - b.v) < 0.3 * Math.min(a.size, b.size) ? a.u0 - b.u0 : a.v - b.v;
+  /** Deux textes distincts côte à côte, comme les libellés d’une rangée d’icônes. */
+  const neighbours = (lines: readonly TextLine[]) => blocks && [...lines].sort(across).some((line, index, all) => index > 0 && line.home !== all[index - 1].home && Math.abs(line.v - all[index - 1].v) < 0.3 * line.size);
   /** Un texte qui a sa propre boîte reste d’un bloc ; les autres se regroupent à vue. */
   function release(marks: readonly TextMark[]) {
     const boxes = new Map<string, TextMark[]>();
@@ -420,9 +460,9 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, links = [
       if (list) list.push(mark); else boxes.set(key, [mark]);
     }
     for (const [key, list] of boxes) {
-      const lines = joinLines(list, parted, underlined), { frame } = list[0];
+      const lines = joinLines(list, parted, underlined, blocks), { frame } = list[0];
       const steps = [...lines].sort(across), close = steps.every((line, index) => !index || line.v - steps[index - 1].v < 3 * line.size);
-      if (key && frame && lines.length && close && frame.x1 - frame.x0 < 0.9 * page.width) {
+      if (key && frame && lines.length && close && !neighbours(steps) && frame.x1 - frame.x0 < 0.9 * page.width) {
         // Un texte par taille, chacun à sa place : un objet n’en a qu’une.
         for (const line of steps) {
           const last = framed.at(-1), before = last?.frame === frame ? last.lines.at(-1)! : undefined;
@@ -435,7 +475,8 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, links = [
   }
   for (const [shape, marks] of byHolder) {
     if (!shape || shape.area) { release(marks); continue; }
-    const joined = joinLines(marks, parted, underlined);
+    const joined = joinLines(marks, parted, underlined, blocks);
+    if (neighbours(joined)) { release(marks); continue; }
     const flat = joined.every(({ angle }) => Math.abs(((angle - shape.angle) % 360 + 540) % 360 - 180) < 1.5);
     const height = joined.reduce((sum, { size }) => sum + size * 1.6, 0), spread = most(joined.map(({ v }) => v)) + most(joined.map(({ v }) => -v));
     const sizes = most(joined.map(({ size }) => size)) / -most(joined.map(({ size }) => -size));
@@ -486,12 +527,20 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, links = [
   // 8. Objets.
   const objects: RebuiltObject[] = [], formats: Rebuilt['formats'] = [], unwrapped: string[] = [], baselines: Rebuilt['baselines'] = [];
   const faded = (color: string, value: number) => value < 0.99 ? color + Math.round(value * 255).toString(16).padStart(2, '0') : color;
-  const addresses = grid<Placed & { url: string }>();
-  for (const [op, { box, url }] of links.entries()) addresses.add({ box, op, url });
   const link = (box: Box) => links.length ? addresses.at(...middle(box)).sort((a, b) => a.op - b.op)[0]?.url : undefined;
   const opacity = (value: number) => value < 0.99 ? { opacity: Math.round(value * 100) / 100 } : {};
   const pattern = (dash: number[], width: number) => !dash.length ? {} : { linePattern: dash[0] <= 1.6 * width ? 'dotted' as const : 'dashed' as const };
   const linked = (box: Box) => { const linkUrl = link(box); return linkUrl ? { linkUrl } : {}; };
+
+  /** Des mots en lien gardent le leur, un passage après l’autre ; l’objet entier ne le porte que s’il n’a pas de mots, ou si tout un texte libre y mène. */
+  const spokenLink = (written: Written | undefined, box: Box) => written?.runs.some(run => run.link) ? {} : linked(box);
+  function wholeLink(written: Written) {
+    const url = written.runs[0]?.link, covered = written.runs.reduce((sum, run) => sum + (run.link === url ? run.end - run.start : 0), 0);
+    if (!url || covered < written.text.trim().length) return {};
+    for (const run of written.runs) delete run.link;
+    written.runs = written.runs.filter(run => Object.keys(run).length > 2);
+    return { linkUrl: url };
+  }
 
   function wording(objectId: string, written: Written) {
     let { text, runs } = written;
@@ -534,7 +583,10 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, links = [
     // Un trait de largeur nulle reste le plus fin visible.
     const border = Math.min(32, Math.max(0.75, lineWidth));
     if (shape.area) {
-      const title = headings.near({ ...box, y1: box.y0 + 0.2 * h }).sort((a, b) => a.op - b.op).map(({ line }) => line).find(line => { const at = lineBox(line); return contains(box, at, 2) && at.y0 - box.y0 < 0.2 * h && at.y0 - box.y0 < 4 * line.size; });
+      // Le plus grand et le plus près du coin ; celui d’un rectangle posé dans la zone n’est pas le sien.
+      const title = headings.near({ ...box, y1: box.y0 + 0.2 * h }).map(({ line }) => ({ line, at: lineBox(line) }))
+        .filter(({ line, at }) => contains(box, at, 2) && at.y0 - box.y0 < 0.2 * h && at.y0 - box.y0 < 4 * line.size && !parentsOf(at, line.op, shape).some(other => surface(boxed(other)) < 0.8 * surface(box)))
+        .sort((a, b) => Math.hypot(a.at.x0 - box.x0, a.at.y0 - box.y0) / a.line.size - Math.hypot(b.at.x0 - box.x0, b.at.y0 - box.y0) / b.line.size)[0]?.line;
       objects.push({ ...base, type: 'frame', shape: 'rectangle', text: title ? lineText(title).trim().slice(0, 200) : '', frameTitleHidden: true, fill: paint ?? '#00000000',
         ...(edge ? { stroke: edge, strokeWidth: border, ...pattern(dash, lineWidth) } : { strokeWidth: 0 }) });
       counts.area += 1;
@@ -547,12 +599,12 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, links = [
     const align = written && alignment(shape, written);
     const words = written ? { ...wording(shape.id, written), textAlign: align } : {};
     if (note) {
-      objects.push({ ...base, type: 'sticky', shape: shape.shape === 'ellipse' ? 'ellipse' : 'rectangle', fill: paint!, ...turned, text: '', ...words, ...(edge && { stroke: edge, strokeWidth: border }), ...linked(box) });
+      objects.push({ ...base, type: 'sticky', shape: shape.shape === 'ellipse' ? 'ellipse' : 'rectangle', fill: paint!, ...turned, text: '', ...words, ...(edge && { stroke: edge, strokeWidth: border }), ...spokenLink(written, box) });
       counts.sticky += 1;
     } else {
       const ellipse = shape.shape === 'ellipse';
       objects.push({ ...base, type: ellipse ? 'ellipse' : 'rect', ...(!ellipse && { shape: shape.shape }), fill: paint ?? '#00000000',
-        ...(edge ? { stroke: edge, strokeWidth: border } : { stroke: paint ?? '#00000000', strokeWidth: 0 }), ...turned, ...words, ...linked(box) });
+        ...(edge ? { stroke: edge, strokeWidth: border } : { stroke: paint ?? '#00000000', strokeWidth: 0 }), ...turned, ...words, ...spokenLink(written, box) });
       if (dash.length) counts.simplified += 1;
       counts.shape += 1;
     }
@@ -577,17 +629,23 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, links = [
     if (Number.isNaN(cx)) return written.align;
     const uneven = most(edges.map(([left, right]) => Math.abs(left - right)));
     if (uneven <= Math.max(3, 0.08 * shape.w)) return 'center';
-    return shape.lines.length > 1 ? written.align : edges[0][0] <= edges[0][1] ? 'left' : 'right';
+    return shape.lines.length > 1 ? edged(written.align, edges, shape.w) : edges[0][0] <= edges[0][1] ? 'left' : 'right';
+  }
+
+  /** Un texte aligné d’un côté touche la marge de ce côté ; sinon, une ligne un peu décalée, par un tiret en fin de ligne, ne change pas un texte centré. */
+  function edged(align: Written['align'], edges: readonly (readonly [number, number])[], width: number) {
+    const reach = 12 + 0.06 * width;
+    return align === 'right' && edges.some(([, right]) => right > reach) || align === 'left' && edges.every(([left]) => left > reach) && edges.some(([left, right]) => Math.abs(left - right) <= 3) ? 'center' as const : align;
   }
 
   for (const { lines: known, frame } of framed) {
     const width = frame.x1 - frame.x0, written = writeBlock(known, Math.min(width - 13, 0.97 * width)), { size } = known[0];
     const margins = known.map(({ u0, u1 }) => [u0 - frame.x0, frame.x1 - u1] as const), uneven = most(margins.map(([left, right]) => Math.abs(left - right)));
     checkInk(known);
-    const textAlign = uneven <= Math.max(3, 0.05 * width) ? 'center' as const : margins.every(([left]) => left <= 8 + 0.03 * width) ? 'left' as const : margins.every(([, right]) => right <= 8 + 0.03 * width) ? 'right' as const : written.align;
+    const textAlign = uneven <= Math.max(3, 0.05 * width) ? 'center' as const : margins.every(([left]) => left <= 8 + 0.03 * width) ? 'left' as const : margins.every(([, right]) => right <= 8 + 0.03 * width) ? 'right' as const : edged(written.align, margins, width);
     const objectId = id(), top = known[0].v - size * 1.05;
     baselines.push([objectId, known[0].v - top]);
-    objects.push({ id: objectId, op: most(known.map(({ op }) => op)), ...opacity(known[0].alpha), type: 'text', x: frame.x0, y: top, w: width, h: known.at(-1)!.v - top + size * 0.45, ...wording(objectId, written), textAlign, ...linked(lineBox(known[0])) });
+    objects.push({ id: objectId, op: most(known.map(({ op }) => op)), ...opacity(known[0].alpha), type: 'text', x: frame.x0, y: top, w: width, h: known.at(-1)!.v - top + size * 0.45, ...wholeLink(written), ...wording(objectId, written), textAlign });
     if (written.text.split('\n').filter(Boolean).length === known.length) unwrapped.push(objectId);
     counts.text += 1;
   }
@@ -600,8 +658,8 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, links = [
     const w = u1 - u0 + pad[0] + pad[1], h = last - first + size * 1.5, centre = onBoard(u0 - pad[0] + w / 2, first - size + h / 2, angle);
     const objectId = id(), rotation = ((angle + 180) % 360 + 360) % 360 - 180;
     if (Math.abs(rotation) <= 0.5) baselines.push([objectId, first - (centre.y - h / 2)]);
-    objects.push({ id: objectId, op: most(written0.map(line => line.op)), ...opacity(written0[0].alpha), type: 'text', x: centre.x - w / 2, y: centre.y - h / 2, w, h, ...wording(objectId, written), textAlign: written.align,
-      ...(Math.abs(rotation) > 0.5 && { rotation, rotationActive: true }), ...linked(lineBox(written0[0])) });
+    objects.push({ id: objectId, op: most(written0.map(line => line.op)), ...opacity(written0[0].alpha), type: 'text', x: centre.x - w / 2, y: centre.y - h / 2, w, h, ...wholeLink(written), ...wording(objectId, written), textAlign: written.align,
+      ...(Math.abs(rotation) > 0.5 && { rotation, rotationActive: true }) });
     if (written.text.split('\n').filter(Boolean).length === written0.length) unwrapped.push(objectId);
     counts.text += 1;
   }
@@ -652,7 +710,7 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, links = [
   for (const object of objects) if (object.linePattern === undefined) delete object.linePattern;
 
   // 9. Restes : chaque image seule, les tracés voisins ensemble.
-  const leftovers = gather(kept.filter(({ box }) => !isEmpty(box)), objects, new Grid<Placed>(step, whole, { left: comparisons }));
+  const leftovers = gather(kept.filter(({ box }) => !isEmpty(box)), drawings, objects, new Grid<Placed>(step, whole, { left: comparisons }));
   for (const { picture } of leftovers) counts[picture ? 'picture' : 'frozen'] += 1;
 
   // 10. Couches, puis zones parentes, dans les limites d’un tableau.
@@ -678,8 +736,8 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, links = [
 }
 
 /** Restes à rendre en images : une seule par dessin, et jamais plus que la limite. */
-function gather(marks: readonly Mark[], objects: readonly RebuiltObject[], between: Grid<Placed>): Leftover[] {
-  const sorted = [...marks].sort((a, b) => a.op - b.op);
+function gather(marks: readonly Mark[], drawings: ReadonlySet<number>, objects: readonly RebuiltObject[], between: Grid<Placed>): Leftover[] {
+  const sorted = [...marks].sort((a, b) => a.op - b.op), drawingOf = ({ block }: Mark) => block !== undefined && drawings.has(block) ? block : undefined;
   let slack = 4, clusters: Leftover[] = [];
   for (const { x, y, w, h, op } of objects) between.add({ box: { x0: x, y0: y, x1: x + w, y1: y + h }, op });
   // Un autre reste posé entre deux dessins compte aussi : réunis, ils passeraient par-dessus.
@@ -688,15 +746,15 @@ function gather(marks: readonly Mark[], objects: readonly RebuiltObject[], betwe
   try { for (const loose of [false, false, true, true, true]) {
     clusters = [];
     for (const mark of sorted) {
-      const near = clusters.slice(-12).reverse().find(cluster => Boolean(cluster.hollow) === Boolean(mark.hollow) && (loose || mark.kind !== 'image' && !cluster.picture) && overlaps(cluster.box, mark.box, slack)
+      const near = clusters.slice(-12).reverse().find(cluster => Boolean(cluster.hollow) === Boolean(mark.hollow) && (drawingOf(mark) !== undefined && cluster.drawing === drawingOf(mark) || (loose || cluster.drawing === undefined && drawingOf(mark) === undefined) && (loose || mark.kind !== 'image' && !cluster.picture) && overlaps(cluster.box, mark.box, slack)
         // Un objet reconnu entre les deux, au même endroit, garderait sa couche : ne pas les réunir par-dessus lui.
-        && !between.near(union(cluster.box, mark.box)).some(({ op }) => op > cluster.op && op < mark.op));
+        && !between.near(union(cluster.box, mark.box)).some(({ op }) => op > cluster.op && op < mark.op)));
       if (near) {
         near.ops.push(mark.op);
         near.op = mark.op;
         near.picture &&= mark.kind === 'image';
         near.box = union(near.box, mark.box);
-      } else clusters.push({ ops: [mark.op], box: { ...mark.box }, op: mark.op, picture: mark.kind === 'image', ...(mark.hollow && { hollow: true }) });
+      } else clusters.push({ ops: [mark.op], box: { ...mark.box }, op: mark.op, picture: mark.kind === 'image', ...(mark.hollow && { hollow: true }), ...(drawingOf(mark) !== undefined && { drawing: drawingOf(mark) }) });
     }
     if (clusters.length <= rebuildLimits.leftovers) return clusters;
     slack *= 6;

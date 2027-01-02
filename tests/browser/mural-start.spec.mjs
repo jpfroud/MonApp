@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { zipSync } from 'fflate';
 import { createBoardByApi, registerByApi } from './support.mjs';
 import { Sheet, pdfFile, workshopSheet } from '../support/mural-pdf.mjs';
-import { denseBoard } from '../support/pdfkit-board.mjs';
+import { denseBoard, iconsBoard } from '../support/pdfkit-board.mjs';
 
 // PDF inventés : aucun ne vient de Mural.
 test.use({ reducedMotion: 'reduce', serviceWorkers: 'block' });
@@ -412,4 +412,26 @@ test('un fichier choisi à l’instant même où la fenêtre s’ouvre est lu', 
   await page.goto('/');
   await button(page.locator('.library-actions'), 'Venir de Mural').click();
   await expect(start(page).getByLabel('Nom du tableau')).toHaveValue('Aussitôt', { timeout: 30_000 });
+});
+
+test('icônes, notes peintes deux fois et liens partiels : un objet chacun, et une longue ligne reste dans sa boîte', async ({ page }) => {
+  await registerByApi(page, 'Camille Martin');
+  await page.goto('/');
+  await button(page.locator('.library-actions'), 'Venir de Mural').click();
+  await field(page).setInputFiles({ name: 'Icônes.pdf', mimeType: 'application/pdf', buffer: iconsBoard().file() });
+  await expect(start(page).getByLabel('Nom du tableau')).toHaveValue('Icônes', { timeout: 30_000 });
+  await button(start(page), 'Créer mon tableau').click();
+  await expect(start(page)).toContainText('Tableau créé');
+  const [{ id }] = await boards(page), objects = await scene(page, id);
+  expect(objects.filter(({ type }) => type === 'image')).toHaveLength(3);
+  expect(objects.filter(({ text }) => /^Note \d$/u.test(text ?? ''))).toHaveLength(6);
+  expect(objects.filter(({ type, text }) => type === 'sticky' && !text)).toHaveLength(2);
+  const long = objects.find(({ text }) => text?.startsWith('Une longue phrase'));
+  // À peine plus large, même quand la police du navigateur l’est beaucoup plus.
+  expect(long.w).toBeLessThan(1300);
+  expect(long.h).toBeLessThan(45);
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const { textFormats } = await (await page.request.get(`/api/boards/${id}/native-archive`, { headers: { 'X-Canevif-Account': user.id, 'X-Canevif-Native-Archive-Version': '2', 'X-Canevif-Native-Archive-Links': '1' } })).json();
+  const note = objects.find(({ text }) => text?.startsWith('Voir le guide'));
+  expect(textFormats.find(({ objectId }) => objectId === note.id).format.label.runs).toEqual([expect.objectContaining({ start: 0, end: 13, link: 'https://exemple.test/guide' })]);
 });

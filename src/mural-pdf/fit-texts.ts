@@ -48,7 +48,11 @@ export async function fitTexts(objects: readonly BoardObject[], formats: readonl
       if (label.cut) cut += 1;
       else if (label.object !== object && painted(label.object, format) < object.fontSize! * 0.98) smaller += 1;
       fitted.push(label.object);
-    } else fitted.push(object.type === 'text' ? fitFree(object, format, unwrapped.has(object.id), baselines.get(object.id)) : object);
+    } else if (object.type === 'text') {
+      const free = fitFree(object, format, unwrapped.has(object.id), baselines.get(object.id));
+      if (free.fontSize! < object.fontSize! * 0.98) smaller += 1;
+      fitted.push(free);
+    } else fitted.push(object);
   }
   smaller += await apart(fitted, formatOf, pause);
   return { objects: fitted, /** Textes écrits plus petit que dans le PDF. */ smaller, cut };
@@ -57,8 +61,19 @@ export async function fitTexts(objects: readonly BoardObject[], formats: readonl
 function fitFree(object: BoardObject, format: BoardLabelTextFormat | undefined, whole: boolean, baseline = Number.NaN): BoardObject {
   let fitted = object;
   if (whole) {
-    const single = fittedTextHeight({ ...object, w: 1e6 }, format);
-    for (let step = 0; step < 14 && fittedTextHeight(fitted, format) > single; step += 1) fitted = widened(object, object.w * 1.1 ** (step + 1));
+    // Un peu plus petit, comme dans une forme, il reste dans sa boîte ; au-delà, elle s’élargit.
+    const room = { ...object, w: object.w / spare };
+    let held = false;
+    for (const less of object.fontSize ? [1, 0.97, 0.94, 0.91, 0.88, 0.85, 0.82, 0.8] : []) {
+      const size = Math.floor(object.fontSize! * less * 10) / 10, flat = fittedTextHeight({ ...object, fontSize: size, w: 1e6 }, format);
+      if (size >= 1 && fittedTextHeight({ ...room, fontSize: size }, format) <= flat) { held = true; if (less < 1) fitted = { ...object, fontSize: size }; break; }
+    }
+    // Encore trop long au plus serré : il garde cette taille, et la boîte s’élargit du peu qui manque.
+    const tight = !held && object.fontSize && object.fontSize >= 2 ? { ...object, fontSize: Math.floor(object.fontSize * 8) / 10 } : object;
+    if (!held) for (let step = 0, flat = fittedTextHeight({ ...tight, w: 1e6 }, format); step < 30; step += 1) {
+      fitted = step ? widened(tight, object.w * 1.05 ** step) : tight;
+      if (fittedTextHeight({ ...fitted, w: fitted.w / spare }, format) <= flat) break;
+    }
   }
   // Un signe seul sur la dernière ligne, ou un mot brisé : un peu plus de largeur l’évite.
   const narrow = (text: BoardObject) => ({ ...text, w: text.w / spare }), steady = (text: BoardObject) => labelIsWhole(text, format) && labelIsWhole(narrow(text), format);

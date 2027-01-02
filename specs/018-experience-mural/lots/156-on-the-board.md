@@ -15,6 +15,16 @@ Each was reproduced first. Each test fails without its fix.
 | A line copied with its end | The text had an empty line at the bottom | No empty line | `styled-paste` |
 | Content copied as HTML only | Nothing happened, no message | It is pasted, without what the page was hiding. If there is neither text nor image, a message says so | `styled-paste` |
 | PDF from Mural with hundreds of images | The whole page was replayed for each image | Only the useful parts are: twice as many images read in the same time | `mural-pdf` |
+| PDF from Mural: a shape painted twice in a row | Two objects, one hiding the other | One. Two notes that someone really stacked stay two, if they differ or something lies between them | `mural-pdf`, `mural-start` |
+| PDF: short labels side by side | Joined into one text | One text each | `mural-pdf` |
+| PDF: an icon made of a disc and a body | An ellipse and a separate picture | One picture | `mural-pdf`, `mural-start` |
+| PDF: title of an area | Taken from a small title in a rectangle inside it | The largest text near the corner, never that of an inner rectangle | `mural-pdf` |
+| PDF: a link on part of a text | Lost, or on the whole note, whose badge hid the last words | Stays on its words. A shape with words no longer carries a badge | `mural-pdf`, `mural-start` |
+| PDF: centred lines, the first ending with a dash | Aligned to the right | Centred | `mural-pdf` |
+| PDF: a long single line | Spilled out of its box | Letters up to 20% smaller, then a slightly wider box | `mural-start` |
+| PDF: reading time | 7.6 s for an invented board of about 440 objects, on a loaded machine | 5.5 s | measured by hand |
+
+A text written twice at the same place, once without ink, is no longer announced as missing. Labels and icons are told apart by their own block, which only PDFs made by PDFKit give reliably: other files are read as before.
 
 Guests get the same paste fixes.
 

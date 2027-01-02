@@ -35,7 +35,7 @@ const hex4 = value => value.toString(16).padStart(4, '0');
 
 export class PdfkitBoard {
   constructor(w = 4000, h = 1750.02) {
-    Object.assign(this, { w, h, ink: [], used: new Map(), images: 0 });
+    Object.assign(this, { w, h, ink: [], used: new Map(), images: 0, links: [] });
     this.write(`1 0 0 -1 0 ${n(h)} cm`, 'q', `0 0 ${n(w)} ${n(h)} re`, '/DeviceRGB cs 0.98 0.98 0.98 scn', '/Gs100 gs', 'f', 'Q');
   }
   write(...lines) { this.ink.push(...lines); return this; }
@@ -102,6 +102,20 @@ export class PdfkitBoard {
       if (!long) throw new Error('Flèche sans longueur');
     });
   }
+  /** Une adresse posée sur la page, en coordonnées du tableau. */
+  address(x, y, w, h, url) { this.links.push({ x, y, w, h, url }); return this; }
+  /** Une forme peinte deux fois : d’abord dans son propre bloc, puis dans celui qui porte son texte. */
+  twice(x, y, w, h, look, lines, words = {}) {
+    return this.object(x, y, board => {
+      board.write('q').outline(w, h, look).write('Q').outline(w, h, look);
+      if (lines) board.lettering(w, h, lines, words);
+    }, look);
+  }
+  /** Un texte court dans son seul bloc, sans boîte de découpe. */
+  label(x, y, text, { size = 20, color = '#1a1a1a' } = {}) {
+    for (const letter of text) this.used.set(glyph(letter), letter);
+    return this.write('q', `1 0 0 1 ${n(x)} ${n(y)} cm`, `/DeviceRGB cs ${rgb(color)} scn`, '/Gs100 gs', `1 0 0 -1 0 ${n(this.h)} cm`, 'BT', `1 0 0 1 0 ${n(this.h)} Tm`, `/F1 ${size} Tf`, `[<${[...text].map(letter => hex4(glyph(letter))).join('')}>] TJ`, 'ET', 'Q');
+  }
   file() {
     const unicode = [...this.used].map(([id, letter]) => `<${hex4(id)}> <${[...Buffer.from(letter, 'utf16le').swap16()].map(byte => byte.toString(16).padStart(2, '0')).join('')}>`);
     const map = `/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Adobe-Identity-UCS def /CMapType 2 def 1 begincodespacerange <0000><ffff> endcodespacerange\n${unicode.length} beginbfchar\n${unicode.join('\n')}\nendbfchar endcmap CMapName currentdict /CMap defineresource pop end end`;
@@ -112,7 +126,7 @@ export class PdfkitBoard {
     const descriptor = name => `<< /Type /FontDescriptor /FontName /${name} /Flags 4 /FontBBox [-600 -300 2000 1100] /ItalicAngle 0 /Ascent 1069 /Descent -293 /CapHeight 714 /StemV 80 /FontFile2 5 0 R >>`;
     const states = Array.from({ length: 101 }, (_, index) => `/Gs${index} << /ca ${index / 100} >> /Gt${index} << /CA ${index / 100} >>`).join(' ');
     const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Count 1 /Kids [3 0 R] >>',
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${n(this.w)} ${n(this.h)}] /Contents 4 0 R /Resources << /ExtGState << ${states} >> /Font << /F1 7 0 R /F2 8 0 R >>${this.images ? ' /XObject << /I1 14 0 R >>' : ''} >> >>`,
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${n(this.w)} ${n(this.h)}] /Contents 4 0 R /Resources << /ExtGState << ${states} >> /Font << /F1 7 0 R /F2 8 0 R >>${this.images ? ' /XObject << /I1 14 0 R >>' : ''} >>${this.links.length ? ` /Annots [${this.links.map(({ x, y, w, h, url }) => `<< /Type /Annot /Subtype /Link /Border [0 0 0] /Rect [${n(x)} ${n(this.h - y - h)} ${n(x + w)} ${n(this.h - y)}] /A << /S /URI /URI (${url}) >> >>`).join(' ')}]` : ''} >>`,
       stream(Buffer.from(this.ink.join('\n'))), stream(bytes), stream(Buffer.from(map)), face('ABCDEF+NotoSans-Regular', 9), face('ABCDEF+NotoSans-Bold', 10), inner('ABCDEF+NotoSans-Regular', 11), inner('ABCDEF+NotoSans-Bold', 12),
       descriptor('ABCDEF+NotoSans-Regular'), descriptor('ABCDEF+NotoSans-Bold'), '<< /Producer (PDFKit) /Creator (PDFKit) >>',
       // Un damier de quatre couleurs : chaque coin se reconnaît, même tourné.
@@ -214,5 +228,42 @@ export function mixedBoard() {
   board.picture(3600, 200, 600, 400, { crop: [100, 50, 300, 200] }).picture(3600, 800, 300, 300, { alpha: 0.5 });
   board.object(4300, 300, text => text.write('q').lettering(500, 60, ['Un titre incliné'], { size: 36, align: 'left', middle: false, border: 0 }).write('Q'), { rotate: 30 });
   board.object(4300, 1200, text => text.write('q').lettering(500, 60, ['À la verticale'], { size: 36, align: 'left', middle: false, border: 0 }).write('Q'), { rotate: -90 });
+  return board;
+}
+
+/** Ce qu’un second atelier ajoute : formes peintes deux fois, rangée d’icônes et leurs libellés, titres voisins, liens partiels, lignes centrées décalées. */
+export function iconsBoard() {
+  const board = new PdfkitBoard(4200, 2200), yellow = { fill: '#ffe27a', radius: 8 }, green = { fill: '#a9e8c1', radius: 8 };
+  for (let index = 0; index < 6; index += 1) board.twice(100 + index * 320, 100, 288, 168, index % 2 ? yellow : green, [`Note ${index}`], { size: 24, border: 0 });
+  board.twice(2100, 100, 400, 120, { fill: '#2458a6', radius: 24 }, ['Un bouton'], { size: 28, color: '#ffffff', border: 0 });
+  // Deux notes vraiment empilées, différentes ; puis deux pareilles, séparées par un trait.
+  board.shape(2600, 100, 168, 168, yellow, ['Dessous'], { size: 20, border: 0 }).shape(2600, 100, 168, 168, green, ['Dessus'], { size: 20, border: 0 });
+  board.shape(2900, 100, 168, 168, yellow).stroke(2880, 184, '0 0 m 220 0 l').shape(2900, 100, 168, 168, yellow);
+  // Une rangée d’icônes : un disque et un corps dans un même bloc, un libellé chacun, presque collés.
+  let x = 100;
+  for (const word of ['Nord', 'Sud', 'Est']) {
+    const wide = measure(word, 20);
+    board.object(x, 500, icon => icon.write('/DeviceRGB cs 0.2 0.3 0.8 scn', '/Gs100 gs', '12 8 m 12 12.4 8.4 16 4 16 c -0.4 16 -4 12.4 -4 8 c -4 3.6 -0.4 0 4 0 c 8.4 0 12 3.6 12 8 c h f', '-8 40 m -8 26 -2 18 4 18 c 10 18 16 26 16 40 c 9 34 1 46 -8 40 c h f'));
+    board.label(x, 570, word, { size: 20 });
+    x += wide + 2;
+  }
+  // Une zone dont le grand titre est un peu plus bas que le petit titre d’un rectangle posé dedans.
+  board.object(100, 700, area => {
+    area.outline(1600, 1200, { fill: '#eef3ff' }).outline(1597, 1197, { stroke: '#5b7cfa', width: 3, at: 1.5 });
+    area.object(900, 20, inner => { inner.outline(600, 500, { fill: '#ffffff' }); inner.words(20, 8, 400, 40, ['Petit titre'], { size: 20 }); inner.shape(40, 100, 168, 168, yellow, ['a'], { size: 20, border: 0 }); });
+    area.words(40, 50, 700, 80, ['Grand titre'], { size: 56 });
+    area.shape(60, 300, 168, 168, yellow, ['b'], { size: 20, border: 0 }).shape(300, 300, 168, 168, green, ['c'], { size: 20, border: 0 });
+  });
+  // Un lien sur la première ligne seulement, dans un post-it ; un autre sur tout un texte.
+  board.shape(1900, 700, 288, 168, yellow, ['Voir le guide', 'avant lundi'], { size: 24, border: 0 }).address(1900 + (288 - measure('Voir le guide', 24)) / 2, 754, measure('Voir le guide', 24), 30, 'https://exemple.test/guide');
+  board.words(1900, 1000, 500, 40, ['Tout mène au site'], { size: 24 }).address(1900, 1000, 300, 36, 'https://exemple.test/site');
+  // Centré, sauf que la première ligne finit par une espace et un tiret.
+  const first = 'Alpha beta ', size = 24;
+  board.object(1900, 1200, card => {
+    card.outline(420, 200, { fill: '#ffffff', stroke: '#333333', width: 2 }).write('q');
+    for (const [index, line] of [`${first}-`, 'gamma delta epsilon', 'zeta'].entries()) card.label((420 - measure(index ? line : first.trim(), size)) / 2 + (index ? 0 : 14), 70 + index * 29, line, { size });
+    card.write('Q');
+  });
+  board.words(100, 2000, 1180, 60, ['Une longue phrase d’une seule ligne que la police du tableau, plus large que celle du PDF, ferait sortir de sa boîte'], { size: 22 });
   return board;
 }
