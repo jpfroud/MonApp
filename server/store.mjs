@@ -1745,7 +1745,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const deletionRevision = deletedObjects.latestRevision(boardId, object.id);
           // Une zone recréée après coup, ou une suppression sortie du journal : elle ne reprend que l’objet qu’elle entoure.
           const sameArea = parent && deletionRevision !== undefined && parent.created_revision < deletionRevision;
-          if (!sameArea && !settledGrids?.has(object.frameParentId) && !areaHolds(boardId, object.frameParentId, object)) {
+          if (!sameArea && !settledGrids?.has(object.frameParentId) && !areaHolds(boardId, object.frameParentId, object)
+            && !returnsWithArea(boardId, parent, object, deletionRevision)) {
             throw frameHierarchyRejection('frame_parent_unavailable');
           }
         }
@@ -2207,6 +2208,16 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function areaHolds(boardId, areaId, object) {
     const area = areaAround(boardId, areaId, object);
     return Boolean(area && !area.locked && !area.gridArea);
+  }
+
+  /** Retiré alors qu’il était dans cette zone et en dépassait, comme un texte qui a grandi : revenue, elle le reprend s’il y touche encore. */
+  function returnsWithArea(boardId, row, object, deletionRevision) {
+    const area = row && !row.deleted ? JSON.parse(row.payload) : undefined;
+    if (area?.type !== 'frame' || area.locked || area.gridArea || deletionRevision === undefined) return false;
+    const saved = deletedObjects.find(boardId, deletionRevision), former = saved && JSON.parse(saved.payload);
+    if (former?.frameParentId !== area.id || ['x', 'y', 'w', 'h'].some(side => former[side] !== object[side])) return false;
+    const { x, y, w, h } = rotatedShapeBounds(object);
+    return x < area.x + area.w && y < area.y + area.h && x + w > area.x && y + h > area.y;
   }
 
   // Une copie posée hors de la zone d’origine n’en fait plus partie ; une sélection reste entière.

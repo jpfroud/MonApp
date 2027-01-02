@@ -245,7 +245,7 @@ export async function playRandomly(page, { seed, steps, boardId, slow = 1000, ro
   page.on('response', response => { if (response.status() >= 500) note('serveur', `${response.status()} ${response.request().method()} ${new URL(response.url()).pathname}`); });
   page.on('crash', () => note('page plantée', ''));
   // Derniers messages du direct, pour comprendre un écart entre la page et le serveur.
-  const keep = way => ({ payload }) => { if (/"type":"(?:op|ops|ack|error|op-[a-z-]+)"/u.test(String(payload))) { wire.push(`${way} ${String(payload).slice(0, 700)}`); if (wire.length > 40) wire.shift(); } };
+  const keep = way => ({ payload }) => { if (/"type":"(?:op|ops|ack|error|op-[a-z-]+)"/u.test(String(payload))) { wire.push(`${way} ${String(payload).slice(0, 700)}`); if (wire.length > 160) wire.shift(); } };
   page.on('websocket', socket => { socket.on('framesent', keep('→')); socket.on('framereceived', keep('←')); });
   page.on('requestfinished', request => { if (request.method() !== 'GET') keep(request.method())({ payload: `"type":"op" ${new URL(request.url()).pathname} ${request.postData()?.slice(0, 300)}` }); });
   // À plusieurs : les objets que cette page a nommés dans ses écritures.
