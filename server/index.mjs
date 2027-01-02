@@ -122,6 +122,7 @@ import { timelineMilestoneBodyLimit, timelineMilestonesInput } from './timeline-
 import { createBoardDesks, deskCount, deskOptions } from './board-desks.mjs';
 import { createPodEcho } from './pod-echo.mjs';
 import { createClockWatch } from './clock-watch.mjs';
+import { unknownSettings } from './known-settings.mjs';
 import { pacedCleanup } from './paced-cleanup.mjs';
 import { createVisitPlaces } from './visit-places.mjs';
 import { createPodRelay, podBoard } from './pod-relay.mjs';
@@ -4343,7 +4344,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   let port;
   const failed = error => { console.error(startupFailure(error, port)); process.exit(1); };
   process.once('uncaughtException', failed);
-  for (const line of ignoredSwitches(process.env)) console.error(line);
+  for (const line of [...ignoredSwitches(process.env), ...unknownSettings(process.env)]) console.error(line);
   port = listeningPort(process.env.PORT);
   const departure = departureDelay(process.env.CANEVIF_DEPARTURE_MS);
   const groupCallRuntime = await startBoardCallGroup();

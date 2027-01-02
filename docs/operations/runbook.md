@@ -130,6 +130,7 @@ The error log quotes no text, no address and no secret: a line gives the place a
 |---|---|---|
 | `Canevif does not start: …` | A setting or the database prevents the startup | Fix what the sentence says, then start again |
 | `a request to /api/health was refused because its Host is not …` | The health probes do not carry the name of `CANEVIF_PUBLIC_ORIGIN`: the pod restarts endlessly without ever being ready | On Kubernetes, list `components/adresse` in the overlay that sets the address, last. Elsewhere, give the probe this `Host` |
+| `… is not a setting of this version and has no effect` | The name of a setting is misspelled, or belongs to another version | Use the name it suggests, or remove it |
 | `… is not understood and has no effect` | A switch is set to something other than `0` or `1` | Write `1` or `0`, then start again |
 | `database_link_lost` | PostgreSQL no longer answers. `/api/ready` answers 503, the pages show “Offline” | Restart PostgreSQL. Canevif reconnects by itself and picks up what the pages were keeping |
 | `… is alive but does not answer on the internal port` | Several pods: the network between two pods is cut, while both still reach the database. People whose connection arrives at the first one cannot open the other’s boards; nothing is lost | Check port 4174 and the `canevif-pods` NetworkPolicy. `… answers again` says it is over |
