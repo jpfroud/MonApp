@@ -936,3 +936,15 @@ Same request, same day, for what the programs say. Choices made autonomously by 
 | A-149.5 | If the English texts cannot be loaded, the page asks once more, then opens in French and says so in English, with a button to reload | Refusing to open, or a page translated in part |
 | A-149.6 | Workflow names are in English. `CI Success` and `Canevif product checks`, which rules refer to, did not change | Renaming everything |
 | A-149.7 | Left in French: instructions given to AI models, labels of the trials, and the logs of our own CI tools (`scripts/ci/surveillance.mjs`, `scripts/ci/fusion.mjs`) | Translating them too, with no effect for people who use Canevif |
+
+### [Batch 153 · Usable from any country](../../specs/018-experience-mural/lots/153-every-country.md)
+
+Owner’s request, 2 January 2027. Choices made autonomously by an agent. **To be reviewed by the owner.**
+
+| ID | Choice made | Set aside |
+|---|---|---|
+| A-153.1 | The home search index takes its new form text by text, as they are written; a search looks for both forms. After going back to an earlier version, a Chinese or Vietnamese text written meanwhile is found less well until it is edited | Reindexing everything at the first start, which would hold up a large installation, and again when going back |
+| A-153.2 | A lone “1,200” is read as the person writes numbers: 1.2 in French, 1,200 in English. Two different signs, or the same one twice, leave no doubt and are read the same by everyone | One reading for all, wrong for half the world |
+| A-153.3 | The invisible text of a PDF uses a font without drawings, made by Canevif | Embedding a font for each script, several megabytes each |
+| A-153.4 | A CSV that is not in UTF-8 is read in the Windows encoding of the browser’s languages, if its letters really form words of that script | Asking the person for the encoding |
+| A-153.5 | The page turns over for a right-to-left language, but none is offered: the rest is estimated in the sheet | Adding Arabic now |
