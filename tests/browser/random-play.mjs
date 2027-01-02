@@ -241,7 +241,7 @@ export async function playRandomly(page, { seed, steps, boardId, slow = 1000, ro
   // WebKit annonce ainsi une demande que le rechargement de l’essai vient de couper.
   const cut = text => page.context().browser()?.browserType().name() === 'webkit' && /due to access control checks/u.test(text);
   page.on('pageerror', error => cut(error.message) || note('erreur de page', `${error.message}\n${error.stack?.split('\n').slice(0, 6).join('\n')}`));
-  page.on('console', message => { if (message.type() === 'error' && !cut(message.text()) && !/Failed to load resource|status of 4\d\d/u.test(message.text()) && !(meet && /WebSocket|ERR_INTERNET_DISCONNECTED|NetworkError/u.test(message.text()))) note('console', message.text().slice(0, 600)); });
+  page.on('console', message => { if (message.type() === 'error' && !cut(message.text()) && !/Failed to load resource|status of 4\d\d/u.test(message.text()) && !(meet && /WebSocket|establish a connection|ERR_INTERNET_DISCONNECTED|NetworkError/u.test(message.text()))) note('console', message.text().slice(0, 600)); });
   page.on('response', response => { if (response.status() >= 500) note('serveur', `${response.status()} ${response.request().method()} ${new URL(response.url()).pathname}`); });
   page.on('crash', () => note('page plantée', ''));
   // Derniers messages du direct, pour comprendre un écart entre la page et le serveur.

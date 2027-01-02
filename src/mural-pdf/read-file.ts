@@ -8,7 +8,7 @@ import { locale, t } from '../i18n/text.ts';
 import { boardTitle } from './board-title.ts';
 import { fitTexts } from './fit-texts';
 import { knownMaker, pageDiagnostic, type PdfDiagnostic } from './diagnostic.ts';
-import { inkless, paints, pdfOps, readMarks, TooComplexPage, type Box, type ImageMark, type OperatorList, type PageMarks, type PdfFont } from './marks.ts';
+import { inkless, onlyBlocksWith, paints, pdfOps, readMarks, TooComplexPage, wholeBlocks, type Box, type ImageMark, type OperatorList, type PageMarks, type PdfFont } from './marks.ts';
 import { notesCsvLimits, notesFromCsv } from './notes-csv.ts';
 import { rebuild, type Counts, type Leftover, type RebuiltObject } from './rebuild.ts';
 import { sceneLimits, sceneOf, sceneProblem, type PageScene } from './scene.ts';
@@ -196,13 +196,13 @@ async function readPage(pdf: PDFDocumentProxy, number: number, signal: AbortSign
   try {
     const { width, height, list, fonts, marks, result: { objects, formats, leftovers, counts, unwrapped, baselines } } = await analysed(page, pdf, signal);
     diagnostic.details.push(pageDiagnostic(list, marks, fonts, leftovers, counts));
-    const pictures: RebuiltObject[] = [], own = new Blob([JSON.stringify([objects, formats])]).size, budget = Math.max(0, room(own));
+    const blocks = wholeBlocks(list), pictures: RebuiltObject[] = [], own = new Blob([JSON.stringify([objects, formats])]).size, budget = Math.max(0, room(own));
     let used = 0, missing = 0;
     for (const [index, leftover] of leftovers.entries()) {
       signal.throwIfAborted();
       progress(index, leftovers.length);
       const share = Math.min(sceneLimits.picture, Math.floor(3 * (budget - used) / (leftovers.length - index)), budget - used);
-      const url = leftover.hollow ? '' : await snapshot(page, canvas, leftover, list, marks, share, signal);
+      const url = leftover.hollow ? '' : await snapshot(page, canvas, leftover, list, blocks, marks, share, signal);
       const { box, op } = leftover;
       const place = { id: crypto.randomUUID(), op, ...(leftover.parent && { frameParentId: leftover.parent }), ...(leftover.link && { linkUrl: leftover.link }), x: box.x0, y: box.y0, w: Math.max(1, box.x1 - box.x0), h: Math.max(1, box.y1 - box.y0) };
       const kind = leftover.picture ? 'picture' : 'frozen';
@@ -223,15 +223,17 @@ async function readPage(pdf: PDFDocumentProxy, number: number, signal: AbortSign
 }
 
 /** L’image d’un reste, seul sur un fond transparent. Vide si elle ne tient pas ; `null` si elle ne montre rien. */
-async function snapshot(page: PDFPageProxy, canvas: HTMLCanvasElement, { box, ops }: Leftover, gestures: OperatorList, { masks, clippers, advances }: PageMarks, limit: number, signal: AbortSignal) {
+async function snapshot(page: PDFPageProxy, canvas: HTMLCanvasElement, { box, ops }: Leftover, gestures: OperatorList, blocks: ReadonlyMap<number, number>, { masks, clippers, advances }: PageMarks, limit: number, signal: AbortSignal) {
   const kept = new Set(ops), swaps = inkless(gestures, kept, { masks, clippers, advances });
   const w = Math.max(1, box.x1 - box.x0), h = Math.max(1, box.y1 - box.y0);
   let scale = Math.min(3, longestSide / Math.max(w, h));
   for (let attempt = 0; attempt < 5; attempt += 1, scale *= 0.62) {
     canvas.width = Math.max(1, Math.min(longestSide, Math.ceil(w * scale)));
     canvas.height = Math.max(1, Math.min(longestSide, Math.ceil(h * scale)));
+    // Une page de milliers d’objets serait sinon rejouée en entier pour chacune de ses images.
+    const useful = onlyBlocksWith(blocks, [...kept, ...masks]);
     const gone = [...swaps].map(([op, args]) => { const own = gestures.argsArray[op]; (gestures.argsArray as unknown[])[op] = args; return [op, own] as const; });
-    try { await draw(page, canvas, box, scale, (index, list) => !paints(list, index) || kept.has(index) || masks.has(index) || swaps.has(index), signal); }
+    try { await draw(page, canvas, box, scale, (index, list) => useful(index) && (!paints(list, index) || kept.has(index) || masks.has(index) || swaps.has(index)), signal); }
     finally { for (const [op, own] of gone) (gestures.argsArray as unknown[])[op] = own; }
     const points = canvas.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, canvas.width, canvas.height).data;
     let opaque = true, inked = false;
