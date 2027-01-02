@@ -4127,6 +4127,8 @@ export function createCanevifServer({
     response.setHeader('X-Frame-Options', 'DENY');
     response.setHeader('Referrer-Policy', 'no-referrer');
     if (strictTransport) response.setHeader('Strict-Transport-Security', strictTransport);
+    // Un autre site qui ouvre Canevif n’en garde aucune prise. Un navigateur ignore cette règle en clair, et s’en plaint.
+    if (secureCookies || encryptedOf(request)) response.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
     // A partial header may have arrived before admission was paused.
     // Après `leave`, seules restent des connexions déjà ouvertes : la leur se ferme, sans refus.
     if (draining && (!leaving || closing)) {
