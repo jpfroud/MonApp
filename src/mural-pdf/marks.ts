@@ -8,12 +8,13 @@ export type Segment = { curve: boolean; /** Un point, ou deux points de contrôl
 export type Subpath = { x: number; y: number; segments: Segment[]; closed: boolean };
 /** `op` : rang du geste, qui est aussi l’ordre des plans. `odd` : masque, motif ou fusion, que seule une image rend. */
 type Common = { op: number; box: Box; alpha: number; odd: boolean; hollow?: boolean; /** Fusion avec ce qui est dessous, comme un surligneur. */ blend: boolean; /** Coupé par le bord d’un cadre. */ cut: boolean;
-  /** Dernière forme peinte dans un bloc qui contient celui-ci : certains PDF gardent ainsi l’arbre des objets. */ within?: number };
+  /** Dernière forme peinte dans un bloc qui contient celui-ci : certains PDF gardent ainsi l’arbre des objets. */ within?: number;
+  /** Rang du « q » qui ouvre son bloc. */ block?: number };
 export type PathMark = Common & { kind: 'path'; subpaths: Subpath[]; fill?: string; stroke?: string; lineWidth: number; dash: number[]; /** Opacité du trait ; `alpha` est celle du fond. */ strokeAlpha: number };
 export type TextMark = Common & { kind: 'text'; text: string; /** Début de la ligne d’écriture. */ x: number; y: number; angle: number; size: number; width: number;
   color: string; bold: boolean; italic: boolean; /** Du début au premier espace. */ word: number; /** Aucun espace : le mot continue peut-être. */ open: boolean;
   /** Début de chaque caractère le long de la ligne ; absent si l’ordre des lettres a changé. */ stops?: number[];
-  /** Boîte où ce texte est écrit, si le PDF en donne une. */ frame?: Box };
+  /** Boîte où ce texte est écrit, si le PDF en donne une. */ frame?: Box; /** Repère où il est écrit : deux textes voisins ont chacun le leur. */ home?: string };
 export type ImageMark = Common & { kind: 'image'; /** Nom interne de l’image, pour lire ses points. */ image?: string };
 /** `hollow` : sous une découpe que rien ici ne sait rejouer ; son image montrerait ce que la page cache. */
 export type OtherMark = Common & { kind: 'other' };
@@ -213,6 +214,8 @@ export function readMarks(list: OperatorList, { width, height, transform, font, 
   const page: Box = { x0: 0, y0: 0, x1: width, y1: height };
   const marks: Mark[] = [], masks = new Set<number>(), clippers = new Set<number>(), advances = new Map<number, number>(), stack: State[] = [], scopes: (number | undefined)[] = [undefined], layers: boolean[] = [], groups: { mask: boolean; depth: number }[] = [];
   const budget = { segments: limits.segments, glyphs: limits.glyphs };
+  const blocks: number[] = [], hidden: { text: string; x: number; y: number }[] = [];
+  let current = 0;
   let state: State = { ctm: matrix(transform), clip: page, fill: '#000000', stroke: '#000000', oddFill: false, oddStroke: false, fillAlpha: 1, strokeAlpha: 1, lineWidth: 1, cap: 0,
     dash: [], mask: false, groupMask: false, blend: false, cuts: [], groupAlpha: 1, hollow: false, size: 0, charSpacing: 0, wordSpacing: 0, scale: 1, rise: 0, leading: 0, mode: 0, text: identity, x: 0, y: 0, lineX: 0, lineY: 0 };
   let pendingClip = false, evenOdd = false, hiddenLayers = 0, maskDepth = 0, unseen = 0, illegible = 0, lettersCut = false, inkedCut = false;
@@ -234,8 +237,9 @@ export function readMarks(list: OperatorList, { width, height, transform, font, 
     if (stack.length >= limits.depth) throw new TooComplexPage();
     stack.push({ ...state });
     scopes.push(undefined);
+    blocks.push(current);
   };
-  const restore = () => { state = stack.pop() ?? state; if (scopes.length > 1) scopes.pop(); };
+  const restore = () => { blocks.pop(); state = stack.pop() ?? state; if (scopes.length > 1) scopes.pop(); };
   /** Forme du bloc parent le plus proche ; `own` : celle de ce bloc compte aussi. */
   const within = (own: boolean) => {
     // Des blocs emboîtés par milliers ne se remontent pas un à un.
@@ -244,7 +248,7 @@ export function readMarks(list: OperatorList, { width, height, transform, font, 
   };
   const add = (mark: Mark) => {
     if (marks.length >= limits.marks) throw new TooComplexPage();
-    marks.push(state.hollow ? { ...mark, hollow: true } : mark);
+    marks.push({ ...mark, ...(blocks.length && { block: blocks.at(-1) }), ...(state.hollow && { hollow: true }) });
   };
   /** Ce qui se voit d’un cadre ; rien s’il est hors de la page ou de sa découpe. */
   const shown = (box: Box) => {
@@ -316,13 +320,14 @@ export function readMarks(list: OperatorList, { width, height, transform, font, 
       if ((mode & 3) === 3) masks.add(op); else inkedCut = true;
     }
     // Une largeur nulle ne dessine rien.
-    if (silent || !scale) { if (!maskDepth && seen.trim()) unseen += 1; return; }
+    const hide = () => { unseen += 1; if (hidden.length < 2000) hidden.push({ text: readingOrder(seen), x, y }); };
+    if (silent || !scale) { if (!maskDepth && seen.trim()) hide(); return; }
     if (dropped) unseen += 1;
     if (!letters) return;
     if (!seen.trim() && !unknown) return;
-    if (painted < 0.05) { unseen += 1; return; }
+    if (painted < 0.05) { hide(); return; }
     const place = shown(rectangle(whole, corners));
-    if (!place) { unseen += 1; return; }
+    if (!place) { hide(); return; }
     const common = { op, ...place, alpha: painted, blend: state.blend, odd: masked() || state.oddFill || state.cuts.includes(null) };
     const tall = em * down, ratio = face.fontMatrix?.[0] ? face.fontMatrix[0] * 1000 : 1;
     // Des lettres sans correspondance, un texte vertical ou en miroir : seule une image les rend bien.
@@ -335,12 +340,13 @@ export function readMarks(list: OperatorList, { width, height, transform, font, 
     add({ ...common, kind: 'text', text: ordered, ...(ordered === seen && { stops: stops.map(stop => (stop - start) * Math.abs(scale) * across) }), x, y, angle: Math.atan2(whole[1], whole[0]) * 180 / Math.PI + (along < 0 ? 180 : 0),
       size: face.isType3Font && ratio > 5 ? tall * ratio : tall, width: Math.abs(to - from) * across,
       color: (mode & 3) === 1 ? state.stroke : state.fill, word: (word ?? Math.abs(end - start)) * Math.abs(scale) * across, open: word === undefined,
-      ...(state.clip.x1 - state.clip.x0 < width - 1 || state.clip.y1 - state.clip.y0 < height - 1 ? { frame: state.clip } : {}), ...within(true), bold: Boolean(face.bold || face.black || boldName.test(face.name ?? '')),
+      ...(state.clip.x1 - state.clip.x0 < width - 1 || state.clip.y1 - state.clip.y0 < height - 1 ? { frame: state.clip } : {}), ...within(true), home: ctm.map(value => value.toFixed(1)).join(), bold: Boolean(face.bold || face.black || boldName.test(face.name ?? '')),
       italic: Boolean(face.italic || /italic|oblique/iu.test(face.name ?? '')) });
   }
 
   for (let op = 0; op < fnArray.length; op += 1) {
     const fn = fnArray[op], args = argsArray[op] ?? [];
+    current = op;
     if (maskDepth && paints(list, op)) masks.add(op);
     if (fn === O.beginMarkedContent || fn === O.beginMarkedContentProps) {
       const shownLayer = !(fn === O.beginMarkedContentProps && args[0] === 'OC') || visible(args[1]);
@@ -470,6 +476,11 @@ export function readMarks(list: OperatorList, { width, height, transform, font, 
           }
         }
     }
+  }
+  if (hidden.length) {
+    // Écrit deux fois au même endroit, dont une sans encre : la personne le retrouve, rien ne lui manque.
+    const spot = (text: string, x: number, y: number) => `${Math.round(x)} ${Math.round(y)} ${text.trim()}`, written = new Set(marks.flatMap(mark => mark.kind === 'text' ? [spot(mark.text, mark.x, mark.y)] : []));
+    unseen -= hidden.filter(({ text, x, y }) => written.has(spot(text, x, y))).length;
   }
   return { width, height, marks, masks, clippers, advances, unseen, illegible };
 }
