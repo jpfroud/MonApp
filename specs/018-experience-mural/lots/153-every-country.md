@@ -52,4 +52,9 @@ See [A-153.1 to A-153.5](../../../docs/interne/decisions.md).
 
 ## Review
 
-One independent review: one blocking point and five important ones, all fixed, each with its test. The blocking one: the detection of sensitive content reads the same index as the home search, and the first version of this batch blinded it to words such as “œuvre” or “Straße”. The index now keeps both forms. Four of the six minor points are fixed too; the two left are written above.
+One independent review, then a second pass on its fixes: one blocking point and seven important ones, all fixed. The last two fixes have their tests and were not reviewed again. The blocking one: the detection of sensitive content reads the same index as the home search, and the first version of this batch blinded it to words such as “œuvre” or “Straße”. The index now keeps both forms. Accepted: “1.100.200.150”, which looks like a network address, is not read as a number.
+
+## Checks
+
+- Product suite: one real failure besides the expected gaps, `pod-trials`, on a busy machine; it passes alone. Two failures caused by this batch, fixed.
+- Browser: 14 files on three engines, 438 passed; 9 more on Chromium after the merge, 55 passed.

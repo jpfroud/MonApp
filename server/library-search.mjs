@@ -128,8 +128,7 @@ export function matchExpression(terms) {
   let choices = [[]];
   for (const term of terms) {
     const spellings = [...new Set([fold(term), indexed(term), joined(term)])];
-    // Tel quel, un mot hindi ou thaï perdrait ses voyelles dans PostgreSQL, et en trouverait d’autres.
-    const written = /\p{M}/u.test(fold(term)) ? [indexed(term)] : spellings.length > 1 && choices.length * spellings.length * terms.length <= writtenLimit ? spellings : [term];
+    const written = spellings.length > 1 && choices.length * spellings.length * terms.length <= writtenLimit ? spellings : [unspaced.test(term) ? indexed(term) : term];
     choices = choices.flatMap(words => written.map(word => [...words, word]));
   }
   return choices.map(words => words.map((word, index) => {
@@ -408,7 +407,12 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
       const search = searchWith(filter, scoped);
       const values = [...(scoped ? [allowedOrganizations] : []), ...[filter.space, filter.owner, filter.except].filter(Boolean)];
       const read = limit => search.all(account, expression, ...values, limit);
-      const keep = found => {
+      // PostgreSQL ignore les voyelles du hindi et du thaï, et le signe de « バ » : ces mots se relisent dans chaque texte trouvé.
+      const exact = terms.filter(term => unspaced.test(term) || /\p{M}/u.test(fold(term))).map(foldText);
+      const textOf = row => row.kind === 'board' ? boardText(row.name, row.description) : row.kind === 'comment' ? row.body : objectText(JSON.parse(row.payload)) ?? '';
+      const holds = row => { const text = foldText(textOf(row)); return exact.every(term => text.includes(term)); };
+      const keep = all => {
+        const found = exact.length ? all.filter(holds) : all;
         const kept = new Set(shown(found.map(row => ({ kind: row.kind, boardId: row.board_id, sourceId: row.source_id, row }))).map(({ row }) => row));
         return found.filter(row => kept.has(row));
       };

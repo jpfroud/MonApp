@@ -382,15 +382,15 @@ test('words are found in every writing system, inside a sentence without spaces 
   const f = await fixture(t);
   const owner = await f.account('Mei');
   const notes = { zh: '我们需要在下周一之前完成设计评审，并把会议记录发给所有人。', ja: '月曜日の午前十時に「全体会議」を開きます。PowerPointで発表', th: 'เราต้องทำการออกแบบผลิตภัณฑ์ใหม่',
-    hi: 'हमें नए उत्पाद की समीक्षा पूरी करनी है', dal: 'दल की बैठक', ar: 'اجتماع مُحَمَّد يوم الاثنين', ko: '다음 주에 회의를 진행합니다', vi: 'Hẹn gặp ở Đà Nẵng', pl: 'Łódź, ulica Długa', dal2: 'दाल चावल', bus: '朝のバスに乗る', shirt: 'เสื้อสีแดง' };
+    hi: 'हमें नए उत्पाद की समीक्षा पूरी करनी है', dal: 'दल की बैठक', ar: 'اجتماع مُحَمَّد يوم الاثنين', ko: '다음 주에 회의를 진행합니다', vi: 'Hẹn gặp ở Đà Nẵng', pl: 'Łódź, ulica Długa', dal2: 'दाल चावल', bus: 'バスに乗る', plan: '我们的项目需要会议和设计以及记录', shirt: 'เสื้อสีแดง' };
   await f.board(owner, '北京会议计划', Object.entries(notes).map(([id, text]) => sticky(id, text)));
   // Une personne ne cherche que vingt fois en dix secondes : les dernières recherches partent d’un autre compte.
   const other = await f.account('Ken');
   await f.board(other, 'Suite', Object.entries(notes).map(([id, text]) => sticky(id, text)));
   let asked = 0;
   const found = async query => (await f.search(asked++ < 15 ? owner : other, query)).data.results.map(({ kind, sourceId }) => kind === 'object' ? sourceId : kind).sort();
-  for (const [query, ids] of [['会议记录', ['zh']], ['记录', ['zh']], ['会议', ['board', 'zh']], ['計画', []], ['会議', ['ja']], ['全体', ['ja']], ['powerpoint', ['ja']], ['発表', ['ja']],
-    ['ออกแบบ', ['th']], ['समीक्षा', ['hi']], ['दिल', []], ['दल', ['dal']], ['दाल', ['dal2']], ['バス', ['bus']], ['ハス', []], ['เสื้อ', ['shirt']], ['เสือ', []], ['محمد', ['ar']], ['회의', ['ko']], ['da nang', ['vi']], ['Đà Nẵng', ['vi']], ['lodz dluga', ['pl']], ['ŁÓDŹ', ['pl']]]) {
+  for (const [query, ids] of [['会议记录', ['zh']], ['记录', ['plan', 'zh']], ['会议', ['board', 'plan', 'zh']], ['計画', []], ['会議', ['ja']], ['全体', ['ja']], ['powerpoint', ['ja']], ['発表', ['ja']],
+    ['ออกแบบ', ['th']], ['समीक्षा', ['hi']], ['दिल', []], ['दल', ['dal']], ['दाल', ['dal2']], ['バス', ['bus']], ['ハス', []], ['เสื้อ', ['shirt']], ['เสือ', []], ['项目 会议 设计 记录', ['plan']], ['محمد', ['ar']], ['회의', ['ko']], ['da nang', ['vi']], ['Đà Nẵng', ['vi']], ['lodz dluga', ['pl']], ['ŁÓDŹ', ['pl']]]) {
     assert.deepEqual(await found(query), ids, query);
   }
   const long = `${'前言'.repeat(60)}重要结论${'附录'.repeat(60)}`;
@@ -399,5 +399,6 @@ test('words are found in every writing system, inside a sentence without spaces 
 });
 
 test('a text stored by an earlier version is still found as it was', () => {
+  assert.match(matchExpression(['समीक्षा']), /"समीक्षा"\*/u);
   for (const [term, form] of [['会议记录', '"会议记录"*'], ['Đà', '"đa"'], ['cœur', '"cœur"*']]) assert.ok(matchExpression([term]).split(' OR ').includes(form), matchExpression([term]));
 });
