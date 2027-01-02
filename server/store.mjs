@@ -867,7 +867,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       ORDER BY s.expires_at DESC, s.token_hash DESC LIMIT ?`,
     deleteSession: 'DELETE FROM sessions WHERE token_hash = ?',
     hasExpiredSessions: 'SELECT 1 FROM sessions WHERE expires_at <= ? LIMIT 1',
-    deleteExpiredSessions: `DELETE FROM sessions WHERE token_hash IN (SELECT token_hash FROM sessions WHERE expires_at <= ? ORDER BY expires_at LIMIT ${expiredSessionBatch})`,
+    deleteExpiredSessions: `DELETE FROM sessions WHERE token_hash IN (SELECT token_hash FROM sessions WHERE expires_at <= ? ORDER BY expires_at, token_hash LIMIT ${expiredSessionBatch})`,
     clock: "SELECT CAST(round(unixepoch('subsec') * 1000) AS INTEGER) AS time",
     deleteOtherSessions: `DELETE FROM sessions WHERE user_id = ? AND token_hash <> ? AND expires_at > ? RETURNING token_hash`,
     ...(ssoRegistry && { notificationBoardScope: `SELECT p.organization_id FROM boards b

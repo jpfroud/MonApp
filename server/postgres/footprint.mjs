@@ -264,7 +264,7 @@ const reviewed = new Map([
  */
 /** Effacer ce qui est déjà échu ne retire rien : chaque pod compte les échéances lui-même. Chaque entrée d’un visiteur commence ainsi. */
 const expiry = new RegExp(String.raw`^\s*(?:DELETE FROM \w+|UPDATE \w+ SET digest = NULL, retired_at = expires_at, reason = 'expired')\s+WHERE `
-  + String.raw`(?:(?:\w+ = \? AND )?(?:retired_at IS NULL AND )?expires_at <= \?|id IN \(\s*SELECT id FROM \w+ WHERE (?:retired_at IS NULL AND )?expires_at <= \? ORDER BY expires_at, id LIMIT \d+\))\s*$`, 'iu');
+  + String.raw`(?:(?:\w+ = \? AND )?(?:retired_at IS NULL AND )?expires_at <= \?|(?<key>id|token_hash) IN \(\s*SELECT \k<key> FROM \w+ WHERE (?:retired_at IS NULL AND )?expires_at <= \? ORDER BY expires_at, \k<key> LIMIT \d+\))\s*$`, 'iu');
 export const rightsTables = new Map([
   ...['sessions', 'oidc_identities', 'session_oidc_proofs', 'board_draft_scopes', 'board_visitor_sessions', 'board_visitor_links', 'board_visitor_contribution_links',
     'board_visitor_comment_links', 'board_activity_audiences', 'board_activity_audience_sessions', 'board_live_embeds', 'board_version_embeds', 'board_read_grants', 'board_note_grants'].map(name => [name, { insert: 'none' }]),

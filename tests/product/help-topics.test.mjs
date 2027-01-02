@@ -73,7 +73,7 @@ test('the limits given by the help are those of the application', () => {
   declared('server/versions.mjs', 'const maxVersions = 20;');
   says('historique', 'sous un nom, 20 au plus');
   declared('server/versions.mjs', 'const automaticLifetime = 90 * 24 * automaticInterval;');
-  declared('server/versions.mjs', 'const automaticLimits = { perBoardCount: 90,');
+  declared('server/versions.mjs', 'return { perBoardCount: 90,');
   says('historique', 'Les 90 plus récentes restent, 90 jours au plus');
   declared('server/deleted-objects.mjs', 'const retention = { boardCount: 100,');
   says('historique', 'les 100 derniers objets supprimés');
