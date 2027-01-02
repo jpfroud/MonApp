@@ -37,7 +37,8 @@ export function fitLabel(object: BoardObject, format?: BoardLabelTextFormat): { 
  * Chaque texte libre reçoit la largeur qui garde ses lignes, puis la hauteur qui montre tout. `pause` rend la main à la page.
  */
 export async function fitTexts(objects: readonly BoardObject[], formats: readonly { objectId: string; format: BoardLabelTextFormat }[], unwrapped: ReadonlySet<string>,
-  /** Distance du haut de chaque texte libre à sa première ligne d’écriture, dans le PDF. */ baselines: ReadonlyMap<string, number>, pause: () => Promise<void> | undefined) {
+  /** Distance du haut de chaque texte libre à sa première ligne d’écriture, dans le PDF. */ baselines: ReadonlyMap<string, number>, pause: () => Promise<void> | undefined,
+  /** Textes que le PDF écrit dans une boîte à eux. */ bounded: ReadonlySet<string> = new Set()) {
   const formatOf = new Map(formats.map(({ objectId, format }) => [objectId, format])), fitted: BoardObject[] = [];
   let smaller = 0, cut = 0;
   for (const object of objects) {
@@ -49,7 +50,7 @@ export async function fitTexts(objects: readonly BoardObject[], formats: readonl
       else if (label.object !== object && painted(label.object, format) < object.fontSize! * 0.98) smaller += 1;
       fitted.push(label.object);
     } else if (object.type === 'text') {
-      const free = fitFree(object, format, unwrapped.has(object.id), baselines.get(object.id));
+      const free = fitFree(object, format, unwrapped.has(object.id), baselines.get(object.id), bounded.has(object.id));
       if (free.fontSize! < object.fontSize! * 0.98) smaller += 1;
       fitted.push(free);
     } else fitted.push(object);
@@ -58,21 +59,21 @@ export async function fitTexts(objects: readonly BoardObject[], formats: readonl
   return { objects: fitted, /** Textes écrits plus petit que dans le PDF. */ smaller, cut };
 }
 
-function fitFree(object: BoardObject, format: BoardLabelTextFormat | undefined, whole: boolean, baseline = Number.NaN): BoardObject {
+function fitFree(object: BoardObject, format: BoardLabelTextFormat | undefined, whole: boolean, baseline = Number.NaN, bounded = false): BoardObject {
   let fitted = object;
   if (whole) {
     // Un peu plus petit, comme dans une forme, il reste dans sa boîte ; au-delà, elle s’élargit.
     const room = { ...object, w: object.w / spare };
     let held = false;
-    for (const less of object.fontSize ? [1, 0.97, 0.94, 0.91, 0.88, 0.85, 0.82, 0.8] : []) {
+    for (const less of object.fontSize && bounded ? [1, 0.97, 0.94, 0.91, 0.88, 0.85, 0.82, 0.8] : []) {
       const size = Math.floor(object.fontSize! * less * 10) / 10, flat = fittedTextHeight({ ...object, fontSize: size, w: 1e6 }, format);
       if (size >= 1 && fittedTextHeight({ ...room, fontSize: size }, format) <= flat) { held = true; if (less < 1) fitted = { ...object, fontSize: size }; break; }
     }
     // Encore trop long au plus serré : il garde cette taille, et la boîte s’élargit du peu qui manque.
-    const tight = !held && object.fontSize && object.fontSize >= 2 ? { ...object, fontSize: Math.floor(object.fontSize * 8) / 10 } : object;
-    if (!held) for (let step = 0, flat = fittedTextHeight({ ...tight, w: 1e6 }, format); step < 30; step += 1) {
-      fitted = step ? widened(tight, object.w * 1.05 ** step) : tight;
-      if (fittedTextHeight({ ...fitted, w: fitted.w / spare }, format) <= flat) break;
+    const tight = !held && bounded && object.fontSize && object.fontSize >= 2 ? { ...object, fontSize: Math.floor(object.fontSize * 8) / 10 } : object;
+    if (!held) for (let step = 0, flat = fittedTextHeight({ ...tight, w: 1e6 }, format); step < (bounded ? 30 : 15); step += 1) {
+      fitted = step ? widened(tight, object.w * (bounded ? 1.05 : 1.1) ** step) : tight;
+      if (fittedTextHeight(bounded ? { ...fitted, w: fitted.w / spare } : fitted, format) <= flat) break;
     }
   }
   // Un signe seul sur la dernière ligne, ou un mot brisé : un peu plus de largeur l’évite.
