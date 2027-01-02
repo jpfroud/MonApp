@@ -479,14 +479,17 @@ test('false matches of the former index never hide the right text', async t => {
 test('a server completes the index by itself, under the name of its own version', async t => {
   const database = await temporaryDatabase();
   t.after(() => database.close());
-  const app = await startServer(database.path, { searchFormsOptions: { delay: 200, pause: 1 } });
-  const owner = await account(app.url, 'Mei');
-  const created = await request(app.url, '/api/boards/import', { cookie: owner.cookie, method: 'POST', body: { name: '北京会议计划', objects: [sticky('zh', '请把会议记录发给所有人')] } });
+  // Le tableau existe avant que le service qui complète démarre.
+  const before = await startServer(database.path);
+  const owner = await account(before.url, 'Mei');
+  const created = await request(before.url, '/api/boards/import', { cookie: owner.cookie, method: 'POST', body: { name: '北京会议计划', objects: [sticky('zh', '请把会议记录发给所有人')] } });
   assert.equal(created.status, 201);
+  await before.close();
+  const app = await startServer(database.path, { searchFormsOptions: { delay: 0, pause: 1 } });
   const db = new DatabaseSync(database.path);
   try {
     const reached = () => db.prepare("SELECT name, seq FROM sqlite_sequence WHERE name LIKE 'library_search_forms:%'").all();
-    for (let tries = 0; tries < 100 && !reached()[0]?.seq; tries += 1) await wait(50);
+    for (let tries = 0; tries < 200 && !reached()[0]?.seq; tries += 1) await wait(50);
     assert.equal(reached().length, 1);
     assert.match(reached()[0].name, /^library_search_forms:(?:[\da-f]{16})?$/u);
     assert.equal(reached()[0].seq, db.prepare('SELECT MAX(document_id) AS last FROM library_search_documents').get().last);
