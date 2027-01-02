@@ -167,6 +167,10 @@ async function draw(page: PDFPageProxy, canvas: HTMLCanvasElement, box: Box, sca
   finally { signal.removeEventListener('abort', cancel); }
 }
 
+/** PDFKit donne à chaque objet son bloc et à chaque texte son repère ; un autre générateur peut en ouvrir un par mot. */
+export const madeWithBlocks = (info?: Record<string, unknown>) => knownMaker(info?.Producer, info?.Creator).includes('PDFKit');
+const ownBlocks = (pdf: PDFDocumentProxy, signal: AbortSignal) => untilAborted(pdf.getMetadata(), signal).then(({ info }) => madeWithBlocks(info as Record<string, unknown>), () => false);
+
 /** Lit une page sans en dessiner aucune image. */
 async function analysed(page: PDFPageProxy, pdf: PDFDocumentProxy, signal: AbortSignal, light = false) {
   const { width, height, transform } = page.getViewport({ scale: 1 });
@@ -186,7 +190,7 @@ async function analysed(page: PDFPageProxy, pdf: PDFDocumentProxy, signal: Abort
       return known;
     } });
   const { links, notes } = await linksOf(page, signal), shadows = new Map<string, boolean>();
-  const result = rebuild(marks, { id: () => crypto.randomUUID(), isShadow: mark => shadowed(page, mark, shadows), links, ...(light && { comparisons: glance.comparisons }) });
+  const result = rebuild(marks, { id: () => crypto.randomUUID(), isShadow: mark => shadowed(page, mark, shadows), links, blocks: await ownBlocks(pdf, signal), ...(light && { comparisons: glance.comparisons }) });
   result.counts.notes = notes;
   return { width, height, list, fonts, marks, result };
 }

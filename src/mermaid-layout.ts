@@ -6,6 +6,7 @@ import { connectionPairKey } from './connection-line.ts';
 import { mermaidStateLimits } from './mermaid-state.ts';
 import { shapeTextAreas } from './shape-geometry';
 import { t } from './i18n/text.ts';
+import { unspacedPieces } from './word-breaks.ts';
 
 const shapeStyle = {
   rect: { type: 'rect', shape: 'rectangle', fill: '#eff8fb', stroke: '#49737b' },
@@ -35,20 +36,21 @@ function textWidth(text: string) {
 }
 
 export function mermaidNodeDimensions(node: Pick<MermaidNode, 'label' | 'shape'>) {
-  const paragraphs = node.label.split('\n').map(line => line.split(/\s+/u).map(textWidth));
   const space = textWidth(' ');
-  const natural = paragraphs.map(words => words.reduce((sum, width) => sum + width, (words.length - 1) * space));
-  const longestWord = Math.max(...paragraphs.flat());
+  const paragraphs = node.label.split('\n').map(line => line.split(/\s+/u).flatMap(word =>
+    unspacedPieces(word).map((piece, index) => ({ width: textWidth(piece), gap: index ? 0 : space }))));
+  const natural = paragraphs.map(words => words.reduce((sum, { width, gap }) => sum + width + gap, -space));
+  const longestWord = Math.max(...paragraphs.flat().map(({ width }) => width));
   const textBoxWidth = Math.max(120, longestWord + 6, Math.min(300, Math.max(...natural)));
   let lineCount = 0;
   for (const words of paragraphs) {
     lineCount++;
     let used = 0;
-    for (const width of words) {
-      if (used && used + space + width > textBoxWidth) {
+    for (const { width, gap } of words) {
+      if (used && used + gap + width > textBoxWidth) {
         lineCount++;
         used = width;
-      } else used += (used ? space : 0) + width;
+      } else used += (used ? gap : 0) + width;
     }
   }
   const area = shapeTextAreas[shapeStyle[node.shape].shape];

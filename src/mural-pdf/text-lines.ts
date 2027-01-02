@@ -2,8 +2,8 @@ import { wrapsBetweenCharacters } from '../word-breaks.ts';
 import type { TextMark } from './marks.ts';
 
 /** Une ligne d’écriture : `u` le long du texte, `v` en travers, dans un repère tourné comme lui. */
-export type Piece = { text: string; bold: boolean; italic: boolean; color: string; underline?: boolean; strike?: boolean };
-export type TextLine = { angle: number; size: number; u0: number; u1: number; v: number; op: number; pieces: Piece[]; /** Largeur du premier mot. */ word: number; open: boolean; alpha: number };
+export type Piece = { text: string; bold: boolean; italic: boolean; color: string; underline?: boolean; strike?: boolean; link?: string };
+export type TextLine = { angle: number; size: number; u0: number; u1: number; v: number; op: number; pieces: Piece[]; /** Largeur du premier mot. */ word: number; open: boolean; alpha: number; /** Repère du texte, quand le PDF en donne un à chacun. */ home?: string };
 export type TextBlock = { lines: TextLine[]; angle: number; size: number };
 
 /** Le plus grand : sans étaler un tableau de cent mille valeurs dans un appel. */
@@ -21,7 +21,7 @@ const sameAngle = (a: number, b: number) => Math.abs(((a - b + 180) % 360 + 360)
 export const lineText = ({ pieces }: TextLine) => pieces.map(({ text }) => text).join('');
 
 /** Réunit les morceaux d’une même ligne, qu’un générateur écrit mot à mot ou lettre à lettre. */
-export function joinLines(marks: readonly TextMark[], decorated: (mark: TextMark) => TextMark[] | undefined, looks: (mark: TextMark) => Pick<Piece, 'underline' | 'strike'> = () => ({}), recall = 16): TextLine[] {
+export function joinLines(marks: readonly TextMark[], decorated: (mark: TextMark) => TextMark[] | undefined, looks: (mark: TextMark) => Pick<Piece, 'underline' | 'strike' | 'link'> = () => ({}), /** Chaque texte a son repère : deux voisins ne se réunissent pas. */ homes = false, recall = 16): TextLine[] {
   const lines: TextLine[] = [];
   for (const whole of marks) for (const mark of decorated(whole) ?? [whole]) {
     const { u, v } = local(mark.x, mark.y, mark.angle), end = u + mark.width;
@@ -29,16 +29,17 @@ export function joinLines(marks: readonly TextMark[], decorated: (mark: TextMark
     let line: TextLine | undefined;
     for (let index = lines.length - 1; index >= Math.max(0, lines.length - recall) && !line; index -= 1) {
       const known = lines[index], size = Math.max(known.size, mark.size);
+      if (homes && known.home !== mark.home) continue;
       if (sameAngle(known.angle, mark.angle) && Math.abs(known.v - v) < 0.3 * size && u - known.u1 < size && u - known.u1 > -0.4 * size) line = known;
     }
-    if (!line) { lines.push({ angle: mark.angle, size: mark.size, u0: u, u1: end, v, op: mark.op, pieces: [piece], word: mark.word, open: mark.open, alpha: mark.alpha }); continue; }
+    if (!line) { lines.push({ angle: mark.angle, size: mark.size, u0: u, u1: end, v, op: mark.op, pieces: [piece], word: mark.word, open: mark.open, alpha: mark.alpha, ...(homes && { home: mark.home }) }); continue; }
     const last = line.pieces.at(-1)!;
     if (u - line.u1 > 0.15 * line.size && !/\s$/u.test(last.text) && !/^\s/u.test(piece.text)) {
       // L’espace devinée reste hors du passage souligné.
       if (piece.underline || piece.strike) last.text += ' ';
       else piece.text = ' ' + piece.text;
     }
-    if (last.bold === piece.bold && last.italic === piece.italic && last.color === piece.color && last.underline === piece.underline && last.strike === piece.strike) last.text += piece.text;
+    if (last.bold === piece.bold && last.italic === piece.italic && last.color === piece.color && last.underline === piece.underline && last.strike === piece.strike && last.link === piece.link) last.text += piece.text;
     else line.pieces.push(piece);
     if (mark.width > 0 && mark.size > line.size) line.size = mark.size;
     if (line.open && u - line.u1 <= 0.15 * line.size) { line.word = u - line.u0 + mark.word; line.open = mark.open; }
@@ -69,7 +70,7 @@ export function joinBlocks(lines: readonly TextLine[], recall = 6): TextBlock[] 
 const bullet = /^\s*(?:[•◦▪‣·–-]\s|\d{1,3}[.)]\s)/u;
 
 export type Written = { text: string; align: 'left' | 'center' | 'right'; size: number; color: string; bold: boolean; italic: boolean;
-  runs: { start: number; end: number; bold?: boolean; italic?: boolean; underline?: boolean; strikethrough?: boolean; color?: string }[] };
+  runs: { start: number; end: number; bold?: boolean; italic?: boolean; underline?: boolean; strikethrough?: boolean; color?: string; link?: string }[] };
 
 /**
  * Écrit un bloc comme une personne l’aurait tapé. Un PDF ne dit pas si une ligne finit par un retour ou faute de place :
@@ -114,11 +115,12 @@ export function writeBlock(lines: readonly TextLine[], room?: number): Written {
   const align = lines.length === 1 || spread(starts) <= Math.min(spread(middles), spread(ends)) + 0.01 ? 'left' : spread(middles) <= spread(ends) ? 'center' : 'right';
   const runs: Written['runs'] = [];
   let text = '';
-  for (const { text: written, bold, italic, underline, strike, color } of parts) {
+  for (const { text: written, bold, italic, underline, strike, color, link } of parts) {
     const start = text.length;
     text += written;
-    const run = { start, end: text.length, ...(bold !== main.bold && { bold }), ...(italic !== main.italic && { italic }),
-      ...(underline && { underline }), ...(strike && { strikethrough: true }), ...(color !== main.color && { color }) };
+    // Le retour à la ligne qui suit un lien n’en fait pas partie.
+    const run = { start, end: link ? start + written.trimEnd().length : text.length, ...(bold !== main.bold && { bold }), ...(italic !== main.italic && { italic }),
+      ...(underline && { underline }), ...(strike && { strikethrough: true }), ...(color !== main.color && { color }), ...(link && { link }) };
     if (Object.keys(run).length > 2 && run.end > start) runs.push(run);
   }
   return { text, align, size: usual(sizes), ...main, runs };

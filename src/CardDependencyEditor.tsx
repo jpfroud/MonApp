@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import type { CardDependency, ChangeDependency, DependencyChange } from './card-dependencies';
 import type { BoardObject } from './model';
 import { locale, t } from './i18n/text.ts';
+import { foldText } from '../server/fold-text.mjs';
 import { rich } from './i18n/rich';
 
 function cardName(card: BoardObject) {
@@ -30,9 +31,9 @@ export default function CardDependencyEditor({ card, cards, dependencies, canEdi
     return target ? [{ edge, target, blocks }] : [];
   });
   const excluded = new Set(linked.filter(({ blocks }) => blocks === (direction === 'blocks')).map(({ target }) => target.id));
-  const term = query.trim().toLocaleLowerCase(locale);
+  const term = foldText(query.trim());
   const choices = Array.from(cards.values()).filter(candidate => candidate.id !== card.id && !excluded.has(candidate.id)
-    && (!term || cardName(candidate).toLocaleLowerCase(locale).includes(term))).sort((left, right) => cardName(left).localeCompare(cardName(right), locale));
+    && (!term || foldText(cardName(candidate)).includes(term))).sort((left, right) => cardName(left).localeCompare(cardName(right), locale));
   const available = choices.slice(0, 60);
   const target = available.find(candidate => candidate.id === otherId);
   const editable = canEdit && !card.locked;

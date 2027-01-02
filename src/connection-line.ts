@@ -1,4 +1,5 @@
 import { boundedDash } from '../server/frame-appearance.mjs';
+import { unspacedPieces } from './word-breaks.ts';
 import { mindMapColumnGap } from './mind-map-tools/tree-layout.ts';
 import { maximumTextSize } from '../server/text-size.mjs';
 import type { BoardObject, LineTip, Point } from './model';
@@ -616,10 +617,11 @@ export function connectionLabelArea(object: BoardObject, start: Point, end: Poin
   return { x: center.x - w / 2, y: center.y - h / 2, w, h, center, padding, size, text, room };
 }
 
+const graphemes = new Intl.Segmenter('und', { granularity: 'grapheme' });
 /** Texte réparti en lignes de cette largeur. `cut` coupe ce qui ne tient pas ; sinon, rien quand un mot ou une ligne dépasse. */
 function labelRows(text: string, width: number, rows: number, measure: (text: string) => number, cut = false) {
   const longest = (value: string, mark = '') => {
-    const chars = Array.from(value);
+    const chars = Array.from(graphemes.segment(value), ({ segment }) => segment);
     let low = 0, high = chars.length;
     while (low < high) {
       const length = Math.ceil((low + high) / 2);
@@ -630,16 +632,17 @@ function labelRows(text: string, width: number, rows: number, measure: (text: st
   };
   const lines: string[] = [];
   let line = '';
-  const words = text.split(' ');
+  // En chinois ou en japonais, un mot se coupe entre deux signes : ses morceaux se suivent alors sans espace.
+  const words = text.split(' ').flatMap(word => unspacedPieces(word).map((piece, index) => ({ text: piece, space: index ? '' : ' ' })));
   for (let index = 0; index < words.length; index += 1) {
-    const joined = line ? `${line} ${words[index]}` : words[index];
+    const { text: word, space } = words[index], joined = line ? line + space + word : word;
     if (measure(joined) <= width) { line = joined; continue; }
-    if (!cut && (measure(words[index]) > width || line && lines.length + 1 >= rows)) return undefined;
-    if (lines.length + 1 >= rows) return [...lines, `${longest([joined, ...words.slice(index + 1)].join(' '), '…').trimEnd()}…`];
+    if (!cut && (measure(word) > width || line && lines.length + 1 >= rows)) return undefined;
+    if (lines.length + 1 >= rows) return [...lines, `${longest(words.slice(index + 1).reduce((whole, next) => whole + next.space + next.text, joined), '…').trimEnd()}…`];
     if (line) { lines.push(line); line = ''; index -= 1; continue; }
-    const start = longest(words[index]) || Array.from(words[index])[0];
+    const start = longest(word) || Array.from(graphemes.segment(word), ({ segment }) => segment)[0];
     lines.push(start);
-    words[index] = words[index].slice(start.length);
+    words[index] = { text: word.slice(start.length), space: '' };
     index -= 1;
   }
   return line ? [...lines, line] : lines;

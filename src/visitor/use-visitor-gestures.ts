@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 're
 import { arrange, type Arrangement } from '../arrange';
 import { clipboardSelectionCenter, detachExternalLinks } from '../clipboard';
 import { clipboardImages, noClipboardImage } from '../clipboard-exchange';
-import { vectorFromText } from '../image-formats';
+import { embeddedImages, vectorFromText } from '../image-formats';
 import { acceptsLocalImages, imageFromFile, isStilledGif, localImageBatchNotice, stilledGifNotice, placeImageDropBatch } from '../board-files';
 import { losesStyle, placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, withoutEndBreaks, type ExternalBoardPaste, type ExternalPasteMode } from '../external-board-paste';
 import { textOfHtml } from '../pasted-html';
@@ -393,7 +393,14 @@ export function useVisitorGestures({ landing, editing, objects, covered, selecti
         place(kept.objects, kept.formats, point);
         return true;
       }
-      if (!plain.trim()) return false;
+      if (!plain.trim()) {
+        if (!written && !html) return false;
+        const embedded = embeddedImages(html);
+        if (embedded.files.length) void importImages(embedded.files, point);
+        else say(embedded.linked ? t('Cette image n’est qu’un lien vers un autre site. Enregistrez-la sur votre appareil, puis ajoutez le fichier.')
+          : t('Ce que vous avez copié ne contient ni texte ni image que Canevif sache lire.'));
+        return true;
+      }
       if (spreadsheet?.kind === 'cell') {
         pastePlaced({ kind: 'row-notes', texts: [withoutSecretLinks(spreadsheet.text, window.location.origin)] }, point);
         reportMasked();

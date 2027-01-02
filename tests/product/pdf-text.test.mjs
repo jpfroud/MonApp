@@ -88,16 +88,33 @@ test('what an object covers is not written in the file', () => {
   assert.equal(textInside(line('Secret'), box(40, 0, 40, 40)), true);
 });
 
-test('the text of a page is searchable in place, and characters no font knows never spoil it', async () => {
+test('the text of a page is searchable in place, in any script', async () => {
   const texts = [line('L’été, cœur à 5 €'), line('Привет', 10, 60), line('Go 🚀 日本', 10, 90), line('Au bord', 170, 40), line('L’été, cœur à 5 €')];
   const pdf = await renderBoardPdf([], { x: 0, y: 0, w: 200, h: 100 }, async () => ({ image: jpeg, width: 200, height: 100, texts }));
   const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const page = await (await getDocument({ data: new Uint8Array(await pdf.arrayBuffer()), verbosity: 0 }).promise).getPage(1);
   const items = (await page.getTextContent()).items.filter(({ str }) => str.trim());
-  // Node n’a pas de serveur pour la police large : les lettres courantes restent, le reste ne casse rien.
-  assert.deepEqual(items.map(({ str }) => str.trim()), ['L’été, cœur à 5 €', 'Go']);
+  assert.deepEqual(items.map(({ str }) => str.trim()), ['L’été, cœur à 5 €', 'Привет', 'Go', '🚀', '日本']);
   const [{ transform, width }] = items, { width: sheet, height } = page.getViewport({ scale: 1 }), scale = sheet / 200;
   assert.ok(Math.abs(transform[4] - 10 * scale) < 0.1 && Math.abs(height - transform[5] - 20 * scale) < 0.1, JSON.stringify(transform));
   // jsPDF mesure « œ » un peu trop étroit : le reste tombe juste.
   assert.ok(Math.abs(width - 60 * scale) < 3, `${width}`);
+});
+
+test('every writing system is found in the file, in reading order, and keeps its place', async () => {
+  const written = ['会议记录，第二版', '「全体会議」を開きます。', '다음 주 회의', 'समीक्षा पूरी करनी है', 'การออกแบบผลิตภัณฑ์', 'مرحبا بكم في الاجتماع', 'שלום עולם', 'Đà Nẵng — Łódź', '👨‍👩‍👧‍👦 👍🏽 équipe'];
+  const texts = written.map((text, index) => line(text, 10, 10 + index * 9, { size: 8, width: 90 }));
+  const pdf = await renderBoardPdf([], { x: 0, y: 0, w: 200, h: 100 }, async () => ({ image: jpeg, width: 200, height: 100, texts }));
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const page = await (await getDocument({ data: new Uint8Array(await pdf.arrayBuffer()), verbosity: 0 }).promise).getPage(1);
+  const lines = new Map();
+  for (const { str, transform: [, , , , left, height], width } of (await page.getTextContent()).items) {
+    if (str) lines.set(height, { text: (lines.get(height)?.text ?? '') + str, left: Math.min(left, lines.get(height)?.left ?? left), right: Math.max(left + width, lines.get(height)?.right ?? 0) });
+  }
+  const scale = page.getViewport({ scale: 1 }).width / 200;
+  // Un lecteur rend une ligne arabe mot par mot, de gauche à droite : chaque mot y est dans l’ordre de ses lettres.
+  const words = text => text.split(' ').sort();
+  assert.deepEqual([...lines.values()].map(({ text }) => words(text)), written.map(words));
+  for (const { left, right } of lines.values()) assert.ok(Math.abs(left - 10 * scale) < 0.1 && Math.abs(right - 100 * scale) < 0.5, `${left} ${right}`);
+  assert.ok(pdf.size < 12_000, `${pdf.size} octets : aucune police n’est embarquée`);
 });

@@ -1,6 +1,7 @@
 import { organizationSsoBoardVisibility } from './organization-sso-gate.mjs';
 import { boardChartText, decodeBoardChart } from './board-chart.mjs';
 import { boardDocumentText, decodeBoardDocument } from './board-document.mjs';
+import { foldText } from './fold-text.mjs';
 import { prefixOf } from './former-name.mjs';
 import { identifier, invalid, requiredText, RequestError } from './validation.mjs';
 
@@ -14,7 +15,28 @@ const visibleTextObjects = new Set(['sticky', 'rect', 'ellipse', 'text', 'code',
 const objectIndexBatchBytes = 256 * 1024;
 const objectIndexBatchRows = 512;
 
-const normalizedDocumentText = value => value?.trim().normalize('NFC');
+/** Écritures sans espaces entre les mots : chaque signe s’y range comme un mot, et une recherche y devient une suite de signes. */
+const unspaced = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー\p{Script=Bopomofo}\p{Script=Yi}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+const unspacedSigns = new RegExp(unspaced.source, 'gu');
+/** PostgreSQL coupe un mot à chaque voyelle du hindi ou du thaï et perd le signe de « バ » : ces marques se rangent donc en lettres. */
+const marked = text => text.replace(/\p{M}/gu, mark => {
+  const letters = `m${mark.codePointAt(0).toString(16)}`;
+  return unspaced.test(mark) || /[\u3099\u309a]/u.test(mark) ? ` ${letters} ` : letters;
+});
+/** Forme commune d’un texte et d’une recherche : plié comme dans la page, chaque signe chinois, japonais ou thaï à part. */
+const indexed = text => marked(foldText(text).replace(unspacedSigns, sign => /\p{M}/u.test(sign) ? sign : ` ${sign} `)).trim();
+/** Sépare les deux formes : aucune suite de mots ne passe de l’une à l’autre. */
+const nextForm = '0canevif0';
+/**
+ * Un texte se range tel quel, comme toujours : une version d’avant et la détection des contenus sensibles le cherchent ainsi. Sa forme commune le suit
+ * si elle en diffère. Un texte rangé par une version d’avant n’a que la première jusqu’à sa prochaine modification ; `matchExpression` cherche les deux.
+ */
+function normalizedDocumentText(value) {
+  const text = value?.trim().normalize('NFC');
+  if (!text) return text;
+  const words = form => form.replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim(), common = indexed(text);
+  return words(common) === words(fold(text)) ? text : `${text}\n${nextForm}\n${common}`;
+}
 
 export const librarySearchSchema = `
   CREATE TABLE IF NOT EXISTS library_search_state (
@@ -83,18 +105,19 @@ export function searchFilter({ space, owner, except }) {
 export function searchTerms(query) {
   if (typeof query !== 'string' || query.length > 80) throw invalid('La recherche accepte jusqu’à 80 caractères.');
   const text = requiredText(query, 'La recherche', 80).normalize('NFC');
-  const terms = text.match(termPattern) ?? [];
+  const terms = text.replace(/[\u00ad\u0640\u200b-\u200f]/gu, '').match(termPattern) ?? [];
   if (terms.length > termLimit) throw invalid('La recherche accepte jusqu’à huit termes.');
   return terms;
 }
 
+/** Début de mot : trois signes, ou deux syllabes coréennes, que leurs particules suivent sans espace. */
 function acceptsPrefix(token) {
-  return [...token].length >= 3;
+  return [...token].length >= (/\p{Script=Hangul}/u.test(token) ? 2 : 3) || unspaced.test(token);
 }
 
-const fold = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+/** Forme des textes rangés par une version d’avant. */
+const fold = (text) => text.normalize('NFD').replace(/[\u0300-\u036f]/gu, '').toLowerCase();
 /** « coeur » se tape souvent pour « cœur », et l’inverse. */
-const apart = text => fold(text).replaceAll('œ', 'oe').replaceAll('æ', 'ae');
 const joined = text => fold(text).replaceAll('oe', 'œ').replaceAll('ae', 'æ');
 
 /** Mots de toute l’expression, relus dans chaque texte par PostgreSQL : quatre fois une recherche de huit termes au plus. Au-delà, un mot ne se cherche que tel qu’il est écrit. */
@@ -104,8 +127,8 @@ const writtenLimit = 32;
 export function matchExpression(terms) {
   let choices = [[]];
   for (const term of terms) {
-    const spellings = [...new Set([fold(term), apart(term), joined(term)])];
-    const written = spellings.length > 1 && choices.length * spellings.length * terms.length <= writtenLimit ? spellings : [term];
+    const spellings = [...new Set([fold(term), indexed(term), joined(term)])];
+    const written = spellings.length > 1 && choices.length * spellings.length * terms.length <= writtenLimit ? spellings : [unspaced.test(term) ? indexed(term) : term];
     choices = choices.flatMap(words => written.map(word => [...words, word]));
   }
   return choices.map(words => words.map((word, index) => {
@@ -116,13 +139,14 @@ export function matchExpression(terms) {
 
 function excerpt(text, terms) {
   const content = text.trim().replace(/\s+/gu, ' ');
-  const folded = terms.map(apart);
+  const plain = text => foldText(text).normalize('NFC'), folded = terms.map(plain);
   const last = folded.at(-1);
   let offset = 0;
   for (const match of content.matchAll(termPattern)) {
-    const word = apart(match[0]);
-    if (folded.includes(word) || (acceptsPrefix(last) && word.startsWith(last))) {
-      offset = Math.max(0, match.index - 44);
+    const word = plain(match[0]);
+    const within = Math.max(-1, ...folded.filter(term => unspaced.test(term)).map(term => word.indexOf(term)));
+    if (within >= 0 || folded.includes(word) || (acceptsPrefix(last) && word.startsWith(last))) {
+      offset = Math.max(0, match.index + Math.max(0, within) - 44);
       break;
     }
   }
@@ -138,11 +162,11 @@ function boardText(name, description) {
 
 function boardExcerpt(name, description, terms) {
   if (!description) return excerpt(name, terms);
-  const titleWords = Array.from(name.normalize('NFC').matchAll(termPattern), ([word]) => apart(word));
+  const titleWords = Array.from(name.normalize('NFC').matchAll(termPattern), ([word]) => foldText(word));
   const remaining = terms.filter((term, index) => {
-    const token = apart(term);
+    const token = foldText(term);
     const prefix = index === terms.length - 1 && acceptsPrefix(term);
-    return !titleWords.some(word => word === token || (prefix && word.startsWith(token)));
+    return !titleWords.some(word => word === token || unspaced.test(token) && word.includes(token) || (prefix && word.startsWith(token)));
   });
   return remaining.length ? excerpt(description, remaining) : excerpt(name, terms);
 }
@@ -383,7 +407,12 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
       const search = searchWith(filter, scoped);
       const values = [...(scoped ? [allowedOrganizations] : []), ...[filter.space, filter.owner, filter.except].filter(Boolean)];
       const read = limit => search.all(account, expression, ...values, limit);
-      const keep = found => {
+      // PostgreSQL ignore les voyelles du hindi et du thaï, et le signe de « バ » : ces mots se relisent dans chaque texte trouvé.
+      const exact = terms.filter(term => unspaced.test(term) || /\p{M}/u.test(fold(term))).map(foldText);
+      const textOf = row => row.kind === 'board' ? boardText(row.name, row.description) : row.kind === 'comment' ? row.body : objectText(JSON.parse(row.payload)) ?? '';
+      const holds = row => { const text = foldText(textOf(row)); return exact.every(term => text.includes(term)); };
+      const keep = all => {
+        const found = exact.length ? all.filter(holds) : all;
         const kept = new Set(shown(found.map(row => ({ kind: row.kind, boardId: row.board_id, sourceId: row.source_id, row }))).map(({ row }) => row));
         return found.filter(row => kept.has(row));
       };

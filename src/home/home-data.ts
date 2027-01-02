@@ -21,7 +21,7 @@ export type RoomFilter = 'all' | 'create' | 'read' | 'favorites';
 
 export const roomRoleLabels: Record<RoomRole, string> = { viewer: t('Lecteur'), commenter: t('Commentateur'), editor: t('Éditeur') };
 export const untitledBoard = t('Tableau sans titre');
-export const proposedSpaceName = (userName: string) => t('Espace de {userName}', { userName }).slice(0, 120);
+export const proposedSpaceName = (userName: string) => t('Espace de {userName}', { userName }).slice(0, 120).replace(/\p{Cs}$/u, '');
 /** Première lettre d’un nom d’espace, entière même quand c’est un émoji. */
 export const spaceInitial = (name: string) => [...name.trim()][0]?.toLocaleUpperCase(locale);
 

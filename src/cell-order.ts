@@ -1,5 +1,6 @@
 import { isCalendarDate } from '../server/table-field-data.mjs';
 import { compareNumericCells, numericCell } from './table.ts';
+import { halfWidth } from './written-number.ts';
 import { locale } from './i18n/text.ts';
 
 const words = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' });
@@ -40,8 +41,8 @@ function writtenDay(value: string, monthFirst: boolean) {
   return named && (named[2] || named[3]) ? dayNumber(Number(named[3] ?? 0), monthOf(named[1]), Number(named[2] ?? 0), minutes) : undefined;
 }
 
-/** Nombre écrit seul ou avec son unité : « 1 200 », « -12 % », « 45 € ». */
-const measured = (value: string) => numericCell(value.replace(/^−/u, '-').replace(/[\s\u00a0\u202f]*[%€$£]$/u, ''));
+/** Nombre écrit seul ou avec son unité, d’un côté ou de l’autre : « 1 200 », « -12 % », « 45 € », « $45 », « ₹1,20,000 ». */
+const measured = (value: string) => numericCell(halfWidth(value).replace(/^\u2212/u, '-').replace(/^([+-]?)\p{Sc}\s*/u, '$1').replace(/\s*[%\p{Sc}]$/u, ''));
 
 /**
  * Ordre des valeurs d’une colonne : les nombres par grandeur, les dates dans le temps, puis les textes. 03/02 est le 3 février, sauf si une

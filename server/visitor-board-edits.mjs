@@ -190,7 +190,7 @@ export function isVisitorEditable(object) {
 
 export function createVisitorEdits({ db, objectById, updateRevision, writeSceneOperation, revisionTime, boardRichText, deletedObjects,
   facilitatorLocks, boardSyncedCopies, frameHierarchy, boardCanvasBounds, workshopTools, hasComments, isReferenced, isLinkedStep, hasCellRules,
-  areaAround, areaHolds, managedByGrid, gridAreaManaged, plannerManaged, objectReplaced, syncedCopyReadOnly, gridPermitRequired, withGridPermits, coverGuard, requireCovered }) {
+  areaAround, areaHolds, areaTakesBack, managedByGrid, gridAreaManaged, plannerManaged, objectReplaced, syncedCopyReadOnly, gridPermitRequired, withGridPermits, coverGuard, requireCovered }) {
   // Le type du champ désigne l’index partiel des groupes : sans lui, chaque recherche relit tout le tableau.
   const tablesOf = db.prepare(`SELECT payload FROM board_objects WHERE board_id = ? AND deleted = 0 AND json_extract(payload, '$.type') = 'table'`);
   // Coupé puis recollé : un tableau retiré depuis peu a encore sa copie de secours, et ses liens restent ceux qu’un membre avait posés.
@@ -387,7 +387,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
       for (const field of ['fromId', 'toId']) if (object[field]) requireAnchor(boardId, object[field]);
     }
     if (groupId && (recovery || shared.has(groupId) || object.type === 'pen' && !sketchTaken.get(boardId, groupId))) object.groupId = groupId;
-    if (frameParentId && areaHolds(boardId, frameParentId, object)) object.frameParentId = frameParentId;
+    if (frameParentId && areaTakesBack(boardId, frameParentId, object)) object.frameParentId = frameParentId;
     // L’objet sort de la corbeille, identique : une grille retrouve ses colonnes typées même si sa zone a disparu depuis.
     const written = commit(session, revision, { id, kind: 'create', object }, revision, null,
       recovery ? { verifiedRecovery: true, ...(frameParentId && { restoredFrameParents: new Set([frameParentId]) }) } : undefined, format);
@@ -589,7 +589,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const object = JSON.parse(saved.payload);
     if (stateOf(object, format) !== before?.noteState) throw historyConflict();
     const { frameParentId: parent, ...alone } = object;
-    requireCovered(boardId, object, parent && areaHolds(boardId, parent, object) ? object : alone, cutoff);
+    requireCovered(boardId, object, parent && areaTakesBack(boardId, parent, object) ? object : alone, cutoff);
     return create(session, revision, id, object, { recovery: true, format: format ?? undefined });
   }
 

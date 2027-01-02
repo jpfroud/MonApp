@@ -11,6 +11,7 @@ import { fewVoters, fewVotersWarning, stillVoting, voteCount, voteKindLabels, vo
 import VotingInvitation from './VotingInvitation';
 import './voting.css';
 import { locale, plural, t } from '../i18n/text.ts';
+import { foldText } from '../../server/fold-text.mjs';
 
 const listLimit = 200;
 
@@ -21,14 +22,14 @@ function VotingList({ objects, covered, voting }: { objects: readonly BoardObjec
   if (!round) return null;
   const counts = new Map<string, number>();
   for (const id of mine) counts.set(id, (counts.get(id) ?? 0) + 1);
-  const needle = query.trim().toLocaleLowerCase(locale);
+  const needle = foldText(query.trim());
   // Masqué depuis, un objet ne montre rien de lui ; ses votes se reprennent quand même.
   const veiled = needle ? [] : [...counts].filter(([id]) => covered.has(id));
   let copies = 0;
   const candidates = objects.filter(object => acceptsVote(round, object))
     // Le contenu d’une copie liée appartient à un autre tableau : il n’entre pas dans le vote.
     .map(object => ({ object, text: linkedPlaceholder(object) ? t('Copie liée {number}', { number: ++copies }) : voteText(object) }))
-    .filter(({ text }) => !needle || text.toLocaleLowerCase(locale).includes(needle));
+    .filter(({ text }) => !needle || foldText(text).includes(needle));
   return <>
     <input type="search" className="voting-list__search" aria-label={t('Rechercher un objet')} placeholder={t('Rechercher')} value={query} onChange={event => setQuery(event.target.value)}/>
     <ul className="voting-list">{veiled.map(([id, count]) => <li key={id} data-voted><span>{t('Contenu masqué')}</span>

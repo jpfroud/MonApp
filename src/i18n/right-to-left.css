@@ -1,0 +1,6 @@
+/* Ce qu’une page lue de droite à gauche ne retourne pas d’elle-même. Partout ailleurs, écrire `inset-inline-start`, `margin-inline-end`, `text-align: start`. */
+[dir='rtl'] :is(.board-menu__chevron, .board-context-menu__chevron) { rotate: -45deg; }
+[dir='rtl'] :is(.board-menu__chevron--back, .board-context-menu__chevron--back) { rotate: 135deg; }
+@media (max-width: 839px) { [dir='rtl'] .home-side:not([data-open]) { translate: 110%; } }
+/* Le tableau garde ses coordonnées : ses calques se placent en pixels depuis la gauche. */
+[dir='rtl'] .canvas-world { direction: ltr; }

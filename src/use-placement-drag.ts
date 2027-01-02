@@ -79,8 +79,9 @@ export function usePlacementDrag<T>(place: PlaceChoice<T>, options: {
     }
     // A captured button can still receive a click after a drag, even when released off the canvas.
     suppressClick.current = true;
-    const box = place(active.choice, event, release);
-    if (release) showPlacing(false);
+    let box: ReturnType<typeof place>;
+    // Même si la pose échoue, la barre de l’objet choisi revient.
+    try { box = place(active.choice, event, release); } finally { if (release) showPlacing(false); }
     setPreview(box && { ...box, choice: active.choice });
   }
 

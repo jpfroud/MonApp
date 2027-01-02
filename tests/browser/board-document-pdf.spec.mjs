@@ -202,21 +202,18 @@ test('a removed reader receives no download after a held initial publication', a
   } finally { await context.close(); }
 });
 
-test('a character outside the repertoire can still be downloaded as Markdown', async ({ page }) => {
+test('a document in any script is exported with its pages, and its text can be searched and copied', async ({ page }) => {
   await registerByApi(page, 'Alex Unicode');
-  const source = 'q\u0301 et un emoji 🧪 demeurent dans le Markdown';
-  const board = await seed(page, 'Document Unicode', source);
+  const source = `q\u0301 et un emoji 🧪 demeurent\n${'我们需要在下周一之前完成新产品的设计评审，并把会议记录发给所有人。'.repeat(55)}\nمرحبا بكم في الاجتماع\nसमीक्षा पूरी करनी है`;
+  const board = await seed(page, '会议记录', source);
   const dialog = await documentDialog(page, 'Modifier', board.url);
-  const pdfDownloads = [];
-  page.on('download', file => { if (file.suggestedFilename().endsWith('.pdf')) pdfDownloads.push(file); });
-  await installResponseHold(page, board.endpoint, true);
-  await exportButton(dialog).press('Enter');
-  await expect(dialog.getByRole('alert')).toContainText('U+0301');
-  await expect(dialog.getByRole('alert')).toContainText('Markdown');
+  const { download, pages, text } = await transferPdf(page, dialog);
+  expect(download.suggestedFilename()).toBe('会议记录.pdf');
+  expect(pages.length).toBe(2);
+  const plain = value => value.normalize('NFC').replace(/\s+/gu, '');
+  for (const part of ['会议记录', 'emoji🧪demeurent', '完成新产品的设计评审', 'समीक्षापूरीकरनीहै', 'Findudocument']) expect(plain(text)).toContain(plain(part));
+  for (const word of ['مرحبا', 'الاجتماع']) expect(text).toContain(word);
   const [markdown] = await Promise.all([page.waitForEvent('download'),
     dialog.getByRole('button', { name: 'Exporter en Markdown', exact: true }).click()]);
-  expect(await readFile(await markdown.path(), 'utf8')).toContain(source);
-  expect(pdfDownloads).toEqual([]);
-  expect(await page.evaluate(() => window.documentExportReceipt.urls)).toBe(0);
-  expect(await page.evaluate(() => window.documentExportReceipt.status)).toBe(0);
+  expect(await readFile(await markdown.path(), 'utf8')).toContain('emoji 🧪 demeurent');
 });

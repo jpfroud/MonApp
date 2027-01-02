@@ -12,7 +12,7 @@
 .person__row:hover { background: #edf2f6; }
 .person__avatar { position: relative; display: grid; flex: none; }
 .person__avatar .avatar { width: 32px; height: 32px; }
-.person[data-online='true'] .person__avatar::after { position: absolute; right: -1px; bottom: -1px; width: 10px; height: 10px; border: 2px solid #fff; border-radius: 50%; background: #1d9a5b; content: ''; }
+.person[data-online='true'] .person__avatar::after { position: absolute; inset-inline-end: -1px; bottom: -1px; width: 10px; height: 10px; border: 2px solid #fff; border-radius: 50%; background: #1d9a5b; content: ''; }
 .person[data-online='false'] .avatar { filter: grayscale(1); opacity: .72; }
 .person__name { display: grid; min-width: 0; flex: 1; gap: 1px; }
 .person__name strong { overflow-wrap: anywhere; color: #233442; font-size: 14px; font-weight: 650; }

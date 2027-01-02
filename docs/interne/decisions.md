@@ -936,3 +936,23 @@ Same request, same day, for what the programs say. Choices made autonomously by 
 | A-149.5 | If the English texts cannot be loaded, the page asks once more, then opens in French and says so in English, with a button to reload | Refusing to open, or a page translated in part |
 | A-149.6 | Workflow names are in English. `CI Success` and `Canevif product checks`, which rules refer to, did not change | Renaming everything |
 | A-149.7 | Left in French: instructions given to AI models, labels of the trials, and the logs of our own CI tools (`scripts/ci/surveillance.mjs`, `scripts/ci/fusion.mjs`) | Translating them too, with no effect for people who use Canevif |
+
+### [Batch 153 · Usable from any country](../../specs/018-experience-mural/lots/153-every-country.md)
+
+Owner’s request, 2 January 2027. Choices made autonomously by an agent. **To be reviewed by the owner.**
+
+| ID | Choice made | Set aside |
+|---|---|---|
+| A-153.1 | The home search index keeps each text as before, followed by its new form when that differs. Earlier versions, and the detection of sensitive content, search exactly as they did. A text indexed earlier gets its new form when it is next edited | Replacing the text by its new form, which would blind both; reindexing everything at the first start, which would hold up a large installation |
+| A-153.2 | A lone “1,200” is read as the person writes numbers: 1.2 in French, 1,200 in English. Two different signs, or the same one twice, leave no doubt and are read the same by everyone | One reading for all, wrong for half the world |
+| A-153.3 | The invisible text of a PDF uses a font without drawings, made by Canevif | Embedding a font for each script, several megabytes each |
+| A-153.4 | A CSV that is not in UTF-8 is read in the Windows encoding of the browser’s languages, if its letters really form words of that script | Asking the person for the encoding |
+| A-153.5 | The page turns over for a right-to-left language, but none is offered: the rest is estimated in the sheet | Adding Arabic now |
+
+## Batch 156 · on the board
+
+| No. | Choice made | Other option |
+|---|---|---|
+| A-156.1 | An object that stuck out of its area when it was deleted returns into it, if it comes back at the same place and still touches that area, which is neither locked nor a grid. An object put elsewhere stays out, as before | Accepting any object that names the area; sending the area and its content back in one batch, which large copies cannot do |
+| A-156.2 | A gesture on a mind map waits for the map to settle after a text change, like a gesture on an object being saved | Moving the neighbours back afterwards, which undo would then not know about |
+| A-156.3 | Content copied without plain text is read from its HTML, leaving out what the page hides. Images in it are used only when there are no words | Refusing it, with a message |

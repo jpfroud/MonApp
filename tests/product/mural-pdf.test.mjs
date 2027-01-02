@@ -16,10 +16,10 @@ import { writeBlock } from '../../src/mural-pdf/text-lines.ts';
 import { unpackAll } from '../../src/mural-pdf/unpack.ts';
 import { paragraphs } from '../../src/mural-pdf/pasted.ts';
 import { pdfFile, Sheet, textWidth, workshopSheet } from '../support/mural-pdf.mjs';
-import { denseBoard, mixedBoard, retrospectiveBoard } from '../support/pdfkit-board.mjs';
+import { denseBoard, iconsBoard, mixedBoard, retrospectiveBoard } from '../support/pdfkit-board.mjs';
 
 // Fichiers inventés. Aucun export de Mural n’a servi : ces essais prouvent la lecture d’un PDF vectoriel, pas celle d’un vrai export.
-async function read(bytes, { page: number = 1, limits } = {}) {
+async function read(bytes, { page: number = 1, limits, links = [] } = {}) {
   const loading = getDocument({ data: new Uint8Array(bytes), fontExtraProperties: true, verbosity: 0 });
   const pdf = await loading.promise;
   try {
@@ -28,7 +28,8 @@ async function read(bytes, { page: number = 1, limits } = {}) {
     const marks = readMarks(list, { width, height, transform, limits, visible: layer => layers.isVisible(layer),
       font: name => { if (!page.commonObjs.has(name)) return; fonts.set(name, page.commonObjs.get(name)); return fonts.get(name); } });
     let next = 0;
-    const result = rebuild(marks, { id: () => `o${next += 1}` });
+    const { info } = await pdf.getMetadata();
+    const result = rebuild(marks, { id: () => `o${next += 1}`, links, blocks: knownMaker(info?.Producer, info?.Creator).includes('PDFKit') });
     return { width, height, marks, ...result, diagnostic: pageDiagnostic(list, marks, fonts, result.leftovers, result.counts) };
   } finally { await loading.destroy(); }
 }
@@ -505,6 +506,34 @@ test('une image ne rejoue que les blocs qui la dessinent ou la découpent', () =
   const played = needed => { const useful = onlyBlocksWith(wholeBlocks(list), needed); return list.fnArray.flatMap((_, index) => useful(index) ? [index] : []); };
   assert.deepEqual(played([7]), [0, 5, 6, 7, 8, 9, 10, 14]);
   assert.deepEqual(played([3, 12]), [0, 1, 2, 3, 4, 11, 12, 13, 14]);
+  // Un calque ouvert dans un bloc et fermé dehors cacherait la suite si l’un des deux était sauté ; deux lectures du même rang ne changent rien.
+  const { beginMarkedContentProps: BDC, endMarkedContent: EMC } = pdfOps;
+  assert.equal(wholeBlocks(listOf([BDC, q, EMC, Q, Do])).size, 0);
+  assert.deepEqual([...wholeBlocks(listOf([q, BDC, EMC, Q, Do]))], [[0, 3]]);
+  const twice = onlyBlocksWith(wholeBlocks(list), [7]);
+  assert.deepEqual([0, 1, 1, 2, 5, 5, 6].map(twice), [true, false, false, false, true, true, true]);
   // Des blocs mal emboîtés ne disent plus ce qu’ils rendent : tout se rejoue.
   assert.equal(wholeBlocks(listOf([q, beginGroup, Q, endGroup])).size, 0);
+});
+
+test('formes peintes deux fois, icônes, libellés voisins, titres, liens partiels et lignes centrées décalées', async () => {
+  const board = iconsBoard(), links = board.links.map(({ x, y, w, h, url }) => ({ box: { x0: x, y0: y, x1: x + w, y1: y + h }, url }));
+  const page = await read(board.file(), { links });
+  const named = text => page.objects.filter(object => object.text === text), only = text => { const found = named(text); assert.equal(found.length, 1, text); return found[0]; };
+  // Le second passage ne fait pas un second objet ; deux notes vraiment posées l’une sur l’autre restent deux.
+  for (let index = 0; index < 6; index += 1) assert.equal(page.objects.filter(({ x, y }) => x === 100 + index * 320 && y === 100).length, 1);
+  assert.equal(page.objects.filter(({ x, y }) => x === 2100 && y === 100).length, 1);
+  assert.deepEqual([only('Dessous').x, only('Dessus').x, page.objects.filter(({ type, x }) => type === 'sticky' && x === 2900).length], [2600, 2600, 2]);
+  assert.equal(page.counts.unseen, 0);
+  // Une icône, une image ; son libellé à part.
+  assert.deepEqual(page.leftovers.map(({ ops }) => ops.length), [2, 2, 2]);
+  assert.equal(page.objects.some(({ type }) => type === 'ellipse'), false);
+  for (const word of ['Nord', 'Sud', 'Est']) assert.equal(only(word).type, 'text');
+  assert.deepEqual(page.objects.filter(({ type }) => type === 'frame').map(({ text }) => text), ['Grand titre', 'Petit titre']);
+  // Le lien reste sur ses mots ; un texte qui y mène en entier le porte lui-même.
+  const note = only('Voir le guide\navant lundi');
+  assert.equal(note.linkUrl, undefined);
+  assert.deepEqual(page.formats.find(({ objectId }) => objectId === note.id).format.label.runs, [{ start: 0, end: 13, link: 'https://exemple.test/guide' }]);
+  assert.equal(only('Tout mène au site').linkUrl, 'https://exemple.test/site');
+  assert.equal(only('Alpha beta -\ngamma delta epsilon\nzeta').textAlign, 'center');
 });

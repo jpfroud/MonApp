@@ -1,1 +1,1 @@
-export function plainText(bytes: Uint8Array): string | undefined;
+export function plainText(bytes: Uint8Array, languages?: readonly string[]): string | undefined;

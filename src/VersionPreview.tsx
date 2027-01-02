@@ -18,6 +18,7 @@ import VersionEmbedControls from './VersionEmbedControls';
 import VersionComparison, { type VersionComparisonAccess } from './VersionComparison';
 import './version-preview-playback.css';
 import { locale, plural, t } from './i18n/text.ts';
+import { foldText } from '../server/fold-text.mjs';
 import { rich } from './i18n/rich';
 
 type Preview = { version: BoardVersion; objects: BoardObject[]; presentation?: { frameIds: string[]; background: BoardBackground }; background?: BoardBackground;
@@ -389,8 +390,8 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
   }, [activeFrame, frames.length, playback, showFrame]);
 
   const items = useMemo(() => {
-    const text = query.trim().toLocaleLowerCase(locale);
-    return preview?.objects.filter(object => `${object.text ?? ''} ${describe(object)}`.toLocaleLowerCase(locale).includes(text)) ?? [];
+    const text = foldText(query.trim());
+    return preview?.objects.filter(object => foldText(`${object.text ?? ''} ${describe(object)}`).includes(text)) ?? [];
   }, [describe, preview, query]);
   const selectedTable = useMemo(() => {
     if (shared || selected.length !== 1) return;

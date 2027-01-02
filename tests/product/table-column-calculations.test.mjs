@@ -70,3 +70,22 @@ test('bounds a result to 1024 characters without losing an exact exponent when i
   assert.equal(mixed.approximate, true);
   assert.match(mixed.text, /^1,2+e\+1022$/u);
 });
+
+test('thousands are read as each country writes them, and a result as the person does', async () => {
+  const { installTexts } = await import('../../src/i18n/text.ts');
+  const { numberOf } = await import('../../src/dynamic-table/dynamic-table.ts');
+  const { cellOrder } = await import('../../src/cell-order.ts');
+  // Sans ambiguïté, quelle que soit la langue.
+  assert.deepEqual(calculation('sum', ['1,234,567.5', '1.234.567,5', '12,34,567', '１２']), result('3703714'));
+  assert.deepEqual(['$1,200.50', '-$45', '¥1,200.0', '1.200,50 €'].map(numberOf), [1200.5, -45, 1200, 1200.5]);
+  assert.equal(calculation('sum', ['192.168.100.200']), null);
+  assert.deepEqual(calculation('sum', ['1,200', '0,125']), result('1,325'), 'in French, a comma is a decimal');
+  installTexts({ language: 'en', locale: 'en-US', catalogues: [] });
+  try {
+    assert.deepEqual(calculation('sum', ['1,200', '950', '0.5']), result('2150.5'));
+    assert.equal(numberOf('1,200'), 1200);
+    assert.deepEqual(calculation('sum', ['12,5', '0,125']), result('12.625'), 'a French table stays readable');
+    const prices = ['$1,200', '$950', '$45.50'];
+    assert.deepEqual([0, 1, 2].sort(cellOrder(prices)).map(index => prices[index]), ['$45.50', '$950', '$1,200']);
+  } finally { installTexts({ language: 'fr', locale: 'fr-FR', catalogues: [] }); }
+});

@@ -210,8 +210,18 @@ test('le souligné reste, la fin de ligne copiée n’ajoute rien, et un contenu
   await page.keyboard.press('Escape');
   await expect(windowOf(page)).toHaveCount(0);
 
+  // Le texte passe avant une image qui l’accompagne, et rien de ce que la page cachait n’arrive.
+  await canvasOf(page).focus();
+  await paste(canvasOf(page), '', { html: '<p>Montré <span hidden>secret</span><span style="display:none">caché un deux trois</span></p><svg><style>.a{}</style><title>dessin</title></svg><img src="https://site.test/logo.png">' });
+  expect((await last(4)).text).toBe('Montré');
+  await undoReady(page);
+  await canvasOf(page).focus();
+  await paste(canvasOf(page), '', { html: '<pre>un\n  deux</pre>' });
+  await form(page, 'Coller en un paragraphe').click();
+  expect((await last(5)).text).toBe('un\n  deux');
+
   await canvasOf(page).focus();
   await paste(canvasOf(page), '', { html: '<span data-meta="contenu-d-un-autre-logiciel"></span>' });
   await expect(page.locator('.toast')).toContainText('ne contient ni texte ni image');
-  expect((await sceneOf(page, id)).objects.length).toBe(3);
+  expect((await sceneOf(page, id)).objects.length).toBe(5);
 });

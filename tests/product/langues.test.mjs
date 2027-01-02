@@ -8,7 +8,7 @@ import { languageFaults, pendingFaults, readTexts } from '../../scripts/texts.mj
 import { fallbackLanguage, fallbackLanguageCookie } from '../../server/language.mjs';
 import { phrase, spoken, spokenReason } from '../../server/phrase.mjs';
 import { nameText, RequestError } from '../../server/validation.mjs';
-import { french, pickLanguage, readCookie, regionalLocale } from '../../src/i18n/choose.ts';
+import { french, pickLanguage, readCookie, readsFromRight, regionalLocale } from '../../src/i18n/choose.ts';
 import { startServer, request, temporaryDatabase } from './support.mjs';
 import { contextKey, installTexts, locale, plural, pluralKey, serverText, t, tc } from '../../src/i18n/text.ts';
 
@@ -174,4 +174,14 @@ test('le serveur donne le repli avec la page, et une phrase à trous avec sa ré
   assert.equal(serverText(chosen.refusal.data.error ?? chosen.refusal.data), 'The name must be between 1 and 100 characters long.');
   assert.deepEqual((await given()).cookies, [null, null]);
   await assert.rejects(given('../en'), /CANEVIF_DEFAULT_LANGUAGE/u);
+});
+
+test('a language with regions or scripts goes to the people who read it', () => {
+  const offered = ['fr', 'en', 'pt', 'pt-BR', 'zh-Hans', 'zh-Hant', 'ar'].map(code => code === 'fr' ? french : { code, name: code, locale: code });
+  const pick = (...preferred) => pickLanguage({ preferred, offered }).code;
+  for (const [preferred, code] of [['pt-BR', 'pt-BR'], ['pt-PT', 'pt'], ['pt', 'pt'], ['zh-TW', 'zh-Hant'], ['zh-Hant-HK', 'zh-Hant'], ['zh-CN', 'zh-Hans'], ['zh', 'zh-Hans'], ['ar-EG', 'ar'], ['ja', 'en']]) assert.equal(pick(preferred), code, preferred);
+  const only = [french, { code: 'pt-BR', name: '', locale: 'pt-BR' }];
+  assert.equal(pickLanguage({ preferred: ['pt-PT'], offered: only }).code, 'pt-BR', 'close enough is better than English');
+  assert.equal(regionalLocale({ code: 'zh-Hant', name: '', locale: 'zh-TW' }, ['zh-HK']), 'zh-HK');
+  assert.deepEqual(['ar', 'he', 'fa', 'ur', 'en', 'zh-Hant'].map(readsFromRight), [true, true, true, true, false, false]);
 });

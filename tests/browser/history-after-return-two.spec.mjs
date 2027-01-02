@@ -1,7 +1,7 @@
 // À deux : un objet remis par l’historique ne laisse pas annuler par-dessus ce que l’autre personne vient de faire.
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openAtStartView, registerByApi, undoReady } from './support.mjs';
+import { grantByApi, openAtStartView, redoReady, registerByApi, undoReady } from './support.mjs';
 
 test.use({ viewport: { width: 1300, height: 840 }, serviceWorkers: 'block' });
 
@@ -61,4 +61,31 @@ for (const [name, change, field] of [
     const { revision: _, updatedAt: __, ...last } = await read(second);
     expect(last).toMatchObject({ x: bobs.x, y: bobs.y, w: bobs.w, h: bobs.h });
   } finally { await other.close(); }
+});
+
+test('la copie d’une zone dont un objet dépasse garde tout son contenu après annuler puis rétablir', async ({ page }) => {
+  await registerByApi(page, 'Anne Zone');
+  const zone = randomUUID();
+  const objects = [{ id: zone, type: 'frame', x: -400, y: -300, w: 260, h: 240, text: 'Zone' },
+    { id: randomUUID(), type: 'sticky', x: -380, y: -240, w: 80, h: 80, text: 'dedans', frameParentId: zone },
+    { id: randomUUID(), type: 'sticky', x: -250, y: -130, w: 80, h: 80, text: 'dépasse', frameParentId: zone }];
+  const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Zone qui déborde', objects } })).json();
+  await openAtStartView(page, board.id);
+  const box = await page.getByTestId('board-canvas').boundingBox();
+  const places = async () => {
+    const { objects } = await (await page.request.get(`/api/boards/${board.id}`)).json();
+    return objects.filter(({ type }) => type === 'sticky').map(({ text, x, frameParentId }) => [text, x, objects.find(({ id }) => id === frameParentId)?.x ?? 'dehors']).sort();
+  };
+  const start = await places();
+  await page.mouse.click(box.x + box.width / 2 - 250, box.y + box.height / 2 - 200);
+  await page.keyboard.press('Control+d');
+  await expect.poll(async () => (await places()).length).toBe(4);
+  const copied = await places();
+  expect(copied.flat()).not.toContain('dehors');
+  await undoReady(page);
+  await page.keyboard.press('Control+z');
+  await expect.poll(places).toEqual(start);
+  await redoReady(page);
+  await page.keyboard.press('Control+Shift+z');
+  await expect.poll(places).toEqual(copied);
 });
