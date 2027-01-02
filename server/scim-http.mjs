@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { errorName } from './error-name.mjs';
 import { scimCreateGroup, scimGroupQuery, scimGroupResource, scimGroupSchema, scimPatchGroup } from './scim-groups-protocol.mjs';
 import { ScimError, scimCreateUser, scimPatchUser, scimSchemas, scimUserQuery, scimUserResource } from './scim-protocol.mjs';
 
@@ -307,6 +308,7 @@ export function createScimHandler(options, { directory, groups, allowsOrigin, en
     } catch (error) {
       if (response.destroyed || response.headersSent) return;
       if (error instanceof ScimError) return sendError(response, error.status, error.message, error.scimType);
+      console.error('Canevif SCIM:', errorName(error)); // Sans cette ligne, rien ne dirait à l’exploitation qu’un départ n’est pas passé.
       return sendError(response, 500, 'The SCIM service could not process the request.');
     }
   };
