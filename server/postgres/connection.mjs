@@ -24,6 +24,13 @@ const writerLock = { name: 'cv_lock', text: 'SELECT pg_advisory_xact_lock(1)' };
 /** Un tableau écrit avec les autres, mais jamais avec ce qui n’est pas un tableau : droits, comptes et sessions restent immobiles tant qu’il écrit. */
 const sharedLock = { name: 'cv_share', text: 'SELECT pg_advisory_xact_lock_shared(1)' };
 const boardLock = boardId => ({ name: 'cv_board', text: 'SELECT pg_advisory_xact_lock(4, hashtext($1))', values: [boardId] });
+/**
+ * Chaque écriture compte une fois dans cv_meta. Tant qu’une sauvegarde lit la base, PostgreSQL garde toutes les versions de cette ligne, et la clé les
+ * montre toutes : chaque écriture ralentirait à mesure que la sauvegarde dure. L’adresse de la dernière version (ctid) y mène d’un coup.
+ */
+const countStep = 'cv_write';
+const countText = `UPDATE cv_meta SET writes = writes + 1 WHERE slot = $1 AND ctid = coalesce((SELECT c.ctid FROM cv_meta c WHERE c.ctid = $2::tid AND c.slot = $1),
+  (SELECT c.ctid FROM cv_meta c WHERE c.slot = $1)) RETURNING ctid::text`;
 const refusedByBase = ({ postgres }) => postgres === undefined || certainRefusal(postgres);
 const newsStep = ([pod, kind, subject, detail]) => ({ name: 'cv_news', text: 'INSERT INTO cv_news (pod, kind, subject, detail) VALUES ($1, $2, $3, $4)', values: [String(pod), kind, subject, detail] });
 /** Millisecondes ; moins que les délais du fil annexe (worker.mjs, line.mjs), pour qu’un refus reste un refus. */
@@ -135,7 +142,9 @@ export class PostgresDatabase {
   /** Le verrou unique, ou la part de verrou d’un seul tableau. Un rejeu simple prend toujours le premier (_control). */
   _locks() { return this._board === undefined ? [writerLock] : [sharedLock, boardLock(this._board)]; }
   /** cv_meta : seize compteurs par pod. Un pod revenu d’une coupure a pu changer de siège. */
-  get _counted() { return { name: 'cv_write', text: 'UPDATE cv_meta SET writes = writes + 1 WHERE slot = $1', values: [String(16 * (this.fence?.seat ?? 0) + this._slot)] }; }
+  get _counted() { return { name: countStep, text: countText, values: [String(16 * (this.fence?.seat ?? 0) + this._slot), this.#counter] }; }
+  /** Où est la ligne de ce compteur depuis la dernière écriture ; une place périmée se retrouve par la clé. */
+  #counter = null;
 
   get isOpen() { return this._open; }
   get isTransaction() { this._ready(); return this._transaction; }
@@ -163,6 +172,8 @@ export class PostgresDatabase {
   /** Joue des étapes sur la connexion où la transaction a commencé, ou sur la connexion en place. */
   _run(steps, statement, fresh = !this._transaction) {
     const { link, results } = this._exchange('run', { steps }, statement, fresh);
+    const counted = steps.findLastIndex(({ name }) => name === countStep);
+    if (counted >= 0) this.#counter = results[counted].rows[0]?.[0] ?? null;
     if (this._transaction) this._link = link;
     return results;
   }

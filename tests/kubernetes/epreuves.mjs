@@ -14,7 +14,7 @@ const run = promisify(execFile);
 const url = process.env.CANEVIF_URL;
 const node = process.env.EPREUVES_NOEUD;
 const [next, first] = (process.env.EPREUVES_VERSIONS ?? '').split(' ');
-const wanted = new Set((process.env.EPREUVES ?? 'charge,ajout,retrait,tue,fige,isole,relais,base,mise-a-jour,retour').split(','));
+const wanted = new Set((process.env.EPREUVES ?? 'charge,ajout,retrait,tue,fige,isole,relais,base,tout,mise-a-jour,retour').split(','));
 const context = ['--context', process.env.EPREUVES_CONTEXTE ?? 'kind-canevif-epreuves', '--namespace', 'canevif'];
 const kube = async (...args) => (await run('kubectl', [...context, ...args], { maxBuffer: 1 << 26 })).stdout.trim();
 const inNode = async (...args) => (await run('docker', ['exec', node, ...args])).stdout.trim();
@@ -119,6 +119,13 @@ const steps = {
   },
   async base() {
     await kube('delete', 'pod', 'canevif-postgres-0', '--wait=false');
+    await pause(3000);
+    await kube('wait', '--for=condition=Ready', 'pod/canevif-postgres-0', '--timeout=180s');
+  },
+  /** Coupure de courant : la base et tous les pods tombent ensemble, sans délai de grâce. */
+  async tout() {
+    await kube('delete', 'pod', '-l', 'app.kubernetes.io/name in (canevif,canevif-postgres)', '--grace-period=0', '--force', '--wait=false');
+    say('base et pods arrêtés net');
     await pause(3000);
     await kube('wait', '--for=condition=Ready', 'pod/canevif-postgres-0', '--timeout=180s');
   },

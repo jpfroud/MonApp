@@ -110,6 +110,7 @@ On a throwaway single-node Kubernetes, with the real image, while 120 people wri
 | Pod isolated from the database | 23 s |
 | Network cut between the pods, database still reachable | As long as the cut for the pages that arrive at the wrong pod, nothing for the others |
 | PostgreSQL restarted | 11 s |
+| Everything stopped at once, database included, with no grace period | 20 s |
 | Node lost, with another node in service | 45 s, without doing anything |
 | Lost node that was running PostgreSQL | No recovery on its own; 20 to 25 s after the action below |
 | Update with a schema step, then rollback | 3.9 s, then 3.5 s; no request refused |
