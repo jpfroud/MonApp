@@ -8,5 +8,7 @@ const endingKeys = new Set(['Enter', 'Escape', 'Tab', ' ']);
 export function watchCompositionEnd() {
   window.addEventListener('keydown', event => {
     if (event.keyCode === 229 && !event.isComposing && endingKeys.has(event.key)) Object.defineProperty(event, 'isComposing', { value: true });
+    // Échap abandonne le mot en cours : elle ne ferme ni la fenêtre ni le champ où il s’écrit.
+    if (event.isComposing && event.key === 'Escape') event.stopImmediatePropagation();
   }, true);
 }

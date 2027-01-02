@@ -1,5 +1,5 @@
 .facilitation-window { display: grid; width: min(320px, calc(100vw - 16px)); gap: 14px; padding: 14px 16px 16px; font-size: 14px; }
-.facilitation-window header { display: flex; align-items: center; justify-content: space-between; margin-right: -6px; }
+.facilitation-window header { display: flex; align-items: center; justify-content: space-between; margin-inline-end: -6px; }
 .facilitation-window h2 { margin: 0; font-size: 16px; font-weight: 680; }
 .facilitation-window :is(.field-hint, .form-error) { margin: 0; line-height: 1.45; }
 .facilitation-window .button { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; gap: 7px; }
@@ -29,7 +29,7 @@
 .facilitation-duration > span { display: flex; align-items: center; font-size: 32px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .facilitation-duration i { font-style: normal; }
 .facilitation-duration input { width: 2.1ch; min-height: 44px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: center; }
-.facilitation-duration input:first-child { width: 3.1ch; text-align: right; }
+.facilitation-duration input:first-child { width: 3.1ch; text-align: end; }
 .facilitation-duration input:focus-visible { background: #fff; outline: 2px solid var(--selection); }
 
 .facilitation-presets { display: flex; gap: 6px; }
@@ -60,8 +60,8 @@
 .facilitation-choices label > svg { flex: none; color: var(--muted); }
 .facilitation-choices label[data-disabled] { color: var(--muted); cursor: default; }
 .facilitation-window input:is([type='checkbox'], [type='radio']) { width: 17px; height: 17px; flex: none; margin: 0; accent-color: var(--accent-strong); }
-.facilitation-kinds { display: grid; margin-left: 8px; padding-left: 17px; border-left: 2px solid var(--border); }
-.facilitation-kinds label > span { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+.facilitation-kinds { display: grid; margin-inline-start: 8px; padding-inline-start: 17px; border-inline-start: 2px solid var(--border); }
+.facilitation-kinds label > span { margin-inline-start: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 .facilitation-switch { display: flex; align-items: center; justify-content: space-between; min-height: 36px; font-weight: 650; cursor: pointer; }
 .facilitation-window .facilitation-switch input { position: relative; width: 40px; height: 24px; appearance: none; border-radius: 12px; background: #8495a4; cursor: pointer; transition: background .15s; }

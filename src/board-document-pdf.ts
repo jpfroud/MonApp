@@ -28,7 +28,7 @@ const margin = 52;
 let bundledFont: string | undefined;
 
 /** Vrai quand la police du projet sait écrire ce caractère. */
-export const knownCharacter = (character: string) => {
+const knownCharacter = (character: string) => {
   const point = character.codePointAt(0)!;
   return supportedRanges.some(([first, last]) => point >= first && point <= last);
 };
@@ -81,28 +81,38 @@ function base64Font(bytes: Uint8Array) {
   return btoa(binary);
 }
 
-/** Ajoute la police du projet au fichier si besoin, puis la choisit. */
-export function selectDocumentFont(pdf: jsPDF, fontBase64: string) {
-  if (!pdf.getFontList()[fontName]) {
-    pdf.addFileToVFS(regularFont, fontBase64);
-    pdf.addFont(regularFont, fontName, 'normal');
-  }
+/** Ajoute la police du projet au fichier, puis la choisit. */
+function selectDocumentFont(pdf: jsPDF, fontBase64: string) {
+  pdf.addFileToVFS(regularFont, fontBase64);
+  pdf.addFont(regularFont, fontName, 'normal');
   pdf.setFont(fontName, 'normal');
 }
 
-export function encodePublishedDocumentPdf(text: string, fontBase64: string) {
+/** Blocs du document dans l’ordre des pages ; `read` contrôle ou prépare chaque texte. */
+function pageBlocks(text: string, read: (value: string) => string) {
   const document = decodeBoardDocument(text);
   if (!document) throw new Error(t('Ce document publié ne peut pas être lu.'));
-  const title = checkedText(document.title);
+  const title = read(document.title);
   const blocks = document.blocks.map(block => ({
-    text: checkedText(block.text),
+    text: read(block.text),
     size: block.kind === 'heading' ? 16 : 11,
     gap: block.kind === 'heading' ? 10 : 6,
     keepWithNext: block.kind === 'heading',
     marker: block.kind === 'bullet' ? '•' : block.kind === 'checklist' ? (block.checked ? '[x]' : '[ ]') : '',
   }));
   blocks.unshift({ text: title.trim() ? title : t('Document sans titre'), size: 24, gap: 16, keepWithNext: true, marker: '' });
+  return { title, blocks };
+}
 
+function fileName(title: string) {
+  const suggestedName = title.trim().replace(/[\n]+/gu, ' ').slice(0, 120).replace(/[\ud800-\udbff]$/u, '');
+  const name = !suggestedName || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(suggestedName)
+    ? t('Document') : suggestedName;
+  return name + '.pdf';
+}
+
+export function encodePublishedDocumentPdf(text: string, fontBase64: string) {
+  const { title, blocks } = pageBlocks(text, checkedText);
   const pdf = new jsPDF({ orientation: 'portrait', format: 'a4', unit: 'pt', compress: true, putOnlyUsedFonts: true });
   selectDocumentFont(pdf, fontBase64);
   const contentWidth = pdf.internal.pageSize.getWidth() - 2 * margin;
@@ -140,13 +150,10 @@ export function encodePublishedDocumentPdf(text: string, fontBase64: string) {
   }
   while (pdf.getNumberOfPages() > lastContentPage) pdf.deletePage(pdf.getNumberOfPages());
 
-  const suggestedName = title.trim().replace(/[\n]+/gu, ' ').slice(0, 120);
-  const name = !suggestedName || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(suggestedName)
-    ? t('Document') : suggestedName;
-  return { blob: pdf.output('blob'), name: name + '.pdf' };
+  return { blob: pdf.output('blob'), name: fileName(title) };
 }
 
-export async function documentFont(signal: AbortSignal) {
+async function documentFont(signal: AbortSignal) {
   if (!bundledFont) {
     const url = new URL('./assets/noto-sans/NotoSans-Regular.ttf', import.meta.url);
     const response = await fetch(url, { signal, mode: 'same-origin' });
@@ -160,6 +167,12 @@ export async function documentFont(signal: AbortSignal) {
   return bundledFont;
 }
 
+/** Une écriture que la police du projet ne connaît pas se peint avec celles de l’appareil ; le texte reste cherchable. */
 export async function renderPublishedDocumentPdf(text: string, signal: AbortSignal) {
+  const { title, blocks } = pageBlocks(text, value => value);
+  if (blocks.some(block => Array.from(block.text.normalize('NFC')).some(character => character !== '\n' && !knownCharacter(character)))) {
+    const { paintDocumentPdf } = await import('./board-document-painted-pdf.ts');
+    return { blob: await paintDocumentPdf(blocks, margin, signal), name: fileName(title) };
+  }
   return encodePublishedDocumentPdf(text, await documentFont(signal));
 }

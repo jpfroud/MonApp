@@ -6,6 +6,7 @@ import { participationLink } from './activity-participation';
 import { getApiError, type Point, type Role } from './model';
 import './activities.css';
 import { locale, plural, t } from './i18n/text.ts';
+import { foldText } from '../server/fold-text.mjs';
 import { isOrganizationSsoDenial, organizationProofMissing } from './identity-verification-intent';
 import { lostWriting, type ProtectedPlace, useUnsavedWriting } from './unsaved-writing';
 
@@ -65,7 +66,7 @@ interface Actions { busy: boolean; write: (command: ActivityCommand) => Promise<
 const kinds: Record<Kind, string> = { scale: t('Échelle'), text: t('Texte libre'), words: t('Nuage de mots'), rank: t('Classement'), matrix: t('Matrice'), quiz: t('Quiz'), poll: t('Sondage') };
 const defaultScale = { minLabel: t('Pas du tout'), maxLabel: t('Tout à fait'), steps: 5 };
 const tidy = (value: string) => value.replace(/\r\n?/gu, '\n').trim().normalize('NFC');
-const fold = (value: string) => value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/gu, ' ').trim();
+const fold = (value: string) => foldText(value.normalize('NFKC')).trim();
 const numberFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
 const percentFormat = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 });
 const maxAudienceLifetimeMs = 60 * 60 * 1000;

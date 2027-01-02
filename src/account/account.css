@@ -33,7 +33,7 @@
 .account-side-person small { color: #5f6e7c; font-size: 12.5px; }
 .account-notifications { width: 100%; border-collapse: collapse; font-size: 14px; }
 .account-notifications :is(th, td) { padding: 12px 8px; border-top: 1px solid var(--home-line); font-weight: 400; text-align: center; vertical-align: middle; }
-.account-notifications th:first-child { padding-left: 0; text-align: left; }
+.account-notifications th:first-child { padding-inline-start: 0; text-align: start; }
 .account-notifications thead :is(th, td) { padding-top: 0; border-top: 0; color: #51606e; font-size: 13px; font-weight: 600; }
 .account-notifications th small { display: block; margin-top: 2px; }
 .account-notifications input { width: 18px; height: 18px; accent-color: var(--accent-strong); }

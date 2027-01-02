@@ -1,4 +1,4 @@
-import { plainText } from './plain-text.mjs';
+import { everyScript, plainText } from './plain-text.mjs';
 
 /**
  * Le contenu répond-il au type annoncé ? Rien n’est décompressé : pour un document bureautique, seuls les noms de ses parties
@@ -128,7 +128,7 @@ function archive(data) {
 /** Un PDF sans octet binaire se lit comme un texte, même précédé d’autre chose, et une archive peut suivre une marque d’UTF-16 : chacun garde son type, dont dépendent les fichiers fermés aux invités. */
 function isText(data) {
   if (/%PDF-\d\.\d|PK\u0003\u0004/u.test(latin(data, 0, 1024))) return false;
-  return plainText(data) !== undefined;
+  return plainText(data, everyScript) !== undefined;
 }
 
 /** « valid », « mismatch » ou « macros ». */

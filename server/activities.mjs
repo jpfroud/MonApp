@@ -4,6 +4,7 @@ import { migratePollStorage } from './activity-poll-migration.mjs';
 import { runTransaction } from './database.mjs';
 import { coordinate, identifier, invalid, requireRecord, RequestError } from './validation.mjs';
 import { named, phrase } from './phrase.mjs';
+import { foldText } from './fold-text.mjs';
 
 const activitiesTable = (table) => `
   CREATE TABLE ${table} (
@@ -187,7 +188,7 @@ const canModerate = role => role === 'owner' || role === 'editor';
 const conflict = (code, message) => new RequestError(409, code, message);
 const changedActivity = () => conflict('activity_changed', 'Cette activité a changé. Rouvrez l’atelier.');
 const usedActivityId = () => conflict('activity_id_conflict', 'Cet identifiant désigne une autre activité.');
-const foldedKey = value => value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/gu, ' ').trim();
+const foldedKey = value => foldText(value.normalize('NFKC')).trim();
 const lexical = (left, right) => left < right ? -1 : left > right ? 1 : 0;
 export function openingHash(kind, prompt, settings, correctOption = null) {
   const openingSettings = correctOption === null ? settings : JSON.stringify({ ...JSON.parse(settings), correctOption });

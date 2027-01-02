@@ -183,3 +183,16 @@ test('discovery counts exact current object matches without exposing content, co
   db.exec("UPDATE boards SET archived = 1 WHERE id = 'current'");
   assert.throws(() => discovery.scan('current', 'org-a'), missingBoard);
 });
+
+test('a rule still finds the text as it is written, whatever form the home search also keeps', t => {
+  const { discovery, save, object } = fixture(t);
+  const phrases = ['main-d’œuvre', 'Łódź', 'Straße', 'كتاب سري', '机密文件', 'गोपनीय'];
+  save(0, phrases.map((phrase, index) => rule(`r${index}`, [phrase])));
+  phrases.forEach((phrase, index) => object('current', `o${index}`, 'sticky', `a ${phrase} b`));
+  // Le mot qui sépare les deux formes ne réunit pas la fin de l’une et le début de l’autre.
+  object('current', 'edge', 'sticky', 'cœur secret projet');
+  const scanned = discovery.scan('current', 'org-a');
+  assert.deepEqual([scanned.matchedRules, scanned.matchedObjects], [phrases.length, phrases.length]);
+  save(1, [rule('edge', ['projet coeur'])]);
+  assert.equal(discovery.scan('current', 'org-a').matchedObjects, 0);
+});

@@ -10,7 +10,7 @@
 .mural-figures { display: flex; flex-wrap: wrap; gap: 10px 32px; margin: 0; }
 .mural-figures dt { color: #51606e; font-size: 13.5px; }
 .mural-figures dd { margin: 0; font-size: 24px; font-variant-numeric: tabular-nums; font-weight: 700; }
-.mural-list { display: grid; gap: 5px; margin: 0; padding-left: 19px; font-size: 14px; list-style: disc; }
+.mural-list { display: grid; gap: 5px; margin: 0; padding-inline-start: 19px; font-size: 14px; list-style: disc; }
 .mural-check { display: flex; align-items: center; gap: 9px; min-height: 32px; }
 .mural-check input { flex: none; width: 18px; height: 18px; margin: 0; }
 .mural-rooms, .mural-passes, .mural-results, .mural-choices { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; font-size: 14px; }

@@ -1,4 +1,4 @@
-import { french, pickLanguage, readCookie, regionalLocale, type OfferedLanguage } from './choose.ts';
+import { french, pickLanguage, readCookie, readsFromRight, regionalLocale, type OfferedLanguage } from './choose.ts';
 import { speakWith } from '../../server/phrase.mjs';
 import { installTexts, sentence, serverText, type Catalogue } from './text.ts';
 import { installWords, type Words } from './words.ts';
@@ -37,6 +37,7 @@ async function readLanguage() {
     preferred: navigator.languages, offered: offeredLanguages,
   });
   document.documentElement.lang = wanted.code;
+  if (readsFromRight(wanted.code)) document.documentElement.dir = 'rtl';
   if (wanted.code === french.code) return;
   const load = () => Promise.all(Object.entries(files).filter(([path]) => folder(path) === wanted.code).map(([, read]) => read()));
   try {
@@ -49,6 +50,7 @@ async function readLanguage() {
   } catch {
     // Sans ses textes, la page entière reste en français plutôt qu’à moitié traduite. Elle le dit, en anglais : rien d’autre n’a pu venir.
     document.documentElement.lang = french.code;
+    document.documentElement.removeAttribute('dir');
     document.body.append(missingNotice());
   }
 }

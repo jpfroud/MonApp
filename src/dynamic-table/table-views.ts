@@ -1,12 +1,13 @@
 import { shownDate } from './shown-date.ts';
 import { hiddenRanks } from '../table-view.ts';
+import { foldText } from '../../server/fold-text.mjs';
 import type { TableRows } from '../table.ts';
 import type { TableStyle } from '../table-style.ts';
 import { checkedCell, choiceOf, columnChoices, multiValues, numberOf, sortedRows } from './dynamic-table.ts';
 import type { DynamicColumn, TableView, ViewFilter } from './dynamic-table-style.ts';
 import { t } from '../i18n/text.ts';
 
-const plain = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase();
+const plain = foldText;
 
 function passes(cell: string, { test, value }: ViewFilter, kind: DynamicColumn | undefined) {
   const text = choiceOf(cell), values = kind?.kind === 'multi' ? multiValues(cell) : [text];

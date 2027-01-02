@@ -110,6 +110,10 @@ The `unfinished` field of `language.json` carries the mention in the list and th
 1. Create `src/i18n/<code>/language.json`: `name`, `locale`, and `unfinished` as long as it is not complete.
 2. `node scripts/texts.mjs missing <code>`, then `add`.
 
+- **Code**: `pl`, or with a region or a script when two versions live side by side: `pt-BR`, `zh-Hans`, `zh-Hant`. A browser gets the closest one.
+- **Plural**: one translation per form of the language, separated by “ | ”, in the order of `Intl.PluralRules`: one in Japanese, “one | few | many | other” in Polish, six in Arabic. `add` names them when one is missing.
+- **Right to left**: the page turns over by itself for Arabic, Hebrew, Persian and Urdu. In a style sheet, write `inset-inline-start`, `margin-inline-end`, `text-align: start`, never `left` or `right`, except on the board, which keeps its coordinates. [What is left for a complete version](../../specs/018-experience-mural/lots/153-every-country.md#adding-a-language-tried-for-real).
+
 A language other than English can arrive piece by piece: a missing sentence is shown in French.
 
 ## Settings

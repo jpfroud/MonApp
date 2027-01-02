@@ -43,7 +43,7 @@
 .template-card__art img { display: block; max-width: 100%; max-height: 100%; border-radius: 6px; background: #fff; box-shadow: 0 2px 8px #1f354733; }
 .template-card p { margin: 3px 0 0; color: #566a7b; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
 .template-card .template-card__guide { color: #33475a; font-size: 12px; font-weight: 600; }
-.template-card__tools { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; }
+.template-card__tools { position: absolute; top: 6px; inset-inline-end: 6px; display: flex; gap: 4px; }
 .template-card__tools .icon-button { width: 32px; height: 32px; border-radius: 8px; background: #fffffff0; color: #4a6072; }
 .template-card__tools .icon-button:is(:hover, :focus-visible, [aria-expanded='true']) { background: #e6edf4; color: var(--ink); }
 .template-card__tools [aria-pressed='true'] svg { fill: #f2b01e; color: #8a5a00; }
