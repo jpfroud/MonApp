@@ -6,21 +6,21 @@ html:has(.help-page) { scroll-padding-top: 81px; }
 .help-page a:focus-visible, .help-page h1:focus-visible { outline: 2px solid #007c78; outline-offset: 3px; border-radius: 6px; }
 .help-page h1:focus { outline-offset: 6px; }
 .help-page h1:focus:not(:focus-visible) { outline: 0; }
-.help-skip { position: fixed; z-index: 3; top: 12px; left: 12px; padding: 9px 14px; border-radius: 8px; background: var(--graphite); color: #fff; font-size: 14px; font-weight: 650; }
+.help-skip { position: fixed; z-index: 3; top: 12px; inset-inline-start: 12px; padding: 9px 14px; border-radius: 8px; background: var(--graphite); color: #fff; font-size: 14px; font-weight: 650; }
 .help-skip:not(:focus) { translate: 0 -80px; }
 
 .help-header { position: fixed; z-index: 2; inset: 0 0 auto; display: grid; height: var(--help-header); grid-template-columns: 240px minmax(0, 560px) 1fr; align-items: center; gap: 24px; padding: 0 24px; border-bottom: 1px solid var(--border); background: #fff; }
 .help-brand { display: inline-flex; align-items: center; justify-self: start; gap: 10px; color: var(--muted); font-size: 18px; letter-spacing: -.02em; text-decoration: none; }
 .help-brand strong { color: var(--ink); letter-spacing: -.035em; }
 .help-search { position: relative; display: flex; align-items: center; }
-.help-search > svg { position: absolute; left: 13px; color: var(--muted); pointer-events: none; }
+.help-search > svg { position: absolute; inset-inline-start: 13px; color: var(--muted); pointer-events: none; }
 .help-search input { width: 100%; height: 42px; padding: 0 42px; border: 1px solid #8090a1; border-radius: 10px; background: #f8fafc; color: var(--ink); font-size: 15px; }
 .help-search input::placeholder { color: #5f6f80; }
 .help-search input::-webkit-search-cancel-button { display: none; }
-.help-search .icon-button { position: absolute; right: 4px; }
+.help-search .icon-button { position: absolute; inset-inline-end: 4px; }
 .help-home { justify-self: end; text-decoration: none; }
 
-.help-topics { position: sticky; top: var(--help-header); grid-area: topics; align-self: start; height: calc(100dvh - var(--help-header)); padding: 20px 12px 28px 16px; border-right: 1px solid var(--border); overflow: auto; scrollbar-width: thin; }
+.help-topics { position: sticky; top: var(--help-header); grid-area: topics; align-self: start; height: calc(100dvh - var(--help-header)); padding: 20px 12px 28px 16px; border-inline-end: 1px solid var(--border); overflow: auto; scrollbar-width: thin; }
 .help-topics h2 { padding: 14px 10px 5px; color: #5d6f7d; font-size: 12px; font-weight: 650; }
 .help-topics section:first-child h2 { padding-top: 0; }
 .help-topics a { display: block; padding: 6px 10px; border-radius: 7px; color: #33475a; font-size: 14px; line-height: 1.35; text-decoration: none; }
@@ -31,10 +31,10 @@ html:has(.help-page) { scroll-padding-top: 81px; }
 .help-main h1 { display: flex; align-items: center; gap: 14px; font-size: 30px; font-weight: 720; line-height: 1.2; letter-spacing: -.022em; text-wrap: balance; }
 .help-main h2 { margin: 30px 0 8px; font-size: 18px; font-weight: 690; line-height: 1.3; letter-spacing: -.01em; }
 .help-summary { max-width: 62ch; margin-top: 12px; color: #4a5b6b; font-size: 17px; text-wrap: pretty; }
-.help-main article :is(ul, ol) { display: grid; max-width: 66ch; gap: 7px; padding-left: 20px; list-style: disc; }
-.help-main article ol { padding-left: 24px; list-style: decimal; }
+.help-main article :is(ul, ol) { display: grid; max-width: 66ch; gap: 7px; padding-inline-start: 20px; list-style: disc; }
+.help-main article ol { padding-inline-start: 24px; list-style: decimal; }
 .help-main ol li::marker { color: var(--accent-strong); font-weight: 700; }
-.help-main article li { padding-left: 3px; text-wrap: pretty; }
+.help-main article li { padding-inline-start: 3px; text-wrap: pretty; }
 .help-main li::marker { color: #8a9aa8; }
 .help-main strong { font-weight: 660; }
 .help-main kbd { display: inline-block; min-width: 24px; padding: 0 7px; border: 1px solid #c3cfda; border-bottom-width: 2px; border-radius: 6px; background: #f8fafc; color: var(--graphite); font-family: inherit; font-size: 13px; font-weight: 600; line-height: 21px; text-align: center; white-space: nowrap; }
@@ -46,7 +46,7 @@ html:has(.help-page) { scroll-padding-top: 81px; }
 .help-see { max-width: 66ch; margin-top: 20px; font-size: 15px; }
 .help-see a { color: var(--accent-strong); font-weight: 600; }
 .help-next { display: flex; justify-content: space-between; gap: 20px; max-width: 66ch; margin-top: 36px; padding-top: 18px; border-top: 1px solid var(--border); font-size: 15px; }
-.help-next__after { margin-left: auto; text-align: right; }
+.help-next__after { margin-inline-start: auto; text-align: end; }
 
 .help-icon { display: inline-grid; width: 40px; height: 40px; flex: 0 0 auto; place-items: center; border-radius: 10px; background: var(--graphite); color: #fff; }
 .help-cards, .help-found { display: grid; gap: 4px; margin-inline: -12px; }
@@ -72,7 +72,7 @@ html:has(.help-page) { scroll-padding-top: 81px; }
   .help-search { grid-row: 2; grid-column: 1 / -1; }
   /* 16 px : sans cela, Safari agrandit la page à la saisie. */
   .help-search input { height: 44px; font-size: 16px; }
-  .help-search .icon-button { right: 0; width: 44px; height: 44px; }
+  .help-search .icon-button { inset-inline-end: 0; width: 44px; height: 44px; }
   .help-main { padding: 24px 20px 56px; }
   .help-main h1 { font-size: 25px; }
   .help-summary { font-size: 16px; }

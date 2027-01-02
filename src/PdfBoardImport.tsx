@@ -59,7 +59,7 @@ export default function PdfBoardImport({ close, create, setImporting }: Props) {
       setError(t('Choisissez un fichier PDF non vide de {maxMiB} Mio maximum.', { maxMiB }));
       return;
     }
-    if (!customName.current) setName(file.name.replace(pdfExtension, '').trim().slice(0, 120));
+    if (!customName.current) setName(file.name.replace(pdfExtension, '').trim().slice(0, 120).replace(/\p{Cs}$/u, ''));
 
     const controller = new AbortController();
     work.current = controller;

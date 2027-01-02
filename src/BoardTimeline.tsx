@@ -6,7 +6,7 @@ import { isPlanningCard } from './card-mirrors';
 import { workshopToolUnavailable } from './facilitation/participant-limits';
 import type { BoardObject } from './model';
 import TimelineMilestones, { TimelineMilestoneRail, useTimelineMilestoneState } from './TimelineMilestones';
-import { buildTimeline, calendarDate, formatTimelineDate, parseCalendarDay, shiftTimelineRange, timelineCardRange, timelineWindow, type TimelineRange, type TimelineRow, type TimelineScale } from './timeline';
+import { buildTimeline, calendarDate, formatTimelineDate, localToday, parseCalendarDay, shiftTimelineRange, timelineCardRange, timelineWindow, type TimelineRange, type TimelineRow, type TimelineScale } from './timeline';
 import { drawTimelineConnections } from './timeline-connections';
 import type { TimelineMilestoneAccess } from './timeline-milestone';
 import { wholeDay } from './typed-day.ts';
@@ -49,12 +49,6 @@ const pageSize = 24;
 const scales: Record<TimelineScale, string> = { week: t('Semaine'), month: t('Mois'), quarter: t('Trimestre') };
 const minimumDate = '0001-01-01';
 const maximumDate = '9999-12-31';
-
-function today() {
-  const now = new Date();
-  const localDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  return parseCalendarDay(localDate) ?? 0;
-}
 
 function sameDates(left: CardDates, right: CardDates) {
   return left.cardStartDate === right.cardStartDate && left.cardDueDate === right.cardDueDate;
@@ -102,7 +96,7 @@ function TimelineConnections({ rows, dependencies }: { rows: TimelineRow<BoardOb
 
 export default function BoardTimeline({ objects, canEdit, addCard, openCard, update, changeDependency, milestoneAccess }: TimelineProps) {
   const [scale, setScale] = useState<TimelineScale>('month');
-  const [anchor, setAnchor] = useState(today);
+  const [anchor, setAnchor] = useState(() => localToday());
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<CardStatus | ''>('');
   const [page, setPage] = useState(1);
@@ -273,7 +267,7 @@ export default function BoardTimeline({ objects, canEdit, addCard, openCard, upd
       }}/></label>
       <div className="timeline-nav" role="group" aria-label={t('Période affichée')}>
         <button type="button" className="button button-secondary" aria-label={t('Période précédente')} disabled={!previous} onClick={() => { if (previous) navigate(previous.startDay); }}>‹</button>
-        <button type="button" className="button button-secondary" onClick={() => navigate(today())}>{t('Aujourd’hui')}</button>
+        <button type="button" className="button button-secondary" onClick={() => navigate(localToday())}>{t('Aujourd’hui')}</button>
         <button type="button" className="button button-secondary" aria-label={t('Période suivante')} disabled={!next} onClick={() => { if (next) navigate(next.startDay); }}>›</button>
       </div>
     </div>

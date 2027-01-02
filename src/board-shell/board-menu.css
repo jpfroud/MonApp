@@ -1,5 +1,5 @@
 .menu-scrim { position: fixed; z-index: 1; inset: 0; border: 0; background: transparent; cursor: default !important; pointer-events: auto; }
-.board-menu { position: absolute; z-index: 2; top: calc(100% + 8px); left: 0; display: flex; align-items: flex-start; gap: 4px; pointer-events: none; }
+.board-menu { position: absolute; z-index: 2; top: calc(100% + 8px); inset-inline-start: 0; display: flex; align-items: flex-start; gap: 4px; pointer-events: none; }
 .board-menu__card {
   width: 320px;
   max-height: calc(100dvh - var(--shell-top) - 12px);
@@ -31,7 +31,7 @@
 .board-menu__heading { display: none; }
 
 @media (max-width: 743px), (max-width: 839px) and (max-height: 599px) {
-  .board-menu { position: fixed; top: var(--shell-top); right: var(--shell-gap); left: var(--shell-gap); }
+  .board-menu { position: fixed; top: var(--shell-top); inset-inline-end: var(--shell-gap); inset-inline-start: var(--shell-gap); }
   .board-menu__card { width: 100%; max-width: 360px; }
   .board-menu[data-flyout] > .board-menu__card:first-child { visibility: hidden; position: absolute; }
   .board-menu__flyout { margin-top: 0 !important; }

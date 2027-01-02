@@ -26783,7 +26783,7 @@ function ObjectActivityPanel({ boardId, accountId, target, objectTitle, objectTe
 function VersionDialog({ boardId, version, ready, canSubmit, close, onSaved, openBoard }: { boardId: string; version: BoardVersion | undefined; ready: boolean; canSubmit: () => boolean; close: () => void; onSaved: () => void; openBoard: (id: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [name, setName] = useState(() => version ? t('{name} (copie)', { name: datedVersionName(version).slice(0, 112).trimEnd() }) : '');
+  const [name, setName] = useState(() => version ? t('{name} (copie)', { name: datedVersionName(version).slice(0, 112).replace(/\p{Cs}$/u, '').trimEnd() }) : '');
   const attempt = useRef({ name: '', requestId: '' });
   const input = useRef<HTMLInputElement>(null);
 

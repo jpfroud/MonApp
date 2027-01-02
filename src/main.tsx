@@ -12,6 +12,7 @@ import { readShortcutsInLatin } from './keyboard/latin-shortcuts.ts';
 import { watchCompositionEnd } from './typing/composition-end.ts';
 import { watchUnaskedClose } from './typing/unasked-close.ts';
 import './app.css';
+import './i18n/right-to-left.css';
 
 // Lu par /reprise.js : dès maintenant, recharger perdrait le lien ou le code que cette page va retirer de son adresse.
 document.documentElement.dataset.canevif = 'lance';

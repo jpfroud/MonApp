@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, useCallback, type Dispatch, type FormEvent, type PointerEvent, type RefObject, type SetStateAction } from 'react';
 import type { TableRowLayout } from '../server/table-row-layout.mjs';
-import { buildTimeline, calendarDate, formatTimelineDate, parseCalendarDay, resizeTimelineRange, timelineCardRange, timelineWindow, type TimelineRange, type TimelineRow, type TimelineScale } from './timeline';
+import { buildTimeline, calendarDate, formatTimelineDate, localToday, parseCalendarDay, resizeTimelineRange, timelineCardRange, timelineWindow, type TimelineRange, type TimelineRow, type TimelineScale } from './timeline';
 import { drawTimelineConnections } from './timeline-connections';
 import TableRowRelations, { type TableRelationChange } from './TableRowRelations';
 import { t, tc } from './i18n/text.ts';
@@ -245,7 +245,7 @@ export default function TableTimeline({ rows, visibleRows, columns, rowLayout, e
     cardStartDate: rows[index][startColumn].trim() || null, cardDueDate: endColumn < 0 ? null : rows[index][endColumn].trim() || null,
   }));
   const firstRange = entries.map(timelineCardRange).find(range => range !== null);
-  const initialDay = firstRange?.startDay ?? parseCalendarDay(new Date().toISOString().slice(0, 10)) ?? 0;
+  const initialDay = firstRange?.startDay ?? localToday();
   // Chaque nouveau réglage sans date reprend la date proposée : deux réglages d’affilée la laissaient sinon vide, et la vue ne s’enregistrait plus.
   useEffect(() => {
     if (startColumn >= 0 && anchor === null) {

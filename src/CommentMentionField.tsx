@@ -42,14 +42,20 @@ function adjustedMarks(before: string, after: string, marks: CommentMention[]) {
     : mark.start >= beforeEnd ? [{ ...mark, start: mark.start + shift, end: mark.end + shift }] : []);
 }
 
+/** Écritures sans espaces : « 请@王芳看一下 » mentionne une personne au milieu d’une phrase. */
+const unspaced = /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}\p{scx=Thai}\p{scx=Lao}\p{scx=Khmer}\p{scx=Myanmar}]/u;
+
 function mentionAt(value: string, cursor: number, marks: CommentMention[]) {
   if (cursor <= 0) return null;
   const start = value.lastIndexOf('@', cursor - 1);
-  if (start < 0 || (start > 0 && !/[\s([{]/u.test(value[start - 1]))) return null;
+  // Une lettre ou un chiffre juste avant : c’est une adresse, pas une mention.
+  if (start < 0 || (start > 0 && /[\p{L}\p{N}\p{M}._%+\-@/]/u.test(value[start - 1]) && !unspaced.test(value[start - 1]))) return null;
   if (marks.some(mark => mark.start === start)) return null;
   const query = value.slice(start + 1, cursor);
   if (query.length > 80 || !/^[\p{L}\p{M}\p{N} ._’'-]*$/u.test(query)) return null;
-  const remaining = /^[\p{L}\p{M}\p{N}_’'-]*/u.exec(value.slice(cursor))?.[0].length ?? 0;
+  // La fin d’un nom déjà écrit part avec lui. Sans espaces entre les mots, ce qui suit est la phrase.
+  const following = value.slice(cursor);
+  const remaining = unspaced.test(following[0] ?? '') ? 0 : /^[\p{L}\p{M}\p{N}_’'-]*/u.exec(following)?.[0].length ?? 0;
   return { start, end: cursor + remaining, query: searchKey(query.trim()) };
 }
 

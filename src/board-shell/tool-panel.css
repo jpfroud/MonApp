@@ -112,9 +112,9 @@
 .tables-panel [data-kind='planner'] i:nth-child(-n + 3) { height: 5px; align-self: center; background: #5d7486; }
 .tables-panel [data-kind='free'] .tool-tile__art { position: relative; display: block; }
 .tables-panel [data-kind='free'] i { position: absolute; width: 16px; height: 14px; border: 0; border-radius: 2px; background: #f7dc83; }
-.tables-panel [data-kind='free'] i:nth-child(1) { top: 7px; left: 9px; }
-.tables-panel [data-kind='free'] i:nth-child(2) { top: 20px; left: 30px; background: #a8dccf; }
-.tables-panel [data-kind='free'] i:nth-child(3) { top: 9px; left: 50px; background: #cfc8f5; }
+.tables-panel [data-kind='free'] i:nth-child(1) { top: 7px; inset-inline-start: 9px; }
+.tables-panel [data-kind='free'] i:nth-child(2) { top: 20px; inset-inline-start: 30px; background: #a8dccf; }
+.tables-panel [data-kind='free'] i:nth-child(3) { top: 9px; inset-inline-start: 50px; background: #cfc8f5; }
 
 .placement-preview { position: absolute; z-index: 3; pointer-events: none; opacity: .86; }
 .placement-preview img { display: block; width: 100%; height: 100%; object-fit: contain; }

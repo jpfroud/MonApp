@@ -29,6 +29,9 @@ function dayAtDate(year: number, month: number, date: number) {
   return utc.getTime() / dayMs;
 }
 
+/** Le jour d’ici : à Los Angeles ou à Tokyo, ce n’est pas toujours celui du temps universel. */
+export const localToday = (now = new Date()) => dayAtDate(now.getFullYear(), now.getMonth(), now.getDate());
+
 const minimumDay = dayAtDate(1, 0, 1);
 const maximumDay = dayAtDate(9999, 11, 31);
 

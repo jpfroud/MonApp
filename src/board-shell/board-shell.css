@@ -75,7 +75,7 @@
 .bar-badge {
   position: absolute;
   top: 1px;
-  right: 1px;
+  inset-inline-end: 1px;
   min-width: 16px;
   padding: 2px 4px;
   border: 1px solid #fff;
@@ -86,7 +86,7 @@
   font-weight: 750;
   line-height: 1.1;
 }
-.bar-dot { position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: #14827d; }
+.bar-dot { position: absolute; top: 6px; inset-inline-end: 6px; width: 7px; height: 7px; border-radius: 50%; background: #14827d; }
 .bar-button--share .bar-dot { width: 10px; height: 10px; border: 2px solid var(--accent-strong); background: #ffc24b; }
 
 /* Infobulles sombres : à droite des outils, sous les barres du haut, au-dessus de celles du bas. */
@@ -113,11 +113,11 @@
   pointer-events: none;
 }
 .board-actions > :nth-last-child(-n + 3) [data-tooltip]::after,
-.board-actions > [data-tooltip]:nth-last-child(-n + 3)::after { right: 0; left: auto; translate: none; }
-.board-identity > .home-mark[data-tooltip]::after { left: 0; translate: none; }
+.board-actions > [data-tooltip]:nth-last-child(-n + 3)::after { inset-inline-end: 0; inset-inline-start: auto; translate: none; }
+.board-identity > .home-mark[data-tooltip]::after { inset-inline-start: 0; translate: none; }
 .board-bottom [data-tooltip]::after { top: auto; bottom: calc(100% + 10px); }
-.board-navigation [data-tooltip]:nth-last-child(-n + 3)::after { right: 0; left: auto; translate: none; }
-.tool-button[data-tooltip]::after { top: 50%; left: calc(100% + 12px); translate: 0 -50%; }
+.board-navigation [data-tooltip]:nth-last-child(-n + 3)::after { inset-inline-end: 0; inset-inline-start: auto; translate: none; }
+.tool-button[data-tooltip]::after { top: 50%; inset-inline-start: calc(100% + 12px); translate: 0 -50%; }
 @media (hover: none) { [data-tooltip]::after { display: none; } }
 
 /* Barre du titre */
@@ -142,7 +142,8 @@
 .board-tools {
   position: absolute;
   z-index: 4;
-  inset: var(--shell-top) auto var(--shell-gap) var(--shell-gap);
+  inset-block: var(--shell-top) var(--shell-gap);
+  inset-inline-start: var(--shell-gap);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -202,13 +203,13 @@
 .presence-avatar:is(:hover, :focus-visible, [aria-expanded='true']) { z-index: 1; }
 .presence-avatar[data-following='true'] .avatar { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--selection); }
 .presence-avatar[data-following='true']::after { display: none; }
-.presence-role { position: absolute; right: 1px; bottom: 1px; display: grid; width: 14px; height: 14px; place-items: center; border-radius: 50%; background: #fff; color: #b3740b; }
+.presence-role { position: absolute; inset-inline-end: 1px; bottom: 1px; display: grid; width: 14px; height: 14px; place-items: center; border-radius: 50%; background: #fff; color: #b3740b; }
 .presence-more { min-width: 34px; padding-inline: 6px; font-size: 12px; }
 .zoom-percent { min-width: 54px; height: 36px; padding: 0 5px; border: 0; border-radius: 8px; background: transparent; color: inherit; font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .zoom-percent:is(:hover, [aria-expanded='true']) { background: #edf2f6; }
 
 /* Volet de droite : une carte flottante, une seule à la fois, sans redimensionner le canevas. */
-.side-panel-column { position: absolute; z-index: 5; top: var(--shell-top); right: var(--shell-gap); bottom: calc(var(--shell-gap) + 56px); display: flex; align-items: flex-start; pointer-events: none; }
+.side-panel-column { position: absolute; z-index: 5; top: var(--shell-top); inset-inline-end: var(--shell-gap); bottom: calc(var(--shell-gap) + 56px); display: flex; align-items: flex-start; pointer-events: none; }
 .side-panel {
   display: flex;
   width: var(--board-side-panel-width);
