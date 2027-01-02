@@ -102,6 +102,7 @@ import { auditChangesQuery, auditQuery } from './organization-audit.mjs';
 import { guestForbidden, guestMay } from './organization-guests.mjs';
 import { handoverInput, spaceRemovalInput } from './organization-departures.mjs';
 import { discoveryReportQuery } from './organization-discovery-report.mjs';
+import { completeSearchForms } from './library-search-completion.mjs';
 import { runOrganizationDiscoverySchedule } from './organization-discovery-schedule-runner.mjs';
 import { presentationSequenceBodyLimit, presentationSequenceInput } from './presentation-sequence.mjs';
 import { presentationOutlineInput } from './presentation-outline.mjs';
@@ -391,7 +392,7 @@ async function serveStatic(request, response, url, root, memberPage, { defaultLa
 export function createCanevifServer({
   dbPath = configuredDatabase(), staticDir = defaultStaticDir, previousStaticDir = process.env.CANEVIF_PREVIOUS_STATIC,
   secureCookies = process.env.CANEVIF_SECURE_COOKIES === '1', authRateLimit = true, oidcTest, transcriptionTest, aiOptions, versionOptions, archiveOptions, deletedObjectOptions,
-  sharedPresentationOptions, discoveryScheduleOptions, batchImportExecutor = createBoardBatchImportExecutor(), batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow,
+  sharedPresentationOptions, discoveryScheduleOptions, searchFormsOptions, batchImportExecutor = createBoardBatchImportExecutor(), batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow,
   groupCanvasWrites, answerLimits, groupCallTest, groupCallRuntime, onDatabaseTaken, https, podEnv, podLimits, transferPace,
   mindMapBranchStyles = process.env.CANEVIF_MIND_MAP_BRANCH_STYLES === '1',
   generalAccessAccounts = process.env.CANEVIF_GENERAL_ACCESS_ACCOUNTS === '1',
@@ -633,6 +634,7 @@ export function createCanevifServer({
     try { store.attachments.pruneExpired(); } catch (error) { console.error('Canevif attachment cleanup:', errorName(error)); }
     try { store.liveWorkshops.sweep(); } catch (error) { console.error('Canevif live workshop cleanup:', errorName(error)); }
   }, 60_000).unref();
+  const searchForms = completeSearchForms(limit => store.completeSearchForms(limit), { tends: () => maintenance && tends(), ...searchFormsOptions });
   const batchImportLifetime = new AbortController();
   const batchImportCleanup = setInterval(() => {
     if (!maintenance || !tends()) return;
@@ -4261,6 +4263,7 @@ export function createCanevifServer({
       clearInterval(liveEmbedCleanup);
       clearInterval(sessionCleanup);
       clearInterval(attachmentCleanup);
+      searchForms.stop();
       clearInterval(batchImportCleanup);
       batchImportLifetime.abort(new RequestError(503, 'board_batch_import_unavailable', 'La préparation de l’import est indisponible. Réessayez.'));
       transcriber.stop();

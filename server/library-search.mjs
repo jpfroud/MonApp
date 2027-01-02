@@ -351,7 +351,49 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
     statement.removeBoardDocuments.run(boardId);
   }
 
+  const rowText = row => row.kind === 'board' ? boardText(row.name, row.description) : row.kind === 'comment' ? row.body ?? '' : row.payload ? objectText(JSON.parse(row.payload)) ?? '' : '';
+  /** Requêtes de la reprise, préparées à son premier paquet. */
+  let forms;
+  const formStatements = () => forms ??= Object.fromEntries(Object.entries({
+    // Le rang atteint tient à côté de ceux des tables, comme `notifications_thread_upgrade` : aucune version ne le lit, et le schéma ne change pas.
+    formsReached: "SELECT seq FROM sqlite_sequence WHERE name = 'library_search_forms'",
+    formsStart: "INSERT INTO sqlite_sequence (name, seq) SELECT 'library_search_forms', 0 WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'library_search_forms')",
+    reachForms: "UPDATE sqlite_sequence SET seq = ? WHERE name = 'library_search_forms' AND seq < ?",
+    formsAfter: `SELECT d.document_id, d.kind, b.name, meta.description, o.payload, c.body
+      FROM library_search_documents d JOIN boards b ON b.id = d.board_id
+      LEFT JOIN board_details meta ON d.kind = 'board' AND meta.board_id = b.id
+      LEFT JOIN board_objects o ON d.kind = 'object' AND o.board_id = d.board_id AND o.id = d.source_id AND o.deleted = 0
+      LEFT JOIN comments c ON d.kind = 'comment' AND c.board_id = d.board_id AND c.id = d.source_id
+      WHERE d.document_id > ? ORDER BY d.document_id LIMIT ?`,
+  }).map(([key, sql]) => [key, db.prepare(sql)]));
+  /** Le rang lu ici, en avance sur celui de la base tant que rien n’est à écrire. */
+  let reached, saved;
+  /** `completeForms` : les textes des `limit` documents suivants, et ceux d’entre eux qui ont une forme commune à ranger. */
+  function formsAfter(after, limit) {
+    const rows = formStatements().formsAfter.all(after, limit);
+    return { last: rows.at(-1)?.document_id, count: rows.length,
+      written: rows.flatMap(row => { const text = normalizedDocumentText(rowText(row)); return text?.includes(`\n${nextForm}\n`) ? [[row.document_id, text]] : []; }) };
+  }
+
   return {
+    /** Un paquet de la reprise (library-search-completion.mjs). Les textes se relisent sous le verrou qui les range : aucun plus récent ne s’efface. */
+    completeForms(limit) {
+      const stored = formStatements().formsReached.get()?.seq;
+      const after = Math.max(reached ?? 0, stored ?? 0);
+      const found = formsAfter(after, limit);
+      const last = found.last ?? after;
+      // Rien à ranger : le rang ne s’écrit que de loin en loin, pour ne pas prendre le verrou de tous à chaque paquet.
+      if (found.written.length || !found.count && (stored ?? -1) < last || last - (saved ?? after) > 20_000) {
+        transaction(() => {
+          if (stored === undefined) formStatements().formsStart.run();
+          if (found.written.length) for (const [id, text] of formsAfter(after, limit).written) statement.setText.run(id, text);
+          formStatements().reachForms.run(last, last);
+        });
+        saved = last;
+      } else saved ??= after;
+      reached = last;
+      return { done: !found.count, read: found.count, written: found.written.length };
+    },
     initialize() {
       if (statement.version.get()?.version === schemaVersion) return;
       transaction(() => {
@@ -409,8 +451,7 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
       const read = limit => search.all(account, expression, ...values, limit);
       // PostgreSQL ignore les voyelles du hindi et du thaï, et le signe de « バ » : ces mots se relisent dans chaque texte trouvé.
       const exact = terms.filter(term => unspaced.test(term) || /\p{M}/u.test(fold(term))).map(foldText);
-      const textOf = row => row.kind === 'board' ? boardText(row.name, row.description) : row.kind === 'comment' ? row.body : objectText(JSON.parse(row.payload)) ?? '';
-      const holds = row => { const text = foldText(textOf(row)); return exact.every(term => text.includes(term)); };
+      const holds = row => { const text = foldText(rowText(row)); return exact.every(term => text.includes(term)); };
       const keep = all => {
         const found = exact.length ? all.filter(holds) : all;
         const kept = new Set(shown(found.map(row => ({ kind: row.kind, boardId: row.board_id, sourceId: row.source_id, row }))).map(({ row }) => row));

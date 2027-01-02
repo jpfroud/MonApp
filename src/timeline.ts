@@ -39,9 +39,20 @@ function validDay(day: number) {
   return Number.isSafeInteger(day) && day >= minimumDay && day <= maximumDay;
 }
 
-function mondayOffset(day: number) {
-  // The Unix epoch began on Thursday, the fourth day of a Monday-first week.
-  return ((day + 3) % 7 + 7) % 7;
+type WeekInfo = { firstDay?: number };
+/** Premier jour de la semaine de cette région, de 1 (lundi) à 7 (dimanche) ; lundi quand le navigateur ne le sait pas, comme Firefox. */
+export function firstWeekday(region: string) {
+  try {
+    const known = new Intl.Locale(region) as Intl.Locale & { getWeekInfo?: () => WeekInfo; weekInfo?: WeekInfo };
+    return (known.getWeekInfo?.() ?? known.weekInfo)?.firstDay ?? 1;
+  } catch { return 1; }
+}
+/** La semaine suit le pays de la personne, même si elle lit une autre langue : dimanche au Japon, samedi en Égypte. */
+const weekStart = firstWeekday(typeof document === 'undefined' ? locale : navigator.languages?.find(tag => tag.includes('-')) ?? locale);
+
+/** Jours écoulés depuis le début de la semaine. L’époque d’Unix a commencé un jeudi, le quatrième jour. */
+export function weekOffset(day: number, first = weekStart) {
+  return ((day + 4 - first) % 7 + 7) % 7;
 }
 
 export function parseCalendarDay(value: string | null | undefined): number | null {
@@ -66,9 +77,9 @@ export function formatTimelineDate(day: number): string {
 export function timelineWindow(anchorDay: number, scale: TimelineScale, step = 0): TimelineRange | null {
   if (!validDay(anchorDay) || !Number.isSafeInteger(step)) return null;
   if (scale === 'week') {
-    const monday = anchorDay - mondayOffset(anchorDay) + step * 7;
-    const startDay = Math.max(minimumDay, monday);
-    const endDay = Math.min(maximumDay, monday + 6);
+    const first = anchorDay - weekOffset(anchorDay) + step * 7;
+    const startDay = Math.max(minimumDay, first);
+    const endDay = Math.min(maximumDay, first + 6);
     return startDay <= endDay ? { startDay, endDay } : null;
   }
 
@@ -111,7 +122,7 @@ function position(window: TimelineRange, startDay: number, endDay: number): Time
 
 function endOfColumn(day: number, scale: TimelineScale) {
   if (scale === 'week') return day;
-  if (scale === 'month') return day + 6 - mondayOffset(day);
+  if (scale === 'month') return day + 6 - weekOffset(day);
   const date = dateAtDay(day);
   return dayAtDate(date.getUTCFullYear(), date.getUTCMonth() + 1, 1) - 1;
 }

@@ -4,8 +4,10 @@ import { once } from 'node:events';
 import { request as httpRequest } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { setTimeout as wait } from 'node:timers/promises';
 import { copyBase } from '../support/copies.mjs';
 import { createLibrarySearch, librarySearchSchema, matchExpression } from '../../server/library-search.mjs';
+import { completeSearchForms } from '../../server/library-search-completion.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const sticky = (id, text) => ({ id, type: 'sticky', x: 10, y: 20, w: 100, h: 80, text });
@@ -401,4 +403,60 @@ test('words are found in every writing system, inside a sentence without spaces 
 test('a text stored by an earlier version is still found as it was', () => {
   assert.match(matchExpression(['समीक्षा']), /"समीक्षा"\*/u);
   for (const [term, form] of [['会议记录', '"会议记录"*'], ['Đà', '"đa"'], ['cœur', '"cœur"*']]) assert.ok(matchExpression([term]).split(' OR ').includes(form), matchExpression([term]));
+});
+
+test('texts indexed by an earlier version get their new form in the background, in small steps that resume where they stopped', async t => {
+  const database = await temporaryDatabase();
+  t.after(() => database.close());
+  const f = await fixture(t, database.path);
+  const owner = await f.account('Mei');
+  const texts = { zh: '请把会议记录发给所有人', fr: 'Préparer la réunion', vi: 'Hẹn gặp ở Đà Nẵng', table: 'Ordinary text' };
+  const path = await f.board(owner, '北京会议计划', Object.entries(texts).map(([id, text]) => sticky(id, text)));
+  const comment = await f.call(owner, `${path}/comments`, 'POST', { x: 1, y: 1, text: '附录重要结论在此' });
+  assert.equal(comment.status, 201);
+  const db = new DatabaseSync(database.path);
+  try {
+    const documents = db.prepare('SELECT document_id, kind, source_id FROM library_search_documents ORDER BY document_id').all();
+    const body = db.prepare('SELECT body FROM library_search_fts WHERE rowid = ?');
+    // Comme une version d’avant les rangeait.
+    for (const { document_id: id, kind, source_id: source } of documents) {
+      db.prepare('INSERT OR REPLACE INTO library_search_fts (rowid, body) VALUES (?, ?)').run(id, kind === 'board' ? '北京会议计划' : kind === 'comment' ? '附录重要结论在此' : texts[source]);
+    }
+    const found = async query => (await f.search(owner, query)).data.results.length;
+    assert.deepEqual([await found('记录'), await found('da nang'), await found('重要结论'), await found('会议')], [0, 0, 0, 0]);
+
+    const store = () => createLibrarySearch(db, work => { db.exec('BEGIN IMMEDIATE'); try { const result = work(); db.exec('COMMIT'); return result; } catch (error) { db.exec('ROLLBACK'); throw error; } });
+    const reached = () => db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'library_search_forms'").get()?.seq;
+    const first = store().completeForms(2);
+    assert.deepEqual([first.done, first.read], [false, 2]);
+    // Un autre pod, ou le même après un arrêt, reprend au rang écrit ; un texte écrit entre-temps garde sa dernière forme.
+    const next = store();
+    let steps = 0;
+    while (!next.completeForms(2).done) assert.ok(++steps < 20);
+    assert.equal(reached(), documents.at(-1).document_id);
+    assert.deepEqual([await found('记录'), await found('da nang'), await found('重要结论'), await found('会议'), await found('réunion')], [1, 1, 1, 2, 1]);
+    const plain = documents.find(({ source_id: id }) => id === 'table');
+    assert.doesNotMatch(body.get(plain.document_id)?.body ?? '', /canevif/u, 'a text that needs nothing is left alone');
+    assert.deepEqual(store().completeForms(50), { done: true, read: 0, written: 0 });
+  } finally { db.close(); }
+});
+
+test('the background steps wait for their turn, keep to their time and survive a busy database', async () => {
+  const calls = [], reports = [];
+  let turn = false, work = completeSearchForms(() => { calls.push('never'); return { done: true }; }, { delay: 1, pause: 1, tends: () => turn });
+  await wait(30);
+  assert.deepEqual(calls, []);
+  work.stop();
+  turn = true;
+  const sizes = [];
+  await new Promise(done => {
+    work = completeSearchForms(size => { sizes.push(size); const end = performance.now() + (sizes.length === 3 ? 40 : 0); while (performance.now() < end); if (sizes.length < 5) return { done: false }; done(); return { done: true }; }, { delay: 0, pause: 1 });
+  });
+  await wait(30);
+  assert.equal(sizes.length, 5, 'nothing more once everything is done');
+  assert.ok(sizes[1] > sizes[0] && sizes[3] < sizes[2], sizes.join());
+  work = completeSearchForms(() => { throw new Error('busy'); }, { delay: 0, report: error => reports.push(error.message) });
+  await wait(30);
+  work.stop();
+  assert.deepEqual(reports, ['busy']);
 });

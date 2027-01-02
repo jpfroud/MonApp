@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildTimeline, calendarDate, formatTimelineDate, parseCalendarDay, resizeTimelineRange, shiftTimelineRange, timelineCardRange, timelineWindow } from '../../src/timeline.ts';
+import { buildTimeline, calendarDate, firstWeekday, formatTimelineDate, localToday, parseCalendarDay, resizeTimelineRange, shiftTimelineRange, timelineCardRange, timelineWindow, weekOffset } from '../../src/timeline.ts';
 
 const day = value => {
   const result = parseCalendarDay(value);
@@ -121,4 +121,16 @@ test('resizing one calendar edge crosses leap day but rejects inverted or unrepr
   assert.equal(resizeTimelineRange(leap, 'start', 1.5), null);
   assert.equal(resizeTimelineRange(range('0001-01-01'), 'start', -1), null);
   assert.equal(resizeTimelineRange(range('9999-12-31'), 'end', 1), null);
+});
+
+test('a week starts on the day of each country', () => {
+  for (const [region, first] of [['fr-FR', 1], ['en-GB', 1], ['en-US', 7], ['ja-JP', 7], ['pt-BR', 7], ['ar-EG', 6], ['not a region', 1]]) assert.equal(firstWeekday(region), first, region);
+  const sunday = parseCalendarDay('2027-01-03');
+  assert.deepEqual([1, 7, 6].map(first => weekOffset(sunday, first)), [6, 0, 1]);
+  assert.deepEqual([1, 7, 6].map(first => weekOffset(-3, first)), [0, 1, 2], 'before 1970 too');
+});
+
+test('today is the day of the device, whatever the universal time says', () => {
+  const now = new Date(2027, 0, 2, 23, 59), before = new Date(2027, 0, 2, 0, 1);
+  for (const moment of [now, before]) assert.equal(calendarDate(localToday(moment)), '2027-01-02');
 });
