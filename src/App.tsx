@@ -196,6 +196,7 @@ import StickyReactionNames, { type StickyReactionNamesHandle } from './StickyRea
 import { growText } from './text-resize';
 import { useStickyReactionCounts } from './use-sticky-reaction-counts';
 import { watchSilence } from './live-silence';
+import { retryWait } from './retry-wait';
 import { dropLive } from './live-drop';
 import { SyncedCopyForm, supportsSyncedCopy, syncedCopyClipboardText, syncedCopyLinkFromClipboard, useSyncedBoardCopies, type SyncedCopyAttempt } from './BoardSyncedCopies';
 import type { BoardClassificationView, BoardDiscoveryResult, ClassificationChange, ScheduledBoardDiscovery } from './BoardClassificationDialog';
@@ -1154,7 +1155,7 @@ export default function App() {
           if (once || error instanceof ApiRequestError && error.status < 500 && ![408, 429].includes(error.status)) { reads.abort(); void accept(null, false); return; }
           setSessionUnread(count => count + 1);
           // Une salle entière perd le serveur ensemble : ses reprises se répartissent.
-          retry = window.setTimeout(readSession, delay * (0.75 + Math.random() / 2));
+          retry = window.setTimeout(readSession, retryWait(delay));
           delay = Math.min(delay * 2, 8000);
         });
     }
@@ -8074,7 +8075,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           return;
         }
         // Toutes les pages du tableau reviennent ensemble : un départ étalé, et bref la première fois.
-        retryTimer = window.setTimeout(connect, moved && delay === 500 ? 100 + Math.random() * 300 : delay);
+        retryTimer = window.setTimeout(connect, moved && delay === 500 ? 100 + Math.random() * 300 : retryWait(delay));
         waitingRetry = true;
         delay = Math.min(delay * 2, 8000);
       }

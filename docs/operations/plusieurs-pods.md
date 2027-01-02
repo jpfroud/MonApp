@@ -7,7 +7,7 @@ Choose several pods to update without stopping the service, to continue when a p
 | | One pod | Several pods |
 |---|---|---|
 | Overlay | `openshift`, `docker-desktop` or the base | The same one, followed by `-plusieurs-pods` |
-| Update | `Recreate`: the old one stops, then the new one starts | One more pod, then one fewer, never fewer than planned |
+| Update | `Recreate`: the old one stops, then the new one starts. 8 to 10 s without service, measured on a throwaway Kubernetes | One more pod, then one fewer, never fewer than planned |
 | Number of pods | 1 | From 2 to 10, set by the load |
 | Application volume | One, for the visitor link key | None |
 
@@ -107,7 +107,8 @@ On a throwaway single-node Kubernetes, with the real image, while 120 people wri
 | Pod removed cleanly | 3.2 s |
 | Pod killed | 8 s |
 | Pod frozen | 22 s |
-| Pod isolated from the network | 23 s |
+| Pod isolated from the database | 23 s |
+| Network cut between the pods, database still reachable | As long as the cut for the pages that arrive at the wrong pod, nothing for the others |
 | PostgreSQL restarted | 11 s |
 | Node lost, with another node in service | 45 s, without doing anything |
 | Lost node that was running PostgreSQL | No recovery on its own; 20 to 25 s after the action below |
@@ -125,6 +126,7 @@ Removing a permission gets its response in 0.5 s; in 5 s if a pod has just died;
 - **Draining a node**: one Canevif pod at a time. The PostgreSQL pod is not protected.
 - Two pods are placed on different nodes and zones if possible. On a single node, they go down together.
 - A pod whose main thread is blocked loses its boards after 45 s. If only its connection to the database does not come back, it keeps them until the liveness probe stops it, two minutes.
+- **Measure an interruption from several machines.** When nothing answers, a Kubernetes node sends one refusal per second to each machine; its other attempts stay silent and are retried after 1, 3, 7, 15, 31 then 63 s. A single machine that probes quickly can therefore show 47 or 71 s for an interruption of 15 to 40 s.
 - A request of more than 12 s, such as a large download or an AI response, can be cut off when its pod stops.
 
 ## Monitor

@@ -4,6 +4,7 @@ import type { VisitorPresenceMessage } from './visitor/presence-messages';
 import { withReadNames } from './visitor/visitor-names.ts';
 import { projectionToken, visitorProjectionDelta, type VisitorProjectionDelta } from './visitor-projection';
 import { watchSilence } from './live-silence';
+import { retryWait } from './retry-wait';
 
 /** Rend de quoi cesser d’écouter. L’état de la séance déjà reçu est redonné aussitôt. */
 export type ObserveVisitorRoom = (listener: (message: VisitorPresenceMessage) => void) => () => void;
@@ -256,7 +257,7 @@ export function useVisitorLive(linkId: string | undefined, refresh: (full?: bool
         // Le premier refus relit le tableau : le lien a pu être retiré pendant l’ouverture. Les suivants laissent faire la lecture périodique.
         if (interrupted || !refused) refresh();
         refused = !interrupted;
-        retry = window.setTimeout(connect, delay * (0.75 + Math.random() / 2));
+        retry = window.setTimeout(connect, retryWait(delay));
         delay = Math.min(delay * 2, 10_000);
       };
     }
