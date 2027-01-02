@@ -7,3 +7,14 @@ test('accents, ligatures, apostrophes and spaces fold to one searchable form', (
     assert.equal(foldText(typed), foldText(written));
   }
 });
+
+test('every writing system: what a keyboard leaves out is forgiven, what makes the word is not', () => {
+  for (const [typed, written] of [['da nang', 'Đà Nẵng'], ['lodz', 'ŁÓDŹ'], ['malmo oresund', 'Malmö Øresund'], ['strasse', 'Straße'], ['istanbul isik', 'İstanbul Işık'],
+    ['محمد', 'مُحَمَّد'], ['کتاب', 'كتاب'], ['שלום', 'שָׁלוֹם'], ['елка', 'Ёлка'], ['abc123', 'ＡＢＣ１２３'], ['ガギグ', 'ｶﾞｷﾞｸﾞ'], ['❤', '❤️']]) {
+    assert.equal(foldText(typed), foldText(written), written);
+  }
+  // Les voyelles du hindi et du thaï sont des marques, mais changent le mot : « cœur » n’est pas « groupe ».
+  assert.notEqual(foldText('दिल'), foldText('दल'));
+  assert.notEqual(foldText('ที่'), foldText('ทา'));
+  assert.ok(foldText('한국어').includes(foldText('하')), 'a syllable being typed');
+});

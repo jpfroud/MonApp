@@ -6,6 +6,7 @@ import { tableCapacity } from '../table-capacity.ts';
 import type { TableContentChange } from '../table-structure';
 import { hiddenRanks } from '../table-view.ts';
 import { emptyTableStyle, followCell, insertIndex, readTableStyle, reorderTableStyle, writeTableStyle, type TableCell, type TableStyle } from '../table-style.ts';
+import { halfWidth, withoutGroups } from '../written-number.ts';
 import { completeWebAddress } from '../links/web-address.ts';
 import { choiceLists, extrasFit, extrasOf, firstLanes, gridView, optionLimit, optionName, tableViewLimit, viewName, type ColumnKind, type ColumnOption, type DynamicColumn, type DynamicStyle, type TableView } from './dynamic-table-style.ts';
 import { writeStyledWords } from '../table-cells/table-words.ts';
@@ -23,8 +24,8 @@ export const choiceOf = (cell: string | undefined) => cell?.trim().normalize('NF
 export const multiValues = (cell: string | undefined) => [...new Set((cell ?? '').split(',').map(choiceOf).filter(Boolean))];
 /** « 1 250,5 », « -3 % » ou « 12 € » se lisent comme des nombres. */
 export function numberOf(cell: string | undefined): number | undefined {
-  const plain = (cell ?? '').replace(/[\s\u00a0\u202f]/gu, '').replace(/^[€$£]|[%€$£]$/gu, '').replace(/^\u2212/u, '-');
-  const written = /^[+-]?\d{1,3}(,\d{3})+\.\d+$/u.test(plain) ? plain.replaceAll(',', '') : plain.replace(',', '.');
+  const plain = halfWidth(cell ?? '').replace(/\s/gu, '').replace(/^([+\-\u2212]?)\p{Sc}/u, '$1').replace(/[%\p{Sc}]$/u, '').replace(/^\u2212/u, '-');
+  const written = withoutGroups(plain).replace(',', '.');
   return /^[+-]?(\d+(\.\d*)?|\.\d+)$/u.test(written) ? Number(written) : undefined;
 }
 const columnWidth = 240, narrowColumn = 160, rowHeight = 56, startRows = 5;

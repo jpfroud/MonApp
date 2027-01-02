@@ -3,6 +3,7 @@ import { cutText } from '../server/voting-objects.mjs';
 import type { BoardObject, Presence } from './model';
 import './breakout-frames.css';
 import { locale, plural, t } from './i18n/text.ts';
+import { foldText } from '../server/fold-text.mjs';
 
 type Group = { frameId: string; name: string };
 type Assignment = { userId: string; frameId: string };
@@ -66,7 +67,7 @@ function PrepareGroups({ ready, frames, editors, blocked, error, send, copyFrame
   const [copyMessage, setCopyMessage] = useState('');
   const rooms = frames.filter(frame => names.has(frame.id))
     .map(frame => ({ frameId: frame.id, name: names.get(frame.id) ?? '' }));
-  const visibleFrames = frames.filter(frame => !query || frame.text?.toLocaleLowerCase(locale).includes(query.toLocaleLowerCase(locale)));
+  const visibleFrames = frames.filter(frame => !query || foldText(frame.text ?? '').includes(foldText(query)));
   const canStart = ready && !copying && !blocked && rooms.length >= 2 && rooms.every(({ name }) => name.trim().length > 0);
   const availableCopies = maximumRooms - rooms.length;
   const copies = Number(copyCount);

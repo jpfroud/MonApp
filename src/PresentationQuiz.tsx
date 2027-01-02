@@ -6,6 +6,7 @@ import { getApiError, type BoardObject } from './model';
 import ActivityAudienceControls from './ActivityAudienceControls';
 import './workshop.css';
 import { locale, plural, t } from './i18n/text.ts';
+import { foldText } from '../server/fold-text.mjs';
 import { pseudonymText } from './audience-pseudonym.ts';
 
 interface Score { rank: number; pseudonym: string; points: number }
@@ -232,11 +233,11 @@ function Configure({ frames, titles, busy, save, cancel }: { frames: BoardObject
   const { named, labels } = useMemo(() => {
     const named = frames.map((frame, position) => {
       const label = titles?.get(frame.id) ?? (frame.text?.trim().replace(/\s+/gu, ' ') || t('Zone {number}', { number: position + 1 }));
-      return { id: frame.id, label, search: label.toLocaleLowerCase(locale) };
+      return { id: frame.id, label, search: foldText(label) };
     });
     return { named, labels: new Map(named.map(frame => [frame.id, frame.label])) };
   }, [frames, titles]);
-  const term = filter.trim().toLocaleLowerCase(locale);
+  const term = foldText(filter.trim());
   const matched = named.filter(frame => frame.search.includes(term));
   const visible = matched.slice(0, 100);
   const candidates = visible.filter(frame => !picked.includes(frame.id) && frame.id !== finalFrame);

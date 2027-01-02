@@ -8,6 +8,7 @@ import type { BoardObject, Point } from './model';
 import { cellOrder } from './cell-order.ts';
 import { fittedTable } from './table-size.ts';
 import { locale, t } from './i18n/text.ts';
+import { halfWidth, withoutGroups, writesDecimalPoint } from './written-number.ts';
 
 export { parseTableText, serializeTableText, tableCellLimit, tableColumnLimit, tableRowLimit, type TableRows } from '../server/table-text.mjs';
 
@@ -44,10 +45,10 @@ export function tableFilterOperators(kind: FieldKind) { return filtersByKind[kin
 
 type NumericCell = { sign: number; integer: string; fraction: string };
 
-/** Un nombre peut séparer ses milliers par des espaces, comme un tableur français les écrit : « 1 200,50 ». */
+/** Un nombre peut séparer ses milliers par des espaces, des virgules ou des points, comme les tableurs de chaque pays : « 1 200,50 », « 1,200.50 ». */
 export function numericCell(value: string): NumericCell | null {
-  const written = value.trim();
-  return literalNumber(/^[+-]?\d{1,3}(?:[ \u00a0\u2009\u202f]\d{3})+(?:[.,]\d+)?$/u.test(written) ? written.replace(/\s/gu, '') : written);
+  const written = halfWidth(value).trim();
+  return literalNumber(/^[+-]?\d{1,3}(?:[ \u00a0\u2009\u202f]\d{3})+(?:[.,]\d+)?$/u.test(written) ? written.replace(/\s/gu, '') : withoutGroups(written));
 }
 
 /** Nombre d’une colonne « Décimal », sans espace : la seule écriture qu’elle accepte, et que ses filtres comparent. */
@@ -123,7 +124,8 @@ function boundedDecimal(coefficient: bigint, scale: number, approximate = false)
   const padded = digits.padStart(scale + 1, '0');
   const split = padded.length - scale;
   const fraction = padded.slice(split).replace(/0+$/u, '');
-  const fixed = sign + padded.slice(0, split) + (fraction ? `,${fraction}` : '');
+  const comma = writesDecimalPoint() ? '.' : ',';
+  const fixed = sign + padded.slice(0, split) + (fraction ? comma + fraction : '');
   if (fixed.length <= tableCellLimit) return { text: fixed, approximate };
 
   // A very long fixed result can still be exact when its trailing zeros fit in an exponent.
@@ -141,7 +143,7 @@ function boundedDecimal(coefficient: bigint, scale: number, approximate = false)
     } else mantissa = mantissa.replace(/0+$/u, '');
     approximate = true;
   }
-  return { text: sign + mantissa[0] + (mantissa.length > 1 ? `,${mantissa.slice(1)}` : '') + exponentText(exponent), approximate };
+  return { text: sign + mantissa[0] + (mantissa.length > 1 ? comma + mantissa.slice(1) : '') + exponentText(exponent), approximate };
 }
 
 function hundredth({ sign, integer, fraction }: NumericCell): NumericCell {
@@ -351,7 +353,7 @@ export async function tableFromCsv(file: File, center: Point): Promise<BoardObje
     throw new Error(t('Impossible de lire le fichier CSV.'));
   }
 
-  const contents = plainText(new Uint8Array(bytes));
+  const contents = plainText(new Uint8Array(bytes), navigator.languages);
   if (contents === undefined) throw new Error(t('Enregistrez le fichier CSV au format UTF-8.'));
 
   const { rows, text } = readTableCsv(contents);

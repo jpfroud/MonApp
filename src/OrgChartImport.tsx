@@ -4,6 +4,7 @@ import type { BoardObject } from './model';
 import { orgChartCsvByteLimit, orgChartFromCsv, orgChartPreviewLabels } from './org-chart-csv';
 import { plural, t } from './i18n/text.ts';
 import { rich } from './i18n/rich';
+import { plainText } from '../server/plain-text.mjs';
 import { useUnsavedWriting } from './unsaved-writing';
 
 export { boardDiagramLimit } from './mermaid-flowchart';
@@ -53,7 +54,8 @@ export default function OrgChartImport({ close, setImporting, insert }: Props) {
     busy.current = true;
     setPhase('reading');
     try {
-      const contents = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
+      const contents = plainText(new Uint8Array(await file.arrayBuffer()), navigator.languages);
+      if (contents === undefined) throw new Error('unreadable');
       if (alive.current) setSource(contents);
     } catch {
       if (alive.current) setError(t('Le fichier n’a pas pu être lu. Utilisez un CSV encodé en UTF-8.'));

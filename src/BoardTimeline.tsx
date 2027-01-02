@@ -14,6 +14,7 @@ import './timeline.css';
 import { useUnsavedWriting } from './unsaved-writing';
 import { cutFromPaste, cutPasteNotice } from './pasted-length';
 import { locale, plural, t } from './i18n/text.ts';
+import { foldText } from '../server/fold-text.mjs';
 
 interface DateDraft {
   id: string;
@@ -124,8 +125,8 @@ export default function BoardTimeline({ objects, canEdit, addCard, openCard, upd
   const cards = useMemo(() => new Map(objects.filter(isPlanningCard).map(card => [card.id, card])), [objects]);
   const dependencies = useMemo(() => objects.filter(isCardDependency), [objects]);
   const matches = useMemo(() => {
-    const term = query.trim().toLocaleLowerCase(locale);
-    return Array.from(cards.values()).filter(card => (!term || title(card).toLocaleLowerCase(locale).includes(term))
+    const term = foldText(query.trim());
+    return Array.from(cards.values()).filter(card => (!term || foldText(title(card)).includes(term))
       && (!status || cardFields(card).cardStatus === status));
   }, [cards, query, status]);
   const layout = useMemo(() => buildTimeline(matches, { startDay: windowRange.startDay, endDay: windowRange.endDay }, scale),
