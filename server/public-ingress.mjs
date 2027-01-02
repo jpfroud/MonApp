@@ -93,5 +93,5 @@ export function createPublicIngress(env) {
     return ipAddress(forwarded[0]) ?? peer;
   }
 
-  return { allowsHost, allowsOrigin, allowsLoopback, clientAddress };
+  return { host: origin?.host, allowsHost, allowsOrigin, allowsLoopback, clientAddress };
 }

@@ -23,6 +23,7 @@ const wanted = [
   ['Plusieurs pods sont éprouvés : plus d’avertissement sur le pod (étape D8)', /annotations[.]canevif\/plusieurs-pods$/u, ['plusieurs-pods']],
   ['Sans zone sur les nœuds, cette règle est la seule qui sépare les pods', new RegExp(`^${pod}[.]affinity[.]podAntiAffinity[.]preferredDuringSchedulingIgnoredDuringExecution`, 'u'), ['plusieurs-pods']],
   ['Éteint, un pod seul refuse encore le temps que le Service l’oublie ; à plusieurs, preStop s’en charge', new RegExp(`^${pod}[.]containers\\[canevif\\][.](?:env\\[CANEVIF_DEPARTURE_MS\\][.](?:name|value)|readinessProbe[.](?:failureThreshold|periodSeconds))$`, 'u')],
+  ['Une seconde entre deux sondes de démarrage : à un pod, chaque seconde d’attente est une seconde sans service', new RegExp(`^${pod}[.]containers\\[canevif\\][.]startupProbe[.](?:failureThreshold|periodSeconds)$`, 'u')],
   ['Sans OpenShift, l’autorité de la base est dans le même Secret que son certificat', /volumes\[canevif-postgres-ca\][.](?:configMap|secret)[.]/u, ['kubernetes']],
 ];
 

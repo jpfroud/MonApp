@@ -24,7 +24,19 @@ const automaticDepartureDelay = 3000;
 const automaticRetryDelay = 30_000;
 const automaticSweepInterval = 1000;
 const maxEarlyDepartures = 1024;
-const automaticLimits = { perBoardCount: 90, perBoardBytes: 64 * 1024 * 1024, totalCount: 4096, totalBytes: 512 * 1024 * 1024 };
+const mebibyte = 1024 * 1024;
+
+/**
+ * Place des versions automatiques pour toute l’installation. Une fois pleine, la plus ancienne part, d’abord d’un tableau qui en a une plus récente.
+ * `spareBytes` : ce qu’un retrait libère en plus, pour ne pas en chercher un à chaque version.
+ */
+export function automaticVersionLimits(env = process.env) {
+  const given = env.CANEVIF_VERSIONS_MAX_MIB || '2048';
+  if (!/^\d{2,7}$/u.test(given) || Number(given) < 64 || Number(given) > 1024 * 1024) {
+    throw new Error('CANEVIF_VERSIONS_MAX_MIB must be a number of MiB from 64 to 1048576; 2048 when not set.');
+  }
+  return { perBoardCount: 90, perBoardBytes: 64 * mebibyte, totalCount: Infinity, totalBytes: Number(given) * mebibyte, spareBytes: 16 * mebibyte };
+}
 const isOwner = (role) => role === 'owner';
 
 export const versionSchema = `
@@ -143,31 +155,20 @@ function automaticCutoff(time) {
   return new Date(time - automaticLifetime).toISOString();
 }
 
-function trimCandidates(rows, boardId, incomingBytes, limits) {
-  const sameBoard = rows.filter(row => row.board_id === boardId);
-  const removed = new Set();
-  let boardCount = sameBoard.length;
-  let boardBytes = sameBoard.reduce((total, row) => total + row.byte_count, 0);
-  let totalCount = rows.length;
-  let totalBytes = rows.reduce((total, row) => total + row.byte_count, 0);
-  function choose(row) {
-    removed.add(row);
-    totalCount--;
-    totalBytes -= row.byte_count;
-  }
-  for (const row of sameBoard) {
-    if (boardCount < limits.perBoardCount && boardBytes + incomingBytes <= limits.perBoardBytes) break;
-    if (row.held) continue;
-    choose(row);
-    boardCount--;
-    boardBytes -= row.byte_count;
-  }
-  if (boardCount >= limits.perBoardCount || boardBytes + incomingBytes > limits.perBoardBytes) return null;
+/** Retire les plus anciennes versions de ce tableau jusqu’à ce que la nouvelle y tienne ; undefined si une conservation l’empêche. */
+function trimBoard(rows, incomingBytes, limits) {
+  const removed = [];
+  let count = rows.length;
+  let bytes = rows.reduce((total, row) => total + row.byte_count, 0);
+  const full = () => count >= limits.perBoardCount || bytes + incomingBytes > limits.perBoardBytes;
   for (const row of rows) {
-    if (totalCount < limits.totalCount && totalBytes + incomingBytes <= limits.totalBytes) break;
-    if (!row.held && !removed.has(row)) choose(row);
+    if (!full()) break;
+    if (row.held) continue;
+    removed.push(row);
+    count--;
+    bytes -= row.byte_count;
   }
-  return totalCount >= limits.totalCount || totalBytes + incomingBytes > limits.totalBytes ? null : removed;
+  return full() ? undefined : removed;
 }
 
 function versionTableFields(layouts) {
@@ -180,7 +181,7 @@ function versionTableFields(layouts) {
 export function createVersions(db, {
   requireBoard, requireOrganizationSso = () => {}, requireCurrentSession, transaction, iterateObjects, createFilledBoard, requireSameOrigin, earlierBoard, recordBoard, hiddenSteps = () => [], readTags = () => [], readPresentation, readTimelineMilestones, restoreTimelineMilestones,
   readTableFields, writeVersionNoteText, boardRichText,
-  now = Date.now, limits = automaticLimits,
+  now = Date.now, limits = automaticVersionLimits(),
 }) {
   const ownershipGeneration = prepareVersionOwnershipGeneration(db);
   const captureTextFormats = createVersionTextFormatsReader(db);
@@ -235,16 +236,24 @@ export function createVersions(db, {
   const insertAutoRichText = db.prepare('INSERT INTO board_auto_version_rich_text (version_id, formats, byte_count) VALUES (?, ?, ?)');
   const insertAutoTableTextFormats = db.prepare('INSERT INTO board_auto_version_table_text_formats (version_id, formats, byte_count) VALUES (?, ?, ?)');
   const readAutoTableTextFormats = db.prepare('SELECT formats FROM board_auto_version_table_text_formats WHERE version_id = ?');
-  const autoSizes = db.prepare(`SELECT a.ordinal, a.board_id, a.byte_count + COALESCE(f.byte_count, 0)
+  const autoRows = `SELECT a.ordinal, a.board_id, a.byte_count + COALESCE(f.byte_count, 0)
     + COALESCE(r.byte_count, 0) + COALESCE(s.byte_count, 0) + COALESCE(c.byte_count, 0) + ${versionHighlightBytes('a')} + ${versionExtrasBytes('a')}
     - CASE WHEN r.byte_count IS NOT NULL AND s.byte_count IS NOT NULL THEN 1 ELSE 0 END AS byte_count,
     ${boardUnderRetentionHold('a.board_id')} AS held
-    FROM board_auto_versions a INDEXED BY board_auto_versions_sizes
+    FROM board_auto_versions a
     LEFT JOIN board_auto_version_table_fields f ON f.version_id = a.id
     LEFT JOIN board_auto_version_rich_text r ON r.version_id = a.id
     LEFT JOIN board_auto_version_shape_rich_text s ON s.version_id = a.id
-    LEFT JOIN board_auto_version_table_text_formats c ON c.version_id = a.id
-    ORDER BY a.ordinal`);
+    LEFT JOIN board_auto_version_table_text_formats c ON c.version_id = a.id`;
+  const boardAutos = db.prepare(`${autoRows} WHERE a.board_id = ? ORDER BY a.ordinal`);
+  // Surlignages et réglages, petits, ne se comptent que par tableau : les retrouver tous demanderait de relire chaque version.
+  const autoUsage = db.prepare(`SELECT (SELECT count(*) FROM board_auto_versions) AS count, ${['board_auto_versions', 'board_auto_version_table_fields',
+    'board_auto_version_rich_text', 'board_auto_version_shape_rich_text', 'board_auto_version_table_text_formats']
+    .map(table => `(SELECT COALESCE(SUM(byte_count), 0) FROM ${table})`).join(' + ')} AS bytes`);
+  const oldest = condition => db.prepare(`${autoRows} WHERE a.ordinal > ? AND a.board_id <> ? AND NOT ${boardUnderRetentionHold('a.board_id')}${condition}
+    ORDER BY a.ordinal LIMIT 64`);
+  // Chaque tableau garde sa dernière version tant qu’un autre peut en céder une plus ancienne.
+  const oldestOthers = [oldest(' AND EXISTS (SELECT 1 FROM board_auto_versions later WHERE later.board_id = a.board_id AND later.ordinal > a.ordinal)'), oldest('')];
   const deleteAuto = db.prepare('DELETE FROM board_auto_versions WHERE ordinal = ?');
   const findExpiredAuto = db.prepare(`SELECT ordinal, board_id FROM board_auto_versions WHERE created_at <= ?
     AND NOT ${boardUnderRetentionHold('board_auto_versions.board_id')} ORDER BY created_at, ordinal LIMIT 1`);
@@ -330,6 +339,32 @@ export function createVersions(db, {
 
   const automaticBudget = Math.min(limits.perBoardBytes, limits.totalBytes);
 
+  /** Les versions à retirer pour que celle-ci tienne, dans ce tableau puis dans l’installation ; undefined si elle ne peut pas tenir. */
+  function makeRoom(boardId, incomingBytes) {
+    const mine = boardAutos.all(boardId);
+    const removed = trimBoard(mine, incomingBytes, limits);
+    if (!removed) return undefined;
+    let { count, bytes } = autoUsage.get();
+    for (const row of removed) { count--; bytes -= row.byte_count; }
+    const full = (spare = 0) => count >= limits.totalCount || bytes + incomingBytes + spare > limits.totalBytes;
+    if (!full()) return removed;
+    const chosen = new Set(removed.map(({ ordinal }) => ordinal));
+    const take = row => {
+      if (row.held || chosen.has(row.ordinal)) return;
+      chosen.add(row.ordinal);
+      removed.push(row);
+      count--;
+      bytes -= row.byte_count;
+    };
+    function* others(statement) {
+      for (let after = 0, rows; (rows = statement.all(after, boardId)).length; after = rows.at(-1).ordinal) yield* rows;
+    }
+    const spare = limits.spareBytes ?? 0;
+    for (const row of others(oldestOthers[0])) { if (!full(spare)) break; take(row); }
+    for (const rows of [mine, others(oldestOthers[1])]) for (const row of rows) { if (!full()) break; take(row); }
+    return full() ? undefined : removed;
+  }
+
   function writeAutomaticVersion(boardId, time, capture) {
     const { revision, thumbnailColor, snapshot, bytes, objectCount, tableFields, richText, tableTextFormats, highlights, extras } = capture;
     const fieldBytes = Buffer.byteLength(tableFields ?? '');
@@ -337,7 +372,7 @@ export function createVersions(db, {
     const cellBytes = Buffer.byteLength(tableTextFormats ?? '');
     const capturedBytes = bytes + fieldBytes + richTextBytes + cellBytes + Buffer.byteLength(highlights ?? '') + Buffer.byteLength(extras ?? '');
     if (capturedBytes > automaticBudget) return [];
-    const replacements = trimCandidates(autoSizes.all(), boardId, capturedBytes, limits);
+    const replacements = makeRoom(boardId, capturedBytes);
     if (!replacements) return [];
     const changedBoards = new Set([boardId]);
     for (const row of replacements) {

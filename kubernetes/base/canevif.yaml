@@ -83,11 +83,12 @@ spec:
           resources:
             requests: { cpu: 500m, memory: 512Mi }
             limits: { cpu: '2', memory: 2Gi }
+          # Deux minutes au plus. Chaque seconde : à un pod, personne n’est servi tant qu’elle n’a pas répondu.
           startupProbe:
             httpGet: { path: /api/health, port: http, scheme: HTTP }
-            periodSeconds: 5
+            periodSeconds: 1
             timeoutSeconds: 2
-            failureThreshold: 24
+            failureThreshold: 120
           # 503 dès que la base ne répond plus, ou que l’arrêt commence. Deux échecs suffisent à ne plus rien envoyer ici : voir CANEVIF_DEPARTURE_MS.
           readinessProbe:
             httpGet: { path: /api/ready, port: http, scheme: HTTP }

@@ -258,7 +258,7 @@ Restoring is done in a new database, with the old one remaining alongside. The l
 ```bash
 avant=canevif_avant_$(date -u +%Y%m%d_%H%M%S)   # a new name: otherwise a second restore would be refused
 [ -s canevif.dump ] \
-&& oc scale deployment/canevif --replicas=0 && oc rollout status deployment/canevif \
+&& oc scale deployment/canevif --replicas=0 && oc wait --for=delete pod -l app.kubernetes.io/name=canevif --timeout=2m \
 && oc exec -i canevif-postgres-0 -- psql -v ON_ERROR_STOP=1 postgres <<'NEUVE' \
 && oc exec -i canevif-postgres-0 -- pg_restore --username=canevif_proprietaire --dbname=canevif_neuve --no-owner --no-privileges \
   --exit-on-error --single-transaction < canevif.dump \

@@ -11,8 +11,10 @@ export { attachmentId } from './validation.mjs';
 const mebibyte = 1024 * 1024;
 export const attachmentLimits = Object.freeze({
   fileBytes: largestFile, boardBytes: 40 * 1024 * 1024, serviceBytes: 512 * 1024 * 1024,
-  boardFiles: 50, boardReceipts: 2000, serviceReceipts: 100_000, undoMs: 15 * 60 * 1000,
+  boardFiles: 50, boardReceipts: 2000, undoMs: 15 * 60 * 1000,
 });
+/** Fichiers dont le ménage libère la place à la fois. */
+export const expiredFileBatch = 4;
 
 export const boardAttachmentsSchema = `
   CREATE TABLE IF NOT EXISTS board_attachment_blobs (
@@ -127,7 +129,6 @@ export function createBoardAttachments(db, { requireBoard, requireWriteBoard, re
     boardUsage: `SELECT count(*) AS files, coalesce(sum(byte_length), 0) AS bytes FROM board_attachments
       WHERE board_id = ? AND blob_id IS NOT NULL AND (deleted_at IS NULL OR undo_until > ? OR ${boardUnderRetentionHold('board_attachments.board_id')})`,
     receiptBoard: 'SELECT count(*) AS count FROM board_attachments WHERE board_id = ?',
-    receiptService: 'SELECT count(*) AS count FROM board_attachments',
     byteService: 'SELECT coalesce(sum(byte_length), 0) AS bytes FROM board_attachment_blobs',
     holder: `SELECT b.owner_id, o.organization_id FROM boards b LEFT JOIN organization_boards o ON o.board_id = b.id WHERE b.id = ?`,
     // Seul espace, ou seul dont les tableaux portent des fichiers : il n’y a personne à qui garder une part.
@@ -159,8 +160,7 @@ export function createBoardAttachments(db, { requireBoard, requireWriteBoard, re
   function checkCapacity(boardId, extraFiles, extraBytes, time) {
     const usage = quota(boardId, time);
     if (usage.files + extraFiles > usage.maxFiles || usage.bytes + extraBytes > usage.maxBytes
-      || statement.receiptBoard.get(boardId).count + extraFiles > attachmentLimits.boardReceipts
-      || statement.receiptService.get().count + extraFiles > attachmentLimits.serviceReceipts) throw quotaExceeded();
+      || statement.receiptBoard.get(boardId).count + extraFiles > attachmentLimits.boardReceipts) throw quotaExceeded();
   }
 
   function requireStorage(boardId, extraBytes) {

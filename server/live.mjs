@@ -60,6 +60,7 @@ import { atomicLifecycleMessageLimit, atomicLifecycleOperations, atomicUpdateMes
 import { colorBatchInput, colorBatchType } from './text-background-batch.mjs';
 import { freePresenceColor } from './presence-colors.mjs';
 import { startAutomaticVersions } from './versions.mjs';
+import { pacedCleanup } from './paced-cleanup.mjs';
 
 const presenceInterval = 100;
 const cursorChatBusyInterval = 1000;
@@ -3151,12 +3152,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   const operationTimer = setInterval(() => {
     for (const room of rooms.values()) flushOperations(room);
   }, operationInterval);
-  const recoveryTimer = setInterval(() => {
-    if (versionOptions?.maintenanceAllowed?.() === false || versionOptions?.tends?.() === false) return;
-    try { store.pruneDeletedObjects(); } catch (error) {
-      console.error('Canevif deleted-object recovery cleanup:', errorName(error));
-    }
-  }, 5000).unref();
+  const expiredCopies = pacedCleanup(store.pruneDeletedObjects, { parts: 18,
+    allowed: () => versionOptions?.maintenanceAllowed?.() !== false && versionOptions?.tends?.() !== false,
+    report: error => console.error('Canevif deleted-object recovery cleanup:', errorName(error)) });
+  const recoveryTimer = setInterval(expiredCopies.run, 5000).unref();
   // Une commande d’exploitation ferme des sessions sans passer par ce processus : une seule lecture pour toutes, donc souvent.
   const sessionTimer = setInterval(() => {
     if (!sessions.size) return;
@@ -3612,6 +3611,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       clearInterval(timer);
       clearInterval(operationTimer);
       clearInterval(recoveryTimer);
+      expiredCopies.stop();
       clearInterval(heartbeat);
       clearInterval(sessionTimer);
       clearInterval(callTimer);

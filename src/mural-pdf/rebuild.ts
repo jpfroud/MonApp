@@ -13,6 +13,7 @@ export type Leftover = { ops: number[]; box: Box; /** Rang de la dernière marqu
 export type RebuiltObject = BoardObject & { op: number };
 export type Rebuilt = { objects: RebuiltObject[]; formats: { objectId: string; format: BoardLabelTextFormat }[]; leftovers: Leftover[]; counts: Counts;
   /** Textes libres dont chaque ligne est entière : rien ne doit y passer à la ligne. */ unwrapped: string[];
+  /** Parmi eux, ceux que le PDF écrit dans une boîte à eux : ils n’en sortent pas. */ bounded: string[];
   /** Distance du haut de chaque texte libre droit à sa première ligne d’écriture. */ baselines: [id: string, down: number][] };
 export type Counts = { sticky: number; shape: number; text: number; line: number; area: number; picture: number; frozen: number; shadow: number; unseen: number; simplified: number; cutText: number;
   /** Textes où une lettre illisible manque. */ illegible: number; /** Textes de la couleur de leur fond. */ faint: number; /** Textes écrits plus petit pour tenir dans leur forme. */ smaller: number; /** Notes et tampons ajoutés au PDF, non repris. */ notes: number };
@@ -525,7 +526,7 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, links = [
   for (const { used, mark, points, op } of heads) if (!used) { if (mark.fill) kept.push(mark); else lines.push({ mark, points, curved: false, start: false, end: false, op }); }
 
   // 8. Objets.
-  const objects: RebuiltObject[] = [], formats: Rebuilt['formats'] = [], unwrapped: string[] = [], baselines: Rebuilt['baselines'] = [];
+  const objects: RebuiltObject[] = [], formats: Rebuilt['formats'] = [], unwrapped: string[] = [], bounded: string[] = [], baselines: Rebuilt['baselines'] = [];
   const faded = (color: string, value: number) => value < 0.99 ? color + Math.round(value * 255).toString(16).padStart(2, '0') : color;
   const link = (box: Box) => links.length ? addresses.at(...middle(box)).sort((a, b) => a.op - b.op)[0]?.url : undefined;
   const opacity = (value: number) => value < 0.99 ? { opacity: Math.round(value * 100) / 100 } : {};
@@ -646,7 +647,7 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, links = [
     const objectId = id(), top = known[0].v - size * 1.05;
     baselines.push([objectId, known[0].v - top]);
     objects.push({ id: objectId, op: most(known.map(({ op }) => op)), ...opacity(known[0].alpha), type: 'text', x: frame.x0, y: top, w: width, h: known.at(-1)!.v - top + size * 0.45, ...wholeLink(written), ...wording(objectId, written), textAlign });
-    if (written.text.split('\n').filter(Boolean).length === known.length) unwrapped.push(objectId);
+    if (written.text.split('\n').filter(Boolean).length === known.length) { unwrapped.push(objectId); bounded.push(objectId); }
     counts.text += 1;
   }
   for (const block of joinBlocks(free.sort((a, b) => a.op - b.op))) {
@@ -732,7 +733,7 @@ export function rebuild(page: PageMarks, { id, isShadow = () => false, links = [
       if (own) root.set(own.id, { id: above.id, depth: above.depth + 1 });
     } else if (own) root.set(own.id, { id: own.id, depth: 0 });
   }
-  return { objects, formats, leftovers, counts, unwrapped, baselines };
+  return { objects, formats, leftovers, counts, unwrapped, bounded, baselines };
 }
 
 /** Restes à rendre en images : une seule par dessin, et jamais plus que la limite. */

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { automaticVersionLimits } from '../../server/versions.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const hour = 60 * 60 * 1000;
@@ -346,4 +347,32 @@ test('per-board bytes and installation count have independent bounds and failed 
   assert.equal((await list(other)).length, 1);
   assert.equal((await list(third)).length, 1);
   assert.equal(sql.prepare('SELECT COUNT(*) AS count FROM board_auto_versions').get().count, limits.totalCount);
+});
+
+test('une équipe très active ne prive pas un autre tableau de sa dernière version', { timeout: 15_000 }, async (t) => {
+  const limits = { perBoardCount: 10, perBoardBytes: 10_000, totalCount: 3, totalBytes: 10_000 };
+  const { create, open, list, advance, tick } = await versionFixture(t, { persistent: true, limits });
+  const calm = await create('Tableau calme');
+  await commit(await open(calm), { kind: 'create', object: newNote('Seule trace') });
+  advance(hour);
+  await tick();
+  const kept = await list(calm);
+  assert.equal(kept.length, 1);
+  const busy = await create('Tableau très actif');
+  const writer = await open(busy);
+  const object = newNote('Travail');
+  await commit(writer, { kind: 'create', object });
+  for (let x = 10; x <= 50; x += 10) {
+    advance(hour);
+    await tick();
+    await commit(writer, { kind: 'update', objectId: object.id, patch: { x } });
+  }
+  assert.deepEqual(await list(calm), kept);
+  assert.equal((await list(busy)).length, 2, 'le tableau actif remplace ses propres versions');
+});
+
+test('la place des versions se règle, et un réglage faux se dit', () => {
+  assert.equal(automaticVersionLimits({}).totalBytes, 2048 * 1024 * 1024);
+  assert.equal(automaticVersionLimits({ CANEVIF_VERSIONS_MAX_MIB: '512' }).totalBytes, 512 * 1024 * 1024);
+  for (const wrong of ['12', '1e9', '-600', 'beaucoup']) assert.throws(() => automaticVersionLimits({ CANEVIF_VERSIONS_MAX_MIB: wrong }), /CANEVIF_VERSIONS_MAX_MIB/u);
 });

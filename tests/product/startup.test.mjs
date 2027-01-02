@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { readdir, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { ignoredSwitches } from '../../server/startup.mjs';
+import { knownSettings, unknownSettings } from '../../server/known-settings.mjs';
 import { temporaryDatabase } from './support.mjs';
 
 const entry = fileURLToPath(new URL('../../server/index.mjs', import.meta.url));
@@ -50,4 +52,19 @@ test('a switch that is neither 0 nor 1 is announced, and its value is not repeat
   assert.match(out, /^Canevif · http:/mu);
   assert.match(err, /CANEVIF_VISITOR_LINKS is not understood/u);
   assert.doesNotMatch(err, /valeur-saisie/u);
+});
+
+test('un réglage mal écrit se dit, avec le nom voulu et jamais sa valeur', () => {
+  assert.deepEqual(unknownSettings({ CANEVIF_VISITOR_LINK: 'valeur-privée', CANEVIF_COULEUR: '1', CANEVIF_DB: 'x', CANEVIF_AI_LABEL: 'x', AUTRE: '1', CANEVIF_VIDE: '',
+    CANEVIF_SERVICE_HOST: '10.0.0.1', CANEVIF_PORT: 'tcp://10.0.0.1:4173', CANEVIF_PORT_4173_TCP_ADDR: '10.0.0.1' }), [
+    'Canevif: CANEVIF_VISITOR_LINK is not a setting of this version and has no effect. Did you mean CANEVIF_VISITOR_LINKS?',
+    'Canevif: CANEVIF_COULEUR is not a setting of this version and has no effect.']);
+});
+
+test('la liste des réglages est celle que lit le code', async () => {
+  const folder = new URL('../../server/', import.meta.url);
+  const files = (await readdir(folder, { recursive: true })).filter(file => file.endsWith('.mjs') && file !== 'known-settings.mjs').map(file => new URL(file, folder));
+  files.push(...['container-healthcheck', 'container-storage'].map(name => new URL(`../../scripts/${name}.mjs`, import.meta.url)));
+  const read = new Set((await Promise.all(files.map(file => readFile(file, 'utf8')))).join('\n').match(/\bCANEVIF_[A-Z0-9_]*[A-Z0-9]\b/gu));
+  assert.deepEqual([...read].filter(name => !name.startsWith('CANEVIF_AI')).toSorted(), knownSettings.toSorted());
 });
