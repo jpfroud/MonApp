@@ -1,30 +1,4 @@
 {
-  "Une feuille masquée dans Excel n’est pas proposée. | {count} feuilles masquées dans Excel ne sont pas proposées.": {
-    "one": "One sheet hidden in Excel isn’t offered.",
-    "other": "{count} sheets hidden in Excel aren’t offered."
-  },
-  "Une ligne masquée dans Excel n’est pas importée. | {count} lignes masquées dans Excel ne sont pas importées.": {
-    "one": "One row hidden in Excel isn’t imported.",
-    "other": "{count} rows hidden in Excel aren’t imported."
-  },
-  "Une colonne masquée dans Excel n’est pas importée. | {count} colonnes masquées dans Excel ne sont pas importées.": {
-    "one": "One column hidden in Excel isn’t imported.",
-    "other": "{count} columns hidden in Excel aren’t imported."
-  },
-  "{count} graphique n’est pas repris. Pour l’avoir sur le tableau, collez-le en image depuis PowerPoint. | {count} graphiques ne sont pas repris. Pour les avoir sur le tableau, collez-les en image depuis PowerPoint.": {
-    "one": "{count} chart isn’t imported. To have it on the board, paste it as an image from PowerPoint.",
-    "other": "{count} charts aren’t imported. To have them on the board, paste them as images from PowerPoint."
-  },
-  "{count} diapositive masquée dans PowerPoint n’est pas importée. | {count} diapositives masquées dans PowerPoint ne sont pas importées.": {
-    "one": "{count} slide hidden in PowerPoint isn’t imported.",
-    "other": "{count} slides hidden in PowerPoint aren’t imported."
-  },
-  "{count} objet masqué dans PowerPoint n’est pas importé. | {count} objets masqués dans PowerPoint ne sont pas importés.": {
-    "one": "{count} item hidden in PowerPoint isn’t imported.",
-    "other": "{count} items hidden in PowerPoint aren’t imported."
-  },
-  "Tout le contenu de cette feuille est masqué. Affichez ses lignes et ses colonnes dans Excel, puis recommencez.": "Everything in this sheet is hidden. Unhide its rows and columns in Excel, then try again.",
-  "Toutes les diapositives de cette présentation sont masquées. Affichez-les dans PowerPoint, puis recommencez.": "All the slides in this presentation are hidden. Unhide them in PowerPoint, then try again.",
   "1 branche | {count} branches": {
     "one": "1 branch",
     "other": "{count} branches"
@@ -168,7 +142,6 @@
   "Ce collage pèse {kilobytes} Ko. Canevif en accepte 256 à la fois : collez-le en plusieurs parties.": "This paste is {kilobytes} KB. Canevif accepts 256 at a time: paste it in several parts.",
   "Ce dessin SVG dépasse 2 Mo. Enregistrez-le en PNG pour l’ajouter.": "This SVG drawing is over 2 MB. Save it as PNG to add it.",
   "Ce dessin SVG est illisible.": "This SVG drawing can’t be read.",
-  "Cette image est illisible. Le fichier est peut-être abîmé ou incomplet.": "This image can’t be read. The file may be damaged or incomplete.",
   "Ce dessin SVG est trop complexe. Enregistrez-le en PNG pour l’ajouter.": "This SVG drawing is too complex. Save it as PNG to add it.",
   "Ce dessin Visio contient des calques en double.": "This Visio drawing has duplicate layers.",
   "Ce dessin Visio ne contient aucune page de premier plan.": "This Visio drawing has no foreground page.",
@@ -184,6 +157,7 @@
   "Ce fichier est vide.": "This file is empty.",
   "Ce fichier ne contient pas de document PDF.": "This file isn’t a PDF document.",
   "Ce navigateur ne lit pas les photos HEIC. Enregistrez la photo en JPEG, puis ajoutez-la.": "This browser can’t read HEIC photos. Save the photo as JPEG, then add it.",
+  "Ce navigateur ne peut pas dessiner les pages du document.": "This browser can’t draw the pages of the document.",
   "Ce navigateur ne peut pas lire ce son.": "This browser can’t play this sound.",
   "Ce navigateur ne peut pas lire cette vidéo.": "This browser can’t play this video.",
   "Ce navigateur ne sait pas choisir un dossier. Utilisez un ordinateur.": "This browser can’t choose a folder. Use a computer.",
@@ -207,6 +181,9 @@
   "Cette forme de carte mentale est inconnue ou incomplète.": "This mind map shape is unknown or incomplete.",
   "Cette forme de nœud Mermaid est indisponible dans cet import.": "This Mermaid node shape is unavailable in this import.",
   "Cette image animée est trop lourde pour bouger sur le tableau : seule sa première image est ajoutée.": "This animated image is too large to play on the board: only its first frame is added.",
+  "Cette image est illisible. Le fichier est peut-être abîmé ou incomplet.": "This image can’t be read. The file may be damaged or incomplete.",
+  "Cette image n’est qu’un lien vers un autre site. Enregistrez-la sur votre appareil, puis ajoutez le fichier.": "This image is only a link to another site. Save it to your device, then add the file.",
+  "Cette image vient d’être verrouillée : elle n’a pas été remplacée.": "This image has just been locked, so it wasn’t replaced.",
   "Cette instruction Mermaid est indisponible dans cet import.": "This Mermaid instruction is unavailable in this import.",
   "Cette page n’a pas pu être affichée.": "This page couldn’t be displayed.",
   "Cette relecture partagée n’est plus accessible.": "This shared replay is no longer available.",
@@ -255,6 +232,7 @@
   "Confirmer le retrait du lien": "Confirm link removal",
   "Confirmer le rétablissement": "Confirm restore",
   "Confirmer le rétablissement du texte": "Confirm text restore",
+  "Connecteur {number}": "Connector {number}",
   "Conserver mon texte pour la nouvelle version": "Keep my text for the new version",
   "Consultation du diagramme": "Diagram view",
   "Contenu CSV": "CSV content",
@@ -337,6 +315,7 @@
   "Gardez au plus {relationsPerPair} relations entre les mêmes classes.": "Keep up to {relationsPerPair} relationships between the same classes.",
   "Gardez au plus {relationsPerPair} relations entre les mêmes entités.": "Keep up to {relationsPerPair} relationships between the same entities.",
   "Grille enregistrée": "Saved table",
+  "Groupe {number}": "Group {number}",
   "Guillemets mal placés dans le texte": "Misplaced quotation marks in the text",
   "Haute": "High",
   "Héritage": "Inheritance",
@@ -492,6 +471,7 @@
   "Le fichier Draw.io n’a pas pu être lu.": "The Draw.io file couldn’t be read.",
   "Le fichier Mermaid dépasse 64 Kio.": "The Mermaid file is over 64 KB.",
   "Le fichier contient une macro ou un objet incorporé actif.": "The file has a macro or an active embedded object.",
+  "Le fichier de ce tableau est abîmé ou incomplet. Relancez l’outil d’extraction pour le reprendre.": "This board’s file is damaged or incomplete. Run the extraction tool again to retrieve it.",
   "Le fichier est envoyé, mais le tableau n’est pas modifiable pour l’instant.": "The file is uploaded, but the board can’t be edited right now.",
   "Le fichier est indisponible.": "The file is unavailable.",
   "Le fichier n’a pas pu être lu.": "The file couldn’t be read.",
@@ -568,6 +548,7 @@
   "Les déclarations XML actives et les sections CDATA sont refusées.": "Active XML declarations and CDATA sections are refused.",
   "Les déclarations XML actives ne sont pas prises en charge.": "Active XML declarations aren’t supported.",
   "Les fichiers et les vidéos reviennent sans leur contenu.": "Files and videos come back without their content.",
+  "Les fichiers joints et les vidéos ne sont pas gardés dans une version : leur place reste, vide.": "Attached files and videos aren’t kept in a version: their place stays, empty.",
   "Les formes et les liens sélectionnés, ou une branche de carte mentale complète. Places et couleurs sont recalculées à l’import.": "The selected shapes and links, or a whole mind map branch. Positions and colors are worked out again on import.",
   "Les formes et libellés masqués Draw.io ne sont pas pris en charge.": "Hidden Draw.io shapes and labels aren’t supported.",
   "Les formes simples et les liens droits ou coudés sélectionnés, modifiables.": "The selected simple shapes and straight or elbow links, editable.",
@@ -594,8 +575,6 @@
   "Les tableaux reviennent avec leur texte, sans types de colonnes ni mise en forme des cellules.": "Tables come back with their text, without column types or cell formatting.",
   "Les textes, une ligne par objet, pour un tableur.": "The text, one row per object, for a spreadsheet.",
   "Les éléments compatibles du tableau et leurs prochaines modifications seront visibles en lecture seule sur le site choisi. Les étapes masquées du plan le restent.": "The board’s supported items and their upcoming changes will be visible, read only, on the site you choose. Hidden outline steps stay hidden.",
-  "Vous pouvez révéler les étapes masquées : ce fichier contiendra leur contenu.": "You can reveal hidden steps, so this file will include their content.",
-  "Une étape masquée sort sous un rideau, sans son contenu.": "A hidden step is exported as a placeholder, without its content.",
   "Libération du lot…": "Releasing the batch…",
   "Lien": "Link",
   "Lien de relecture": "Replay link",
@@ -624,6 +603,7 @@
   "L’espace de travail ne permet pas aux invités d’ouvrir ce type de fichier. Demandez-le à un membre.": "The workspace doesn’t let guests open this type of file. Ask a member for it.",
   "L’export PowerPoint dépasse {mebibytes} Mio.": "The PowerPoint export is over {mebibytes} MB.",
   "L’export SVG dépasse 32 Mio. Réduisez le contenu du tableau.": "The SVG export is over 32 MB. Use less content on the board.",
+  "L’extraction des pages s’est arrêtée : la connexion ou vos droits ont changé. Recommencez quand le tableau est « En direct ».": "Page extraction stopped because the connection or your permissions changed. Try again when the board is “Live”.",
   "L’image a changé. Rouvrez le recadrage.": "The image has changed. Reopen the crop.",
   "L’image de la page {number} dépasse la taille disponible.": "The image of page {number} is over the size available.",
   "L’image dépasse la taille disponible pour le tableau.": "The image is over the size available for the board.",
@@ -792,12 +772,15 @@
   "Tableaux impossibles à reprendre": "Boards that can’t be brought over",
   "Taille": "Size",
   "Taille réelle": "Actual size",
+  "Terminez le mode privé pour récupérer des objets.": "End private mode to recover objects.",
   "Texte OpenDocument": "OpenDocument text",
   "Texte du post-it rétabli.": "The sticky note’s text was restored.",
   "Texte trop long pour un tableau": "Text too long for a table",
   "Titres, intertitres et paragraphes. 2 Mio maximum.": "Headings, subheadings and paragraphs. 2 MB maximum.",
   "Tout choisir": "Select all",
+  "Tout le contenu de cette feuille est masqué. Affichez ses lignes et ses colonnes dans Excel, puis recommencez.": "Everything in this sheet is hidden. Unhide its rows and columns in Excel, then try again.",
   "Tout le contenu de cette version, y compris les zones omises du diaporama et les étapes masquées du plan, sera accessible sur le site choisi jusqu’au retrait ou à l’expiration.": "Everything in this version, including areas left out of the slideshow and hidden outline steps, will be available on the site you choose until you remove it or it expires.",
+  "Toutes les diapositives de cette présentation sont masquées. Affichez-les dans PowerPoint, puis recommencez.": "All the slides in this presentation are hidden. Unhide them in PowerPoint, then try again.",
   "Toutes les versions": "All versions",
   "Tracez un rectangle. Les flèches le déplacent ; avec Maj, elles changent sa taille.": "Draw a rectangle. The arrow keys move it; with Shift, they resize it.",
   "Traitement d’image indisponible.": "Image processing unavailable.",
@@ -886,6 +869,10 @@
   "Une cellule contient du texte Excel illisible.": "A cell contains Excel text that can’t be read.",
   "Une chaîne partagée de la feuille Excel est introuvable.": "A shared string in the Excel sheet is missing.",
   "Une clé d’attribut ne peut être indiquée qu’une fois.": "An attribute key can only appear once.",
+  "Une colonne masquée dans Excel n’est pas importée. | {count} colonnes masquées dans Excel ne sont pas importées.": {
+    "one": "One column hidden in Excel isn’t imported.",
+    "other": "{count} columns hidden in Excel aren’t imported."
+  },
   "Une continuation de liste doit suivre un paragraphe.": "A list continuation must follow a paragraph.",
   "Une coordonnée cumulée Draw.io dépasse la limite.": "A combined Draw.io position is over the limit.",
   "Une coordonnée du tableau empêche l’export SVG.": "A position on the board prevents the SVG export.",
@@ -899,12 +886,12 @@
   "Une couleur doit être un code hexadécimal PowerPoint compatible.": "A color must be a hexadecimal code PowerPoint supports.",
   "Une date Excel est invalide.": "An Excel date isn’t valid.",
   "Une diapositive par zone, avec des textes, des formes, des images et des connecteurs que l’on peut retoucher.": "One slide per area, with text, shapes, images and connectors you can edit.",
-  "Connecteur {number}": "Connector {number}",
-  "Une ligne est incompatible avec PowerPoint.": "A line is incompatible with PowerPoint.",
-  "un objet vient de changer. Relancez l’export.": "an object has just changed. Start the export again.",
-  "une image n’a pas pu être lue.": "an image could not be read.",
   "Une enveloppe Draw.io avec un lien doit appartenir aux cellules d’une page.": "A Draw.io wrapper with a link must be one of a page’s cells.",
   "Une enveloppe Draw.io avec un lien doit contenir une seule forme feuille prise en charge.": "A Draw.io wrapper with a link must contain a single supported leaf shape.",
+  "Une feuille masquée dans Excel n’est pas proposée. | {count} feuilles masquées dans Excel ne sont pas proposées.": {
+    "one": "One sheet hidden in Excel isn’t offered.",
+    "other": "{count} sheets hidden in Excel aren’t offered."
+  },
   "Une forme Draw.io a des dimensions nulles ou négatives.": "A Draw.io shape has a zero or negative size.",
   "Une forme Draw.io ne définit pas toutes ses dimensions.": "A Draw.io shape doesn’t define all its dimensions.",
   "Une forme Draw.io n’est pas prise en charge. Utilisez des rectangles, ellipses, losanges ou textes simples.": "A Draw.io shape isn’t supported. Use rectangles, ellipses, diamonds or plain text.",
@@ -928,6 +915,11 @@
   "Une image {format} du dessin Visio dépasse la limite de dimensions ou de pixels.": "A {format} picture in the Visio drawing is over the size or pixel limit.",
   "Une image, à coller dans un message ou un document.": "A picture to paste into a message or a document.",
   "Une liaison Mermaid référence un nœud absent.": "A Mermaid link points to a missing node.",
+  "Une ligne est incompatible avec PowerPoint.": "A line is incompatible with PowerPoint.",
+  "Une ligne masquée dans Excel n’est pas importée. | {count} lignes masquées dans Excel ne sont pas importées.": {
+    "one": "One row hidden in Excel isn’t imported.",
+    "other": "{count} rows hidden in Excel aren’t imported."
+  },
   "Une marge de texte sort de la plage PowerPoint.": "A text margin is outside what PowerPoint allows.",
   "Une note commune attend deux participants distincts après over.": "A shared note needs two different participants after over.",
   "Une page Draw.io accepte au plus 199 objets.": "A Draw.io page can have up to 199 objects.",
@@ -963,6 +955,7 @@
   "Une zone de la version et ses descendants rattachés.": "One area of the version and everything attached to it.",
   "Une zone de texte vide ne peut pas être reprise à l’import.": "An empty text area can’t be brought back on import.",
   "Une épaisseur de trait est invalide.": "A line thickness isn’t valid.",
+  "Une étape masquée sort sous un rideau, sans son contenu.": "A hidden step is exported as a placeholder, without its content.",
   "Utilisez <code>PersonID,SupervisorID,Name,Title</code> ou <code>Identifiant;Responsable;Nom;Fonction</code> comme en-têtes. La fonction est facultative. Laissez le responsable vide pour chaque personne au sommet de l’organigramme. Le CSV accepte jusqu’à 100 personnes.": "Use <code>PersonID,SupervisorID,Name,Title</code> or <code>Identifiant;Responsable;Nom;Fonction</code> as headers. The title is optional. Leave the supervisor empty for each person at the top of the org chart. The CSV can have up to 100 people.",
   "Utilisez <code>flowchart</code> ou <code>graph</code> avec des formes et des liens simples (200 nœuds, 300 liens), <code>sequenceDiagram</code> avec des participants, messages et notes (16 participants, 60 événements), <code>stateDiagram-v2</code> avec des états simples (200 formes, 300 transitions, 8 par paire ou par boucle), <code>erDiagram</code> avec des attributs et deux cardinalités symboliques par relation (80 entités, 140 relations), <code>classDiagram</code> avec des membres et des relations UML simples (80 classes, 140 relations), ou <code>mindmap</code> avec une racine et des branches indentées par espaces (200 nœuds).": "Use <code>flowchart</code> or <code>graph</code> with simple shapes and links (200 nodes, 300 links), <code>sequenceDiagram</code> with participants, messages and notes (16 participants, 60 events), <code>stateDiagram-v2</code> with simple states (200 shapes, 300 transitions, 8 per pair or loop), <code>erDiagram</code> with attributes and two symbolic cardinalities per relationship (80 entities, 140 relationships), <code>classDiagram</code> with members and simple UML relationships (80 classes, 140 relationships), or <code>mindmap</code> with one root and branches indented with spaces (200 nodes).",
   "Utilisez des connecteurs hiérarchiques sans libellé, en trait continu et orientés du responsable vers la personne.": "Use solid hierarchy connectors without a label, going from the supervisor to the person.",
@@ -996,6 +989,7 @@
   "Vos tableaux arrivent dans vos tableaux personnels. Vous seul les voyez jusqu’à ce que vous les partagiez.": "Your boards arrive in your personal boards. Only you can see them until you share them.",
   "Vous pouvez ajouter jusqu’à 200 éléments modifiables à ce tableau.": "You can add up to 200 editable items to this board.",
   "Vous pouvez aussi le déposer ici. {byteSize} maximum par fichier.": "You can also drop it here. {byteSize} maximum per file.",
+  "Vous pouvez révéler les étapes masquées : ce fichier contiendra leur contenu.": "You can reveal hidden steps, so this file will include their content.",
   "Vérifiez les en-têtes et les guillemets du CSV. Utilisez les colonnes affichées dans le formulaire.": "Check the CSV’s headers and quotation marks. Use the columns shown in the form.",
   "Zone de défilement de l’aperçu": "Preview scroll area",
   "Zone de la version": "Area of the version",
@@ -1023,6 +1017,7 @@
   "sauvegardes-canevif.zip": "canevif-backups.zip",
   "son titre est trop long ou contient un caractère incompatible.": "its title is too long or has an unsupported character.",
   "un format de texte est incompatible.": "a text format isn’t supported.",
+  "un objet est à demi transparent.": "an object is partly transparent.",
   "un objet présente une géométrie invalide.": "an object’s geometry isn’t valid.",
   "un objet rattaché dépasse les limites de la zone.": "an attached object goes beyond the area.",
   "un objet rattaché est invisible.": "an attached object is invisible.",
@@ -1031,20 +1026,36 @@
     "one": "1 object stays out of the file.",
     "other": "{count} objects stay out of the file."
   },
+  "un objet vient de changer. Relancez l’export.": "an object has just changed. Start the export again.",
   "un style de texte n’est pas pris en charge.": "a text style isn’t supported.",
   "un texte est trop long ou contient un caractère incompatible.": "a text is too long or has an unsupported character.",
   "une couleur ou une transparence n’est pas prise en charge.": "a color or a transparency isn’t supported.",
-  "Groupe {number}": "Group {number}",
-  "un objet est à demi transparent.": "an object is partly transparent.",
+  "une image n’a pas pu être lue.": "an image could not be read.",
   "une sous-zone est rattachée à cette zone.": "a sub-area is attached to this area.",
   "une épaisseur de contour est invalide.": "an outline thickness isn’t valid.",
   "{boards}, dont {count} que personne n’a encore modifié | {boards}, dont {count} que personne n’a encore modifiés": {
     "one": "{boards}, {count} not edited by anyone yet",
     "other": "{boards}, {count} not edited by anyone yet"
   },
+  "{count} diapositive masquée dans PowerPoint n’est pas importée. | {count} diapositives masquées dans PowerPoint ne sont pas importées.": {
+    "one": "{count} slide hidden in PowerPoint isn’t imported.",
+    "other": "{count} slides hidden in PowerPoint aren’t imported."
+  },
   "{count} déjà présent | {count} déjà présents": {
     "one": "{count} already here",
     "other": "{count} already here"
+  },
+  "{count} graphique n’est pas repris. Pour l’avoir sur le tableau, collez-le en image depuis PowerPoint. | {count} graphiques ne sont pas repris. Pour les avoir sur le tableau, collez-les en image depuis PowerPoint.": {
+    "one": "{count} chart isn’t imported. To have it on the board, paste it as an image from PowerPoint.",
+    "other": "{count} charts aren’t imported. To have them on the board, paste them as images from PowerPoint."
+  },
+  "{count} note | {count} notes": {
+    "one": "{count} note",
+    "other": "{count} notes"
+  },
+  "{count} objet masqué dans PowerPoint n’est pas importé. | {count} objets masqués dans PowerPoint ne sont pas importés.": {
+    "one": "{count} item hidden in PowerPoint isn’t imported.",
+    "other": "{count} items hidden in PowerPoint aren’t imported."
   },
   "{count} personne a accès à ce salon et verra ces tableaux. | {count} personnes ont accès à ce salon et verront ces tableaux.": {
     "one": "{count} person has access to this room and will see these boards.",
@@ -1129,15 +1140,5 @@
   "Événement de début": "Start event",
   "Événement de fin": "End event",
   "Événement intermédiaire": "Intermediate event",
-  "Événement temporisé": "Timer event",
-  "{count} note | {count} notes": {
-    "one": "{count} note",
-    "other": "{count} notes"
-  },
-  "Cette image n’est qu’un lien vers un autre site. Enregistrez-la sur votre appareil, puis ajoutez le fichier.": "This image is only a link to another site. Save it to your device, then add the file.",
-  "Cette image vient d’être verrouillée : elle n’a pas été remplacée.": "This image has just been locked, so it wasn’t replaced.",
-  "L’extraction des pages s’est arrêtée : la connexion ou vos droits ont changé. Recommencez quand le tableau est « En direct ».": "Page extraction stopped because the connection or your permissions changed. Try again when the board is “Live”.",
-  "Terminez le mode privé pour récupérer des objets.": "End private mode to recover objects.",
-  "Les fichiers joints et les vidéos ne sont pas gardés dans une version : leur place reste, vide.": "Attached files and videos aren’t kept in a version: their place stays, empty.",
-  "Le fichier de ce tableau est abîmé ou incomplet. Relancez l’outil d’extraction pour le reprendre.": "This board’s file is damaged or incomplete. Run the extraction tool again to retrieve it."
+  "Événement temporisé": "Timer event"
 }
