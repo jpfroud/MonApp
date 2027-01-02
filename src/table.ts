@@ -62,6 +62,9 @@ function literalNumber(value: string): NumericCell | null {
   return { sign, integer, fraction };
 }
 
+/** Valeur d’une telle écriture : « 1,200 » y vaut autant que dans une somme. */
+const decimalCell = (value: string) => literalNumber(value) && numericCell(value);
+
 function compareDigits(left: string, right: string): number {
   if (left === right) return 0;
   return left < right ? -1 : 1;
@@ -99,9 +102,9 @@ function tableFilterTest({ column, kind, operator, value }: TableFilterRule): (r
     const date = row[column]?.trim() ?? '';
     return isCalendarDate(date) && matchesOrder(compareDigits(date, expected));
   };
-  const threshold = numericCell(expected)!;
+  const threshold = decimalCell(expected)!;
   return row => {
-    const number = numericCell(row[column] ?? '');
+    const number = decimalCell(row[column] ?? '');
     return number !== null && matchesOrder(compareNumericCells(number, threshold));
   };
 }

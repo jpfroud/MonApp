@@ -3,7 +3,9 @@
  * « ß », le « ı » turc, et les lettres que les claviers arabe et persan ne partagent pas.
  */
 const sameLetters = { œ: 'oe', æ: 'ae', đ: 'd', ð: 'd', ł: 'l', ø: 'o', ß: 'ss', ς: 'σ', ı: 'i', ħ: 'h', þ: 'th',
-  ك: 'ک', ي: 'ی', ى: 'ی', ة: 'ه', ٱ: 'ا', '\u2018': '\'', '\u2019': '\'', '\u02bc': '\'', '\u02b9': '\'', '\uff07': '\'' };
+  ك: 'ک', ي: 'ی', ى: 'ی', ة: 'ه', ٱ: 'ا',
+  // hors traduction : apostrophes à confondre
+  '\u2018': '\'', '\u2019': '\'', '\u02bc': '\'', '\u02b9': '\'', '\uff07': '\'' };
 const otherLetters = new RegExp(`[${Object.keys(sameLetters).join('')}]`, 'gu');
 /**
  * Accents du latin, du grec et du cyrillique, voyelles facultatives de l’arabe et de l’hébreu, signes sans largeur. Les voyelles du hindi, du
