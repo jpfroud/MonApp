@@ -44,5 +44,7 @@ for (const [label, file, part, first, from = 1] of [
 test('restaurer une archive vide ne commence même pas ; l’échange vient en dernier', () => {
   const text = block('docs/operations/postgresql.md', 'echo "Restored.');
   assert.deepEqual(paste(text, 0, '').calls, []);
+  // « rollout status » répond avant que les pods soient partis : leurs liaisons feraient échouer l’échange des noms.
+  assert.match(paste(text, 0).calls[1], /^wait --for=delete pod -l app[.]kubernetes[.]io\/name=canevif /u);
   assert.match(paste(text, 0).calls.at(-1), /--single-transaction -v avant=canevif_avant_\d{8}_\d{6} -f - postgres/u);
 });
