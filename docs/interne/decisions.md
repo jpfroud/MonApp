@@ -943,7 +943,7 @@ Owner’s request, 2 January 2027. Choices made autonomously by an agent. **To b
 
 | ID | Choice made | Set aside |
 |---|---|---|
-| A-153.1 | The home search index takes its new form text by text, as they are written; a search looks for both forms. After going back to an earlier version, a Chinese or Vietnamese text written meanwhile is found less well until it is edited | Reindexing everything at the first start, which would hold up a large installation, and again when going back |
+| A-153.1 | The home search index keeps each text as before, followed by its new form when that differs. Earlier versions, and the detection of sensitive content, search exactly as they did. A text indexed earlier gets its new form when it is next edited | Replacing the text by its new form, which would blind both; reindexing everything at the first start, which would hold up a large installation |
 | A-153.2 | A lone “1,200” is read as the person writes numbers: 1.2 in French, 1,200 in English. Two different signs, or the same one twice, leave no doubt and are read the same by everyone | One reading for all, wrong for half the world |
 | A-153.3 | The invisible text of a PDF uses a font without drawings, made by Canevif | Embedding a font for each script, several megabytes each |
 | A-153.4 | A CSV that is not in UTF-8 is read in the Windows encoding of the browser’s languages, if its letters really form words of that script | Asking the person for the encoding |

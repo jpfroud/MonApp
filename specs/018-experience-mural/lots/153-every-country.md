@@ -43,8 +43,13 @@ See [A-153.1 to A-153.5](../../../docs/interne/decisions.md).
 ## Left, and why
 
 - **Texts indexed by an earlier version** keep their former form until someone edits them: found as before, without the gains above. Reindexing everything would hold up the start of a large installation.
+- **Detection of sensitive content** searches as before: a phrase in Chinese, Japanese or Thai must be a whole run of signs, not a part of a sentence.
 - **Grouping notes by keyword** does not see words in Chinese, Japanese or Thai: page and server must cut words the same way, and browsers do not.
 - **Transcription** of a video is in French only, as its button says.
 - **Weeks start on Monday** in the card timeline, everywhere.
 - **Two people who write numbers differently** read a lone “1,200” differently, each in their own way.
 - **Not tried**: a real input method, a real Mac keyboard, real PowerPoint and Acrobat, a native reader of any of these scripts. Input methods are imitated by the events browsers send.
+
+## Review
+
+One independent review: one blocking point and five important ones, all fixed, each with its test. The blocking one: the detection of sensitive content reads the same index as the home search, and the first version of this batch blinded it to words such as “œuvre” or “Straße”. The index now keeps both forms. Four of the six minor points are fixed too; the two left are written above.

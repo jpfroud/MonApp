@@ -5,7 +5,8 @@ const words = new Intl.Segmenter('und', { granularity: 'word' });
 const softHyphen = '\u00ad';
 const hyphenated = /(?<=\p{L}{2}-)(?=\p{L}{2})/u;
 
-const ideographic = /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Bopomofo}\p{scx=Yi}\uff01-\uff9f]/u;
+// Unicode compte aussi « · » parmi les signes du chinois : « étudiant·e » n’en est pas.
+const ideographic = /(?![\u0000-\u2e7f])[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Bopomofo}\p{scx=Yi}\uff01-\uff9f]/u;
 /** Signes qui n’ouvrent jamais une ligne en chinois ou en japonais : ponctuation fermante, allongement, petits kana. */
 const neverFirst = /^[\p{Pe}\p{Pf}、。，．,.:;!?！？：；…‥・･·ー～〜％%‰℃°々〻ゝゞヽヾぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶ。、ｧ-ｰﾞﾟ]/u;
 /** Signes qui n’en finissent jamais une : ponctuation ouvrante, monnaie. */

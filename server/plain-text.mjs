@@ -31,14 +31,27 @@ const regional = [
 /** Une langue par alphabet : de quoi reconnaître un texte sans savoir qui l’a écrit. */
 export const everyScript = ['ja', 'zh', 'zh-TW', 'ko', 'ru', 'el', 'he', 'ar', 'th'];
 
-function writtenIn(bytes, encoding, script) {
-  let text;
-  try { text = new TextDecoder(encoding, { fatal: true }).decode(bytes); } catch { return undefined; }
-  if (!script) return text;
-  const count = pattern => [...text.matchAll(new RegExp(pattern, 'gu'))].reduce((total, [found]) => total + found.length, 0);
-  const foreign = count('[^\\u0000-\\u007f]'), words = count(`[${script}]{2,}`);
+/** De quoi reconnaître une écriture sans lire deux fois un long fichier. */
+const sampleBytes = 32 * 1024;
+function showsScript(bytes, encoding, script) {
+  const start = bytes.findIndex(byte => byte >= 0x80);
+  if (start < 0) return false;
+  const letter = new RegExp(`[${script}]`, 'u'), ideographs = script.includes('scx');
+  let foreign = 0, words = 0, run = 0;
+  const close = () => { if (run >= (ideographs ? 2 : 3)) words += run; run = 0; };
+  for (const sign of new TextDecoder(encoding).decode(bytes.subarray(start, start + sampleBytes))) {
+    if (sign > '\u007f') foreign += 1;
+    if (letter.test(sign)) run += 1;
+    else close();
+  }
+  close();
   // Quelques octets d’UTF-8 abîmé se lisent aussi en thaï : il en faut davantage pour y croire.
-  return words * 2 >= foreign && words >= (brokenUtf8(bytes) ? 6 : 2) ? text : undefined;
+  return words * 2 >= foreign && words >= (brokenUtf8(bytes.subarray(start, start + sampleBytes)) ? 6 : 2);
+}
+
+function writtenIn(bytes, encoding, script) {
+  if (script && !showsScript(bytes, encoding, script)) return undefined;
+  try { return new TextDecoder(encoding, { fatal: true }).decode(bytes); } catch { return undefined; }
 }
 
 function decoded(bytes, languages) {
@@ -53,7 +66,8 @@ function decoded(bytes, languages) {
     if (text) return text;
   }
   if (brokenUtf8(bytes)) return undefined;
-  const near = places.find(([, , script]) => !script), local = near && writtenIn(bytes, near[1]);
+  // Français avant polonais : c’est Windows en français qui a écrit, et « è » y vaut « è ».
+  const first = languages[0] && regional.find(([tag]) => tag.test(languages[0])), local = first && !first[2] && writtenIn(bytes, first[1]);
   if (local) return local;
   const text = new TextDecoder('windows-1252').decode(bytes);
   return unassigned.test(text) ? undefined : text;

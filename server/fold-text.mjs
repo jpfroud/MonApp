@@ -2,7 +2,7 @@
  * Lettres que deux personnes tapent autrement pour le même mot, et que la décomposition d’Unicode laisse telles quelles : « đ », « ł », « ø »,
  * « ß », le « ı » turc, et les lettres que les claviers arabe et persan ne partagent pas.
  */
-const sameLetters = { œ: 'oe', æ: 'ae', đ: 'd', ð: 'd', ł: 'l', ø: 'o', ß: 'ss', ı: 'i', ħ: 'h', þ: 'th',
+const sameLetters = { œ: 'oe', æ: 'ae', đ: 'd', ð: 'd', ł: 'l', ø: 'o', ß: 'ss', ς: 'σ', ı: 'i', ħ: 'h', þ: 'th',
   ك: 'ک', ي: 'ی', ى: 'ی', ة: 'ه', ٱ: 'ا', '\u2018': '\'', '\u2019': '\'', '\u02bc': '\'', '\u02b9': '\'', '\uff07': '\'' };
 const otherLetters = new RegExp(`[${Object.keys(sameLetters).join('')}]`, 'gu');
 /**

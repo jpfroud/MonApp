@@ -17,7 +17,7 @@ test('Chinese and Japanese break between signs, never before a closing sign nor 
 });
 
 test('the other languages keep their words whole', () => {
-  for (const word of ['PowerPoint', '진행하겠습니다', 'अगले', 'الاجتماع', 'https://a-b.example/c', '👨‍👩‍👧‍👦']) assert.deepEqual(wordPieces(word), [word]);
+  for (const word of ['PowerPoint', 'étudiant·e·s', '진행하겠습니다', 'अगले', 'الاجتماع', 'https://a-b.example/c', '👨‍👩‍👧‍👦']) assert.deepEqual(wordPieces(word), [word]);
   assert.deepEqual(wordPieces('peut-être'), ['peut-', 'être']);
   assert.deepEqual(unspacedPieces('peut-être'), ['peut-être']);
 });

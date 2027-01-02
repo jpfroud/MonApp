@@ -23,6 +23,8 @@ const pointGroups = /^[+-]?[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?$/u;
  */
 export function withoutGroups(written: string) {
   if (commaGroups.test(written) && (writesDecimalPoint() || /[.]|,\d+,/u.test(written))) return written.replaceAll(',', '');
-  if (pointGroups.test(written) && /,|\.\d+\./u.test(written)) return written.replaceAll('.', '');
+  // 192.168.100.200 est une adresse.
+  const address = written.split('.').length === 4 && written.split('.').every(part => Number(part) <= 255);
+  if (pointGroups.test(written) && !address && /,|\.\d+\./u.test(written)) return written.replaceAll('.', '');
   return written;
 }

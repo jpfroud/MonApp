@@ -18,12 +18,25 @@ const objectIndexBatchRows = 512;
 /** Écritures sans espaces entre les mots : chaque signe s’y range comme un mot, et une recherche y devient une suite de signes. */
 const unspaced = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー\p{Script=Bopomofo}\p{Script=Yi}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 const unspacedSigns = new RegExp(unspaced.source, 'gu');
+/** PostgreSQL coupe un mot à chaque voyelle du hindi ou du thaï et perd le signe de « バ » : ces marques se rangent donc en lettres. */
+const marked = text => text.replace(/\p{M}/gu, mark => {
+  const letters = `m${mark.codePointAt(0).toString(16)}`;
+  return unspaced.test(mark) || /[\u3099\u309a]/u.test(mark) ? ` ${letters} ` : letters;
+});
+/** Forme commune d’un texte et d’une recherche : plié comme dans la page, chaque signe chinois, japonais ou thaï à part. */
+const indexed = text => marked(foldText(text).replace(unspacedSigns, sign => /\p{M}/u.test(sign) ? sign : ` ${sign} `)).trim();
+/** Sépare les deux formes : aucune suite de mots ne passe de l’une à l’autre. */
+const nextForm = '0canevif0';
 /**
- * Texte tel qu’il se range et se cherche : plié comme dans la page, chaque signe chinois, japonais ou thaï à part. Un texte rangé par une version
- * d’avant garde son ancienne forme jusqu’à sa prochaine modification ; `matchExpression` cherche donc les deux.
+ * Un texte se range tel quel, comme toujours : une version d’avant et la détection des contenus sensibles le cherchent ainsi. Sa forme commune le suit
+ * si elle en diffère. Un texte rangé par une version d’avant n’a que la première jusqu’à sa prochaine modification ; `matchExpression` cherche les deux.
  */
-const indexed = text => foldText(text).replace(unspacedSigns, sign => ` ${sign} `).trim();
-const normalizedDocumentText = value => value?.trim() ? indexed(value) : undefined;
+function normalizedDocumentText(value) {
+  const text = value?.trim().normalize('NFC');
+  if (!text) return text;
+  const words = form => form.replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim(), common = indexed(text);
+  return words(common) === words(fold(text)) ? text : `${text}\n${nextForm}\n${common}`;
+}
 
 export const librarySearchSchema = `
   CREATE TABLE IF NOT EXISTS library_search_state (
@@ -115,7 +128,8 @@ export function matchExpression(terms) {
   let choices = [[]];
   for (const term of terms) {
     const spellings = [...new Set([fold(term), indexed(term), joined(term)])];
-    const written = spellings.length > 1 && choices.length * spellings.length * terms.length <= writtenLimit ? spellings : [indexed(term)];
+    // Tel quel, un mot hindi ou thaï perdrait ses voyelles dans PostgreSQL, et en trouverait d’autres.
+    const written = /\p{M}/u.test(fold(term)) ? [indexed(term)] : spellings.length > 1 && choices.length * spellings.length * terms.length <= writtenLimit ? spellings : [term];
     choices = choices.flatMap(words => written.map(word => [...words, word]));
   }
   return choices.map(words => words.map((word, index) => {
@@ -126,11 +140,11 @@ export function matchExpression(terms) {
 
 function excerpt(text, terms) {
   const content = text.trim().replace(/\s+/gu, ' ');
-  const folded = terms.map(foldText);
+  const plain = text => foldText(text).normalize('NFC'), folded = terms.map(plain);
   const last = folded.at(-1);
   let offset = 0;
   for (const match of content.matchAll(termPattern)) {
-    const word = foldText(match[0]);
+    const word = plain(match[0]);
     const within = Math.max(-1, ...folded.filter(term => unspaced.test(term)).map(term => word.indexOf(term)));
     if (within >= 0 || folded.includes(word) || (acceptsPrefix(last) && word.startsWith(last))) {
       offset = Math.max(0, match.index + Math.max(0, within) - 44);

@@ -78,6 +78,7 @@ test('thousands are read as each country writes them, and a result as the person
   // Sans ambiguïté, quelle que soit la langue.
   assert.deepEqual(calculation('sum', ['1,234,567.5', '1.234.567,5', '12,34,567', '１２']), result('3703714'));
   assert.deepEqual(['$1,200.50', '-$45', '¥1,200.0', '1.200,50 €'].map(numberOf), [1200.5, -45, 1200, 1200.5]);
+  assert.equal(calculation('sum', ['192.168.100.200']), null);
   assert.deepEqual(calculation('sum', ['1,200', '0,125']), result('1,325'), 'in French, a comma is a decimal');
   installTexts({ language: 'en', locale: 'en-US', catalogues: [] });
   try {

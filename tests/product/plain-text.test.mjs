@@ -52,4 +52,9 @@ test('a CSV written by Excel in another country is read in the language of the p
     if (!['pl-PL', 'tr'].includes(language)) assert.equal(inspectAttachment(bytes, 'text/csv'), 'valid', language);
   }
   for (const language of ['ja', 'zh-CN', 'zh-TW', 'ko', 'ru', 'el', 'he', 'ar', 'th', 'de']) assert.equal(plainText(windows, [language]), sheet, language);
+  for (const other of ['pl', 'cs', 'vi', 'ru']) assert.equal(plainText(windows, ['fr-FR', 'en', other]), sheet, other);
+  assert.equal(plainText(Buffer.from('Créée;Idée', 'latin1'), ['ru']), 'Créée;Idée');
+  const filler = Buffer.alloc(8 * 1024 * 1024, 0xe9), start = performance.now();
+  inspectAttachment(filler, 'text/plain');
+  assert.ok(performance.now() - start < 3000);
 });

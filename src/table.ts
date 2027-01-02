@@ -99,9 +99,9 @@ function tableFilterTest({ column, kind, operator, value }: TableFilterRule): (r
     const date = row[column]?.trim() ?? '';
     return isCalendarDate(date) && matchesOrder(compareDigits(date, expected));
   };
-  const threshold = literalNumber(expected)!;
+  const threshold = numericCell(expected)!;
   return row => {
-    const number = literalNumber(row[column] ?? '');
+    const number = numericCell(row[column] ?? '');
     return number !== null && matchesOrder(compareNumericCells(number, threshold));
   };
 }
