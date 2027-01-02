@@ -83,6 +83,25 @@ export class PdfkitBoard {
   }
   words(x, y, w, h, lines, words) { return this.object(x, y, board => board.write('q').lettering(w, h, lines, { align: 'left', middle: false, border: 0, ...words }).write('Q')); }
   stroke(x, y, path, { color = '#333333', width: line = 3 } = {}) { return this.object(x, y, board => board.write(path, `${n(line)} w`, '[] 0 d', `/DeviceRGB CS ${rgb(color)} SCN`, '/Gt100 gs', 'S')); }
+  /** Une image de w × h, rognée par sa boîte comme le ferait un recadrage si `crop` en donne une. */
+  picture(x, y, w, h, { rotate = 0, crop, alpha = 1 } = {}) {
+    this.images = 1;
+    return this.object(x, y, board => {
+      board.write('q', `/Gs${Math.round(alpha * 100)} gs`);
+      if (crop) board.write(`${crop.map(n).join(' ')} re W n`);
+      board.write(`${n(w)} 0 0 ${n(-h)} 0 ${n(h)} cm`, '/I1 Do', 'Q');
+    }, { rotate });
+  }
+  /** Une flèche droite : son trait, puis sa pointe pleine, chacune dans son bloc. */
+  arrow(x0, y0, x1, y1, { color = '#333333', width: line = 3, head = 15, open = false } = {}) {
+    const long = Math.hypot(x1 - x0, y1 - y0), turn = Math.atan2(y1 - y0, x1 - x0) * 180 / Math.PI;
+    return this.object(x0, y0, board => {
+      board.write('q', `0 0 m ${n(x1 - x0)} ${n(y1 - y0)} l`, `${n(line)} w`, '[] 0 d', `/DeviceRGB CS ${rgb(color)} SCN`, '/Gt100 gs', 'S', 'Q');
+      board.object(x1 - x0, y1 - y0, tip => open ? tip.write(`${n(-head)} ${n(-head / 2)} m 0 0 l ${n(-head)} ${n(head / 2)} l`, `${n(line)} w`, `/DeviceRGB CS ${rgb(color)} SCN`, '/Gt100 gs', 'S')
+        : tip.write(`0 0 m ${n(-head)} ${n(-head / 2)} l ${n(-head)} ${n(head / 2)} l h`, `/DeviceRGB cs ${rgb(color)} scn`, '/Gs100 gs', 'f'), { rotate: turn });
+      if (!long) throw new Error('Flèche sans longueur');
+    });
+  }
   file() {
     const unicode = [...this.used].map(([id, letter]) => `<${hex4(id)}> <${[...Buffer.from(letter, 'utf16le').swap16()].map(byte => byte.toString(16).padStart(2, '0')).join('')}>`);
     const map = `/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Adobe-Identity-UCS def /CMapType 2 def 1 begincodespacerange <0000><ffff> endcodespacerange\n${unicode.length} beginbfchar\n${unicode.join('\n')}\nendbfchar endcmap CMapName currentdict /CMap defineresource pop end end`;
@@ -93,9 +112,11 @@ export class PdfkitBoard {
     const descriptor = name => `<< /Type /FontDescriptor /FontName /${name} /Flags 4 /FontBBox [-600 -300 2000 1100] /ItalicAngle 0 /Ascent 1069 /Descent -293 /CapHeight 714 /StemV 80 /FontFile2 5 0 R >>`;
     const states = Array.from({ length: 101 }, (_, index) => `/Gs${index} << /ca ${index / 100} >> /Gt${index} << /CA ${index / 100} >>`).join(' ');
     const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Count 1 /Kids [3 0 R] >>',
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${n(this.w)} ${n(this.h)}] /Contents 4 0 R /Resources << /ExtGState << ${states} >> /Font << /F1 7 0 R /F2 8 0 R >> >> >>`,
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${n(this.w)} ${n(this.h)}] /Contents 4 0 R /Resources << /ExtGState << ${states} >> /Font << /F1 7 0 R /F2 8 0 R >>${this.images ? ' /XObject << /I1 14 0 R >>' : ''} >> >>`,
       stream(Buffer.from(this.ink.join('\n'))), stream(bytes), stream(Buffer.from(map)), face('ABCDEF+NotoSans-Regular', 9), face('ABCDEF+NotoSans-Bold', 10), inner('ABCDEF+NotoSans-Regular', 11), inner('ABCDEF+NotoSans-Bold', 12),
-      descriptor('ABCDEF+NotoSans-Regular'), descriptor('ABCDEF+NotoSans-Bold'), '<< /Producer (PDFKit) /Creator (PDFKit) >>'];
+      descriptor('ABCDEF+NotoSans-Regular'), descriptor('ABCDEF+NotoSans-Bold'), '<< /Producer (PDFKit) /Creator (PDFKit) >>',
+      // Un damier de quatre couleurs : chaque coin se reconnaît, même tourné.
+      ...this.images ? [Buffer.concat([Buffer.from('<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length 12 >>\nstream\n'), Buffer.from([220, 30, 30, 30, 160, 60, 40, 70, 210, 240, 200, 40]), Buffer.from('\nendstream')])] : []];
     const parts = [Buffer.from('%PDF-1.3\n')], offsets = [];
     let length = parts[0].length;
     objects.forEach((body, index) => { const part = Buffer.concat([Buffer.from(`${index + 1} 0 obj\n`), Buffer.from(body), Buffer.from('\nendobj\n')]); offsets.push(length); parts.push(part); length += part.length; });
@@ -175,5 +196,23 @@ export function denseBoard() {
   const body = folded(lorem.slice(0, 16), 447, 26);
   board.object(7300, 1160, card => card.outline(500, 520, { fill: '#ffffff', stroke: '#cccccc', width: 1 }).words(20, 10, 460, body.length * 31.5, body, { size: 26 }).words(20, 10 + body.length * 31.5, 460, 220, ['73'], { size: 180 }));
   board.object(7000, 1200, empty => empty.write('1.5 1.5 m 1.5 1.5 l', '3 w', '[] 0 d', '/DeviceRGB CS 0 0 0 SCN', '/Gt100 gs', 'S'));
+  return board;
+}
+
+/** Ce qu’un atelier mêle vraiment : images posées, tournées et rognées, flèches entre post-it, objets et textes inclinés, dans une zone et dehors. */
+export function mixedBoard() {
+  const board = new PdfkitBoard(5200, 3000);
+  board.object(100, 100, area => {
+    area.outline(2000, 1400, { fill: '#e8f0fe', fillAlpha: 0.4 }).outline(1997, 1397, { stroke: '#5b7cfa', width: 3, at: 1.5 });
+    area.words(20, 10, 900, 60, ['Parcours'], { size: 40 });
+    area.shape(100, 200, 200, 200, { fill: '#ffe27a' }, ['Départ'], { size: 24 }).shape(700, 200, 200, 200, { fill: '#a9e8c1' }, ['Arrivée'], { size: 24 });
+    area.arrow(300, 300, 700, 300).picture(1000, 200, 320, 240).picture(1500, 200, 320, 240, { rotate: 20 });
+    area.shape(200, 700, 200, 200, { fill: '#ffb9c9', rotate: -12 }, ['Penché', 'deux lignes'], { size: 24 });
+  });
+  board.shape(2400, 200, 300, 160, { fill: '#ffffff', stroke: '#333333', width: 3 }, ['Étape 1']).shape(3000, 700, 300, 160, { fill: '#ffffff', stroke: '#333333', width: 3 }, ['Étape 2']);
+  board.arrow(2700, 280, 3000, 780).arrow(3150, 860, 3150, 1300, { open: true }).shape(3000, 1300, 300, 160, { fill: '#ffffff', stroke: '#333333', width: 3 }, ['Étape 3']);
+  board.picture(3600, 200, 600, 400, { crop: [100, 50, 300, 200] }).picture(3600, 800, 300, 300, { alpha: 0.5 });
+  board.object(4300, 300, text => text.write('q').lettering(500, 60, ['Un titre incliné'], { size: 36, align: 'left', middle: false, border: 0 }).write('Q'), { rotate: 30 });
+  board.object(4300, 1200, text => text.write('q').lettering(500, 60, ['À la verticale'], { size: 36, align: 'left', middle: false, border: 0 }).write('Q'), { rotate: -90 });
   return board;
 }

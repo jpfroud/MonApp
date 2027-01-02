@@ -8,7 +8,7 @@ import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { boardObjectInput } from '../../server/validation.mjs';
 import { boardTitle } from '../../src/mural-pdf/board-title.ts';
 import { knownMaker, pageDiagnostic } from '../../src/mural-pdf/diagnostic.ts';
-import { inkless, pdfOps, readingOrder, readMarks, TooComplexPage } from '../../src/mural-pdf/marks.ts';
+import { inkless, onlyBlocksWith, pdfOps, readingOrder, readMarks, TooComplexPage, wholeBlocks } from '../../src/mural-pdf/marks.ts';
 import { notesFromCsv } from '../../src/mural-pdf/notes-csv.ts';
 import { rebuild, rebuildLimits } from '../../src/mural-pdf/rebuild.ts';
 import { sceneOf, sceneProblem, sceneScale } from '../../src/mural-pdf/scene.ts';
@@ -16,7 +16,7 @@ import { writeBlock } from '../../src/mural-pdf/text-lines.ts';
 import { unpackAll } from '../../src/mural-pdf/unpack.ts';
 import { paragraphs } from '../../src/mural-pdf/pasted.ts';
 import { pdfFile, Sheet, textWidth, workshopSheet } from '../support/mural-pdf.mjs';
-import { denseBoard, retrospectiveBoard } from '../support/pdfkit-board.mjs';
+import { denseBoard, mixedBoard, retrospectiveBoard } from '../support/pdfkit-board.mjs';
 
 // Fichiers inventés. Aucun export de Mural n’a servi : ces essais prouvent la lecture d’un PDF vectoriel, pas celle d’un vrai export.
 async function read(bytes, { page: number = 1, limits } = {}) {
@@ -485,4 +485,26 @@ test('chinois : une ligne coupée par la largeur se rejoint sans espace', async 
   const line = (text, v, u1) => ({ angle: 0, size: 16, u0: 0, u1, v, op: v, pieces: [{ text, bold: false, italic: false, color: '#000000' }], word: u1, open: true, alpha: 1 });
   assert.equal(writeBlock([line('我们准备下一次', 0, 112), line('会议', 20, 32)], 116).text, '我们准备下一次会议');
   assert.equal(writeBlock([line('Nous préparons la', 0, 112), line('réunion', 20, 50)], 116).text, 'Nous préparons la réunion');
+});
+
+test('images posées, tournées et rognées, flèches entre formes, objets et textes inclinés : chacun à sa place et dans sa zone', async () => {
+  const page = await read(mixedBoard().file());
+  const { sticky, shape, text, line, area, picture, frozen, unseen, cutText } = page.counts;
+  assert.deepEqual({ sticky, shape, text, line, area, picture, frozen, unseen, cutText }, { sticky: 3, shape: 3, text: 3, line: 3, area: 1, picture: 4, frozen: 0, unseen: 0, cutText: 0 });
+  const named = text => page.objects.find(object => object.text === text), zone = page.objects.find(({ type }) => type === 'frame');
+  const links = page.objects.filter(({ type }) => type === 'connector').map(({ fromId, toId, lineStartArrow, lineEndArrow }) => [fromId, toId, lineStartArrow, lineEndArrow]);
+  assert.deepEqual(links, [['Départ', 'Arrivée'], ['Étape 1', 'Étape 2'], ['Étape 2', 'Étape 3']].map(([from, to]) => [named(from).id, named(to).id, 'none', 'arrow']));
+  const boxes = page.leftovers.map(({ box: { x0, y0, x1, y1 }, parent }) => [...[x0, y0, x1 - x0, y1 - y0].map(Math.round), parent === zone.id]);
+  assert.deepEqual(boxes, [[1100, 300, 320, 240, true], [1518, 300, 383, 335, true], [3700, 250, 300, 200, false], [3600, 800, 300, 300, false]]);
+  assert.deepEqual(['Penché\ndeux lignes', 'Un titre incliné', 'À la verticale'].map(name => Math.round(named(name).rotation)), [-12, 30, -90]);
+});
+
+test('une image ne rejoue que les blocs qui la dessinent ou la découpent', () => {
+  const { save: q, restore: Q, transform: cm, showText: Tj, paintImageXObject: Do, beginGroup, endGroup } = pdfOps, listOf = fnArray => ({ fnArray, argsArray: fnArray.map(() => []) });
+  const list = listOf([cm, q, cm, Tj, Q, q, q, Do, Q, Tj, Q, q, Tj, Q, cm]);
+  const played = needed => { const useful = onlyBlocksWith(wholeBlocks(list), needed); return list.fnArray.flatMap((_, index) => useful(index) ? [index] : []); };
+  assert.deepEqual(played([7]), [0, 5, 6, 7, 8, 9, 10, 14]);
+  assert.deepEqual(played([3, 12]), [0, 1, 2, 3, 4, 11, 12, 13, 14]);
+  // Des blocs mal emboîtés ne disent plus ce qu’ils rendent : tout se rejoue.
+  assert.equal(wholeBlocks(listOf([q, beginGroup, Q, endGroup])).size, 0);
 });

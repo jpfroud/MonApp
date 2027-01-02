@@ -5,7 +5,8 @@ import { clipboardSelectionCenter, detachExternalLinks } from '../clipboard';
 import { clipboardImages, noClipboardImage } from '../clipboard-exchange';
 import { vectorFromText } from '../image-formats';
 import { acceptsLocalImages, imageFromFile, isStilledGif, localImageBatchNotice, stilledGifNotice, placeImageDropBatch } from '../board-files';
-import { losesStyle, placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, type ExternalBoardPaste, type ExternalPasteMode } from '../external-board-paste';
+import { losesStyle, placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, withoutEndBreaks, type ExternalBoardPaste, type ExternalPasteMode } from '../external-board-paste';
+import { textOfHtml } from '../pasted-html';
 import { creationAllowed, offeredPaste, workshopToolUnavailable } from '../facilitation/participant-limits';
 import { maskedInvitationNotice, withoutSecretLinks } from '../links/link-card';
 import type { MindMapRelation } from '../mind-map';
@@ -56,8 +57,9 @@ async function readClipboard() {
   const items = await navigator.clipboard.read();
   const plain = items.find(({ types }) => types.includes('text/plain'));
   if (plain) data.setData('text/plain', await (await plain.getType('text/plain')).text());
-  if (plain?.types.includes('text/html')) {
-    const html = await plain.getType('text/html').catch(() => undefined);
+  const rich = items.find(({ types }) => types.includes('text/html'));
+  if (rich) {
+    const html = await rich.getType('text/html').catch(() => undefined);
     if (html && html.size <= styledHtmlLimit) data.setData('text/html', await html.text());
   }
   const picture = items.find(({ types }) => types.some(type => type.startsWith('image/')));
@@ -374,8 +376,9 @@ export function useVisitorGestures({ landing, editing, objects, covered, selecti
       else say(recopied);
       return true;
     }
-    const plain = data.getData('text/plain');
     const html = data.getData('text/html');
+    const written = data.getData('text/plain');
+    const plain = written.trim() || data.files.length ? written : textOfHtml(html);
     const safe = withoutSecretLinks(plain, window.location.origin);
     const reportMasked = () => { if (safe !== plain) say(maskedInvitationNotice); };
     try {
@@ -410,7 +413,7 @@ export function useVisitorGestures({ landing, editing, objects, covered, selecti
         pastePlaced({ kind: 'paragraphs', texts: [piece.text], styles: [piece] }, point);
         return true;
       }
-      pastePlaced({ kind: 'block', text: safe }, point);
+      pastePlaced({ kind: 'block', text: withoutEndBreaks(safe) }, point);
       reportMasked();
     } catch (error) { say(text(error)); }
     return true;

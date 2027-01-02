@@ -3,6 +3,7 @@ import { createHash, createHmac, randomBytes, scrypt as derivePassword, timingSa
 import { promisify } from 'node:util';
 import { asks } from './asker.mjs';
 import { databaseLinkLost } from './database.mjs';
+import { isEasyPassword } from './easy-passwords.mjs';
 import { networkBudget } from './networks.mjs';
 import { passwordWork, placesPerNetwork } from './password-work.mjs';
 import { createProcessKeys, signedBy } from './process-keys.mjs';
@@ -54,6 +55,15 @@ export function sessionQuery(params) {
 function passwordInput(password, register) {
   if (typeof password !== 'string' || password.length > 256 || password.length < (register ? 8 : 1)) {
     throw invalid(register ? 'Le mot de passe doit contenir entre 8 et 256 caractères.' : 'Mot de passe invalide.');
+  }
+  return password;
+}
+
+/** Le mot de passe que quelqu’un se choisit. `own` : son adresse et son nom. */
+function chosenPassword(value, own) {
+  const password = passwordInput(value, true);
+  if (isEasyPassword(password, own)) {
+    throw new RequestError(400, 'password_too_easy', 'Ce mot de passe est trop facile à deviner. Choisissez-en un autre, par exemple quelques mots sans lien entre eux.');
   }
   return password;
 }
@@ -262,7 +272,7 @@ export function createAuth(store, { secureCookies, authRateLimit, limits, client
       }
       const name = personName(input.name);
       const email = nameText(emailAddress(input.email), 'L’adresse e-mail', 254);
-      const password = passwordInput(input.password, true);
+      const password = chosenPassword(input.password, [email, name]);
       const digest = await inTurn(request, email, () => passwordDigest(password), { registering: true });
       let user;
       try { user = store.createUser(name, email, digest); } catch (error) {
@@ -284,7 +294,8 @@ export function createAuth(store, { secureCookies, authRateLimit, limits, client
     /** Exige l’ancien mot de passe ; ferme toutes les autres sessions et rend leurs empreintes. `fresh` : account-profile.mjs. */
     async changePassword(request, { currentPassword, newPassword, removeIdentity = false, ...rest }, fresh) {
       if (Object.keys(rest).length || typeof removeIdentity !== 'boolean') throw invalid('Changement de mot de passe invalide.');
-      const next = passwordInput(newPassword, true);
+      const own = readSession(request)?.user;
+      const next = chosenPassword(newPassword, own && [own.email, own.name]);
       const { session, verified, nextHash } = await ownPassword(request, currentPassword, next);
       if (next === currentPassword) throw invalid('Choisissez un mot de passe différent de l’actuel.');
       return store.accountProfile.changePassword(session.user.id, session.hash, verified, nextHash, { removeIdentity, fresh });
