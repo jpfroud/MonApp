@@ -3,7 +3,11 @@ import { createParkedRemains } from './whole-return.mjs';
 
 export const deletedObjectRecoveryWindowMs = 30 * 60 * 1000;
 const maxItemBytes = 8 * 1024 * 1024;
-const retention = { boardCount: 100, boardBytes: 32 * 1024 * 1024, totalCount: 4096, totalBytes: 256 * 1024 * 1024 };
+/**
+ * Les totaux valent pour toute l’installation, et la plus ancienne copie part la première, de quelque tableau qu’elle vienne : trop bas, l’activité
+ * des uns prive les autres de « Récupérer » avant les 30 minutes promises. Ici, trente-six suppressions par seconde sans relâche.
+ */
+const retention = { boardCount: 100, boardBytes: 32 * 1024 * 1024, totalCount: 65_536, totalBytes: 1024 * 1024 * 1024 };
 const expiryBatchCount = 64;
 const sweepEvery = 5 * 60 * 1000;
 
@@ -100,7 +104,7 @@ export function createDeletedObjectRecovery(db, transaction, { now = Date.now, l
   const boardOldest = db.prepare(`SELECT ordinal, byte_count FROM board_object_preimages INDEXED BY board_object_preimages_by_board
     WHERE board_id = ? ORDER BY ordinal`);
   const globalOldest = db.prepare(`SELECT ordinal, byte_count FROM board_object_preimages INDEXED BY board_object_preimages_sizes
-    ORDER BY ordinal`);
+    WHERE ordinal > ? ORDER BY ordinal LIMIT 256`);
   const trimBoard = db.prepare('DELETE FROM board_object_preimages WHERE board_id = ? AND ordinal <= ?');
   const trimGlobal = db.prepare('DELETE FROM board_object_preimages WHERE ordinal <= ?');
   const insert = db.prepare(`INSERT INTO board_object_preimages (board_id, object_id, delete_revision, expires_at, byte_count, payload)
@@ -130,6 +134,11 @@ export function createDeletedObjectRecovery(db, transaction, { now = Date.now, l
     yield* room.oldest.slice(known);
   }
 
+  /** Les plus anciennes de toute l’installation, lues par pages : il suffit souvent d’en retirer une. */
+  function* oldestOfAll() {
+    for (let after = -1, rows; (rows = globalOldest.all(after)).length; after = rows.at(-1).ordinal) yield* rows;
+  }
+
   return {
     now,
     remains,
@@ -151,7 +160,7 @@ export function createDeletedObjectRecovery(db, transaction, { now = Date.now, l
         adjust({ count: -forBoard.count, bytes: -forBoard.bytes }, board, total);
         room?.oldest.splice(0, forBoard.count);
       }
-      const forGlobal = eviction(total, bytes, limits.totalCount, limits.totalBytes, () => globalOldest.iterate());
+      const forGlobal = eviction(total, bytes, limits.totalCount, limits.totalBytes, oldestOfAll);
       if (forGlobal) {
         remains.oldest(forGlobal.ordinal);
         trimGlobal.run(forGlobal.ordinal);
@@ -184,7 +193,7 @@ export function createDeletedObjectRecovery(db, transaction, { now = Date.now, l
       remains.board(boardId);
       clearBoard.run(boardId);
     },
-    /** `forget` retire ce qui accompagnait les objets de ces tableaux dont la copie vient d’expirer. */
+    /** Un lot à la fois ; vrai s’il en reste sans doute. `forget` retire ce qui accompagnait les objets de ces tableaux dont la copie vient d’expirer. */
     prune(forget = () => {}) {
       const cutoff = now();
       // Ce qui attendait une grille coupée expire ici, comme ce qu’un pod d’une version précédente laisse derrière lui.
@@ -192,18 +201,22 @@ export function createDeletedObjectRecovery(db, transaction, { now = Date.now, l
         if (remains.forgotten(cutoff)) transaction(() => remains.sweep(cutoff));
         sweptAt = cutoff;
       }
-      if (!firstExpired.get(cutoff)) return;
-      transaction(() => {
+      if (!firstExpired.get(cutoff)) return false;
+      return transaction(() => {
         let bytes = 0;
+        let more = false;
         const boards = new Set();
-        for (const row of expired.all(cutoff, expiryBatchCount)) {
-          if (bytes + row.byte_count > maxItemBytes) break;
+        const rows = expired.all(cutoff, expiryBatchCount);
+        for (const row of rows) {
+          more ||= bytes + row.byte_count > maxItemBytes;
+          if (more) break;
           remains.one(row.ordinal);
           removeOne.run(row.ordinal);
           bytes += row.byte_count;
           boards.add(row.board_id);
         }
         for (const boardId of boards) forget(boardId);
+        return more || rows.length === expiryBatchCount;
       });
     },
   };

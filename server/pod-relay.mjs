@@ -34,6 +34,8 @@ export const relayLimits = {
   silence: 2000,
   /** Muet plus de ce temps, on le quitte même s’il les tient : le chemin est coupé. Un fil principal attend parfois sa base 30 s. */
   lost: 35_000,
+  /** Muet plus de ce temps alors qu’il renouvelle toujours son bail : le journal le dit. Plus long qu’un bail, pour ne pas accuser le réseau d’un pod mort. */
+  unreachable: 10_000,
   probe: 1000,
   /** Avant de refuser de démarrer pour une clé différente : plus long qu’un bail. */
   stranger: 6000,
@@ -160,6 +162,7 @@ export function createPodRelay({ pods, address, port, keys, clientAddress, serve
   const agent = new https.Agent({ ...secured, keepAlive: true, maxFreeSockets: 32, maxCachedSessions: 0, timeout: 10_000 });
 
   const owners = new Map(); // Tableau → { name, address, port, until }.
+  const cutOff = new Set(); // Pods vivants dont le port interne ne répond plus : déjà dit au journal.
   const peers = new Map(); // Pod joint → { owner, tunnels, requests, heardAt, watching }.
   const callers = new Map(); // Pod qui appelle → { at, people, leaving }.
   const received = new Map(); // Tableau → pod qui relaie → nombre de pages.
@@ -310,6 +313,7 @@ export function createPodRelay({ pods, address, port, keys, clientAddress, serve
       const heard = await probe(peer.owner);
       if (heard) peer.heardAt = performance.now();
       const silence = performance.now() - peer.heardAt;
+      if (heard && cutOff.delete(peer.owner.name)) console.error(`Canevif pod relay: ${peer.owner.name} answers again.`);
       if (silence > limits.lost) drop(peer);
       else if (silence > limits.silence) await doubt(peer);
       await pause(limits.probe);
@@ -370,7 +374,14 @@ export function createPodRelay({ pods, address, port, keys, clientAddress, serve
     for (const board of new Set([...peer.tunnels, ...peer.requests].map(item => item.board))) {
       const { held, owner, leave } = await pods.enter(board);
       leave?.();
-      if (!held && (!owner || owner.name === peer.owner.name && owner.address === peer.owner.address)) return;
+      if (!held && (!owner || owner.name === peer.owner.name && owner.address === peer.owner.address)) {
+        // Il renouvelle encore son bail alors que son port ne répond plus depuis plus d’un bail : il vit, c’est le réseau entre pods qui manque.
+        if (owner && performance.now() - peer.heardAt > limits.unreachable && !cutOff.has(peer.owner.name)) {
+          cutOff.add(peer.owner.name);
+          console.error(`Canevif pod relay: ${peer.owner.name} is alive but does not answer on the internal port. The people whose connection arrives here cannot open its boards. If this lasts, check the network between the pods and their NetworkPolicy.`);
+        }
+        return;
+      }
       drop(peer, board);
     }
   }

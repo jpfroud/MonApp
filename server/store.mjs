@@ -81,7 +81,7 @@ import { activityAudienceSchema, createActivityAudience } from './activity-audie
 import { activityAudienceRankingSchema, createActivityAudienceRanking } from './activity-audience-ranking.mjs';
 import { initializeGuestQuizProofBundles } from './activity-audience-proof-bundles.mjs';
 import { createOrganizationActivityAudience, organizationActivityAudienceSchema } from './organization-activity-audience.mjs';
-import { attachmentPageOperations, attachmentPageReceiptLimits, attachmentPageReceiptSchema, attachmentPagesTooLarge } from './attachment-pages.mjs';
+import { attachmentPageOperations, attachmentPageReceiptLimit, attachmentPageReceiptSchema, attachmentPagesTooLarge } from './attachment-pages.mjs';
 import { attachmentTranscriptSchema, createAttachmentTranscripts } from './attachment-transcripts.mjs';
 import { boardAppearanceSchema, createBoardAppearance, defaultBoardBackground } from './board-appearance.mjs';
 import { carriedTagColors } from './board-tag-rules.mjs';
@@ -108,10 +108,12 @@ import { boardHoldsSql, heldObjectSql, objectHoldGuard } from './object-holds.mj
 import { formatAsShape, isConversionShapeType, isConvertibleBoardObject, isPlainShape, isReshapableBoardObject, isShapeConversionSource, noteParagraphStyle,
   noteFormatStyle, paragraphNoteStyle, shapeNoteStyle, shapeParagraphStyle } from './board-object-conversion.mjs';
 import { isDragCopySource } from './note-drag.mjs';
-import { archiveRecoveryWindow, boardArchiveSchema, createBoardArchive } from './board-archive.mjs';
+import { archiveRecoveryWindow, boardArchiveSchema, createBoardArchive, missingArchiveDates } from './board-archive.mjs';
+import { expiredSessionBatch } from './paced-cleanup.mjs';
+import { fillMissing } from './missing-rows.mjs';
 import { boardRetentionSchema, boardUnderRetentionHold, createBoardRetention } from './board-retention.mjs';
 import { createAttachmentPreviews, createAttachmentPreviewStore } from './attachment-previews.mjs';
-import { boardAttachmentsSchema, createBoardAttachments } from './board-attachments.mjs';
+import { boardAttachmentsSchema, createBoardAttachments, expiredFileBatch } from './board-attachments.mjs';
 import { boardBatchImportDigest } from './board-batch-import-plan.mjs';
 import { createHiddenBoards } from './hidden-boards.mjs';
 import { boardBatchImportStagingSchema, createBoardBatchImportStaging, importedObjectChunkBytes, importedObjectChunkSize, importChunkEnd, importStagingBusy,
@@ -385,9 +387,6 @@ const schema = `
     created_at INTEGER,
     auth_method TEXT CHECK (auth_method IN ('password', 'oidc'))
   ) STRICT, WITHOUT ROWID;
-  INSERT INTO session_metadata (token_hash, public_id, created_at)
-    SELECT s.token_hash, lower(hex(randomblob(16))), NULL FROM sessions s
-    WHERE NOT EXISTS (SELECT 1 FROM session_metadata m WHERE m.token_hash = s.token_hash);
   CREATE TABLE IF NOT EXISTS session_oidc_proofs (
     token_hash TEXT PRIMARY KEY REFERENCES sessions(token_hash) ON DELETE CASCADE,
     issuer TEXT NOT NULL CHECK (issuer <> ''),
@@ -516,11 +515,12 @@ const boardMemberJoins = `JOIN board_members m ON b.id = m.board_id
   LEFT JOIN organization_boards l ON l.board_id = b.id`;
 const activeBoardAccess = `b.archived = 0
   AND NOT EXISTS (SELECT 1 FROM scim_directory_users s WHERE s.user_id = m.user_id AND s.active = 0)`;
-const backfillDraftScopes = `INSERT INTO board_draft_scopes (board_id, user_id, draft_scope)
-  SELECT m.board_id, m.user_id, lower(hex(randomblob(16))) FROM board_members m JOIN boards b ON b.id = m.board_id
+const missingSessionMetadata = `SELECT s.token_hash, lower(hex(randomblob(16))), NULL FROM sessions s
+  WHERE NOT EXISTS (SELECT 1 FROM session_metadata m WHERE m.token_hash = s.token_hash)`;
+const missingDraftScopes = `SELECT m.board_id, m.user_id, lower(hex(randomblob(16))) FROM board_members m JOIN boards b ON b.id = m.board_id
   WHERE b.archived = 0 AND m.role IN ('owner', 'editor') AND NOT EXISTS (
     SELECT 1 FROM board_draft_scopes s WHERE s.board_id = m.board_id AND s.user_id = m.user_id
-  ) AND NOT EXISTS (SELECT 1 FROM scim_directory_users s WHERE s.user_id = m.user_id AND s.active = 0);`;
+  ) AND NOT EXISTS (SELECT 1 FROM scim_directory_users s WHERE s.user_id = m.user_id AND s.active = 0)`;
 const sessionProjection = `SELECT s.token_hash, s.expires_at, m.public_id, m.created_at, m.auth_method
   FROM sessions s JOIN session_metadata m ON m.token_hash = s.token_hash`;
 const sessionSummary = ({ public_id, created_at, expires_at, token_hash, auth_method }, currentHash) => ({
@@ -560,14 +560,19 @@ function hasNamedSchemaObjects(db, objects) {
   return Boolean(db.prepare(`SELECT 1 FROM sqlite_schema WHERE lower(name) IN (${placeholders}) LIMIT 1`).get(...objects));
 }
 
-function installSchema(db, transaction, audienceQuizRankingEnabled) {
+/** `completes` : un poste du serveur s’ouvre après la première connexion, qui a déjà complété les lignes. */
+function installSchema(db, transaction, audienceQuizRankingEnabled, { completes = true } = {}) {
   db.exec(schema + workshopSchema + versionSchema + versionReplaySchema + privateWorkshopSchema + noteAuthorAttributionSchema + notificationSchema
     + cardAssignmentNotificationSchema
     + accessRequestSchema + organizationSchema + commentFollowSchema + organizationAuditSchema + organizationDiscoverySchema
     + boardClassificationSchema + organizationDiscoveryScheduleSchema + organizationClassificationAutomationSchema + scimDirectorySchema + scimGroupsSchema
     + boardGroupGrantsSchema + spaceGroupGrantsSchema + boardSpaceMoveSchema + activityMaterializationsSchema + versionEmbedSchema + liveBoardEmbedSchema
-    + noteClusterSchema + backfillDraftScopes + boardReadGrantSchema + boardNoteGrantSchema + visitorSchema + organizationVisitorPolicySchema
+    + noteClusterSchema + boardReadGrantSchema + boardNoteGrantSchema + visitorSchema + organizationVisitorPolicySchema
     + noteLastEditorSchema);
+  if (completes) {
+    fillMissing(db, 'session_metadata (token_hash, public_id, created_at)', missingSessionMetadata);
+    fillMissing(db, 'board_draft_scopes (board_id, user_id, draft_scope)', missingDraftScopes);
+  }
   transaction(() => db.exec(stickyReactionsSchema));
   transaction(() => {
     initializeFacilitatorLocks(db);
@@ -594,6 +599,7 @@ function installSchema(db, transaction, audienceQuizRankingEnabled) {
   db.exec(commentRevisionSchema);
   db.exec(boardDetailsSchema + librarySearchSchema + boardArchiveSchema + startViewSchema + boardAppearanceSchema + boardCanvasBoundsSchema + boardCoversSchema + stickyUnlockAllSchema
     + timelineMilestoneSchema + boardBatchImportStagingSchema + boardTableFieldsSchema + boardTableSharedViewSchema);
+  if (completes) fillMissing(db, 'board_archive_dates (board_id, owner_id, archived_at)', missingArchiveDates);
   db.exec(cardAssigneeSchema + deletedObjectSchema + documentSuggestionsSchema + presenterNoteSchema + presentationSequenceSchema + presentationOutlineSchema + roomChatSchema);
   db.exec(cardDependencySchema + cardMirrorSchema + frameStageSchema + activitiesSchema + boardAttachmentsSchema + attachmentPageReceiptSchema
     + attachmentTranscriptSchema + frameHierarchySchema);
@@ -773,7 +779,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (reactionCountersInstalled) requireReactionIncarnations(db);
       if (reactionCompensationInstalled) requireReactionCompensation(db);
     }
-    installSchema(db, transaction, audienceQuizRankingEnabled);
+    installSchema(db, transaction, audienceQuizRankingEnabled, { completes: !desk });
     transaction(() => installAccountColorPaletteTable(db));
     librarySearch = createLibrarySearch(db, transaction, { ssoScoped: Boolean(ssoRegistry) });
     librarySearch.initialize();
@@ -861,7 +867,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       ORDER BY s.expires_at DESC, s.token_hash DESC LIMIT ?`,
     deleteSession: 'DELETE FROM sessions WHERE token_hash = ?',
     hasExpiredSessions: 'SELECT 1 FROM sessions WHERE expires_at <= ? LIMIT 1',
-    deleteExpiredSessions: 'DELETE FROM sessions WHERE expires_at <= ?',
+    deleteExpiredSessions: `DELETE FROM sessions WHERE token_hash IN (SELECT token_hash FROM sessions WHERE expires_at <= ? ORDER BY expires_at, token_hash LIMIT ${expiredSessionBatch})`,
+    clock: "SELECT CAST(round(unixepoch('subsec') * 1000) AS INTEGER) AS time",
     deleteOtherSessions: `DELETE FROM sessions WHERE user_id = ? AND token_hash <> ? AND expires_at > ? RETURNING token_hash`,
     ...(ssoRegistry && { notificationBoardScope: `SELECT p.organization_id FROM boards b
       LEFT JOIN organization_boards p ON p.board_id = b.id WHERE b.id = ?` }),
@@ -1008,7 +1015,6 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     attachmentPageReceipt: `SELECT actor_id, request_digest, first_revision, last_revision FROM board_attachment_page_receipts
       WHERE board_id = ? AND request_id = ?`,
     attachmentPageBoardReceipts: 'SELECT count(*) AS count FROM board_attachment_page_receipts WHERE board_id = ?',
-    attachmentPageServiceReceipts: 'SELECT count(*) AS count FROM board_attachment_page_receipts',
     attachmentPageSceneBytes: `SELECT coalesce(sum(length(CAST(payload AS BLOB)) + 1), 0) AS bytes
       FROM board_objects WHERE board_id = ? AND deleted = 0`,
     recordAttachmentPages: `INSERT INTO board_attachment_page_receipts
@@ -7738,7 +7744,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       requirePageSource(boardId, userId, scope, fileId, fileVersion, principal) {
         transaction(() => requireAttachmentPageSource(boardId, userId, scope, fileId, fileVersion, principal), 'DEFERRED');
       },
-      pruneExpired: () => boardAttachments.pruneExpired({ limit: 4, archivedBefore: archiveNow() - archiveRecoveryWindow }),
+      pruneExpired: () => boardAttachments.pruneExpired({ limit: expiredFileBatch, archivedBefore: archiveNow() - archiveRecoveryWindow }),
     },
     attachmentPreviews,
     attachmentTranscripts,
@@ -7999,6 +8005,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       };
     },
     deleteSession: (tokenHash) => statement.deleteSession.run(tokenHash),
+    /** Avance de ce serveur sur l’heure de la base, en millisecondes. */
+    clockGap: () => Date.now() - statement.clock.get().time,
     deleteExpiredSessions() {
       const time = Date.now();
       // This synchronous maintenance pass skips contention and leaves the normal write timeout in place.
@@ -8028,6 +8036,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }, 'DEFERRED');
     },
     boardRetention,
+    completeSearchForms: (limit, build) => librarySearch.completeForms(limit, build),
     searchLibrary(userId, query, principal, filter) {
       const shown = results => uncovered(userId, results);
       if (!organizationSsoGate) return librarySearch.search(userId, query, null, shown, filter);
@@ -9746,8 +9755,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           return { receipt: { objectIds, firstRevision: previous.first_revision, lastRevision: previous.last_revision }, commits: [] };
         }
         workshopTools.requireTool(boardId, userId, 'import');
-        if (statement.attachmentPageBoardReceipts.get(boardId).count >= attachmentPageReceiptLimits.board
-          || statement.attachmentPageServiceReceipts.get().count >= attachmentPageReceiptLimits.service) {
+        if (statement.attachmentPageBoardReceipts.get(boardId).count >= attachmentPageReceiptLimit) {
           throw new RequestError(409, 'attachment_pages_quota', 'Le nombre maximal d’extractions de pages a été atteint.');
         }
         if (objectIds.some(id => statement.objectById.get(boardId, id))) throw changed();
@@ -9981,13 +9989,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           ...(fields && { tableFields: fields }), ...(tableTextFormat && { tableTextFormat }) };
       });
     },
+    /** Vrai s’il reste sans doute des copies expirées. */
     pruneDeletedObjects() {
-      deletedObjects.prune(boardRichText.highlights.forgetDeleted);
+      const more = deletedObjects.prune(boardRichText.highlights.forgetDeleted);
       tableCopyRecovery.prune();
       presenterNotes.pruneCuts();
       if (stickyClearReactionBatchesEnabled) transaction(() => {
         if (reactionCompensationInstalled) createStickyReactionCompensation(db, { now: archiveNow }).prune();
       });
+      return more;
     },
     createComment(boardId, userId, { text, objectId: askedPlace, parentId, mentions = [], mentionBoard = false, requestId }, principal, presentation) {
       return transaction(() => {

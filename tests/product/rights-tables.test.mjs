@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { boardTables, Footprints, rightsTables } from '../../server/postgres/footprint.mjs';
 import { expiredLinkBatch } from '../../server/visitor-links.mjs';
+import { expiredSessionBatch } from '../../server/paced-cleanup.mjs';
 
 const folder = new URL('../../server/postgres/schema/', import.meta.url);
 const files = suffix => readdirSync(folder).filter(name => name.endsWith(suffix)).map(name => readFileSync(new URL(name, folder), 'utf8'));
@@ -44,8 +45,8 @@ test('le ménage de ce qui est échu ne passe pas pour un retrait', () => {
   const server = new URL('../../server/', import.meta.url);
   const cleanings = ['visitor-links', 'activity-audience', 'live-board-embeds', 'version-embeds', 'board-note-grants', 'store'].flatMap(name =>
     [...readFileSync(new URL(`${name}.mjs`, server), 'utf8').matchAll(/(['`])((?:DELETE|UPDATE)\b[^'`]*?(?:'expired'[^`]*?)?expires_at <= \?[^'`]*)\1/gu)]
-      // Le texte que reçoit la base : cette taille de part y est un nombre. Toute autre valeur insérée reste refusée.
-      .map(([, , sql]) => sql.replaceAll('${expiredLinkBatch}', String(expiredLinkBatch))));
+      // Le texte que reçoit la base : ces tailles de lot y sont des nombres. Toute autre valeur insérée reste refusée.
+      .map(([, , sql]) => sql.replaceAll('${expiredLinkBatch}', String(expiredLinkBatch)).replaceAll('${expiredSessionBatch}', String(expiredSessionBatch))));
   assert.equal(cleanings.length, 12);
   for (const sql of cleanings) assert.equal(footprints.rights(sql).change, undefined, sql);
 });

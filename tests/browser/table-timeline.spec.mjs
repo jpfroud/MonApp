@@ -156,3 +156,35 @@ test('a reader sees only the current dated row dependencies and can read them wi
     await expect(arrow).toBeVisible();
   } finally { await context.close(); }
 });
+
+for (const [timezoneId, locale, now, day, week] of [
+  ['America/Los_Angeles', 'en-US', '2027-01-04T04:00:00Z', '2027-01-03', 'January 3, 2027 – January 9, 2027'],
+  ['Pacific/Auckland', 'fr-FR', '2027-01-03T12:30:00Z', '2027-01-04', '4 janvier 2027 – 10 janvier 2027'],
+]) {
+  test(`without any date, the timeline of a table opens on the day of the person, in the week of their country: ${timezoneId}`, async ({ browser, baseURL, browserName }) => {
+    const context = await browser.newContext({ baseURL, timezoneId, locale });
+    try {
+      const page = await context.newPage();
+      await registerByApi(page, 'Kim');
+      const object = { id: randomUUID(), type: 'table', x: -40, y: 60, w: 580, h: 310, text: serializeTableText([['Name', 'Day'], ['Alpha', '']]) };
+      const response = await page.request.post('/api/boards/import', { data: { name: 'Zones', objects: [object],
+        tableFields: [{ objectId: object.id, fields: ['text', 'date'].map(kind => ({ id: randomUUID(), kind })) }] } });
+      expect(response.status()).toBe(201);
+      // Le texte reste en français, le pays est celui du navigateur : les dates suivent le pays choisi par la langue.
+      await context.addCookies([{ name: 'canevif_language', value: locale.slice(0, 2), url: baseURL }]);
+      const english = locale.startsWith('en');
+      await page.clock.setFixedTime(new Date(now));
+      await page.goto('/?board=' + (await response.json()).board.id + '#object=' + object.id);
+      await expect(page.locator('#connection-status')).toContainText(english ? 'Live' : 'En direct');
+      await page.keyboard.press('ControlOrMeta+/');
+      await page.keyboard.insertText(english ? 'Object properties' : 'Propriétés de l’objet');
+      await page.keyboard.press('Enter');
+      const open = page.getByRole('button', { name: english ? 'Timeline' : 'Chronologie', exact: true });
+      await open.click();
+      await expect(page.getByLabel(english ? 'Go to date' : 'Aller à la date', { exact: true })).toHaveValue(day);
+      await page.getByRole('combobox', { name: english ? 'Scale' : 'Échelle', exact: true }).selectOption('week');
+      // Firefox ne dit pas le premier jour de la semaine : elle y commence le lundi.
+      if (!english || browserName !== 'firefox') await expect(page.getByText(week, { exact: true })).toBeVisible();
+    } finally { await context.close(); }
+  });
+}

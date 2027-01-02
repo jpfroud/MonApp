@@ -3,7 +3,7 @@ import { sealedName } from './former-name.mjs';
 import { errorName, placeLost } from './error-name.mjs';
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, readFileSync } from 'node:fs';
 import { pipeline } from 'node:stream';
 import { stat } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
@@ -39,7 +39,7 @@ import { boardSettingsInput } from './board-settings.mjs';
 import { archiveQuery } from './board-archive.mjs';
 import { boardRetentionHoldInput, boardRetentionQuery } from './board-retention.mjs';
 import { attachmentPagesBodyLimit, attachmentPagesInput } from './attachment-pages.mjs';
-import { attachmentId } from './board-attachments.mjs';
+import { attachmentId, expiredFileBatch } from './board-attachments.mjs';
 import { createTransferPlaces, sendSteadily, transferPace as defaultTransferPace } from './steady-transfers.mjs';
 import { attachmentUploadInfo, attachmentVersion, attachmentWriteScope, createAttachmentTransfers, readAttachmentBytes, sendAttachment,
   attachmentPreviewLength, sendAttachmentPreview } from './board-attachments-http.mjs';
@@ -102,6 +102,7 @@ import { auditChangesQuery, auditQuery } from './organization-audit.mjs';
 import { guestForbidden, guestMay } from './organization-guests.mjs';
 import { handoverInput, spaceRemovalInput } from './organization-departures.mjs';
 import { discoveryReportQuery } from './organization-discovery-report.mjs';
+import { completeSearchForms } from './library-search-completion.mjs';
 import { runOrganizationDiscoverySchedule } from './organization-discovery-schedule-runner.mjs';
 import { presentationSequenceBodyLimit, presentationSequenceInput } from './presentation-sequence.mjs';
 import { presentationOutlineInput } from './presentation-outline.mjs';
@@ -121,6 +122,9 @@ import { stickyReactionInput, stickyReactionNamesInput, stickyReactionToggleInpu
 import { timelineMilestoneBodyLimit, timelineMilestonesInput } from './timeline-milestones.mjs';
 import { createBoardDesks, deskCount, deskOptions } from './board-desks.mjs';
 import { createPodEcho } from './pod-echo.mjs';
+import { createClockWatch } from './clock-watch.mjs';
+import { unknownSettings } from './known-settings.mjs';
+import { pacedCleanup } from './paced-cleanup.mjs';
 import { createVisitPlaces } from './visit-places.mjs';
 import { createPodRelay, podBoard } from './pod-relay.mjs';
 import { openPods, podSettings } from './pods.mjs';
@@ -391,7 +395,7 @@ async function serveStatic(request, response, url, root, memberPage, { defaultLa
 export function createCanevifServer({
   dbPath = configuredDatabase(), staticDir = defaultStaticDir, previousStaticDir = process.env.CANEVIF_PREVIOUS_STATIC,
   secureCookies = process.env.CANEVIF_SECURE_COOKIES === '1', authRateLimit = true, oidcTest, transcriptionTest, aiOptions, versionOptions, archiveOptions, deletedObjectOptions,
-  sharedPresentationOptions, discoveryScheduleOptions, batchImportExecutor = createBoardBatchImportExecutor(), batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow,
+  sharedPresentationOptions, discoveryScheduleOptions, searchFormsOptions, batchImportExecutor = createBoardBatchImportExecutor(), batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow,
   groupCanvasWrites, answerLimits, groupCallTest, groupCallRuntime, onDatabaseTaken, https, podEnv, podLimits, transferPace,
   mindMapBranchStyles = process.env.CANEVIF_MIND_MAP_BRANCH_STYLES === '1',
   generalAccessAccounts = process.env.CANEVIF_GENERAL_ACCESS_ACCOUNTS === '1',
@@ -524,7 +528,7 @@ export function createCanevifServer({
   if (podSetting && groupAdapter) throw Object.assign(new Error('CANEVIF_POD_PORT: group calls do not work with several pods yet.'), { code: 'pods_refused' });
   const pods = podSetting && openPods(dbPath, podSetting, { onFailed: error => onDatabaseTaken?.(error) });
   /** Les tâches de fond communes ne tournent que sur un pod. */
-  const tends = () => !pods || pods.tends();
+  const tends = () => (!pods || pods.tends()) && clockAgrees();
   const store = createStore(dbPath, versionOptions, archiveOptions, deletedObjectOptions, {
     ...storeRules, publishComments, fence: pods?.fence,
     visitorBreakoutActive: boardId => live.hasActiveBreakout(boardId),
@@ -532,6 +536,7 @@ export function createCanevifServer({
     onPassages: passages => desks?.tell([['passages', passages]]), onRestoredCovers: boardId => desks?.tell([['covers', boardId]]),
     onObjectsForgotten(boardId) { desks?.tell([['objects', boardId]]); live?.forgetScene(boardId); },
   });
+  const clockAgrees = createClockWatch(store.clockGap);
   desks = createBoardDesks({
     store, dbPath, options: deskOptions([versionOptions, archiveOptions, deletedObjectOptions, storeRules]), count: deskCount(env), publishComments,
     forgetScene: boardId => live.forgetScene(boardId),
@@ -613,6 +618,7 @@ export function createCanevifServer({
   const readBoard = createBoardReads({ store, desks, epoch: () => podRights?.withdrawn() ?? 0 });
   // Le stockage garde aussi cette borne, mais chaque poste compte pour lui.
   const timerRate = createMutationRate({ limit: 60, window: 10_000, maxUsers: 10_000, message: 'Trop de commandes d’atelier à la suite. Réessayez dans un instant.' });
+  let probeRefused = false;
   let ending = false; // L’arrêt voulu coupe aussi le relais : ce n’est pas une panne.
   groupCallRuntime?.onUnavailable(() => { live.groupRelayUnavailable(); if (!ending) console.error(callsLost(env)); });
   groupCallRuntime?.onAvailable?.(live.groupRelayAvailable);
@@ -622,17 +628,26 @@ export function createCanevifServer({
   const chatHints = createRoomChatHints(boardId => live.broadcastContribution(boardId, { type: 'room-chat-changed' }));
   const reserveAttachmentTransfer = createAttachmentTransfers();
   const transferShare = boardId => store.organizations.organizationOfBoard(boardId);
+  const cleans = () => maintenance && tends();
+  const sessionFailed = error => console.error('Canevif session cleanup:', errorName(error), error.errcode ?? '');
+  const expiredSessions = pacedCleanup(auth.cleanup, { parts: 80, allowed: cleans, report: sessionFailed });
   const sessionCleanup = setInterval(() => {
     if (!maintenance) return;
-    const failed = error => console.error('Canevif session cleanup:', errorName(error), error.errcode ?? '');
-    try { if (tends()) auth.cleanup(); } catch (error) { failed(error); }
-    Promise.all([sharedLimits.sweep(), oidc.cleanup()]).catch(failed);
+    expiredSessions.run();
+    Promise.all([sharedLimits.sweep(), oidc.cleanup()]).catch(sessionFailed);
   }, 25_000).unref();
+  const expiredFiles = pacedCleanup(() => store.attachments.pruneExpired() >= expiredFileBatch,
+    { allowed: cleans, report: error => console.error('Canevif attachment cleanup:', errorName(error)) });
   const attachmentCleanup = setInterval(() => {
-    if (!maintenance || !tends()) return;
-    try { store.attachments.pruneExpired(); } catch (error) { console.error('Canevif attachment cleanup:', errorName(error)); }
+    expiredFiles.run();
+    if (!cleans()) return;
     try { store.liveWorkshops.sweep(); } catch (error) { console.error('Canevif live workshop cleanup:', errorName(error)); }
   }, 60_000).unref();
+  // La page construite change de contenu à chaque version : elle la nomme.
+  let builtPage = '';
+  try { builtPage = createHash('sha256').update(readFileSync(resolve(staticDir, 'index.html'))).digest('hex').slice(0, 16); }
+  catch (error) { if (staticDir && error.code !== 'ENOENT') throw error; }
+  const searchForms = completeSearchForms(limit => store.completeSearchForms(limit, builtPage), { tends: () => maintenance && tends(), ...searchFormsOptions });
   const batchImportLifetime = new AbortController();
   const batchImportCleanup = setInterval(() => {
     if (!maintenance || !tends()) return;
@@ -708,15 +723,9 @@ export function createCanevifServer({
   }) });
   const limitActivity = createAudienceRateLimits(sharedLimits);
   const visitorVerifier = visitorOrigin ? createVisitorPasswordVerifier() : null;
-  let nextVisitorPart;
-  const pruneVisitorLinks = (parts = 20) => {
-    if (!maintenance || !tends()) return;
-    try {
-      const erased = store.visitorLinks.prune();
-      if (erased >= expiredLinkBatch && parts > 1) nextVisitorPart = setTimeout(pruneVisitorLinks, 250, parts - 1).unref();
-    } catch (error) { console.error('Canevif visitor link cleanup:', errorName(error)); }
-  };
-  const visitorCleanup = visitorOrigin ? setInterval(() => pruneVisitorLinks(), 60_000).unref() : undefined;
+  const expiredLinks = pacedCleanup(() => store.visitorLinks.prune() >= expiredLinkBatch,
+    { parts: 20, allowed: cleans, report: error => console.error('Canevif visitor link cleanup:', errorName(error)) });
+  const visitorCleanup = visitorOrigin ? setInterval(expiredLinks.run, 60_000).unref() : undefined;
   const audienceCleanup = audienceOrigin ? setInterval(() => {
     if (!maintenance || !tends()) return;
     try { store.activityAudience.prune(); } catch (error) {
@@ -950,7 +959,14 @@ export function createCanevifServer({
       response.writeHead(303, { Location: location, 'Cache-Control': 'no-store' });
       return response.end();
     }
-    if (!ingress.allowsOrigin(request)) throw new RequestError(403, 'invalid_origin', 'Origine de requête refusée.');
+    if (!ingress.allowsOrigin(request)) {
+      // Une sonde refusée fait redémarrer le pod sans fin : le journal doit dire pourquoi, une fois.
+      if (!probeRefused && (path === '/api/health' || path === '/api/ready') && !ingress.allowsHost(request)) {
+        probeRefused = true;
+        console.error(`Canevif: a request to ${path} was refused because its Host is not ${ingress.host}, the name in CANEVIF_PUBLIC_ORIGIN. If this is a health probe, give it this Host: on Kubernetes, list components/adresse after the overlay that sets the address.`);
+      }
+      throw new RequestError(403, 'invalid_origin', 'Origine de requête refusée.');
+    }
 
     if (path === '/api/icons') {
       const answer = method === 'GET' && iconPathsAnswer(url);
@@ -4255,12 +4271,13 @@ export function createCanevifServer({
       server.keepAliveTimeout = 1;
       maintenance = false;
       clearInterval(visitorCleanup);
-      clearTimeout(nextVisitorPart);
+      for (const cleanup of [expiredLinks, expiredSessions, expiredFiles]) cleanup.stop();
       clearInterval(audienceCleanup);
       clearInterval(embedCleanup);
       clearInterval(liveEmbedCleanup);
       clearInterval(sessionCleanup);
       clearInterval(attachmentCleanup);
+      searchForms.stop();
       clearInterval(batchImportCleanup);
       batchImportLifetime.abort(new RequestError(503, 'board_batch_import_unavailable', 'La préparation de l’import est indisponible. Réessayez.'));
       transcriber.stop();
@@ -4334,7 +4351,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   let port;
   const failed = error => { console.error(startupFailure(error, port)); process.exit(1); };
   process.once('uncaughtException', failed);
-  for (const line of ignoredSwitches(process.env)) console.error(line);
+  for (const line of [...ignoredSwitches(process.env), ...unknownSettings(process.env)]) console.error(line);
   port = listeningPort(process.env.PORT);
   const departure = departureDelay(process.env.CANEVIF_DEPARTURE_MS);
   const groupCallRuntime = await startBoardCallGroup();

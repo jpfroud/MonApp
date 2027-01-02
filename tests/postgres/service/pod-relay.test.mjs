@@ -188,6 +188,26 @@ describe('relais entre pods', { concurrency: 4 }, () => {
     await differs(pod('pod-z', old));
   });
 
+  test('le réseau coupé entre deux pods vivants se lit au journal, puis son retour', options, async t => {
+    const limits = { silence: 500, probe: 300, unreachable: 2500, handshake: 5000 };
+    const { base, servers: [a, b], people, board } = await workshop(t, { limits });
+    await open(a, board, people[0].cookie);
+    const deaf = net.createServer(socket => socket.on('error', () => {})).listen(0, '127.0.0.1');
+    await once(deaf, 'listening');
+    t.after(() => deaf.close());
+    // L’autre pod cherche désormais celui-ci à une porte qui ne répond pas ; son bail, lui, se renouvelle.
+    await query(base.name, 'UPDATE cv_pods SET port = $1 WHERE name = $2', [deaf.address().port, 'pod-a']);
+    const lines = text => b.child.said.split('\n').filter(line => line.includes(text));
+    const knock = () => { const { socket, open: opened } = connectBoard(b.url, board, people[1].cookie); opened.catch(() => {}); return socket; };
+    const waiting = [knock(), knock()];
+    await until(() => lines('pod-a is alive but does not answer').length, 20_000);
+    await pause(1500);
+    assert.equal(lines('pod-a is alive but does not answer').length, 1, 'dit une fois, pas à chaque demande');
+    for (const socket of waiting) socket.terminate();
+    await query(base.name, 'UPDATE cv_pods SET port = $1 WHERE name = $2', [a.door, 'pod-a']);
+    await until(async () => { const live = connectBoard(b.url, board, people[1].cookie); return Promise.race([live.open.then(() => true, () => false), pause(3000, false)]); }, 30_000);
+    await until(() => lines('pod-a answers again').length, 10_000);
+  });
   test('un corps joint à une lecture ne déborde pas sur la demande d’une autre personne', options, async t => {
     const { servers: [a, b], people, board } = await workshop(t);
     const near = await open(a, board, people[0].cookie);

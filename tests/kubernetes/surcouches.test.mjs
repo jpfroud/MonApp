@@ -23,6 +23,7 @@ test('par défaut, un seul pod, remplacé et jamais doublé, et trois sondes dis
     assert.deepEqual([spec.replicas, spec.strategy], [1, { type: 'Recreate' }], name);
     const app = appOf(every[name]);
     assert.deepEqual([app.startupProbe, app.readinessProbe, app.livenessProbe].map(({ httpGet }) => httpGet.path), ['/api/health', '/api/ready', '/api/health']);
+    assert.ok(app.startupProbe.periodSeconds === 1 && app.startupProbe.failureThreshold >= 120, 'prêt vu dans la seconde, et deux minutes pour démarrer');
     assert.ok(app.livenessProbe.periodSeconds * app.livenessProbe.failureThreshold > 90, 'une base muette 90 s ne fait pas tuer le service');
     // Le Service oublie le pod après ces échecs ; le pod doit vivre un peu au-delà, et bien moins que son délai de grâce.
     const forgotten = app.readinessProbe.periodSeconds * app.readinessProbe.failureThreshold * 1000, departure = Number(setting(app, 'CANEVIF_DEPARTURE_MS'));

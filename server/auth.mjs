@@ -7,6 +7,7 @@ import { isEasyPassword } from './easy-passwords.mjs';
 import { networkBudget } from './networks.mjs';
 import { passwordWork, placesPerNetwork } from './password-work.mjs';
 import { createProcessKeys, signedBy } from './process-keys.mjs';
+import { expiredSessionBatch } from './paced-cleanup.mjs';
 import { encryptedOf, relayedFrom } from './public-ingress.mjs';
 import { emailAddress, invalid, nameText, personName, RequestError } from './validation.mjs';
 
@@ -319,7 +320,7 @@ export function createAuth(store, { secureCookies, authRateLimit, limits, client
       setSession(request, response, '', 0);
       return hash;
     },
-    /** Efface, dans la base, les sessions échues ; un seul pod le fait. */
-    cleanup() { store.deleteExpiredSessions(); },
+    /** Efface, dans la base, un lot de sessions échues ; un seul pod le fait. Vrai s’il en reste sans doute. */
+    cleanup: () => store.deleteExpiredSessions()?.changes >= expiredSessionBatch,
   };
 }

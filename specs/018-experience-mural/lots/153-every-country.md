@@ -16,7 +16,8 @@
 | A CSV saved by Excel in Japan, China, Korea, Russia, Greece, Israel, Poland… was unreadable | Read in the encoding of the person’s language. A French file stays right on those computers | `plain-text` |
 | “请@王” did not offer anyone; choosing a name in the middle of a sentence erased what followed | Both work | `every-script` |
 | `Esc`, pressed to give up a word being composed, threw away the title around it | It gives up the word only | `every-script` |
-| The table timeline opened on tomorrow in America, on yesterday in Asia, at certain hours | The day of the device | — |
+| The table timeline opened on tomorrow in America, on yesterday in Asia, at certain hours | The day of the device | `table-timeline` |
+| Weeks started on Monday everywhere | The first day of the person’s country, from the browser: Sunday in the United States, Japan and Brazil, Saturday in Egypt. Monday when the browser does not know | `timeline` |
 | “Cell colour”, “Word colour”, “Colour of …” | American spelling, as everywhere else | — |
 | `pt-BR` beside `pt`, `zh-Hant` beside `zh-Hans`: a browser could not reach them | The closest language offered | `langues` |
 
@@ -42,17 +43,34 @@ See [A-153.1 to A-153.5](../../../docs/interne/decisions.md).
 
 ## Left, and why
 
-- **Texts indexed by an earlier version** keep their former form until someone edits them: found as before, without the gains above. Reindexing everything would hold up the start of a large installation.
+- **Going back to 1.0.12, then forward again to the same version**: a text edited in between gets its new form at its next edit, or at the next version. It is found as before until then.
 - **Detection of sensitive content** searches as before: a phrase in Chinese, Japanese or Thai must be a whole run of signs, not a part of a sentence.
 - **Grouping notes by keyword** does not see words in Chinese, Japanese or Thai: page and server must cut words the same way, and browsers do not.
-- **Transcription** of a video is in French only, as its button says.
-- **Weeks start on Monday** in the card timeline, everywhere.
+- **Transcription** of a video stays in French only, as its button says. Following the language of the person is not simple: the database has no place for the language of a transcript, pages already open accept French only, and the model is chosen by the operator.
 - **Two people who write numbers differently** read a lone “1,200” differently, each in their own way.
 - **Not tried**: a real input method, a real Mac keyboard, real PowerPoint and Acrobat, a native reader of any of these scripts. Input methods are imitated by the events browsers send.
 
+## Texts indexed by an earlier version
+
+They get their new form in the background, five minutes after the start, so that an update has time to replace the earlier pods.
+
+- Small steps of about 15 ms, with the service idle for at least nine times as long between two. One pod at a time; the place reached is kept in the database, and another pod or the next start goes on from there.
+- Nothing changes in the schema. The place is one more row in `sqlite_sequence`, as for the notifications before; 1.0.12 ignores it. The former text stays first in the index, so 1.0.12 finds everything it found.
+- Each version goes through the texts once, and writes only those that miss their new form. What an earlier version wrote after a return is so completed.
+- Texts are read again under the lock that writes them: a newer one is never replaced.
+
+Measured on PostgreSQL, same machine, one pod, invented data:
+
+| Database | Steps | Longest step | Work | With the pauses | Index |
+|---|---|---|---|---|---|
+| 300,000 notes in French, 1 in 20 in Chinese | 1,352 | 27 ms | 20 s | 6 min | 49 to 51 MB |
+| 30,000 notes, all in Chinese | 267 | 27 ms | 4 s | 1.2 min | 14 to 23 MB |
+
+The start does not wait for it: 0.3 s on these databases.
+
 ## Review
 
-One independent review, then a second pass on its fixes: one blocking point and seven important ones, all fixed. The last two fixes have their tests and were not reviewed again. The blocking one: the detection of sensitive content reads the same index as the home search, and the first version of this batch blinded it to words such as “œuvre” or “Straße”. The index now keeps both forms. Accepted: “1.100.200.150”, which looks like a network address, is not read as a number.
+One independent review in three passes: one blocking point and ten important ones, all fixed with their tests. The fixes of the third pass were not reviewed again. The blocking one: the detection of sensitive content reads the same index as the home search, and the first version of this batch blinded it to words such as “œuvre” or “Straße”. The index now keeps both forms. Accepted: “1.100.200.150”, which looks like a network address, is not read as a number.
 
 ## Checks
 
