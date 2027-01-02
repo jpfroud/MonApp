@@ -195,3 +195,13 @@ test('a node back to its size calls back the branches it pushed, not those moved
   assert.equal(sizedByText({ w: 176.4, h: 56 }, { w: 176, h: 56 }), true);
   assert.equal(sizedByText({ w: 240, h: 56 }, { w: 176, h: 56 }), false);
 });
+
+test('a node that outgrows the next one keeps its place in the row', () => {
+  const map = builder();
+  const [first, second, third] = [map.add('root', 'child'), map.add('root', 'child'), map.add('root', 'child')];
+  const { box, moves } = resizeMindMapNode(map.nodes, second, { w: 320, h: 500 });
+  const grown = moved(map.nodes, moves).map(node => node.id === second ? { ...node, ...box } : node);
+  const at = id => grown.find(node => node.id === id);
+  assert.deepEqual(at(first).y, map.at(first).y);
+  assert.equal(at(third).y, box.y + box.h + 24);
+});

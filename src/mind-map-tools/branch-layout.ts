@@ -108,12 +108,15 @@ class MindMapScene {
     }));
   }
 
-  /** Autour d’un nœud qui vient d’arriver ou de grandir, les branches voisines s’écartent, niveau après niveau. */
-  spread(id: string, sides: ReadonlyMap<string, MindMapSide>, previous?: string) {
+  /**
+   * Autour d’un nœud qui vient d’arriver ou de grandir, les branches voisines s’écartent, niveau après niveau. `ranks` : la carte d’avant,
+   * qui dit leur ordre ; un nœud très agrandi aurait son milieu plus bas que celui d’en dessous, qui passerait au-dessus de lui.
+   */
+  spread(id: string, sides: ReadonlyMap<string, MindMapSide>, previous?: string, ranks: MindMapScene = this) {
     const order = new Map<string, string[]>();
     for (let node = this.nodes.get(id); node && !order.has(node.id); node = this.parent(node)) {
       const parent = this.parent(node);
-      if (parent) order.set(node.id, this.row(parent.id, sides.get(node.id) ?? this.side(node)).map(sibling => sibling.id));
+      if (parent) order.set(node.id, ranks.row(parent.id, sides.get(node.id) ?? this.side(node)).map(sibling => sibling.id));
     }
     // Le nouveau nœud occupe la place de celui qu’il va écarter : leurs positions seules ne disent pas lequel vient d’abord.
     const own = previous && order.get(id);
@@ -292,7 +295,7 @@ export function resizeMindMapNode(objects: readonly BoardObject[], nodeId: strin
   const follows = [...sides].every(([id, side]) => id === nodeId
     || (isSideways(side) ? scene.shift(id, side === 'right' ? x + w - node.x - node.w : x - node.x, 0)
       : scene.shift(id, 0, side === 'bottom' ? y + h - node.y - node.h : y - node.y)));
-  const moves: MindMapMoves = follows && scene.spread(nodeId, sides) ? scene.moves(before) : new Map();
+  const moves: MindMapMoves = follows && scene.spread(nodeId, sides, undefined, before) ? scene.moves(before) : new Map();
   moves.delete(nodeId);
   return { box: { x, y, w, h }, moves };
 }

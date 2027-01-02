@@ -9624,6 +9624,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** Une création en route va changer la sélection. */
   const selectionSettling = () => requestInFlight()
     || Array.from(sync.pendingBatches.values()).some(({ connectedShape, richSelection, selects }) => connectedShape || selects || richSelection?.kind === 'create');
+  /** Un nœud de la même carte attend la taille de son nouveau texte : ses voisins vont bouger, et un geste d’ici là viserait leur ancienne place. */
+  const mapAdjusting = (ids: readonly string[]) => {
+    if (!textFits.current.size) return false;
+    const rootOf = (id: string) => {
+      const node = getProjectedObject(sync, id);
+      return isMindMapNode(node) ? [...mindMapAncestors(node, other => getProjectedObject(sync, other))].at(-1) ?? id : undefined;
+    };
+    const roots = new Set([...textFits.current].flatMap(id => rootOf(id) ?? []));
+    return roots.size > 0 && ids.some(id => { const root = rootOf(id); return root !== undefined && roots.has(root); });
+  };
   /** Hors ligne, chaque commande répond elle-même. */
   const selectionRule = (confirmed: boolean | ((objects: BoardObject[]) => boolean) = true, once?: string): Omit<QueuedCommand, 'run'> => ({
     target: selectionContext.current.selectedIds.join(), once, ready: () => {
@@ -9631,6 +9641,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (selectionSettling()) return false;
       if (!sync.pending.size) return true;
       const objects = wholeObjects(selectionContext.current.selectedIds);
+      if (mapAdjusting(objects.map(({ id }) => id))) return false;
       return settledObjects(objects.map(({ id }) => id), typeof confirmed === 'function' ? confirmed(objects) : confirmed);
     },
   });
@@ -9671,6 +9682,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (!sync.pending.size && !arranged) return true;
         const objects = touched();
         if (arranged && objects.some(id => arranged.has(id))) return false;
+        if (!typed && mapAdjusting(objects)) return false;
         return settledObjects(objects, true) || !(typeof confirmed === 'function' ? confirmed() : confirmed) && settledObjects(objects, false);
       };
       if (!commands.size && ready() && !unlockArriving(ids)) { gesture.run(); return; }

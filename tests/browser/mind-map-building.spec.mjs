@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { chooseContextCommand, grantByApi, registerByApi, withoutGuides } from './support.mjs';
+import { chooseContextCommand, grantByApi, registerByApi, undoReady, withoutGuides } from './support.mjs';
 
 test.beforeEach(({ page }) => withoutGuides(page));
 
@@ -433,6 +433,30 @@ test('undoing a long text gives the neighbours their place back, and a grown nod
   await write(longIdea, 'Court');
   await expect.poll(async () => { const { w, h } = await named('Court') ?? {}; return [w, h]; }).toEqual([176, 56]);
   expect(overlapping(await read())).toEqual([]);
+});
+
+// Le nœud du milieu grandit au-delà du suivant : celui-ci doit rester en dessous, puis tout revient, même si la carte est poussée au même instant.
+test('a long text keeps the order of the branches, and a nudge right after its undo leaves none of them apart', async ({ page }) => {
+  const centre = node('Centre', -300, -28), first = node('Première', 0, -120, centre), middle = node('Milieu', 0, -40, centre), last = node('Dernière', 0, 40, centre);
+  const { read, spot, named } = await openBoard(page, [centre, first, middle, last]);
+  const start = places(await read());
+  await page.mouse.dblclick(...await spot('Milieu'));
+  await expect(field(page)).toBeFocused();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.insertText(`${longIdea} `.repeat(3).trim());
+  await page.keyboard.press('Control+Enter');
+  await expect(field(page)).toHaveCount(0);
+  await expect.poll(async () => (await named('Dernière')).y).toBeGreaterThan(120);
+  expect((await named('Première')).y).toBe(-120);
+  expect(overlapping(await read())).toEqual([]);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ArrowRight');
+  const pushed = async () => { const moved = await named('Dernière'); return [moved.x, moved.y]; };
+  await expect.poll(pushed).toEqual([1, 40]);
+  await undoReady(page);
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => places(await read())).toEqual(start);
 });
 
 test('a branch dropped on another node joins it with its descendants, in one undo', async ({ page }) => {
