@@ -145,6 +145,9 @@ function addressLines(raw: string) {
   return links.every(link => link !== undefined) ? links : undefined;
 }
 
+/** Une ligne copiée avec sa fin n’ajoute pas de ligne vide au texte posé. */
+export const withoutEndBreaks = (text: string) => text.slice(0, addressEnd(text, lineEnds));
+
 /** Au-delà de cent paragraphes, ou d’un paragraphe trop long, les lignes se suivent dans des textes de cette taille environ. */
 const pieceLength = 1500;
 
@@ -246,7 +249,7 @@ export function prepareExternalBoardPaste(raw: string, spreadsheet?: { kind: 'ra
   }
   // Le retour à la ligne qui termine une copie n’ajoute pas de ligne vide au bloc.
   const whole = styled && styledPiece(styled.lines, support);
-  const block = whole?.text ?? text.slice(0, addressEnd(text, lineEnds));
+  const block = whole?.text ?? withoutEndBreaks(text);
   offer(block.length > objectTextLimit ? { kind: 'block', reason: t('{count} caractères au plus', { count: count(objectTextLimit) }) } : { kind: 'block', text: block, ...(whole && { styles: [whole] }) });
   if (!modes.length) throw new Error(t('Le contenu ne tient dans aucun format de collage. Choisissez une plage plus petite.'));
   const sample = text.trim().split(lineBreak).map(line => line.trim().replace(/\s+/gu, ' ')).filter(Boolean).join(' · ');

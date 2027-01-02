@@ -181,3 +181,37 @@ test('une invitation collée dans un texte ouvert y perd son jeton, seule, dans 
     expect(await editor.inputValue()).not.toContain('jeton-secret');
   }
 });
+
+test('le souligné reste, la fin de ligne copiée n’ajoute rien, et un contenu sans texte simple se colle aussi ou dit pourquoi il ne le peut pas', async ({ page }) => {
+  const id = await board(page, 'Dina Souligné', 'Collages courants');
+  const last = async count => {
+    await expect.poll(async () => (await sceneOf(page, id)).objects.length).toBe(count);
+    const scene = await sceneOf(page, id);
+    return marks(scene, scene.objects.at(-1));
+  };
+  // Le trait que Google Docs met sous un lien n’est pas un choix de la personne.
+  await paste(canvasOf(page), 'Un mot souligné et un lien\r\n', { html: `<p>Un mot <u>souligné</u> et <a href="https://guide.example.test/" style="text-decoration:none"><span style="text-decoration:underline">un lien</span></a></p>` });
+  expect(await last(1)).toMatchObject({ text: 'Un mot souligné et un lien', runs: [['souligné', { underline: true }], ['un lien', { link: 'https://guide.example.test/' }]] });
+  await undoReady(page);
+  // Une ligne entière se copie avec sa fin.
+  await canvasOf(page).focus();
+  await paste(canvasOf(page), 'Une ligne entière\r\n');
+  expect((await last(2)).text).toBe('Une ligne entière');
+  await undoReady(page);
+
+  await canvasOf(page).focus();
+  await paste(canvasOf(page), '', { html: '<p>Sans <b>version</b> simple</p><script>window.piege = true</script>' });
+  expect(await last(3)).toMatchObject({ text: 'Sans version simple', runs: [['version', { bold: true }]] });
+  expect(await page.evaluate(() => window.piege)).toBeUndefined();
+  await undoReady(page);
+  await canvasOf(page).focus();
+  await paste(canvasOf(page), '', { html: '<table><tr><td>a</td><td><p>b</p></td></tr><tr><td>c</td><td>d</td></tr></table>' });
+  await expect(form(page, 'Coller en tableau')).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(windowOf(page)).toHaveCount(0);
+
+  await canvasOf(page).focus();
+  await paste(canvasOf(page), '', { html: '<span data-meta="contenu-d-un-autre-logiciel"></span>' });
+  await expect(page.locator('.toast')).toContainText('ne contient ni texte ni image');
+  expect((await sceneOf(page, id)).objects.length).toBe(3);
+});

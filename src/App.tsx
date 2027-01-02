@@ -283,7 +283,8 @@ import { forgetReplayIntent, rememberReplayIntent, replayFromUrl, replayLink, ta
 import type { ActivityResultAttemptCache } from './ActivityResultActions';
 import { replaceObjectText } from './board-find';
 import { noteEditorName, useNoteLastEditors, type NoteEditor, type NoteEditorSnapshot } from './use-note-last-editors';
-import { losesStyle, pastedTextSize, placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, type ExternalBoardPaste, type ExternalPasteMode } from './external-board-paste';
+import { losesStyle, pastedTextSize, placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, withoutEndBreaks, type ExternalBoardPaste, type ExternalPasteMode } from './external-board-paste';
+import { textOfHtml } from './pasted-html';
 import { htmlHoldsText, readStyledPaste, styledHtmlLimit, styledParagraph } from './styled-paste';
 import { pasteUntouched, placePastedForm, type PasteChangeStep, type PastedForm } from './paste-change';
 import { followCopies } from './history-copies';
@@ -17210,10 +17211,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   /** `asImage` : l’image du presse-papiers, même quand du texte l’accompagne. */
   const pasteBoardContent = useCallback((data: DataTransfer, point: Point, stillCurrent?: () => boolean, asImage = false) => {
-    const text = data.getData('text/plain');
+    const plain = data.getData('text/plain');
+    const text = plain.trim() || data.files.length ? plain : textOfHtml(data.getData('text/html'));
     const safeText = withoutSecretLinks(text, window.location.origin);
     // Copiée depuis un document, une image n’arrive parfois que dans son HTML.
-    if (!text.trim() && !data.files.length) {
+    if (!plain.trim() && !data.files.length) {
       const embedded = embeddedImages(data.getData('text/html'));
       if (embedded.files.length) { pasteImages(embedded.files, point); return true; }
       if (embedded.linked) { setNotice(t('Cette image n’est qu’un lien vers un autre site. Enregistrez-la sur votre appareil, puis ajoutez le fichier.')); return true; }
@@ -17281,7 +17283,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         setDialog('synced-copy');
         return true;
       }
-      if (!text.trim()) return false;
+      if (!text.trim()) {
+        if (!data.types.length) return false;
+        setNotice(t('Ce que vous avez copié ne contient ni texte ni image que Canevif sache lire.'));
+        return true;
+      }
       const address = spreadsheet ? undefined : pastedWebAddress(text);
       if (address && pasteWebAddress(address, point)) return true;
       const support = sync.richCopyBatches && supportsShapeLabels(sync) && selectionReplicationAccess()
@@ -17337,7 +17343,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         // Un bloc de texte serait visible de tous : le texte collé devient un post-it privé.
         const { w, h } = defaultStickyDimensions;
         const { made: at, show } = landing.room(point, w, h);
-        placePrivately([{ id: crypto.randomUUID(), type: 'sticky', text: safeText, x: at.x - w / 2, y: at.y - h / 2, w, h, color: defaultStickyColor }], show);
+        placePrivately([{ id: crypto.randomUUID(), type: 'sticky', text: withoutEndBreaks(safeText), x: at.x - w / 2, y: at.y - h / 2, w, h, color: defaultStickyColor }], show);
         return true;
       }
       if (styled && support) {
@@ -17348,9 +17354,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return true;
       }
       const width = pastedTextWidth();
-      const linkedText = address ? undefined : linkedSentence(text.replace(/\r\n?/gu, '\n'), window.location.origin);
+      const linkedText = address ? undefined : linkedSentence(withoutEndBreaks(text).replace(/\r\n?/gu, '\n'), window.location.origin);
       const withLinks = linkedText && sync.richCopyBatches && sync.richTextLinks && selectionReplicationAccess();
-      const pastedText: BoardObject = { id: crypto.randomUUID(), type: 'text', text: linkedText?.text ?? safeText, x: 0, y: 0, w: width, h: 64, fontSize: pastedTextSize };
+      const pastedText: BoardObject = { id: crypto.randomUUID(), type: 'text', text: linkedText?.text ?? withoutEndBreaks(safeText), x: 0, y: 0, w: width, h: 64, fontSize: pastedTextSize };
       // Mesurée d’emblée : une hauteur estimée serait corrigée plus tard, et l’annulation du collage refusée.
       const height = pastedText.h = canvasModule.fittedTextHeight(pastedText, withLinks ? linkedText.format : undefined);
       const { made: at, show } = landing.room(point, width, height, 'text');
@@ -21580,9 +21586,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const items = await navigator.clipboard.read();
         const text = items.find(item => item.types.includes('text/plain'));
         if (text) data.setData('text/plain', await (await text.getType('text/plain')).text());
-        if (text?.types.includes('text/html')) {
+        const rich = items.find(item => item.types.includes('text/html'));
+        if (rich) {
           try {
-            const html = await text.getType('text/html');
+            const html = await rich.getType('text/html');
             data.setData('text/html', await readClipboardHtml(html, styledHtmlLimit));
           } catch {
             // Optional hint. Clipboard permissions may expose only the plain representation.
